@@ -114,12 +114,12 @@ function SleepChoice({
       aria-checked={selected}
       disabled={disabled}
       onClick={onClick}
-      // The menus' choice row: the check in the accent marks the pick, the text stays neutral.
+      // The menus' choice row: the check marks the pick.
       className={cn(MENU_ITEM, 'gap-2 disabled:cursor-default')}
     >
       <Check className={cn('size-4 shrink-0 text-accent', !selected && 'invisible')} aria-hidden />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {value !== undefined && <span className="player-on-glass-muted flex shrink-0 items-center gap-1 text-caption tabular-nums">{value}</span>}
+      {value !== undefined && <span className="flex shrink-0 items-center gap-1 text-caption font-normal text-fg-muted tabular-nums">{value}</span>}
     </button>
   );
 }
@@ -127,7 +127,7 @@ function SleepChoice({
 type ProgrammeEnd = { state: 'loading' } | { state: 'none' } | { state: 'known'; at: number };
 
 /** The airing programme's end on the live channel playing now, looked up when the menu opens. */
-function useProgrammeEnd(enabled: boolean): ProgrammeEnd {
+export function useProgrammeEnd(enabled: boolean): ProgrammeEnd {
   const ref = usePlayerStore((s) => s.source?.ref);
   const live = usePlayerStore((s) => !!s.source?.isLive);
   const [end, setEnd] = useState<ProgrammeEnd>({ state: 'loading' });
@@ -221,7 +221,7 @@ export function SleepMenu({ onDone }: { onDone(): void }) {
         />
       )}
       {target && endsAt !== null && (
-        <p role="none" className="player-on-glass-muted mt-1 border-t border-white/10 px-3 pt-2 pb-1 text-caption">
+        <p role="none" className="mt-1 border-t border-divider px-3 pt-2 pb-1 text-caption text-fg-muted">
           {t('sleepStopsAt', { time: formatClock(endsAt, lang) })}
         </p>
       )}
@@ -310,8 +310,8 @@ export function SleepPrompt({ small = false, className }: { small?: boolean; cla
       data-mpv-overlay=""
       data-mpv-reserved=""
       className={cn(
-        'player-glass player-glass-edge glass-blur pointer-events-auto absolute inset-x-0 z-30 mx-auto w-fit max-w-[calc(100%-1.5rem)] border text-on-glass motion-safe:animate-pop-in',
-        small ? 'rounded-md px-2.5 py-2' : 'rounded-lg px-4 py-3',
+        'cine-plate pointer-events-auto absolute inset-x-0 z-30 mx-auto w-fit max-w-[calc(100%-1.5rem)] text-fg motion-safe:animate-pop-in',
+        small ? 'rounded-lg px-3 py-2' : 'rounded-xl py-3 ps-4 pe-3.5',
         className,
       )}
       onPointerDown={(e) => e.stopPropagation()}
@@ -319,10 +319,10 @@ export function SleepPrompt({ small = false, className }: { small?: boolean; cla
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <div className={cn('flex items-center', small ? 'gap-2' : 'gap-3')}>
-        <Moon className={cn('shrink-0 text-accent', small ? 'size-4' : 'size-5')} aria-hidden />
+        <Moon className={cn('shrink-0 text-fg-muted', small ? 'size-4' : 'size-5')} aria-hidden />
         <p role="status" className={cn('min-w-0 tabular-nums', small ? 'text-caption' : 'text-body-sm')}>
-          {!small && <span className="me-1.5 font-medium">{t('sleepWarningTitle')}.</span>}
-          <span className="player-on-glass-muted">{t('sleepWarningIn', { time: left })}</span>
+          {!small && <span className="me-1.5 font-semibold">{t('sleepWarningTitle')}.</span>}
+          <span className="text-fg-muted">{t('sleepWarningIn', { time: left })}</span>
         </p>
       </div>
       <div className={cn('flex flex-wrap justify-end gap-2', small ? 'mt-1.5' : 'mt-2.5')}>

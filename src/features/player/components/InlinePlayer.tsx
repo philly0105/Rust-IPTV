@@ -131,6 +131,8 @@ export interface InlinePlayerProps {
    * its own line): no connecting notice and no error panel over it.
    */
   thumb?: boolean;
+  /** Says when a start takes long. Off where the caller says so itself (cinema/Opening). */
+  opening?: boolean;
 }
 
 /**
@@ -138,7 +140,7 @@ export interface InlinePlayerProps {
  * registers itself as the store's PlaybackController. Chrome is rendered by the caller.
  * Memoized: the surface's own re-renders (its chrome coming and going) leave it alone (P2-PLAYER-3).
  */
-export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className, compact = false, short = false, thumb = false }: InlinePlayerProps) {
+export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className, compact = false, short = false, thumb = false, opening = true }: InlinePlayerProps) {
   const source = usePlayerStore((s) => s.source);
   const status = usePlayerStore((s) => s.status);
   const error = usePlayerStore((s) => s.error);
@@ -351,8 +353,9 @@ export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className
       const now = performance.now();
       if (now - lastBufferedAt > 1000) {
         lastBufferedAt = now;
+        const start = el.seekable.length ? el.seekable.start(0) : 0;
         const seek = el.seekable.length
-          ? { start: el.seekable.start(0) + off, end: el.seekable.end(el.seekable.length - 1) + off }
+          ? { start: start + off, end: Math.max(start, Math.min(el.seekable.end(el.seekable.length - 1), engineRef.current?.liveEdge?.() ?? Infinity)) + off }
           : undefined;
         useMediaStore.setState({ buffered: rangesOf(el.buffered, off), seekable: isLive() ? seek : undefined });
       }
@@ -562,7 +565,8 @@ export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className
         preload="auto"
         className={cn('relative h-full w-full object-contain', as === 'audio' && 'hidden')}
         style={pictureCss}
-        poster={art.url}
+        // A past programme brings its channel's logo, which is no poster: it would be as large as the window.
+        poster={source?.ref?.contentType === 'live' ? undefined : art.url}
         // Found by the screenshot code (C6), which draws this frame on a canvas.
         data-player-video={as === 'video' ? '' : undefined}
       />
@@ -577,7 +581,7 @@ export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className
         />
       )}
       {as === 'video' && <div ref={subsRef} data-subtitle-overlay aria-hidden className="player-subs" />}
-      {status === 'loading' && !thumb && <ConnectingNotice source={source} compact={compact} />}
+      {status === 'loading' && !thumb && opening && <ConnectingNotice source={source} compact={compact} />}
       {status === 'error' && thumb && <RetryWhenOnline kind={errorKind} onRetry={retry} />}
       {status === 'error' && !thumb && (
         <ErrorOverlay
@@ -711,13 +715,13 @@ function ErrorOverlay({
       data-error-class={view.cls}
       data-tight={tight || undefined}
       className={cn(
-        'player-chrome pointer-events-auto absolute inset-0 z-20 flex overflow-y-auto bg-black/80',
+        'player-failure player-chrome pointer-events-auto absolute inset-0 z-20 flex overflow-y-auto bg-black/80',
         tight ? 'px-4 pt-3 pb-14' : 'px-6 pt-16 pb-24',
       )}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      <div className={cn('m-auto flex w-full max-w-md flex-col items-center text-center', tight ? 'gap-2' : 'gap-4')}>
+      <div className={cn('m-auto flex w-full max-w-lg flex-col items-center text-center', tight ? 'gap-2' : 'gap-3')}>
         {tight ? (
           <>
             {switchedLine}
@@ -732,21 +736,19 @@ function ErrorOverlay({
                 </p>
               )
             )}
-            <h2 className="flex max-w-full items-center gap-2 text-body-sm font-medium" title={message ? `${view.title}: ${message}` : undefined}>
+            <h2 className="flex max-w-full items-center gap-2 text-body-sm font-semibold" title={message ? `${view.title}: ${message}` : undefined}>
               <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
               <span className="truncate">{view.title}</span>
             </h2>
           </>
         ) : (
           <>
-            <span aria-hidden className="flex size-14 items-center justify-center rounded-full bg-white/8 ring-1 ring-white/15">
-              <AlertTriangle className="size-6 text-warning" />
-            </span>
+            <AlertTriangle className="size-8 shrink-0 text-warning" aria-hidden />
             {switchedLine}
-            <h2 className="text-title-sm text-balance">{view.title}</h2>
+            <h2 className="text-title font-semibold text-balance">{view.title}</h2>
           </>
         )}
-        <p className={cn('text-on-glass-muted', tight ? '-mt-1 line-clamp-2 text-caption' : '-mt-2 text-body-sm text-pretty')}>{hint}</p>
+        <p className={cn('text-on-glass-muted', tight ? '-mt-1 line-clamp-2 text-caption' : '-mt-1 text-body text-pretty')}>{hint}</p>
         <ErrorActions
           view={view}
           source={source}
@@ -758,7 +760,7 @@ function ErrorOverlay({
           max={tight ? 2 : 4}
           keepRetry
           primaryRef={primaryRef}
-          className={cn('flex flex-wrap justify-center', tight ? 'gap-1.5' : 'mt-1 gap-2')}
+          className={cn('flex flex-wrap justify-center', tight ? 'gap-1.5' : 'mt-3 gap-2.5')}
         />
         {message && !tight && (
           // What the engine said, for a bug report or a provider ticket: out of the way until asked for.
@@ -767,7 +769,7 @@ function ErrorOverlay({
               <ChevronRight className="size-3.5 transition-transform rtl:-scale-x-100 ltr:group-open:rotate-90 rtl:group-open:-rotate-90 motion-reduce:transition-none" aria-hidden />
               {t('errorDetails')}
             </summary>
-            <div className="mt-2 flex w-full flex-col items-stretch gap-1.5 rounded-md bg-white/6 p-2.5 text-start ring-1 ring-white/10">
+            <div className="cine-plate mt-2 flex w-full flex-col items-stretch gap-1.5 rounded-lg p-3 text-start">
               <p dir="auto" className="font-mono break-all select-all">
                 {message}
               </p>
@@ -788,7 +790,7 @@ function ErrorOverlay({
  * under the loading dial, and offer another copy of a live channel right away instead of making
  * the user wait out the start timeout.
  */
-function ConnectingNotice({ source, compact }: { source?: PlayerSource | undefined; compact: boolean }) {
+export function ConnectingNotice({ source, compact, inFlow = false }: { source?: PlayerSource | undefined; compact: boolean; inFlow?: boolean }) {
   const { t } = useTranslation('player');
   const settings = usePlayerSettings();
   const connecting = useReconnectStore((s) => s.phase === 'connecting');
@@ -802,15 +804,14 @@ function ConnectingNotice({ source, compact }: { source?: PlayerSource | undefin
     void tryAnotherSource().finally(() => setBusy(false));
   };
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex justify-center pt-12">
+    <div className={cn('pointer-events-none flex justify-center', inFlow ? 'max-w-full' : 'absolute inset-x-0 top-1/2 z-10 pt-12')}>
       <p
         role="status"
         aria-live="polite"
         data-testid="connecting-notice"
         className={cn(
-          'player-glass-strong inline-flex max-w-[90%] items-center gap-2 rounded-full border py-1',
-          offerSwitch ? 'pe-1 ps-3' : 'px-3',
-          compact ? 'text-caption' : 'text-body-sm',
+          'cine-plate inline-flex max-w-[90%] items-center gap-2.5 rounded-control font-medium text-fg',
+          compact ? 'px-3 py-1 text-caption' : cn('py-1.5 text-body-sm', offerSwitch ? 'ps-4 pe-1.5' : 'px-4'),
         )}
       >
         <span className="truncate">{t('stillConnecting')}</span>
@@ -823,7 +824,7 @@ function ConnectingNotice({ source, compact }: { source?: PlayerSource | undefin
               onSwitch();
             }}
             onDoubleClick={(e) => e.stopPropagation()}
-            className="pointer-events-auto shrink-0 rounded-full bg-white/12 px-2.5 py-0.5 font-medium hover:bg-white/20 active:bg-white/25 disabled:opacity-60 pointer-coarse:py-1.5"
+            className={glassButton('secondary', 'xs', 'pointer-events-auto')}
           >
             {t('tryAnotherSource')}
           </button>

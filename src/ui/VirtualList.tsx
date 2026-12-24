@@ -2,6 +2,7 @@ import { useListVirtualizer } from './virtualizer';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { cn } from './cn';
+import { usePageScroll } from './pageScroll';
 import { scaleRowPx, useDensity, useUiScale } from './scale';
 
 export interface VirtualItemState {
@@ -44,6 +45,13 @@ export interface VirtualListProps<T> {
   /** Initial viewport size used before layout (tests, SSR). */
   initialRect?: { width: number; height: number };
   testId?: string;
+  /**
+   * What scrolls: the list's own box, which its parent sizes (the default), or the page, with the
+   * list as tall as its rows.
+   */
+  scroll?: 'self' | 'page';
+  /** Up from the first row, for a page with something above the list. */
+  onLeaveTop?: ((e: KeyboardEvent<HTMLElement>) => void) | undefined;
 }
 
 /**
@@ -69,7 +77,10 @@ export function VirtualList<T>({
   footerHeight: baseFooterHeight = 0,
   initialRect = { width: 0, height: 600 },
   testId,
+  scroll = 'self',
+  onLeaveTop,
 }: VirtualListProps<T>) {
+  const paged = scroll === 'page';
   // Row content is rem-based, so the slots grow and shrink with the UI scale too;
   // the padding part (itemSpacing) also follows density, like the row's py-* classes.
   const uiScale = useUiScale();
@@ -77,12 +88,15 @@ export function VirtualList<T>({
   const itemHeight = scaleRowPx(baseItemHeight, itemSpacing, uiScale, density);
   const footerHeight = Math.round(baseFooterHeight * uiScale);
   const parentRef = useRef<HTMLDivElement>(null);
+  const pageScroll = usePageScroll(parentRef, paged);
   const baseId = useId();
   const [active, setActive] = useState(() => (selectedIndex !== undefined && selectedIndex >= 0 ? selectedIndex : -1));
 
   const virtualizer = useListVirtualizer({
     count: items.length,
-    getScrollElement: () => parentRef.current,
+    getScrollElement: () => (paged ? pageScroll.scroller() : parentRef.current),
+    scrollMargin: paged ? pageScroll.margin : 0,
+    inPage: paged,
     estimateSize: () => itemHeight,
     overscan,
     initialRect,
@@ -94,11 +108,16 @@ export function VirtualList<T>({
     // remeasure when the UI scale changes the row height
   }, [itemHeight]);
 
+  const reveal = (index: number) => {
+    if (paged) pageScroll.reveal(index * itemHeight, (index + 1) * itemHeight);
+    else virtualizer.scrollToIndex(index, { align: 'auto' });
+  };
+
   // Follow external selection (e.g. channel zap) and keep it in view.
   useEffect(() => {
     if (selectedIndex === undefined || selectedIndex < 0 || selectedIndex >= items.length) return;
     setActive(selectedIndex);
-    virtualizer.scrollToIndex(selectedIndex, { align: 'auto' });
+    reveal(selectedIndex);
     // virtualizer identity is stable per instance
   }, [selectedIndex]);
 
@@ -123,18 +142,24 @@ export function VirtualList<T>({
     const next = Math.max(0, Math.min(items.length - 1, i));
     setActive(next);
     onActiveChange?.(next);
-    virtualizer.scrollToIndex(next, { align: 'auto' });
+    reveal(next);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return; // let row controls handle their own keys
-    const page = Math.max(1, Math.floor((parentRef.current?.clientHeight ?? itemHeight * 10) / itemHeight) - 1);
+    const shown = paged ? pageScroll.page() : (parentRef.current?.clientHeight ?? itemHeight * 10);
+    const page = Math.max(1, Math.floor(shown / itemHeight) - 1);
     const cur = active < 0 ? -1 : active;
     switch (e.key) {
       case 'ArrowDown':
         moveTo(cur + 1);
         break;
       case 'ArrowUp':
+        if (onLeaveTop && cur <= 0) {
+          onLeaveTop(e);
+          if (e.defaultPrevented) e.stopPropagation();
+          return;
+        }
         moveTo(cur <= 0 ? 0 : cur - 1);
         break;
       case 'PageDown':
@@ -173,7 +198,7 @@ export function VirtualList<T>({
         if (e.target === e.currentTarget && active < 0 && items.length > 0) setActive(0);
       }}
       data-testid={testId}
-      className={cn('relative h-full overflow-y-auto overscroll-contain pb-[var(--player-float-inset,0px)]', className)}
+      className={cn('relative', !paged && 'h-full overflow-y-auto overscroll-contain', className)}
     >
       <div style={{ height: virtualizer.getTotalSize() + footerHeight, position: 'relative', width: '100%' }}>
         {virtualItems.map((vi) => {
@@ -194,7 +219,7 @@ export function VirtualList<T>({
                 onActiveChange?.(vi.index);
                 onSelect?.(item, vi.index);
               }}
-              style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: itemHeight, transform: `translateY(${vi.start}px)` }}
+              style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: itemHeight, transform: `translateY(${vi.start - virtualizer.options.scrollMargin}px)` }}
             >
               {render(item, vi.index, state)}
             </div>

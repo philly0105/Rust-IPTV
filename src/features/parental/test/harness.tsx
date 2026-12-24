@@ -123,8 +123,8 @@ export interface CoreState {
   categoryOf: Record<string, string>;
 }
 
-export const LOCKOUT_AFTER = 5;
-export const refKey = (r: ItemRef) => `${r.sourceId}|${r.contentType}|${r.itemId}`;
+const LOCKOUT_AFTER = 5;
+const refKey = (r: ItemRef) => `${r.sourceId}|${r.contentType}|${r.itemId}`;
 
 function initialState(): CoreState {
   return {

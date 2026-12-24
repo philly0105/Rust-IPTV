@@ -1,9 +1,12 @@
-/** Where the dock should portal the player: the most recently mounted <PlayerStage />. */
+/** Where the dock should put the player: the most recently mounted <PlayerStage />, or the hero that shows the item. */
 
 import { useSyncExternalStore } from 'react';
 
-import type { PlayerSource } from '@/api/types';
+import type { ItemRef, PlayerSource, ServiceId } from '@/api/types';
+import { sameRef } from '@/api/types';
 import { archivePath } from '@/features/live/lib/archive';
+import { serviceTitlePath } from '@/features/streaming/nav';
+import { useShellStore } from '@/shell/store';
 
 import { usePlayerStore, type ZapContext } from './store';
 
@@ -41,6 +44,29 @@ function current(): HTMLElement | null {
   return targets[targets.length - 1] ?? null;
 }
 
+/**
+ * Slots in the heroes of pages about the item that plays (HeroStage). Not a stage: the picture has no
+ * controls there, so the strip stays and keeps them, and a stage on the page still comes first.
+ */
+const heroTargets: HTMLElement[] = [];
+
+export function pushHeroTarget(el: HTMLElement): () => void {
+  heroTargets.push(el);
+  emit();
+  return () => {
+    const i = heroTargets.lastIndexOf(el);
+    if (i >= 0) heroTargets.splice(i, 1);
+    rehome?.(el, null);
+    emit();
+  };
+}
+
+const currentHero = (): HTMLElement | null => heroTargets[heroTargets.length - 1] ?? null;
+
+export function useHeroTarget(): HTMLElement | null {
+  return useSyncExternalStore(subscribe, currentHero, () => null);
+}
+
 function subscribe(l: () => void): () => void {
   listeners.add(l);
   return () => listeners.delete(l);
@@ -74,12 +100,54 @@ export function useStageEndedAction(): StageEndedAction | undefined {
 /**
  * The dock showed `url` in a stage: the player moved into one, or a new stream started in one. A
  * stream with no page of its own goes back to the first page that showed it on Expand, and only
- * that stream, since the next one has another URL. A stage it moved into later (the guide's
- * preview band, which shows whatever plays) does not take its place.
+ * that stream, since the next one has another URL. A stage it moved into later (the picture
+ * at the top of the guide, which shows whatever plays) does not take its place.
  */
 export function noteStageShown(url: string): void {
   if (typeof window === 'undefined' || lastStage?.url === url) return;
   lastStage = { path: window.location.pathname + window.location.search, url };
+}
+
+/**
+ * The Streaming tab the playing title was started in (null: started outside the tabs). Read when
+ * a play is committed, since the tab on show at Expand may be another service's, which may not
+ * even hold the title. Keyed by the title's ref, so the next episode of the same series, a
+ * recovery or a Start over keeps it.
+ */
+let startedIn: { ref: ItemRef; service: ServiceId | null } | null = null;
+
+/** A movie's or a series' page in the app, outside the tabs. */
+function appTitlePath(ref: ItemRef): string {
+  return `/s/${encodeURIComponent(ref.sourceId)}/${ref.contentType}/${encodeURIComponent(ref.itemId)}`;
+}
+
+/**
+ * Records where a new play started. A play of the same title again only moves the record when it
+ * starts on that title's own page (in a tab, or the app's): the user started it there on purpose.
+ * Anything else that restarts the same title (a recovery, the next episode, Resume from a row)
+ * leaves the record alone.
+ */
+function notePlayStarted(ref: ItemRef | undefined): void {
+  if (!ref) {
+    startedIn = null;
+    return;
+  }
+  const takeover = useShellStore.getState().takeover;
+  if (startedIn && sameRef(startedIn.ref, ref)) {
+    if (startedIn.service === takeover || typeof window === 'undefined') return;
+    const ownPage = takeover ? serviceTitlePath(takeover, ref) : appTitlePath(ref);
+    if (window.location.pathname !== ownPage) return;
+  }
+  startedIn = { ref, service: takeover };
+}
+
+usePlayerStore.subscribe((s, prev) => {
+  if (s.playGeneration !== prev.playGeneration) notePlayStarted(s.source?.ref);
+});
+
+/** The tab `ref` was started in, when it is the title that last started playing. */
+function tabOf(ref: ItemRef): ServiceId | null {
+  return startedIn && sameRef(startedIn.ref, ref) ? startedIn.service : null;
 }
 
 /** The page that first showed `source` in a stage, if one did. */
@@ -96,13 +164,20 @@ function stagePathOf(source: PlayerSource): string | null {
  * (a download too, by its catalog ref) opens its detail page, catch-up its channel's archive. A
  * stream with no ref (a recording file) goes back to the page that first showed it in a stage, if
  * one did; otherwise null, and Expand goes fullscreen.
+ *
+ * A movie or a series started inside a Streaming tab opens that tab's own title page, whichever
+ * tab is on show when Expand is pressed, so the title keeps the look it was opened in. One started
+ * outside the tabs opens the app's page, which leaves any tab open now.
  */
 export function expandPath(source: PlayerSource | undefined, ctx: ZapContext | undefined): string | null {
   if (!source) return null;
   const ref = source.ref;
   if (!ref) return stagePathOf(source);
   const base = `/s/${encodeURIComponent(ref.sourceId)}`;
-  if (ref.contentType === 'movie' || ref.contentType === 'series') return `${base}/${ref.contentType}/${encodeURIComponent(ref.itemId)}`;
+  if (ref.contentType === 'movie' || ref.contentType === 'series') {
+    const tab = tabOf(ref);
+    return (tab && serviceTitlePath(tab, ref)) || appTitlePath(ref);
+  }
   // Catch-up plays its channel's ref as a recording.
   if (!source.isLive) return ref.contentType === 'live' ? archivePath(ref) : stagePathOf(source);
   if (ctx?.listId) return `/lists/${encodeURIComponent(ctx.listId)}`;

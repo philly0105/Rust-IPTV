@@ -3,7 +3,6 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cn } from '../cn';
 import { pushStageTarget, setStageEndedAction, type StageEndedAction } from '../stage';
 import { registerStage, usePlayerStore } from '../store';
-import { ExternalStage } from './ExternalStage';
 
 export interface PlayerStageProps {
   className?: string;
@@ -31,7 +30,6 @@ export function PlayerStage({ className, children, showTitle = true, endedAction
   endedRef.current = endedAction;
   const hasEndedAction = !!endedAction;
   const active = usePlayerStore((s) => !!s.source && s.mode !== 'external');
-  const external = usePlayerStore((s) => !!s.source && s.mode === 'external');
   // Layout effect: the cleanup must run before React detaches this div (see stage.ts setRehome).
   useLayoutEffect(() => {
     const el = ref.current;
@@ -61,7 +59,7 @@ export function PlayerStage({ className, children, showTitle = true, endedAction
       data-stage-title={showTitle ? undefined : 'off'}
       className={cn('relative isolate min-h-0 overflow-hidden bg-black', className)}
     >
-      {external ? <ExternalStage /> : !active && children}
+      {!active && children}
     </div>
   );
 }

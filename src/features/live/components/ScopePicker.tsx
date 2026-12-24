@@ -1,9 +1,9 @@
 /**
- * A select-only combobox for long, sectioned choices (LG-11): the guide's source and its group or
- * view, the multi-view picker's and the list "Add channels" dialog's scope. The trigger looks like
- * the kit Select; the popover is a cmdk list with headed sections (Views, Lists, Groups), counts,
- * a filter field when there are many options, and the current choice ticked. Arrow keys move,
- * Enter picks, Escape closes and gives focus back to the trigger.
+ * A select-only combobox for long, sectioned choices (LG-11): whose channels the guide shows, the
+ * multi-view picker's and the list "Add channels" dialog's scope. The trigger looks like the kit
+ * Select; the popover is a cmdk list with headed sections (Views, Sources, Groups), counts, a filter
+ * field when there are many options, and the current choice ticked. Arrow keys move, Enter picks,
+ * Escape closes and gives focus back to the trigger.
  *
  * The native select it replaces put All, Favorites, every list and hundreds of groups in one flat
  * OS dropdown with no counts.
@@ -17,7 +17,7 @@ import { ChevronDown } from 'lucide-react';
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { cn, fieldClass, Skeleton, usePresence } from '@/ui';
+import { buttonClass, cn, Skeleton, usePresence } from '@/ui';
 import { portalContainer } from '@/ui/portal';
 
 import { ChannelName } from './ChannelLogo';
@@ -52,13 +52,23 @@ export interface ScopePickerProps {
   filterFrom?: number;
   disabled?: boolean;
   /**
-   * A square trigger showing this icon, for a narrow toolbar (the phone guide's genre filter):
-   * the current option's name is read out but not drawn, and a choice other than the first
-   * option (`''`, "All …") inverts the trigger, as a chosen filter chip does.
+   * Further options that hold too, ticked beside `value`: the source, in a picker whose choice is
+   * one of its groups.
+   */
+  also?: readonly string[];
+  /**
+   * A round trigger showing this icon (the guide's genre filter): the current option's name is read
+   * out but not drawn, and a choice other than the first option (`''`, "All …") turns the trigger
+   * pale, as a chosen filter chip is.
    */
   triggerIcon?: ReactNode;
-  /** False: the trigger leaves out the current option's icon, so its name gets the room (a phone's toolbar row). */
+  /** False: the trigger leaves out the current option's icon, so its name gets the room. */
   optionIcon?: boolean;
+  /**
+   * False: the arrow keys do not open the list, for a trigger in a row of a page's tools. There they
+   * move on, as from the buttons beside it; Enter and Space open it.
+   */
+  openOnArrows?: boolean;
   /**
    * The current option's name wraps onto a second line instead of being cut to one, so a long
    * group name ("US| SPORTS BACKUP") reads whole where the trigger is narrow (a phone's toolbar).
@@ -103,7 +113,7 @@ function PickerList(props: ScopePickerListProps) {
   );
 }
 
-const GAP = 4;
+const GAP = 6;
 const MARGIN = 8;
 
 export function ScopePicker({
@@ -115,8 +125,10 @@ export function ScopePicker({
   filterLabel,
   filterFrom = 9,
   disabled,
+  also,
   triggerIcon,
   optionIcon = true,
+  openOnArrows = true,
   wrapLabel,
   regionScope,
   className,
@@ -211,7 +223,7 @@ export function ScopePicker({
   };
 
   const onTriggerKey = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || ((e.key === 'Enter' || e.key === ' ') && !open)) {
+    if ((openOnArrows && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) || ((e.key === 'Enter' || e.key === ' ') && !open)) {
       e.preventDefault();
       show();
     }
@@ -229,22 +241,16 @@ export function ScopePicker({
         aria-controls={open ? listId : undefined}
         disabled={disabled}
         data-testid={testId}
+        data-on={triggerIcon && value ? '' : undefined}
         onClick={() => (open ? close() : show())}
         onKeyDown={onTriggerKey}
         onPointerEnter={() => void preloadScopePickerList()}
         onFocus={() => void preloadScopePickerList()}
         className={
           triggerIcon
-            ? fieldClass(
-                'sm',
-                cn(
-                  // Square on a touch screen too, where the field's floor makes it 44 px tall.
-                  'inline-flex size-9 shrink-0 items-center justify-center px-0 pointer-coarse:min-w-[calc(44rem/15)]',
-                  value ? 'border-fg bg-fg text-bg hover:bg-fg/90' : 'text-fg-muted hover:text-fg',
-                  className,
-                ),
-              )
-            : fieldClass('sm', cn('inline-flex min-w-0 items-center gap-2 pe-2 text-start', className))
+            ? // As wide as it is tall on a touch screen too, where a button's floor is 44 px.
+              buttonClass('ghost', 'md', cn('size-10 px-0 text-fg-muted hover:text-fg data-on:on-pale data-on:hover:halo pointer-coarse:min-w-[calc(44rem/15)]', className))
+            : buttonClass('secondary', 'md', cn('h-10 min-w-0 shrink justify-start pe-3.5 text-start', className))
         }
       >
         {triggerIcon ? (
@@ -256,7 +262,7 @@ export function ScopePicker({
           </>
         ) : (
           <>
-            {optionIcon && current?.icon ? <span aria-hidden className="flex shrink-0 text-fg-muted">{current.icon}</span> : null}
+            {optionIcon && current?.icon ? <span aria-hidden className="flex shrink-0">{current.icon}</span> : null}
             {currentIsGroup ? (
               <ChannelName name={current.label} twoLines={wrapLabel} className={cn('min-w-0 flex-1', wrapLabel ? 'leading-tight' : 'truncate')} />
             ) : (
@@ -286,13 +292,14 @@ export function ScopePicker({
                 } as CSSProperties
               }
               className={cn(
-                'fixed z-[60] flex flex-col overflow-hidden rounded-lg border border-edge bg-surface shadow-2',
+                'fixed z-[60] flex flex-col overflow-hidden rounded-xl bg-deep text-fg shadow-2',
                 closing ? 'pointer-events-none motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in',
               )}
             >
               <PickerList
                 label={label}
                 value={value}
+                also={also}
                 sections={sections}
                 filterLabel={filterLabel}
                 filterFrom={filterFrom}

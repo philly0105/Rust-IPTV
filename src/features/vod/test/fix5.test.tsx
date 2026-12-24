@@ -1,6 +1,6 @@
 /**
- * U4-fix5. R2-r2 F1: poster cards without artwork show per-title initials on
- * a per-title tint, while the image itself stays decorative (alt="").
+ * U4-fix5. R2-r2 F1: poster cards without artwork show the title's name on
+ * a tint of its own, while the image itself stays decorative (alt="").
  * R6-r2 F7: a rail snapped to its padding still counts as the start.
  * R6-r2 F10: ratings use the UI language's decimal separator.
  */
@@ -9,7 +9,7 @@ import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { LibraryCard } from '@/features/library/components/LibraryCard';
+import { VideoLine } from '@/features/library/components/VideoLine';
 import type { MovieEntry } from '@/features/library/lib/myvideos';
 import { nameHue } from '@/ui/tint';
 
@@ -21,10 +21,10 @@ import { i18n, installDomStubs, QueryWrapper } from './harness';
 beforeAll(installDomStubs);
 afterEach(cleanup);
 
-const tileOf = (text: string) => screen.getByText(text).parentElement as HTMLElement;
+const tileOf = (text: string) => screen.getByText(text).closest<HTMLElement>('[data-name-tile]')!;
 
 describe('F1: poster fallback tiles differ per title', () => {
-  it('PosterCard without artwork shows the title initials on the title tint', () => {
+  it("PosterCard without artwork shows the title's name on the title's tint", () => {
     render(
       <MemoryRouter>
         <PosterCard title="Arrival" href="/a" />
@@ -32,8 +32,8 @@ describe('F1: poster fallback tiles differ per title', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByText('?')).toBeNull();
-    const a = tileOf('AR');
-    const b = tileOf('BR');
+    const a = tileOf('Arrival');
+    const b = tileOf('Blade Runner');
     expect(a.getAttribute('aria-hidden')).toBe('true');
     // Distinct hues give distinct tints (src/ui/tint.ts), on variables the theme picks from.
     expect(nameHue('Arrival')).not.toBe(nameHue('Blade Runner'));
@@ -48,7 +48,7 @@ describe('F1: poster fallback tiles differ per title', () => {
       </MemoryRouter>,
     );
     expect(container.querySelector('img')!.getAttribute('alt')).toBe('');
-    // Run 3 C3: the cache URL fails, then the original and the cache URL again; only then do the initials show.
+    // Run 3 C3: the cache URL fails, then the original and the cache URL again; only then does the name show.
     for (let attempt = 0; attempt < 4; attempt++) {
       const img = container.querySelector('img');
       if (!img) break;
@@ -56,10 +56,10 @@ describe('F1: poster fallback tiles differ per title', () => {
       fireEvent.error(img);
     }
     expect(container.querySelector('img')).toBeNull();
-    expect(screen.getByText('DP')).toBeTruthy();
+    expect(tileOf('Dune Part Two')).toBeTruthy();
   });
 
-  it('LibraryCard without artwork uses the entry title', () => {
+  it("a downloaded video's line without artwork uses the entry title", () => {
     const entry = {
       kind: 'movie',
       key: 'k',
@@ -68,7 +68,13 @@ describe('F1: poster fallback tiles differ per title', () => {
       completedAt: '2026-10-01T00:00:00Z',
       download: { ref: { sourceId: 's1', contentType: 'movie', itemId: 'm1' }, positionSeconds: 0, bytesDownloaded: 0 },
     } as unknown as MovieEntry;
-    render(<LibraryCard entry={entry} />);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <VideoLine entry={entry} busy={false} tabbable={false} to="/my-videos/1" state={undefined} onPlay={() => undefined} onRedownload={() => undefined} />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
     expect(screen.getByText('HE')).toBeTruthy();
     expect(screen.queryByText('?')).toBeNull();
   });
@@ -120,7 +126,7 @@ describe('R6-r2 F10: localized rating decimals', () => {
           </MemoryRouter>
         </I18nextProvider>,
       );
-      expect(screen.getByText('7,9')).toBeTruthy();
+      expect(screen.getByRole('link').getAttribute('aria-label')).toContain('7,9');
     } finally {
       await i18n.changeLanguage('en');
     }

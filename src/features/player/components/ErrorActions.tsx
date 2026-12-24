@@ -21,6 +21,7 @@ import { exitPip, usePipStore } from '../pip';
 import { canZap, knownSourceKind, recoveryPoint, replayFromRef, setSettingsCache, usePlayerStore, zap } from '../store';
 import type { StreamErrorView } from '../useStreamError';
 import { usePlayerSettings } from '../useSettings';
+import { leaveFullWindow } from '../windowHistory';
 import { glassButton, type GlassButtonSize } from './glassButton';
 
 export type ErrorActionId =
@@ -160,12 +161,10 @@ function useActionContext(view: StreamErrorView, source: PlayerSource | undefine
   };
 }
 
-/** Out of fullscreen and the PiP window before a page opens: the page is what the action is for. */
-function leavePlayerView(): void {
-  const s = usePlayerStore.getState();
-  if (s.isFullscreen) s.toggleFullscreen();
-  if (s.isWindowFilled) s.toggleWindowFill();
+/** Out of the full window and the PiP window before a page opens: the page is what the action is for. */
+function leavePlayerView(): Promise<void> {
   if (usePipStore.getState().active) void exitPip();
+  return leaveFullWindow();
 }
 
 /**
@@ -385,8 +384,7 @@ function RouteAction({ id, source, size, primary, buttonRef }: ActionProps) {
       type="button"
       data-action={id}
       onClick={() => {
-        leavePlayerView();
-        navigate(to);
+        void leavePlayerView().then(() => navigate(to));
       }}
       className={glassButton(primary ? 'primary' : 'secondary', size)}
     >

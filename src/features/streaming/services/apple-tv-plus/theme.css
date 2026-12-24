@@ -1,0 +1,944 @@
+/*
+ * Apple TV+: a black screening room. The artwork carries all the colour; the interface is white
+ * type in a few translucent tones, glass pills over the art, and one blue for links.
+ * Type is Inter, set large and tight the way Apple sets its display sizes. Motion is slow and
+ * soft: cards grow a little and catch a glancing light, banner slides dissolve into each other,
+ * and the top bar turns to frosted glass once the page moves under it.
+ *
+ * Inter is the app's own interface face and is already loaded, so this look ships no font file.
+ */
+
+:root[data-service='apple-tv-plus'][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* True black, then the near-blacks Apple uses for raised material. */
+  --color-bg: #000000;
+  --color-surface: #161617;
+  --color-surface-2: #1d1d1f;
+  --color-surface-3: #2a2a2d;
+  --color-pressed: #333336;
+  --color-raised: #232325;
+  --color-selected: #2c2c2f;
+  --color-border: #86868b;
+  --color-edge: #2e2e31;
+  --color-divider: #1f1f21;
+
+  --color-fg: #f5f5f7;
+  --color-fg-muted: #a1a1a6;
+  --color-fg-subtle: #949499;
+
+  /* Blue is for links only. Primary buttons are the white pill with black text. */
+  --color-accent: #2997ff;
+  --color-accent-hover: #5cb0ff;
+  --color-accent-pressed: #1a85f0;
+  --color-accent-fg: #000000;
+  --color-accent-mark: #f5f5f7;
+  --color-accent-solid: #f5f5f7;
+  --color-accent-solid-hover: #ffffff;
+  --color-accent-solid-pressed: #d2d2d7;
+  --color-accent-solid-fg: #000000;
+
+  --color-danger: #ff6961;
+  --color-danger-solid: #d70015;
+  --color-danger-solid-hover: #bf0013;
+  --color-danger-solid-pressed: #a30010;
+  --color-success: #30d158;
+  --color-warning: #ffd60a;
+  --color-live: #ff6961;
+  --color-live-solid: #d70015;
+
+  /*
+   * The focus ring is the brand's own off-white. White on white would vanish, so the ring always
+   * stands off what it marks and the dark glow fills that gap: a second, black line between a white
+   * pill or pale artwork and the ring, invisible on the black page.
+   */
+  --color-focus: #f5f5f7;
+  --color-skeleton: #1a1a1c;
+  --color-skeleton-shine: #2a2a2d;
+  --color-logo-plate: #f5f5f7;
+  --color-logo-plate-dark: #1c1c1e;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #d2d2d7;
+  --color-glass-accent: #f5f5f7;
+  --color-glass-accent-fg: #000000;
+
+  --color-hover: rgb(255 255 255 / 0.08);
+  --color-active: rgb(255 255 255 / 0.14);
+  --color-scrim: rgb(0 0 0 / 0.72);
+  --color-glow: rgb(0 0 0 / 0.72);
+  --color-glass: rgb(36 36 38 / 0.78);
+  --color-glass-strong: rgb(22 22 23 / 0.9);
+  --color-glass-border: rgb(255 255 255 / 0.14);
+
+  /* Deep, soft shadows: on black they read as depth rather than as an outline. */
+  --elevation-1: 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px rgb(0 0 0 / 0.45);
+  --elevation-2: 0 2px 6px rgb(0 0 0 / 0.4), 0 16px 40px rgb(0 0 0 / 0.6);
+  --elevation-3: 0 6px 16px rgb(0 0 0 / 0.45), 0 28px 60px rgb(0 0 0 / 0.7);
+
+  --font-sans: 'Inter Variable', -apple-system, 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Inter Variable', -apple-system, 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Helvetica Neue', Arial, sans-serif;
+  --font-numeric: 'Inter Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;
+
+  /* Continuous, generous corners. */
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.4375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.25rem;
+  --duration-fast: 160ms;
+  --duration-base: 260ms;
+  --duration-slow: 420ms;
+}
+
+/* ------------------------------------------------------------------ knobs */
+
+:root[data-service='apple-tv-plus'] {
+  --svc-gutter: clamp(1rem, 3.4vw, 3.5rem);
+  --svc-card-radius: 0.75rem;
+  --svc-card-scale: 1.045;
+  --svc-hover-ms: 460ms;
+  /* Apple's standard ease: a soft start and a long, quiet settle. */
+  --svc-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --svc-ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+  --svc-hero-change-ms: 1200ms;
+  --svc-hero-height: clamp(26rem, 56vw, min(50rem, 86vh));
+  --svc-drift-ms: 40s;
+  --svc-track-pad: 1.5rem;
+  --atv-glass-pill: rgb(255 255 255 / 0.14);
+  --atv-glass-pill-hover: rgb(255 255 255 / 0.22);
+  /* A wide card with only a poster: the poster stands inside the card's rounded corner on a dim
+     field, the title in large tight display type beside it, as Up Next sets its titles. */
+  --svc-fallback-field-opacity: 0.75;
+  --svc-fallback-scrim: linear-gradient(to right, rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.35) 62%, rgb(0 0 0 / 0.15)), linear-gradient(to top, rgb(0 0 0 / 0.45), rgb(0 0 0 / 0) 55%);
+  --svc-fallback-inset: 0.5rem;
+  --svc-fallback-poster-radius: 0.375rem;
+  --svc-fallback-poster-shadow: 0 6px 18px rgb(0 0 0 / 0.55);
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-title-color: #ffffff;
+}
+:root[data-service='apple-tv-plus'][dir='rtl'],
+:root[data-service='apple-tv-plus'] [dir='rtl'] {
+  --svc-fallback-scrim: linear-gradient(to left, rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.35) 62%, rgb(0 0 0 / 0.15)), linear-gradient(to top, rgb(0 0 0 / 0.45), rgb(0 0 0 / 0) 55%);
+}
+:root[data-service='apple-tv-plus'] [data-svc='card-fallback-title'] {
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+}
+
+:root[data-service='apple-tv-plus'] [data-svc='chrome'] {
+  font-feature-settings: 'cv11', 'ss03';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+/* The frost layer from the TopBar override: clear over the banner, smoked glass once scrolled. */
+:root[data-service='apple-tv-plus'] [data-atv='bar-frost'][data-frosted] {
+  background-color: rgb(22 22 23 / 0.72);
+  box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08);
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'] {
+  height: calc(60rem / 15);
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-phone] {
+  height: calc(52rem / 15);
+}
+/* Deep at the very top, where the bar's controls sit, and gone well before the banner copy. */
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-variant='overlay']::before {
+  inset: 0 0 -2.5rem;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.4) 45%, rgb(0 0 0 / 0.12) 75%, rgb(0 0 0 / 0));
+}
+/* Scrolled, the glass behind carries the bar: no paint of its own. */
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-variant='overlay'][data-scrolled] {
+  background-color: rgb(0 0 0 / 0);
+  box-shadow: none;
+}
+:root[data-service='apple-tv-plus'] [data-svc='brand-link'] {
+  font-size: calc(24rem / 15);
+  color: var(--color-fg);
+  border-radius: var(--radius-sm);
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(21rem / 15);
+}
+
+/* The section links: a glass capsule centred in the bar, the current section a lighter pill. */
+:root[data-service='apple-tv-plus'] [data-svc='nav-list'] {
+  gap: 0.125rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: var(--color-glass);
+  box-shadow:
+    inset 0 0 0 1px var(--color-glass-border),
+    inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+:root[data-service='apple-tv-plus'] [data-svc='nav-link'] {
+  height: calc(34rem / 15);
+  padding-inline: 1.125rem;
+  border-radius: 999px;
+  color: var(--color-on-glass-muted);
+  font-size: calc(14rem / 15);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+:root[data-service='apple-tv-plus'] [data-svc='nav-link']:hover {
+  color: var(--color-on-glass);
+  background-color: rgb(255 255 255 / 0.08);
+}
+:root[data-service='apple-tv-plus'] [data-svc='nav-link'][data-current] {
+  color: var(--color-on-glass);
+  font-weight: 600;
+  background-color: var(--atv-glass-pill-hover);
+}
+:root[data-service='apple-tv-plus'] [data-svc='nav-link']::after {
+  display: none;
+}
+:root[data-service='apple-tv-plus'] [data-svc='nav-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* A rounded search field and a round exit, both glass over the banner. */
+:root[data-service='apple-tv-plus'] [data-svc='search-input'] {
+  height: calc(36rem / 15);
+  border-radius: 999px;
+  border-color: var(--color-glass-border);
+  background: var(--color-surface-2);
+  font-size: calc(14rem / 15);
+}
+:root[data-service='apple-tv-plus'] [data-svc='search-input']:focus-visible {
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--color-glow);
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-variant='overlay'] [data-svc='search-input'] {
+  background: var(--color-glass);
+  border-color: var(--color-glass-border);
+  color: var(--color-on-glass);
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-variant='overlay'] [data-svc='search-input']:focus-visible {
+  border-color: var(--color-focus);
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar'][data-variant='overlay'] [data-svc='search-input']::placeholder {
+  color: var(--color-on-glass-muted);
+}
+:root[data-service='apple-tv-plus'] [data-svc='search-icon'] {
+  color: var(--color-on-glass-muted);
+}
+:root[data-service='apple-tv-plus'] [data-svc='exit'],
+:root[data-service='apple-tv-plus'] [data-svc='back'] {
+  background: var(--color-glass);
+  box-shadow: inset 0 0 0 1px var(--color-glass-border);
+  color: var(--color-on-glass);
+}
+:root[data-service='apple-tv-plus'] [data-svc='back'] {
+  border-radius: 999px;
+  padding-inline: 0.625rem 0.875rem;
+}
+:root[data-service='apple-tv-plus'] [data-svc='exit']:focus-visible,
+:root[data-service='apple-tv-plus'] [data-svc='back']:focus-visible,
+:root[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button):focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--color-glass-border),
+    0 0 0 4px var(--color-glow);
+}
+:root[data-service='apple-tv-plus'] [data-svc='exit']:hover,
+:root[data-service='apple-tv-plus'] [data-svc='back']:hover {
+  background: rgb(64 64 68 / 0.85);
+}
+:root[data-service='apple-tv-plus'] [data-svc='exit']:active,
+:root[data-service='apple-tv-plus'] [data-svc='back']:active {
+  background: rgb(80 80 84 / 0.9);
+}
+:root[data-service='apple-tv-plus'] [data-svc='page-title'] {
+  font-size: calc(17rem / 15);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+/*
+ * The page's own controls (the language menu, the Groups sheet) are glass like Back and Exit, so
+ * they hold up over pale artwork as well as over black.
+ */
+:root[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button) {
+  justify-content: center;
+  height: calc(36rem / 15);
+  padding-inline: calc(9rem / 15);
+  border-radius: 999px;
+  background: var(--color-glass);
+  box-shadow: inset 0 0 0 1px var(--color-glass-border);
+  color: var(--color-on-glass);
+}
+/* Round with a pointer; on touch the kit's calc(44rem / 15) floor sets the width. */
+@media not all and (pointer: coarse) {
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button) {
+    min-width: calc(36rem / 15);
+  }
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone]) [data-svc='top-bar-actions'] button:has([data-testid='streaming-language-trigger']) {
+  padding-inline: 0.75rem 0.9375rem;
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button):hover {
+  background: rgb(64 64 68 / 0.85);
+  color: var(--color-on-glass);
+}
+:root[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button):active {
+  background: rgb(80 80 84 / 0.9);
+}
+
+/*
+ * A sub-page on a desktop bar: Back, search, the page's controls and Exit share the end column
+ * beside the centred capsule. The page draws its own heading, so the bar's copy of it goes first,
+ * then the language word folds into its icon (its name stays in the button's label), and an
+ * empty search field folds to its icon until it takes focus. The Search page keeps its field open,
+ * since its empty state points to it. Back keeps its full width throughout.
+ */
+:root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone])[data-has-back] [data-svc='page-context'] {
+  flex: 0 0 auto;
+  min-width: max-content;
+}
+@container svc-top-bar (max-width: 100rem) {
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone])[data-has-back] [data-svc='page-title'] {
+    display: none;
+  }
+}
+@container svc-top-bar (max-width: 90rem) {
+  :root[data-service='apple-tv-plus'] [data-svc='nav-link'] {
+    padding-inline: 0.875rem;
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone])[data-has-back] [data-svc='top-bar-actions'] button:has([data-testid='streaming-language-trigger']) {
+    padding-inline: calc(9rem / 15);
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone])[data-has-back] [data-testid='streaming-language-trigger'] > span {
+    display: none;
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone])[data-has-back] [data-svc='search']:not([data-current]):not([data-filled]):not(:focus-within) {
+    width: calc(36rem / 15);
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone])[data-has-back] [data-svc='search']:not([data-current]):not([data-filled]):not(:focus-within) [data-svc='search-input'] {
+    padding-inline: 0;
+    color: transparent;
+    cursor: pointer;
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone])[data-has-back] [data-svc='search']:not([data-current]):not([data-filled]):not(:focus-within) [data-svc='search-input']::placeholder {
+    color: transparent;
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='top-bar']:not([data-phone])[data-has-back] [data-svc='search']:not([data-current]):not([data-filled]):not(:focus-within) [data-svc='search-icon'] {
+    inset-inline-start: calc(10rem / 15);
+  }
+}
+
+/* Phones: a floating glass capsule over the page, as the iPhone app's tab bar floats. */
+:root[data-service='apple-tv-plus'] [data-svc='bottom-bar'] {
+  padding: 0 0.75rem calc(0.375rem + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0));
+  box-shadow: none;
+}
+:root[data-service='apple-tv-plus'] [data-svc='bottom-bar-list'] {
+  padding: 0.1875rem;
+  border-radius: 999px;
+  background: var(--color-glass-strong);
+  box-shadow:
+    inset 0 0 0 1px var(--color-glass-border),
+    0 8px 24px rgb(0 0 0 / 0.5);
+}
+:root[data-service='apple-tv-plus'] [data-svc='bottom-bar-item'] {
+  gap: 0.0625rem;
+  border-radius: 999px;
+  color: var(--color-on-glass-muted);
+  font-size: calc(10rem / 15);
+  outline-offset: -2px;
+}
+:root[data-service='apple-tv-plus'] [data-svc='bottom-bar-item'][data-current] {
+  color: var(--color-on-glass);
+  background: var(--atv-glass-pill);
+}
+:root[data-service='apple-tv-plus'] [data-svc='bottom-bar-item'][data-current] [data-svc='bottom-bar-icon'] {
+  color: var(--color-on-glass);
+}
+
+/* ----------------------------------------------------------------- banner */
+
+/*
+ * The scrim only lets the picture sink into the black room below. The kit's copy shade lights the
+ * picture from the start edge and the foot as far as the words reach, so a side shade here would
+ * only double it.
+ */
+:root[data-service='apple-tv-plus'] [data-svc='hero-scrim'],
+:root[data-service='apple-tv-plus'][dir='rtl'] [data-svc='hero-scrim'],
+:root[data-service='apple-tv-plus'] [dir='rtl'] [data-svc='hero-scrim'] {
+  background: linear-gradient(to top, #000 0%, rgb(0 0 0 / 0.6) 10%, rgb(0 0 0 / 0.2) 22%, rgb(0 0 0 / 0) 34%);
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+  padding-bottom: 5.5rem;
+}
+/*
+ * The large two-line title makes the phone copy tall, so the clear room above it grows to match,
+ * as far as the window allows: on a phone a little shorter than the banner it gives up a strip of
+ * picture before the banner drops its plot for the compact copy. The controls sit near the foot
+ * and the copy keeps the kit's phone foot; the banner lifts the copy clear of the controls itself.
+ */
+@media (max-width: 639px) {
+  :root[data-service='apple-tv-plus'] [data-svc='hero'] {
+    --svc-hero-art-room: max(calc(var(--svc-top-bar-offset, 0px) + 16rem), min(108cqw, calc(var(--svc-hero-room, 100vh) - 330rem / 15)));
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+    padding-bottom: 3.75rem;
+  }
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-copy'] {
+  gap: 0.875rem;
+  max-width: 36rem;
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-kicker'] {
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--color-on-glass-muted);
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-title'] {
+  font-size: clamp(2.375rem, 5.2cqw, 4.5rem);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  color: #ffffff;
+  text-shadow: 0 2px 24px rgb(0 0 0 / 0.35);
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-meta'] {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-on-glass-muted);
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-plot'] {
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  color: var(--color-on-glass-muted);
+  -webkit-line-clamp: 2;
+}
+/* Copy over artwork keeps a soft shadow, so a pale patch the scrim misses still leaves it legible. */
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-kicker'], [data-svc='hero-meta'], [data-svc='hero-plot']) {
+  text-shadow: 0 1px 12px rgb(0 0 0 / 0.55), 0 0 2px rgb(0 0 0 / 0.35);
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-actions'] {
+  align-items: center;
+  gap: 0.625rem;
+  margin-top: 0.375rem;
+}
+/* A title page's actions are the banner's: the same white pill for Play, Resume or Episodes and
+   the same grey glass for everything beside it. */
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+/* Play or Episodes and More info: one height and one type size, as Apple pairs its pills. */
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
+  height: calc(45rem / 15);
+  padding-inline: calc(20rem / 15) calc(22rem / 15);
+  font-size: calc(15rem / 15);
+}
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
+  justify-content: center;
+  width: calc(45rem / 15);
+  height: calc(45rem / 15);
+  padding: 0;
+}
+/* The white pill: the one bright control on the banner. */
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary'] {
+  border-color: rgb(255 255 255 / 0);
+  background-color: var(--color-accent-solid);
+  color: var(--color-accent-solid-fg);
+}
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary']:hover {
+  background-color: var(--color-accent-solid-hover);
+}
+/* Every other banner button is the translucent grey pill. */
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary'] {
+  border-color: rgb(255 255 255 / 0);
+  background-color: var(--atv-glass-pill);
+  color: var(--color-on-glass);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:hover {
+  background-color: var(--atv-glass-pill-hover);
+}
+/* The kit points the focus token at the text colour inside the banner, so the ring stays white on
+   art; the dark glow fills the gap, so the ring holds on pale art and around the white pill. */
+:root[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px var(--color-glow);
+}
+
+/* Page dots centred at the foot, with the pause and step buttons kept quiet beside them. */
+:root[data-service='apple-tv-plus'] [data-svc='hero-controls'] {
+  inset-inline: 0;
+  bottom: 1.5rem;
+  width: max-content;
+  margin-inline: auto;
+  padding: 0.125rem 0.25rem;
+  background: rgb(0 0 0 / 0.28);
+  border-color: rgb(255 255 255 / 0.08);
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-tick'] {
+  padding-inline: 0.25rem;
+}
+/* Phones: near the foot, under the copy (see the phone banner above). */
+@media (max-width: 639px) {
+  :root[data-service='apple-tv-plus'] [data-svc='hero-controls'] {
+    bottom: 0.75rem;
+  }
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-tick-bar'] {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  background: rgb(255 255 255 / 0.38);
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: 1.5rem;
+  background: rgb(255 255 255 / 0.3);
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-tick-fill'] {
+  background: #ffffff;
+}
+:root[data-service='apple-tv-plus'] [data-svc='hero-poster'] {
+  border-radius: var(--svc-card-radius);
+  outline-color: rgb(255 255 255 / 0.1);
+}
+
+/* ------------------------------------------------------------------- rows */
+
+/* Room between a row's heading and its cards for the focus rings on both sides of that line: See
+   all's ring below the heading (the cards paint over it), and a focused card's, which grows 4.5 %
+   and rings 6 px out, above the art. */
+:root[data-service='apple-tv-plus'] [data-svc='row'] {
+  gap: 0.875rem;
+}
+:root[data-service='apple-tv-plus'] [data-svc='row-header'] {
+  align-items: center;
+  gap: 0.625rem;
+}
+:root[data-service='apple-tv-plus'] [data-svc='row-title'] {
+  font-size: clamp(1.1875rem, 1.55vw, 1.4375rem);
+  font-weight: 700;
+  letter-spacing: -0.022em;
+}
+:root[data-service='apple-tv-plus'] [data-svc='row-count'] {
+  font-size: 0.875rem;
+  color: var(--color-fg-subtle);
+}
+/*
+ * The heading as the link: name, then a chevron that steps forward under the pointer. The heading
+ * lets the ring draw outside it; the name inside the link takes the ellipsis instead.
+ */
+:root[data-service='apple-tv-plus'] [data-atv-linked] > [data-svc='row-title'] {
+  overflow: visible;
+}
+:root[data-service='apple-tv-plus'] [data-atv='row-link'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  max-width: 100%;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--color-fg);
+  text-decoration: none;
+  border-radius: var(--radius-xs);
+}
+:root[data-service='apple-tv-plus'] [data-atv='row-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px var(--color-glow);
+}
+:root[data-service='apple-tv-plus'] [data-atv='row-link']:hover {
+  color: var(--color-fg);
+  text-decoration: none;
+}
+:root[data-service='apple-tv-plus'] [data-atv='row-name'] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-service='apple-tv-plus'] [data-atv='row-chevron'] {
+  flex: none;
+  color: var(--color-fg-muted);
+  translate: 0 0.0625rem;
+}
+:root[data-service='apple-tv-plus'] [data-atv='row-link']:hover [data-atv='row-chevron'] {
+  color: var(--color-fg);
+  translate: 0.1875rem 0.0625rem;
+}
+:root[data-service='apple-tv-plus'] [dir='rtl'] [data-atv='row-link']:hover [data-atv='row-chevron'] {
+  translate: -0.1875rem 0.0625rem;
+}
+
+/* Paging arrows: round glass buttons riding the edges, no gradient wash. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir]:not([hidden]) {
+    width: max(var(--svc-gutter), 3.25rem);
+    background: none;
+    color: var(--color-on-glass);
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir]::before {
+    content: '';
+    position: absolute;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 999px;
+    background: var(--color-glass-strong);
+    box-shadow:
+      inset 0 0 0 1px var(--color-glass-border),
+      0 6px 18px rgb(0 0 0 / 0.5);
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir] svg,
+  :root[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir]:hover svg {
+    position: relative;
+    transform: none;
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir]:hover::before {
+    background: rgb(58 58 62 / 0.92);
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir]:focus-visible {
+    outline: none;
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir]:focus-visible::before {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * The top ten: solid grey numerals set beside the poster, not under it, as the app's charts set
+ * the rank next to the art. Smaller than the kit's, so the whole figure sits in its own column
+ * and every rank reads at a glance. The grey stays quiet but reads at 5.3:1 on the black page.
+ */
+:root[data-service='apple-tv-plus'] [data-svc='rank-numeral'] {
+  margin-inline-end: calc(var(--svc-numeral-width) * 0.06);
+  font-size: calc(var(--svc-card-width) * 1.08);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  color: #808085;
+  -webkit-text-stroke: 0;
+}
+:root[data-service='apple-tv-plus'] [data-svc='rank-numeral'][data-digits='2'] {
+  font-size: calc(var(--svc-card-width) * 0.86);
+  letter-spacing: -0.09em;
+}
+
+/* ------------------------------------------------------------------ cards */
+
+:root[data-service='apple-tv-plus'] [data-svc='card-frame'] {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.05);
+}
+/* A band of light lying off the card, ready to glance across it under the pointer. */
+:root[data-service='apple-tv-plus'] [data-svc='card-sheen'] {
+  background-image: linear-gradient(115deg, rgb(255 255 255 / 0) 36%, rgb(255 255 255 / 0.16) 50%, rgb(255 255 255 / 0) 64%);
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+@media (hover: hover) {
+  :root[data-service='apple-tv-plus'] [data-svc='card']:hover [data-svc='card-frame'] {
+    box-shadow: 0 14px 36px rgb(0 0 0 / 0.75);
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='card']:hover [data-svc='card-sheen'] {
+    opacity: 1;
+    background-position: 0 0;
+  }
+  :root[data-service='apple-tv-plus'] [data-svc='card']:hover [data-svc='card-art'] {
+    filter: brightness(1.08);
+  }
+}
+:root[data-service='apple-tv-plus'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-sheen'] {
+  opacity: 1;
+  background-position: 0 0;
+}
+/* The ring belongs to the art alone; the app's own glow on the whole link would box the caption. */
+:root[data-service='apple-tv-plus'] [data-svc='card-link']:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+:root[data-service='apple-tv-plus'] [data-svc='card-link']:focus-visible [data-svc='card-frame'] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 6px var(--color-glow);
+}
+:root[data-service='apple-tv-plus'] [data-svc='card-caption'] {
+  /* Above the grown card's shadow, which would otherwise dim the title under it. */
+  position: relative;
+  z-index: 1;
+  gap: 0.0625rem;
+  padding-top: 0.625rem;
+}
+:root[data-service='apple-tv-plus'] [data-svc='card-title'] {
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+:root[data-service='apple-tv-plus'] [data-svc='card-meta'] {
+  font-size: 0.8125rem;
+  color: var(--color-fg-subtle);
+}
+:root[data-service='apple-tv-plus'] [data-svc='card-badge'],
+:root[data-service='apple-tv-plus'] [data-svc='card-mark'],
+:root[data-service='apple-tv-plus'] [data-svc='card-lock'] {
+  border-radius: 0.3125rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+:root[data-service='apple-tv-plus'] [data-svc='card-progress'] {
+  inset-inline: 0.625rem;
+  bottom: 0.625rem;
+  height: 0.1875rem;
+  background: rgb(255 255 255 / 0.3);
+}
+:root[data-service='apple-tv-plus'] [data-svc='row'][data-variant='continue'] [data-svc='card-progress'] {
+  inset-inline: 0.75rem;
+  bottom: 0.75rem;
+  height: 0.25rem;
+  border-radius: 999px;
+}
+:root[data-service='apple-tv-plus'] [data-svc='card-progress-fill'] {
+  background: #ffffff;
+  border-radius: inherit;
+}
+
+/* ----------------------------------------------------- preview, tiles, grid */
+
+:root[data-service='apple-tv-plus'] [data-svc='preview'] {
+  border-radius: var(--radius-xl);
+  border-color: var(--color-edge);
+  background: var(--color-surface);
+}
+:root[data-service='apple-tv-plus'] [data-svc='preview-title'] {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+:root[data-service='apple-tv-plus'] [data-svc='brand-art'] {
+  border-radius: var(--radius-lg);
+}
+:root[data-service='apple-tv-plus'] [data-svc='brand-name'] {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* ----------------------------------------------------------------- states */
+
+:root[data-service='apple-tv-plus'] [data-svc='skeleton-block'],
+:root[data-service='apple-tv-plus'] [data-svc='skeleton-line'] {
+  border-radius: var(--radius-md);
+}
+:root[data-service='apple-tv-plus'] [data-svc='skeleton-block'][data-shape='card'],
+:root[data-service='apple-tv-plus'] [data-svc='skeleton-block'][data-shape='art'] {
+  border-radius: var(--svc-card-radius);
+}
+:root[data-service='apple-tv-plus'] [data-svc='skeleton-block'][data-shape='button'] {
+  border-radius: 999px;
+}
+:root[data-service='apple-tv-plus'] [data-svc='panel-icon'] {
+  background: var(--color-surface-2);
+  box-shadow: inset 0 0 0 1px var(--color-edge);
+  color: var(--color-fg);
+}
+:root[data-service='apple-tv-plus'] [data-svc='panel-title'] {
+  font-family: var(--font-display);
+  font-size: clamp(1.375rem, 2.2vw, 1.75rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+:root[data-service='apple-tv-plus'] [data-svc='panel-description'] {
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--color-fg-muted);
+}
+:root[data-service='apple-tv-plus'] [data-svc='panel-actions'] [data-svc='action'] {
+  border-radius: 999px;
+  font-weight: 600;
+}
+/* The second action of every panel is the same grey pill the banner uses, whatever Button drew it. */
+:root[data-service='apple-tv-plus'] [data-svc='panel-actions'] [data-svc='action'][data-variant='secondary'] {
+  border-color: rgb(255 255 255 / 0);
+  background-color: var(--atv-glass-pill);
+  color: var(--color-fg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+:root[data-service='apple-tv-plus'] [data-svc='panel-actions'] [data-svc='action'][data-variant='secondary']:hover {
+  background-color: var(--atv-glass-pill-hover);
+  color: var(--color-fg);
+}
+
+/* --------------------------------------------------------------- entrance */
+
+:root[data-service='apple-tv-plus'] [data-atv='ident'] {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #000000;
+  color: #f5f5f7;
+}
+:root[data-service='apple-tv-plus'] [data-atv='ident-bloom'] {
+  position: absolute;
+  width: min(90vmin, 52rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.04) 55%, rgb(255 255 255 / 0));
+  opacity: 0;
+}
+:root[data-service='apple-tv-plus'] [data-atv='ident-mark'] {
+  position: relative;
+  font-size: clamp(2.75rem, 11vw, 6.5rem);
+  line-height: 1;
+  opacity: 0;
+}
+:root[data-service='apple-tv-plus'] [data-atv='ident-mark'] .svc-wordmark {
+  display: block;
+  height: 1em;
+  width: auto;
+  -webkit-mask-image: linear-gradient(110deg, rgb(0 0 0 / 0.74) 40%, #000 50%, rgb(0 0 0 / 0.74) 60%);
+  mask-image: linear-gradient(110deg, rgb(0 0 0 / 0.74) 40%, #000 50%, rgb(0 0 0 / 0.74) 60%);
+  -webkit-mask-size: 320% 100%;
+  mask-size: 320% 100%;
+  -webkit-mask-position: 100% 0;
+  mask-position: 100% 0;
+}
+
+/* ----------------------------------------------------------------- motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-atv='bar-frost'] {
+    transition:
+      background-color var(--duration-slow) var(--svc-ease),
+      box-shadow var(--duration-slow) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='nav-link'] {
+    transition:
+      color var(--duration-base) var(--svc-ease),
+      background-color var(--duration-base) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='exit'],
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='back'] {
+    transition:
+      background-color var(--duration-base) var(--svc-ease),
+      transform var(--duration-fast) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='exit']:active,
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='back']:active,
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='nav-link']:active {
+    transform: scale(0.95);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'],
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button) {
+    transition:
+      background-color var(--duration-base) var(--svc-ease),
+      transform var(--duration-base) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:hover {
+    transform: scale(1.03);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:active,
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='top-bar-actions'] :is(a, button):active {
+    transform: scale(0.97);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
+    animation: atv-copy-in 900ms var(--svc-ease) 320ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-atv='row-chevron'] {
+    transition:
+      translate var(--duration-base) var(--svc-ease),
+      color var(--duration-base) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir]::before {
+    transition:
+      background-color var(--duration-base) var(--svc-ease),
+      transform var(--duration-base) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='row-page'][data-dir]:hover::before {
+    transform: scale(1.08);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='card-sheen'] {
+    transition:
+      opacity var(--svc-hover-ms) var(--svc-ease),
+      background-position 900ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-svc='card-art'] {
+    transition: filter var(--svc-hover-ms) var(--svc-ease);
+  }
+
+  /* Entrance, 1100 ms: bloom, the mark surfacing into focus, a glint, then the room lifts. */
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-atv='ident'] {
+    animation: atv-ident-room 1100ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-atv='ident-bloom'] {
+    animation: atv-ident-bloom 900ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-atv='ident-mark'] {
+    animation: atv-ident-mark 700ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='apple-tv-plus'] [data-atv='ident-mark'] .svc-wordmark {
+    animation: atv-ident-glint 520ms cubic-bezier(0.45, 0, 0.25, 1) 420ms both;
+  }
+}
+
+@keyframes atv-copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes atv-ident-room {
+  0%,
+  74% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+@keyframes atv-ident-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+    transform: scale(1.15);
+  }
+}
+@keyframes atv-ident-mark {
+  from {
+    opacity: 0;
+    transform: translateY(0.12em) scale(1.1);
+    filter: blur(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+@keyframes atv-ident-glint {
+  from {
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  to {
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}

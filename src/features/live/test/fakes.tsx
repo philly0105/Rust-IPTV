@@ -1,12 +1,12 @@
 /**
  * Test doubles for the live feature's imports from @/ui, @/shell, @/features/player and @/features/player/remote.
- * Signatures follow C8, C11 and C16; `playItem` and `playSource` are spies-friendly no-ops.
+ * Signatures follow C8, C11 and C16; `playItem`, `playSource` and `playOnceResolved` are spies-friendly no-ops.
  */
-import { useEffect, useRef, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react';
 import { create } from 'zustand';
 
 import { rpc } from '@/api/transport';
-import type { Channel, ItemRef, PlayerSource, SourceKind } from '@/api/types';
+import { sameRef, type Channel, type ItemRef, type PlayerSource, type SourceKind } from '@/api/types';
 
 // ---------------------------------------------------------------------------
 // @/ui
@@ -170,7 +170,11 @@ export function useToast(): {
 
 export interface ShellHeader {
   title: string;
-  subtitle?: string;
+  subtitle?: string | undefined;
+  /** The page has a top of its own: its title is only read out. */
+  bare?: boolean;
+  /** Back, in the bar. */
+  back?: { label: string; onClick(): void };
   actions?: ReactNode;
   stepAside?: boolean;
   search?: {
@@ -200,7 +204,7 @@ const recordHeader = (h: ShellHeader) => {
 };
 
 /**
- * The shell header's search slot and actions, for a test that renders a page whose field or
+ * The page head's search field and actions, for a test that renders a page whose field or
  * actions live there (the guide's search): the field as the real header's SearchInput draws it
  * (its name, ref, focus and keys, Escape clearing a query), and the actions as given.
  */
@@ -210,7 +214,7 @@ export function HeaderSlot() {
   useEffect(() => () => useHeaderStore.setState({ header: null }), []);
   const search = header?.search;
   return (
-    <div data-testid="shell-header">
+    <div data-testid="page-head">
       {header?.actions ? <div data-testid="header-actions">{header.actions}</div> : null}
       {search ? (
         <input
@@ -242,6 +246,11 @@ export function HeaderSlot() {
 
 export function useShell(): { setHeader(h: ShellHeader): void; setContextPanel(node: ReactNode | null): void } {
   return { setHeader: recordHeader, setContextPanel: () => undefined };
+}
+
+export function useShellHeader(h: ShellHeader, deps: readonly unknown[]): void {
+  // h is rebuilt each render; deps decide when to push it.
+  useLayoutEffect(() => recordHeader(h), [...deps]);
 }
 
 export interface Command {
@@ -348,12 +357,24 @@ export const usePlayerStore = create<PlayerState>((set) => ({
 export const recorded = {
   playItem: [] as PlayItemArgs[],
   playSource: [] as PlayerSource[],
+  /** What was playing already and only went on (`playOnceResolved` with `goOn`). */
+  wentOn: [] as Omit<PlayerSource, 'url' | 'kind'>[],
   play: [] as { source: PlayerSource; opts?: PlayOpts }[],
 };
 
 export async function playSource(source: PlayerSource): Promise<void> {
   recorded.playSource.push(source);
   usePlayerStore.setState({ source, status: 'loading' });
+}
+
+/** As the store's: asks for the address unless `goOn` and it plays already. What it then plays is in `recorded.playSource`. */
+export async function playOnceResolved(item: Omit<PlayerSource, 'url' | 'kind'>, resolve: () => Promise<PlayerSource>, opts: { goOn?: boolean } = {}): Promise<void> {
+  const { source } = usePlayerStore.getState();
+  if (opts.goOn && source?.ref && item.ref && sameRef(source.ref, item.ref) && source.catchupProgramStart === item.catchupProgramStart) {
+    recorded.wentOn.push(item);
+    return;
+  }
+  await playSource(await resolve());
 }
 
 type PlayItemArgs = {

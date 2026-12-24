@@ -2,10 +2,11 @@ import type { DownloadStartArgs } from '@/api/rpc';
 import { rpc } from '@/api/transport';
 import type { Channel, EpgProgram, PlayerKind, PlayerSource, RequestHeaders, Source, SourceKind } from '@/api/types';
 
-import { playItem, playSource } from '@/features/player';
+import { playItem, playOnceResolved, type UnresolvedSource } from '@/features/player';
 import { parseClearKey } from '@/features/player/clearKey';
 // The gate module itself, not the parental barrel (which pulls in the settings section and dialogs).
 import { ensureUnlocked } from '@/features/parental/gate';
+import { swallowDoubleClick } from '@/shell/playFromShell';
 import { type CatchupChannel, m3uCatchupEnds, resolveM3uCatchupUrl } from './catchup';
 import { durationMinutes, ms } from './epgTime';
 
@@ -83,10 +84,13 @@ export async function openCatchupSource(
 }
 
 /**
+ * A press on Watch: the channel plays in the full window. Called on the press itself, so a double click
+ * opens the stream once: a second one counts against the connections the provider allows.
  * `displayName`: the name the live views show (`settings.stripCountryPrefix`); it titles the player and history.
  * The row goes along, so an M3U channel with its URL plays without a `catalog.item` lookup.
  */
 export function playChannel(channel: Channel, kind: SourceKind, nowTitle?: string, displayName: string = channel.name): Promise<void> {
+  swallowDoubleClick();
   return playItem({
     ref: channel.ref,
     title: displayName || channel.name,
@@ -98,6 +102,7 @@ export function playChannel(channel: Channel, kind: SourceKind, nowTitle?: strin
     // The parental gate checks group locks with it (C2).
     ...(channel.categoryId ? { categoryId: channel.categoryId } : {}),
     channel,
+    fill: true,
   });
 }
 
@@ -142,40 +147,56 @@ export async function catchupSource(channel: Channel, kind: SourceKind, program:
   throw new Error('Catch-up is not available for this source.');
 }
 
-async function catchupPlaybackSource(channel: Channel, kind: SourceKind, program: EpgProgram, now: number, displayName?: string): Promise<PlayerSource> {
-  const src = await catchupSource(channel, kind, program, now);
+/** What the player says of an archived programme, all of it known before its address is. */
+function catchupItem(channel: Channel, program: EpgProgram, displayName?: string): UnresolvedSource {
   const length = Math.max(0, (ms(program.end) - ms(program.start)) / 1000);
   return {
-    ...src,
-    // An archive that plays on into live has no length of its own: the bar still names the programme's.
-    ...(src.durationSeconds === undefined && length > 0 ? { catchupProgramSeconds: length } : {}),
-    title: displayName || src.title || channel.name,
+    title: displayName || channel.name,
     subtitle: program.title,
     catchupProgramStart: program.start,
-    posterUrl: src.posterUrl ?? channel.logoUrl,
-    ref: src.ref ?? channel.ref,
+    ...(length > 0 ? { catchupProgramSeconds: length } : {}),
+    posterUrl: channel.logoUrl,
+    ref: channel.ref,
     isLive: false,
     isRadio: false,
   };
 }
 
+async function catchupPlaybackSource(channel: Channel, kind: SourceKind, program: EpgProgram, now: number, displayName?: string): Promise<PlayerSource> {
+  const src = await catchupSource(channel, kind, program, now);
+  const { catchupProgramSeconds, ...item } = catchupItem(channel, program, displayName || src.title);
+  return {
+    ...src,
+    ...item,
+    // An archive that plays on into live has no length of its own: the bar still names the programme's.
+    ...(src.durationSeconds === undefined && catchupProgramSeconds ? { catchupProgramSeconds } : {}),
+    posterUrl: src.posterUrl ?? channel.logoUrl,
+    ref: src.ref ?? channel.ref,
+  };
+}
+
 /**
- * Plays an archived programme: the portal's timeshift link, or the M3U `catchup` URL.
+ * Plays an archived programme in the full window: the portal's timeshift link, or the M3U `catchup` URL.
+ * Called on the press, as {@link playChannel} is, and from then on it is what the player opens.
  * `displayName` (the name the live views show) titles the player when given.
+ * `from`: the second to begin at. 0 is Start over, which begins again even when the programme plays
+ * already; without that it goes on where it is, and only gets the window.
  */
-export async function playCatchup(
+export function playCatchup(
   channel: Channel,
   kind: SourceKind,
   program: EpgProgram,
   now = Date.now(),
   displayName?: string,
-  resumeSeconds?: number,
+  from?: number,
 ): Promise<void> {
-  const src = await catchupPlaybackSource(channel, kind, program, now, displayName);
-  await playSource({
-    ...src,
-    ...(resumeSeconds !== undefined ? { resumeSeconds } : {}),
-  });
+  swallowDoubleClick();
+  const start = from ? { resumeSeconds: from } : {};
+  return playOnceResolved(
+    { ...catchupItem(channel, program, displayName), ...start },
+    async () => ({ ...(await catchupPlaybackSource(channel, kind, program, now, displayName)), ...start }),
+    { fill: true, goOn: from !== 0 },
+  );
 }
 
 /**

@@ -47,11 +47,9 @@ test.describe.serial('xtream flow', () => {
 
   test('movies: grid, detail page, and playback', async ({ page }) => {
     await openMovieFromGrid(page, source.id, MOCK_FACTS.firstMovie.title);
-    // The provider's cast. With TMDB off there are no pictures, so it is one line of names, not chips under a heading.
-    const cast = page.getByTestId('vod-movie-detail').getByTestId('vod-cast-line');
-    await expect(cast).toBeVisible();
-    await expect(cast).toContainText('Cast');
-    // The names come from the provider's get_vod_info (crates/iptv-mock catalog.rs, Black Harbor).
+    // The provider's cast (get_vod_info, crates/iptv-mock catalog.rs, Black Harbor). With TMDB off there are no pictures of them.
+    const cast = page.getByTestId('vod-movie-detail').getByTestId('vod-cast');
+    await expect(cast.getByRole('heading', { name: /^Cast/ })).toBeVisible();
     for (const name of ['Mara Venn', 'Elias Shore', 'Tomas Bell', 'June Cross']) await expect(cast).toContainText(name);
     const src = await playMovieOnDetail(page);
     expect(src).toContain(`/xtream/movie/demo/secret/${MOCK_FACTS.firstMovie.id}.mp4`);

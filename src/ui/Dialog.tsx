@@ -50,8 +50,7 @@ export interface DialogProps {
   placement?: DialogPlacement;
   /**
    * Below sm, a centred dialog becomes a bottom sheet: full width from the bottom edge, top
-   * corners rounded, clear of the home indicator, rising in, with a 1rem gutter instead of
-   * 1.5rem. From sm up it is the usual card. On by default for `sm`, `md` and `lg` dialogs that
+   * corners rounded, clear of the home indicator, rising in, with a narrower gutter. From sm up it is the usual card. On by default for `sm`, `md` and `lg` dialogs that
    * draw a header row; `xl`, `full` and a dialog with neither title nor close button (the command
    * palette) stay floating cards. `sheet={false}` keeps the card.
    */
@@ -65,7 +64,7 @@ export interface DialogProps {
  * the sheet's title. The sheet stands on the on-screen keyboard (`--kb-inset`, useKeyboardInset).
  */
 const SHEET =
-  'max-sm:fixed max-sm:inset-x-0 max-sm:bottom-[var(--kb-inset,0px)] max-sm:max-w-none max-sm:max-h-[calc(100dvh-var(--kb-inset,0px)-max(1.5rem,var(--toast-reserve,0px)))] max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[env(safe-area-inset-bottom,0px)] max-sm:[--dialog-gutter:1rem]';
+  'max-sm:fixed max-sm:inset-x-0 max-sm:bottom-[var(--kb-inset,0px)] max-sm:max-w-none max-sm:max-h-[calc(100dvh-var(--kb-inset,0px)-max(1.5rem,var(--toast-reserve,0px)))] max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom,0px)] max-sm:[--dialog-gutter:1.25rem]';
 
 /**
  * How much of the layout viewport's bottom the on-screen keyboard covers, while `active`. iPhone
@@ -353,7 +352,7 @@ export function Dialog({
       shortcut="escape"
       icon={<X aria-hidden size={18} />}
       onClick={() => onCloseRef.current()}
-      className={drawer ? 'ms-auto' : '-me-2'}
+      className={drawer ? 'ms-auto' : '-me-3'}
     />
   );
 
@@ -398,11 +397,11 @@ export function Dialog({
         data-testid={testId}
         className={cn(
           // The panel itself only takes focus when it holds nothing focusable; a ring around the whole dialog would read as a stray highlight.
-          'relative flex flex-col border-edge bg-surface text-fg shadow-3 [--dialog-gutter:1.5rem] focus-visible:shadow-3 focus-visible:outline-none',
+          'relative flex flex-col bg-deep text-fg shadow-3 [--dialog-gutter:2rem] focus-visible:shadow-3 focus-visible:outline-none',
           drawer
-            ? cn('h-full w-[min(var(--panel-width),90vw)] border-s', closing ? 'motion-safe:animate-drawer-out' : 'motion-safe:animate-drawer-in')
+            ? cn('h-full w-[min(var(--panel-width),90vw)] rounded-s-sheet', closing ? 'motion-safe:animate-drawer-out' : 'motion-safe:animate-drawer-in')
             : cn(
-                'w-full max-h-[calc(100vh-12vh-24px)] max-sm:max-h-[calc(100vh-max(8vh,var(--toast-reserve,0px))-4vh-24px)] rounded-xl border',
+                'w-full max-h-[calc(100vh-12vh-24px)] max-sm:max-h-[calc(100vh-max(8vh,var(--toast-reserve,0px))-4vh-24px)] rounded-sheet',
                 // A sheet pops like a card from sm up and rises from the bottom edge below it.
                 asSheet
                   ? closing
@@ -428,16 +427,16 @@ export function Dialog({
             className={cn(
               'flex gap-4',
               drawer
-                ? 'h-(--header-height) shrink-0 items-center border-b border-divider ps-5 pe-3'
-                : cn('items-start px-(--dialog-gutter) pt-5', hideTitle ? 'pb-0' : 'pb-4'),
+                ? 'h-18 shrink-0 items-center ps-6 pe-4'
+                : cn('items-start px-(--dialog-gutter) pt-7', hideTitle ? 'pb-0' : 'pb-4'),
             )}
           >
             <div className={cn('min-w-0 flex-1', hideTitle && 'sr-only')}>
-              <h2 id={titleId} className="text-title-sm">
+              <h2 id={titleId} className="text-title">
                 {title}
               </h2>
               {description && (
-                <p id={descId} className="mt-1 text-sm text-fg-muted">
+                <p id={descId} className="mt-1.5 text-body text-pretty text-fg-muted">
                   {description}
                 </p>
               )}
@@ -446,9 +445,9 @@ export function Dialog({
               (drawer || hideTitle ? (
                 closeButton
               ) : (
-                // A box one title line tall (text-title-sm, 24/15 rem): the 40 px button centres on
-                // the title's first line and overhangs the box, so it no longer sets the row's height.
-                <div className="flex h-[calc(24rem/15)] shrink-0 items-center" data-dialog-close-box="">
+                // A box one title line tall (text-title): the button centres on the title's first
+                // line and overhangs the box, so it no longer sets the row's height.
+                <div className="flex h-[1.65rem] shrink-0 items-center" data-dialog-close-box="">
                   {closeButton}
                 </div>
               ))}
@@ -461,7 +460,7 @@ export function Dialog({
         */}
         {hasBody && <div className={cn('-mt-1 min-h-0 flex-1 overflow-y-auto px-(--dialog-gutter) pt-1 pb-6', bodyClassName)}>{children}</div>}
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-divider px-(--dialog-gutter) py-4">
+          <div className={cn('flex flex-wrap items-center justify-end gap-2.5 px-(--dialog-gutter) pb-6', hasBody ? 'border-t border-divider pt-4' : 'pt-2')}>
             {footer}
           </div>
         )}

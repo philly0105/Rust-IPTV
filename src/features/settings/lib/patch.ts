@@ -4,7 +4,7 @@
  * to deep-merge, and so a partial object can never drop sibling fields.
  */
 
-import type { DashboardRails, RemoteControlSettings, Settings, TmdbSettings } from '@/api/types';
+import type { DashboardRails, RemoteControlSettings, Settings, StreamingSettings, TmdbSettings } from '@/api/types';
 
 import { checkHttpUrl } from '../../sources/lib/validate';
 
@@ -56,6 +56,11 @@ function tmdbFromPatch(p: TmdbPatch): TmdbSettings {
   };
 }
 
+/** The whole `streaming` object with `partial` applied: the core replaces it, never merges it. */
+export function streamingPatch(s: Settings, partial: Partial<StreamingSettings>): SettingsPatch {
+  return { streaming: { ...s.streaming, ...partial } };
+}
+
 export function remotePatch(s: Settings, partial: Partial<RemoteControlSettings>): SettingsPatch {
   return { remoteControl: { ...s.remoteControl, ...partial } };
 }
@@ -84,13 +89,21 @@ export function revertPatch(current: Settings, before: Settings, patch: Settings
   return out;
 }
 
+/** The furthest the guide's times can be shifted either way, in minutes: 12 hours. */
+export const EPG_OFFSET_MAX = 720;
+
 /** Guide time shift in minutes: a whole number within +/- 12 hours. A typographic minus (U+2212) counts as "-". */
 export function validateEpgOffset(raw: string): { ok: true; minutes: number } | { ok: false; error: string } {
   const v = raw.trim().replace(/^−/, '-');
   if (!/^[+-]?\d+$/.test(v)) return { ok: false, error: 'errorOffsetNumber' };
   const minutes = Number(v);
-  if (minutes < -720 || minutes > 720) return { ok: false, error: 'errorOffsetRange' };
+  if (Math.abs(minutes) > EPG_OFFSET_MAX) return { ok: false, error: 'errorOffsetRange' };
   return { ok: true, minutes };
+}
+
+/** The choices a list offers plus the saved value when it is not one of them (set by a backup or an older version), in order. */
+export function choicesWith(choices: readonly number[], current: number): number[] {
+  return choices.includes(current) ? [...choices] : [...choices, current].sort((a, b) => a - b);
 }
 
 /** Minimum VOD rating, clamped to 0..10 in half steps. */

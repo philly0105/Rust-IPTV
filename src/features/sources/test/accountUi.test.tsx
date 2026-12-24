@@ -22,7 +22,8 @@ vi.mock('@/api/events', () => ({
 const sourcesRoutes = await eagerRoutes((await import('../routes')).sourcesRoutes);
 const { queryClient } = await import('@/api/query');
 const { AccountAlerts } = await import('@/shell/dashboard/AccountAlerts');
-const { SourceRefreshGroup, choicesWith, formatUnit } = await import('@/features/settings/sections/SourceRefreshGroup');
+const { SourceRefreshGroup, formatUnit } = await import('@/features/settings/sections/SourceRefreshGroup');
+const { choicesWith } = await import('@/features/settings/lib/patch');
 const { DISMISSED_STORAGE_KEY } = await import('../lib/account');
 
 const HOUR = 3600 * 1000;
@@ -72,9 +73,9 @@ describe('source card account status', () => {
     expect((await within(c).findByTestId('account-badge-expiring')).textContent).toMatch('Expires in 3 days');
     expect(within(c).getByTestId('account-badge-trial').textContent).toMatch('Trial');
     const conns = within(c).getByTestId('account-badge-connections');
-    expect(conns.textContent).toMatch('2/2 connections');
+    expect(conns.textContent).toMatch('2 of 2 in use');
     expect(conns.getAttribute('data-full')).toEqual('true');
-    expect(conns.getAttribute('title')).toEqual(expect.stringContaining('Every connection is in use'));
+    expect(conns.closest('[title]')?.getAttribute('title')).toEqual(expect.stringContaining('Every connection is in use'));
   });
 
   it('shows expired as an error and stays quiet for a healthy unlimited account', async () => {
@@ -111,7 +112,8 @@ describe('source card account status', () => {
     mockPage(sources, [], schedule);
     renderAt(sourcesRoutes, '/sources');
     const a = await card('a');
-    expect(within(a).getByTestId('source-refreshed').textContent).toMatch('Refreshed 3 hours ago');
+    expect(within(a).getByText('Updated', { selector: 'dt' }).nextElementSibling?.contains(within(a).getByTestId('source-refreshed'))).toBe(true);
+    expect(within(a).getByTestId('source-refreshed').textContent).toBe('3 hours ago');
     expect((await within(a).findByTestId('source-next-refresh')).textContent).toMatch('Next refresh in 9 hours');
     const b = await card('b');
     expect(within(b).getByTestId('source-failed-at').textContent).toMatch('Failed 2 hours ago');
@@ -149,7 +151,7 @@ function renderAlerts(sources = [xtream('a')]) {
   );
 }
 
-describe('dashboard expiry alerts', () => {
+describe("Home's expiry alerts", () => {
   it('lists expired then expiring sources with a link to each', async () => {
     rpcMock.handlers['settings.get'] = () => settings();
     rpcMock.handlers['account.statusAll'] = () => [account('a', { expDate: at(2 * DAY) }), account('b', { status: 'Expired' })];
@@ -174,6 +176,37 @@ describe('dashboard expiry alerts', () => {
     renderAlerts();
     await waitFor(() => expect(rpcMock.callsOf('account.statusAll').length).toBe(2));
     expect(screen.queryByTestId('account-alert')).toBeNull();
+  });
+
+  it('has those of last time from the start, so that no row moves down under a press', async () => {
+    const sources = [xtream('a'), xtream('b')];
+    mockPage(sources, [account('a', { expDate: at(20 * DAY) }), account('b', { expDate: at(-DAY) })]);
+    rpcMock.handlers['settings.get'] = () => settings({ accountExpiryWarnDays: 30 });
+    const shown = () => screen.queryAllByTestId('account-alert').map((a) => `${a.dataset['sourceId']} ${a.dataset['kind']}`);
+    const open = () => renderAlerts(sources);
+    open();
+    // The first time there is nothing to go by.
+    expect(shown()).toEqual([]);
+    await waitFor(() => expect(shown()).toEqual(['b expired', 'a expiring']));
+    cleanup();
+    open();
+    expect(shown()).toEqual(['b expired', 'a expiring']);
+    cleanup();
+    // One was renewed since: it goes once that is known, and is not there the next time.
+    rpcMock.handlers['account.statusAll'] = () => [account('a', { expDate: at(20 * DAY) }), account('b', { expDate: at(300 * DAY) })];
+    open();
+    await waitFor(() => expect(shown()).toEqual(['a expiring']));
+    cleanup();
+    open();
+    expect(shown()).toEqual(['a expiring']);
+    cleanup();
+    // With the warnings off there are none, also none to remember.
+    rpcMock.handlers['settings.get'] = () => settings({ accountExpiryWarnDays: 0 });
+    open();
+    await waitFor(() => expect(shown()).toEqual([]));
+    cleanup();
+    open();
+    expect(shown()).toEqual([]);
   });
 
   it('asks nothing for M3U-only setups or when warnings are off', async () => {

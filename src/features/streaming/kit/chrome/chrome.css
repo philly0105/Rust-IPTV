@@ -1,0 +1,727 @@
+/*
+ * Structure of the service chrome: the top bar, the page area and the phone bottom bar.
+ *
+ * Every selector sits inside :where(), so it weighs nothing: a look's rule under
+ * :root[data-service='<id>'] always wins without !important. Colours, type and radii come only
+ * from the tokens a look redefines, so a look with tokens and no rules of its own still reads as
+ * finished. THEMING.md in this folder's parent lists every hook.
+ */
+
+/*
+ * One gutter for the whole tab. The look sets --svc-gutter on :root[data-service='<id>'] (the kit's
+ * default is the app's page gutter); the top bar, Home's banner and rows, See all, Search, My List
+ * and the title pages all start and end on it, at every width. Nothing in the tab is capped and
+ * centred, because the banner and rows run to the window's edges.
+ *
+ * The end side adds the page scroller's scrollbar (--svc-scrollbar, measured by ServiceChrome; 0 on
+ * overlay scrollbars), so the bar's last control ends on the same line as a row's See all inside the
+ * scroller. Parts outside a scroller end at --svc-gutter-end (the gutter plus that room), parts
+ * inside one at --svc-gutter. The bar keeps the room on its contents, not its padding, so a look
+ * that sets the bar's padding to its gutter does not undo it.
+ */
+:where(:root) {
+  --svc-gutter: var(--page-gutter, 1rem);
+}
+:where([data-svc='chrome']) {
+  --svc-top-bar-offset: 0px;
+  --svc-gutter-end: calc(var(--svc-gutter) + var(--svc-scrollbar, 0px));
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  padding-bottom: var(--svc-bottom-bar-height, 0px);
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+}
+:where([data-svc='chrome'][data-top-bar='overlay']) {
+  --svc-top-bar-offset: var(--svc-top-bar-height, calc(64rem / 15));
+}
+
+/* The bar sits in the flow when solid, and floats over the page's banner when overlay. */
+:where([data-svc='top-bar-slot']) {
+  position: relative;
+  z-index: 20;
+  flex: none;
+}
+:where([data-svc='chrome'][data-top-bar='overlay'] > [data-svc='top-bar-slot']) {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+}
+
+:where([data-svc='page']) {
+  /* The app's own pages drawn in the tab (the movie and series pages) pad by the app's page
+     gutter; inside the tab that gutter is the look's. --svc-gutter was resolved on :root, so this
+     is no loop. */
+  --page-gutter: var(--svc-gutter);
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: clip;
+  overflow-y: auto;
+}
+
+/* Top bar */
+
+:where([data-svc='top-bar']) {
+  --svc-bar-gap: clamp(1rem, 2.2vw, 2.25rem);
+  position: relative;
+  container: svc-top-bar / inline-size;
+  height: calc(64rem / 15);
+  padding-inline: var(--svc-gutter);
+  padding-top: env(safe-area-inset-top, 0px);
+  box-sizing: content-box;
+  color: var(--color-fg);
+  background: var(--color-bg);
+  box-shadow: inset 0 -1px 0 var(--color-divider);
+}
+:where([data-svc='top-bar'][data-variant='overlay']) {
+  background-color: rgb(0 0 0 / 0);
+  box-shadow: none;
+}
+/* The shade that keeps the bar legible over artwork; it fades out as the fill comes in. */
+:where([data-svc='top-bar'][data-variant='overlay'])::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -1.5rem;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.3) 65%, rgb(0 0 0 / 0));
+  pointer-events: none;
+}
+:where([data-svc='top-bar'][data-variant='overlay'][data-scrolled]) {
+  background-color: var(--color-bg);
+  box-shadow: var(--elevation-1);
+}
+:where([data-svc='top-bar'][data-variant='overlay'][data-scrolled])::before {
+  opacity: 0;
+}
+:where([data-svc='top-bar'][data-phone]) {
+  height: calc(56rem / 15);
+}
+
+:where([data-svc='top-bar-inner']) {
+  position: relative;
+  display: grid;
+  /* The end group never gets less than its smallest width (search folded, labels hidden, the page
+     title cut short), so it cannot overflow toward the links; the links get what is left, and
+     when that is too little the bar folds them (fold.ts). */
+  grid-template-columns: max-content minmax(0, max-content) minmax(min-content, 1fr);
+  grid-template-rows: 100%;
+  align-items: center;
+  column-gap: var(--svc-bar-gap);
+  height: 100%;
+  /* The bar pads by the gutter on both sides; its contents keep the page scroller's scrollbar room
+     at the end too, so Exit ends on the line of a row's See all. */
+  margin-inline-end: var(--svc-scrollbar, 0px);
+}
+:where([data-svc='top-bar'][data-nav-align='center'] [data-svc='top-bar-inner']) {
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(min-content, 1fr);
+}
+/* Fixed places: the folded links share the links' column, and the end group is always the last. */
+:where([data-svc='top-bar-lead']) {
+  grid-area: 1 / 1;
+}
+:where([data-svc='nav'], [data-svc='nav-fold']) {
+  grid-area: 1 / 2;
+}
+:where([data-svc='top-bar-end']) {
+  grid-area: 1 / -2 / auto / -1;
+}
+/* Whichever navigation the fold puts away is gone, whatever display a look gives it. */
+[data-svc='nav'][hidden],
+[data-svc='nav-fold'][hidden],
+[data-svc='nav-fold-list'][hidden] {
+  display: none;
+}
+:where([data-svc='top-bar'][data-phone] [data-svc='top-bar-inner']) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+:where([data-svc='top-bar'][data-phone][data-has-back] [data-svc='top-bar-inner']) {
+  /* The lead never gets narrower than the phone's Back button, so the end's controls cannot slide
+     under it; the page title beside Back is the part that shrinks. */
+  grid-template-columns: minmax(calc(40rem / 15), 1fr) auto;
+}
+/* The phone search page: Back, then the field taking all the room the end's buttons leave. The
+   page's title would only repeat what the field says, so it gives its room to the field. */
+:where([data-svc='top-bar'][data-phone][data-has-back][data-searching] [data-svc='top-bar-inner']) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+:where([data-svc='top-bar'][data-phone][data-searching] [data-svc='page-title']) {
+  display: none;
+}
+:where([data-svc='top-bar'][data-phone][data-searching] [data-svc='search']) {
+  flex: 1 1 0;
+}
+
+:where([data-svc='top-bar-lead']) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+:where([data-svc='brand-link']) {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  font-size: calc(26rem / 15);
+  line-height: 1;
+  color: var(--color-fg);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+:where([data-svc='top-bar'][data-phone] [data-svc='brand-link']) {
+  font-size: calc(22rem / 15);
+}
+:where(.svc-wordmark) {
+  display: block;
+  height: 1em;
+  width: auto;
+}
+
+:where([data-svc='nav']) {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Room for the focus ring, which the scroller would otherwise clip. */
+  padding-block: 0.375rem;
+  margin-block: -0.375rem;
+}
+:where([data-svc='nav'])::-webkit-scrollbar {
+  display: none;
+}
+:where([data-svc='nav-list']) {
+  display: flex;
+  align-items: center;
+  gap: clamp(0.25rem, 1vw, 0.75rem);
+  margin: 0;
+  padding: 0 0.25rem;
+  list-style: none;
+}
+:where([data-svc='nav-link']) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: calc(36rem / 15);
+  padding-inline: 0.625rem;
+  border-radius: var(--radius-md);
+  color: var(--color-fg-muted);
+  font-size: calc(14.5rem / 15);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+:where([data-svc='nav-link']:hover) {
+  color: var(--color-fg);
+}
+:where([data-svc='nav-link'][data-current]) {
+  color: var(--color-fg);
+  font-weight: 600;
+}
+:where([data-svc='nav-link'])::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0.625rem;
+  bottom: 0.125rem;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-accent-mark);
+  opacity: 0;
+  transform: scaleX(0.4);
+}
+:where([data-svc='nav-link'][data-current])::after {
+  opacity: 1;
+  transform: none;
+}
+
+:where([data-svc='top-bar-end']) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-width: 0;
+}
+/* The end's controls keep their size; only the page's title gives way. */
+:where([data-svc='top-bar-end'] > :not([data-svc='page-context'])) {
+  flex-shrink: 0;
+}
+
+:where([data-svc='page-context']) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-inline-end: auto;
+}
+:where([data-svc='back']) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  height: calc(34rem / 15);
+  padding-inline: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-fg);
+  font: inherit;
+  font-size: calc(13.5rem / 15);
+  font-weight: 500;
+}
+:where([data-svc='back']:hover) {
+  background: var(--color-hover);
+}
+:where([data-svc='back']:active) {
+  background: var(--color-active);
+}
+:where([data-svc='page-context'][data-phone] [data-svc='back']) {
+  width: calc(40rem / 15);
+  padding: 0;
+  justify-content: center;
+}
+:where([data-svc='page-context'][data-phone] [data-svc='back-label']),
+:where([data-svc='exit-label']) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:where([data-svc='page-title']) {
+  min-width: 0;
+  /* A long title is cut short rather than widening the bar's end group. */
+  contain: inline-size;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: calc(16rem / 15);
+  font-weight: 600;
+  color: var(--color-fg);
+}
+
+:where([data-svc='search']) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  width: clamp(10rem, 20vw, 18rem);
+  /* Never narrower than its icon, which is also what a press on it hits. */
+  min-width: calc(36rem / 15);
+  margin: 0;
+}
+:where([data-svc='search'][data-compact]) {
+  width: 100%;
+}
+:where([data-svc='search-icon']) {
+  position: absolute;
+  inset-inline-start: 0.75rem;
+  color: var(--color-fg-subtle);
+  pointer-events: none;
+}
+:where([data-svc='search-input']) {
+  width: 100%;
+  min-width: 0;
+  height: calc(36rem / 15);
+  padding-inline: 2.25rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-fg);
+  font: inherit;
+  font-size: calc(13.5rem / 15);
+  appearance: none;
+}
+:where([data-svc='search-input'])::placeholder {
+  color: var(--color-fg-subtle);
+  opacity: 1;
+}
+:where([data-svc='search-input'])::-webkit-search-cancel-button {
+  display: none;
+}
+:where([data-svc='search-input']:hover) {
+  border-color: var(--color-fg-subtle);
+}
+:where([data-svc='search-input']:focus-visible) {
+  border-color: var(--color-focus);
+}
+:where([data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input']) {
+  background: var(--color-glass);
+  border-color: var(--color-glass-border);
+  color: var(--color-on-glass);
+}
+:where([data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input'])::placeholder {
+  color: var(--color-on-glass-muted);
+}
+
+:where([data-svc='top-bar-actions']) {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+
+:where([data-svc='exit']) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(36rem / 15);
+  height: calc(36rem / 15);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-fg);
+}
+:where([data-svc='exit']:hover) {
+  background: var(--color-hover);
+}
+:where([data-svc='exit']:active) {
+  background: var(--color-active);
+}
+
+/* The section links folded into one button, and the list it opens. */
+:where([data-svc='nav-fold']) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+:where([data-svc='nav-fold-button']) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  height: calc(36rem / 15);
+  padding-inline: 0.625rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-fg);
+  font: inherit;
+  font-size: calc(14.5rem / 15);
+  font-weight: 600;
+  white-space: nowrap;
+}
+:where([data-svc='nav-fold-button']:hover) {
+  background: var(--color-hover);
+}
+:where([data-svc='nav-fold-button'][data-open]) {
+  background: var(--color-active);
+}
+:where([data-svc='nav-fold-label']) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:where([data-svc='nav-fold-icon']) {
+  flex: none;
+  color: var(--color-fg-muted);
+}
+:where([data-svc='nav-fold-button'][data-open] [data-svc='nav-fold-icon']) {
+  transform: rotate(180deg);
+}
+:where([data-svc='nav-fold-list']) {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 0.5rem);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: calc(200rem / 15);
+  margin: 0;
+  padding: 0.375rem;
+  list-style: none;
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  box-shadow: var(--elevation-2);
+}
+:where([data-svc='nav-fold-link']) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: calc(40rem / 15);
+  padding-inline: 0.875rem;
+  border-radius: var(--radius-md);
+  color: var(--color-fg-muted);
+  font-size: calc(14.5rem / 15);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+:where([data-svc='nav-fold-link']:hover) {
+  background: var(--color-hover);
+  color: var(--color-fg);
+}
+:where([data-svc='nav-fold-link'][data-current]) {
+  color: var(--color-fg);
+  font-weight: 600;
+}
+/* The current section's mark, the same accent as the underline of the unfolded links. */
+:where([data-svc='nav-fold-link'][data-current])::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0.25rem;
+  inset-block: 0.75rem;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--color-accent-mark);
+}
+
+/*
+ * A bar folded by measurement (fold.ts): from the first step the search field shows only its icon
+ * until it takes focus or holds words; from the second, the page's controls that are named by
+ * aria-label drop their visible words. A control named only by its words keeps them.
+ */
+:where([data-svc='top-bar'][data-fold] [data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within)) {
+  width: calc(36rem / 15);
+}
+:where([data-svc='top-bar'][data-fold] [data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-input']) {
+  padding-inline: 0;
+  color: transparent;
+  cursor: pointer;
+}
+:where([data-svc='top-bar'][data-fold] [data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-input'])::placeholder {
+  color: transparent;
+  opacity: 0;
+}
+:where([data-svc='top-bar'][data-fold] [data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-icon']) {
+  inset-inline-start: calc(10rem / 15);
+}
+:where([data-svc='top-bar']:is([data-fold='labels'], [data-fold='nav']) [data-svc='top-bar-actions'] :is(button, a)[aria-label] span:not(:has(svg)):not([aria-hidden]):not(.sr-only)) {
+  display: none;
+}
+/* The last step: Back keeps its arrow (its word stays its name), the bar's copy of the page title
+   goes, since the page heads itself, and an open search field narrows. */
+:where([data-svc='top-bar'][data-fold='nav'] [data-svc='back-label']) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:where([data-svc='top-bar'][data-fold='nav'] [data-svc='back']) {
+  padding-inline: 0;
+  width: calc(36rem / 15);
+  justify-content: center;
+}
+:where([data-svc='top-bar'][data-fold='nav'] [data-svc='page-title']) {
+  display: none;
+}
+:where([data-svc='top-bar'][data-fold='nav'] [data-svc='search']:not([data-compact]):is([data-filled], :focus-within)) {
+  width: clamp(6rem, 16vw, 10rem);
+}
+
+@media (pointer: coarse) {
+  :where(
+      [data-svc='exit'],
+      [data-svc='brand-link'],
+      [data-svc='nav-link'],
+      [data-svc='search-input'],
+      [data-svc='back'],
+      [data-svc='nav-fold-button'],
+      [data-svc='nav-fold-link'],
+      [data-svc='top-bar-actions'] :is(button, a)
+    ) {
+    min-height: calc(44rem / 15);
+  }
+  :where([data-svc='exit'], [data-svc='back'], [data-svc='top-bar-actions'] :is(button, a)) {
+    min-width: calc(44rem / 15);
+  }
+}
+
+/*
+ * A narrow bar (a small window, or a title page with its Back and title) folds the search field
+ * to its icon until it takes focus or holds words, so the section links keep their room.
+ */
+@container svc-top-bar (max-width: 60rem) {
+  :where([data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within)) {
+    width: calc(36rem / 15);
+  }
+  :where([data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-input']) {
+    padding-inline: 0;
+    color: transparent;
+    cursor: pointer;
+  }
+  :where([data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-input'])::placeholder {
+    color: transparent;
+    /* Looks colour the placeholder with more weight than this rule; none sets its opacity. */
+    opacity: 0;
+  }
+  :where([data-svc='search']:not([data-compact]):not([data-filled]):not(:focus-within) [data-svc='search-icon']) {
+    inset-inline-start: calc(10rem / 15);
+  }
+}
+
+/*
+ * A short window (ServiceChrome's SHORT_QUERY): while the page scrolls down, the tab strip and the
+ * top bar slide up out of the frame and the phone bottom bar slides down, and the page area takes
+ * their room. The heights come from ServiceChrome (--svc-top-bar-height) and the tab strip
+ * (--svc-tabs-height). Focus moving into a bar brings them back, so nothing here hides them from
+ * the keyboard.
+ */
+:where([data-streaming-frame][data-bars-away]) {
+  overflow: clip;
+}
+:where([data-streaming-frame][data-bars-away] > [data-streaming-tabs]) {
+  margin-block-start: calc(-1 * var(--svc-tabs-height, 0px));
+}
+:where([data-svc='chrome'][data-bars-away]) {
+  padding-bottom: 0;
+}
+:where([data-svc='chrome'][data-bars-away] > [data-svc='top-bar-slot']) {
+  margin-block-end: calc(-1 * var(--svc-top-bar-height, 0px));
+  transform: translateY(-100%);
+}
+:where([data-svc='chrome'][data-bars-away] > [data-svc='bottom-bar-slot']) {
+  transform: translateY(100%);
+}
+
+/*
+ * The player inside a tab: its seek bar's fill and thumb take the brand colour, the token the
+ * Continue cards' progress uses. The strip draws them with the accent's tone for marks, which a look
+ * lightens so small marks stay readable; a fill wants the brand itself. Re-pointing the token on
+ * the seek bar alone leaves the player's text and its other marks as they are, and outside a tab
+ * (no data-service on the document) nothing changes. The player keeps the `group/seek` class on
+ * the slider; a test holds it to that.
+ */
+:where(:root[data-service] .group\/seek[role='slider']) {
+  --color-accent-mark: var(--color-accent-solid);
+}
+
+/* Phone bottom bar: the app tab bar's place and height. */
+
+:where([data-svc='bottom-bar-slot']) {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 30;
+  height: var(--svc-bottom-bar-height, calc(56rem / 15));
+}
+:where([data-svc='bottom-bar']) {
+  box-sizing: border-box;
+  height: 100%;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  background: var(--color-bg);
+  box-shadow: inset 0 1px 0 var(--color-divider);
+  color: var(--color-fg-muted);
+}
+:where([data-svc='bottom-bar-list']) {
+  display: grid;
+  grid-auto-flow: column;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where([data-svc='bottom-bar-cell']) {
+  display: flex;
+  min-width: 0;
+}
+:where([data-svc='bottom-bar-item']) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1875rem;
+  min-width: 0;
+  padding-inline: 0.25rem;
+  color: var(--color-fg-muted);
+  font-size: calc(11rem / 15);
+  font-weight: 500;
+  text-decoration: none;
+  outline-offset: -3px;
+}
+:where([data-svc='bottom-bar-item'][data-current]) {
+  color: var(--color-fg);
+  font-weight: 600;
+}
+:where([data-svc='bottom-bar-item'][data-current] [data-svc='bottom-bar-icon']) {
+  color: var(--color-accent-mark);
+}
+:where([data-svc='bottom-bar-item']:active) {
+  background: var(--color-active);
+}
+:where([data-svc='bottom-bar-label']) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A short window: icons only. The words stay in the accessibility tree as the links' names. */
+:where([data-svc='chrome'][data-short] [data-svc='bottom-bar-label']) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true']) :where([data-svc='top-bar']) {
+    transition:
+      background-color var(--duration-slow) ease,
+      box-shadow var(--duration-slow) ease;
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='top-bar'])::before {
+    transition: opacity var(--duration-slow) ease;
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='nav-link'], [data-svc='back'], [data-svc='exit'], [data-svc='bottom-bar-item']) {
+    transition:
+      color var(--duration-fast) ease,
+      background-color var(--duration-fast) ease;
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='nav-link'])::after {
+    transition:
+      opacity var(--duration-base) ease,
+      transform var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='top-bar-slot'], [data-svc='bottom-bar-slot']) {
+    transition:
+      transform var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1),
+      margin var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-streaming-frame] > [data-streaming-tabs]) {
+    transition: margin var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='chrome']) {
+    transition: padding var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='nav-fold-list']) {
+    transition:
+      opacity var(--duration-fast) ease,
+      transform var(--duration-fast) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  /* The list fades and drops in as it opens (it comes out of display: none). */
+  @starting-style {
+    html:not([data-reduced-motion='true']) :where([data-svc='nav-fold-list']) {
+      opacity: 0;
+      transform: translateY(-0.25rem);
+    }
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='nav-fold-icon']) {
+    transition: transform var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='nav-fold-button']) {
+    transition: background-color var(--duration-fast) ease;
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='search']) {
+    transition: width var(--duration-base) cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true']) :where([data-svc='search-input']) {
+    transition:
+      border-color var(--duration-fast) ease,
+      background-color var(--duration-base) ease;
+  }
+}

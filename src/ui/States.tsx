@@ -10,7 +10,7 @@ import { Button } from './Button';
 import { cn } from './cn';
 
 export interface EmptyStateProps {
-  /** Icon element, e.g. `<Tv />`. EmptyState sizes it (28 px on a page, 20 px inline), whatever size it was given. */
+  /** Icon element, e.g. `<Tv />`. EmptyState sizes it (32 px on a page, 22 px inline), whatever size it was given. */
   icon?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
@@ -26,18 +26,13 @@ export function EmptyState({ icon, title, description, action, className, size =
     <div
       className={cn(
         'flex flex-col items-center justify-center text-center',
-        size === 'page' ? 'min-h-[320px] gap-4 px-6 py-16' : 'gap-2 px-4 py-8',
+        size === 'page' ? 'min-h-[20rem] gap-3 px-6 py-16' : 'gap-2 px-4 py-8',
         className,
       )}
     >
+      {/* The icon stands bare, large and thin: a plain sign for the place, not one more button. */}
       {icon && (
-        <div
-          aria-hidden
-          className={cn(
-            'flex items-center justify-center rounded-full border border-divider bg-surface-2 text-fg-muted',
-            size === 'page' ? 'h-16 w-16 [&>svg]:size-7' : 'h-11 w-11 [&>svg]:size-5',
-          )}
-        >
+        <div aria-hidden className={cn('flex items-center justify-center text-fg-muted', size === 'page' ? '[&>svg]:size-8' : '[&>svg]:size-5.5')}>
           {icon}
         </div>
       )}
@@ -46,11 +41,15 @@ export function EmptyState({ icon, title, description, action, className, size =
         unbroken string (a pasted URL as the search query) wraps inside the column instead of
         widening this shrink-to-fit block past the window edge.
       */}
-      <div className="flex max-w-md flex-col gap-1.5 [overflow-wrap:anywhere]">
-        <h2 className={cn(size === 'page' ? 'text-title-sm' : 'text-base')}>{title}</h2>
-        {description && <p className="text-sm text-fg-muted">{description}</p>}
+      <div className="flex max-w-120 flex-col gap-2 [overflow-wrap:anywhere]">
+        <h2 className={size === 'page' ? 'text-title' : 'text-title-sm'}>{title}</h2>
+        {description && <p className={cn('text-balance text-fg-muted', size === 'page' ? 'text-body' : 'text-body-sm')}>{description}</p>}
       </div>
-      {action && <div className="mt-1 flex flex-wrap items-center justify-center gap-2">{action}</div>}
+      {action && (
+        <div data-empty-actions="" className={cn('flex flex-wrap items-center justify-center gap-2.5', size === 'page' ? 'mt-3' : 'mt-1')}>
+          {action}
+        </div>
+      )}
     </div>
   );
 }
@@ -175,23 +174,17 @@ export function ErrorState({ error, onRetry, action, className, size = 'page', t
       role="alert"
       className={cn(
         'flex flex-col items-center justify-center text-center',
-        size === 'page' ? 'min-h-[320px] gap-4 px-6 py-16' : 'gap-2 px-4 py-6',
+        size === 'page' ? 'min-h-[20rem] gap-3 px-6 py-16' : 'gap-2 px-4 py-6',
         className,
       )}
     >
-      <div
-        aria-hidden
-        className={cn(
-          'flex items-center justify-center rounded-full border border-danger/40 bg-danger/10 text-danger',
-          size === 'page' ? 'h-16 w-16' : 'h-10 w-10',
-        )}
-      >
-        <CircleAlert size={size === 'page' ? 28 : 20} />
+      <div aria-hidden className="flex items-center justify-center text-danger">
+        <CircleAlert size={size === 'page' ? 32 : 22} />
       </div>
-      <div className="flex max-w-lg flex-col gap-1.5">
-        <h2 className={cn(size === 'page' ? 'text-title-sm' : 'text-base')}>{title ?? t(ERROR_TITLE_KEYS[err.code] ?? 'errorTitleInternal')}</h2>
-        {unreachable && <p className="text-sm break-words text-fg-muted">{t('errorBodyServerUnreachable')}</p>}
-        <p className="text-sm text-fg">
+      <div className="flex max-w-120 flex-col gap-2">
+        <h2 className={size === 'page' ? 'text-title' : 'text-title-sm'}>{title ?? t(ERROR_TITLE_KEYS[err.code] ?? 'errorTitleInternal')}</h2>
+        {unreachable && <p className={cn('break-words text-fg-muted', size === 'page' ? 'text-body' : 'text-body-sm')}>{t('errorBodyServerUnreachable')}</p>}
+        <p className={cn('text-balance text-fg-muted', size === 'page' ? 'text-body' : 'text-body-sm')}>
           {unreachable ? t('errorHintServerUnreachable') : (hint ?? t(hintKey(err)))}
         </p>
         {/* The code and raw message are what support asks for; they stay folded away so the translated text leads. */}
@@ -208,10 +201,11 @@ export function ErrorState({ error, onRetry, action, className, size = 'page', t
         </details>
       </div>
       {(retry || action) && (
-        <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+        <div className={cn('flex flex-wrap items-center justify-center gap-2.5', size === 'page' ? 'mt-3' : 'mt-1')}>
           {retry && (
             <Button
-              variant="primary"
+              // Inside a page or a dialog, the white button is that place's own.
+              variant={size === 'page' ? 'primary' : 'secondary'}
               size={size === 'page' ? 'md' : 'sm'}
               icon={<RotateCw size={16} aria-hidden />}
               loading={retrying}

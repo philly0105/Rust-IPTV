@@ -5,12 +5,13 @@ import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
 import { EpgGridPage } from '../components/EpgGridPage';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
+import { openDetails } from '../guide/test/harness';
 import { HOUR, MINUTE } from '../lib/epgTime';
+import { ProgramsSheet } from '../page/ProgramsSheet';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
-// Guide slice: the Xtream short-EPG fallback in the ribbon, the channel rows and the guide grid,
+// Guide slice: the Xtream short-EPG fallback in a channel's programmes, the channel rows and the guide grid,
 // and the "Browse catch-up" entry points of the live context menu and the programme dialog.
 
 configure({ asyncUtilTimeout: 10_000 });
@@ -86,32 +87,52 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ribbon = (channel = makeChannel(0)) => (
-  <EpgRibbon channel={channel} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} />
-);
+/** The programmes of channel 0, opened. */
+async function programmes() {
+  const now = Date.now();
+  renderAt('/', [
+    {
+      path: '/',
+      element: (
+        <ProgramsSheet
+          channel={makeChannel(0)}
+          kind="xtream"
+          locked={false}
+          now={now}
+          guideHref="/epg"
+          from="/s/src1/live"
+          onClose={() => undefined}
+          onWatch={() => undefined}
+          onMapGuide={() => undefined}
+        />
+      ),
+    },
+  ]);
+  return screen.findByRole('dialog', { name: 'Programmes on Channel 0' });
+}
 
-describe('EpgRibbon short-EPG fallback', () => {
-  it("shows the provider's now and next when XMLTV has nothing airing, and says where it came from", async () => {
-    renderAt('/', [{ path: '/', element: ribbon() }]);
-    expect(await screen.findByRole('button', { name: /^Provider c0,.*on now/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Provider next c0,/ })).toBeTruthy();
-    expect(screen.getByTestId('ribbon-from-provider').textContent).toBe("From the provider's guide");
-    expect(shortCalls()[0]?.args).toEqual({ ref: makeChannel(0).ref, limit: 6 });
+describe('the programmes of a channel, short-EPG fallback', () => {
+  it("are the provider's now and next when XMLTV has nothing airing, and say where they came from", async () => {
+    const sheet = await programmes();
+    expect((await within(sheet).findByText('Provider c0')).closest('[data-when]')!.getAttribute('data-when')).toBe('now');
+    expect(within(sheet).getByText('Provider next c0').closest('[data-when]')!.getAttribute('data-when')).toBe('future');
+    expect(within(sheet).getByTestId('programs-from-provider').textContent).toBe("From the provider's guide");
+    expect(shortCalls().map((c) => c.args)).toEqual([{ ref: makeChannel(0).ref, limit: 6 }]);
   });
 
-  it('keeps XMLTV and never asks the provider when XMLTV has the airing programme', async () => {
+  it('are the ones of XMLTV, and the provider is never asked, when XMLTV has the airing programme', async () => {
     const now = Date.now();
     rpcMock.handlers['epg.programs'] = () => [program('Xml now', now - 10 * MINUTE, now + 20 * MINUTE)];
-    renderAt('/', [{ path: '/', element: ribbon() }]);
-    expect(await screen.findByRole('button', { name: /^Xml now,/ })).toBeTruthy();
+    const sheet = await programmes();
+    expect(await within(sheet).findByText('Xml now')).toBeTruthy();
     expect(shortCalls()).toHaveLength(0);
-    expect(screen.queryByTestId('ribbon-from-provider')).toBeNull();
+    expect(within(sheet).queryByTestId('programs-from-provider')).toBeNull();
   });
 
-  it('stays off when the setting is off', async () => {
+  it('stay without the provider when the setting is off', async () => {
     handlers(false);
-    renderAt('/', [{ path: '/', element: ribbon() }]);
-    await screen.findByText(/No guide data/);
+    const sheet = await programmes();
+    await within(sheet).findByText(/No guide data/);
     expect(shortCalls()).toHaveLength(0);
   });
 });
@@ -124,7 +145,7 @@ describe('LivePage short-EPG fallback and archive entry', () => {
 
   it('fills row now lines from the provider for the visible rows only', async () => {
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await waitFor(() => expect(screen.getAllByText(/Provider c0/).length).toBeGreaterThan(0));
     expect(shortCalls().length).toBeGreaterThan(0);
     expect(shortCalls().length).toBeLessThanOrEqual(30);
@@ -133,7 +154,7 @@ describe('LivePage short-EPG fallback and archive entry', () => {
   it('asks nothing when the setting is off', async () => {
     handlers(false);
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await new Promise((r) => setTimeout(r, 50));
     expect(shortCalls()).toHaveLength(0);
   });
@@ -141,7 +162,7 @@ describe('LivePage short-EPG fallback and archive entry', () => {
   it('offers "Browse catch-up" only on archive channels and opens the archive route', async () => {
     renderAt('/s/src1/live', LIVE);
     await screen.findByText('Channel 5');
-    const row = (i: number) => document.querySelector<HTMLElement>(`[data-testid="channel-list"] [data-row-index="${i}"]`)!.parentElement!;
+    const row = (i: number) => document.querySelector<HTMLElement>(`[data-testid="channel-list"] button[data-row-index="${i}"]`)!;
     fireEvent.contextMenu(row(5), { clientX: 40, clientY: 40 });
     expect(within(await screen.findByRole('menu')).queryByRole('menuitem', { name: 'Browse catch-up' })).toBeNull();
     fireEvent.keyDown(within(screen.getByRole('menu')).getAllByRole('menuitem')[0]!, { key: 'Escape' });
@@ -189,9 +210,8 @@ describe('EpgGridPage short-EPG fallback', () => {
     rpcMock.handlers['xtream.catchupUrl'] = () => ({ url: 'http://provider.test/timeshift/news.ts', kind: 'direct' });
     rpcMock.handlers['downloads.start'] = () => ({ id: 42 });
     renderAt('/epg?source=src1', [{ path: '/epg', element: <EpgGridPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: /Yesterday news/ }));
-    const pop = await screen.findByTestId('program-popover');
-    fireEvent.click(within(pop).getByTestId('program-download'));
+    const details = await openDetails(await screen.findByRole('button', { name: /Yesterday news/ }));
+    fireEvent.click(within(details).getByTestId('program-download'));
     await waitFor(() => expect(rpcMock.calls.filter((c) => c.cmd === 'downloads.start')).toHaveLength(1));
     // Under the download's own id, so its Downloaded toast replaces this one instead of stacking.
     await waitFor(() => expect(useToastStore.getState().toasts.map((x) => x.id)).toContain('download-42'));
@@ -199,7 +219,7 @@ describe('EpgGridPage short-EPG fallback', () => {
     // The clipboard takes the link at once when it can.
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    fireEvent.click(within(pop).getByTestId('program-copy-link'));
+    fireEvent.click(within(details).getByTestId('program-copy-link'));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('http://provider.test/timeshift/news.ts'));
     expect(screen.queryByTestId('programme-link-field')).toBeNull();
     // Named as the button names it, not as the channel's own stream address (v-guide-08).
@@ -207,7 +227,7 @@ describe('EpgGridPage short-EPG fallback', () => {
 
     // When it refuses, the link is offered in a field with a Copy button.
     writeText.mockRejectedValue(new Error('denied'));
-    fireEvent.click(within(pop).getByTestId('program-copy-link'));
+    fireEvent.click(within(details).getByTestId('program-copy-link'));
     const field = await screen.findByTestId<HTMLInputElement>('programme-link-field');
     expect(field.value).toBe('http://provider.test/timeshift/news.ts');
     expect(screen.getByRole('dialog', { name: 'Copy programme link' })).toBeTruthy();
@@ -222,19 +242,21 @@ describe('EpgGridPage short-EPG fallback', () => {
     const cell = await screen.findByRole('button', { name: /^Provider c0,/ });
     // Rows with programmes are no longer "no guide data anywhere".
     expect(screen.queryByText(/No guide data for these channels yet/)).toBeNull();
-    fireEvent.click(cell);
-    const pop = await screen.findByTestId('program-popover');
-    expect(within(pop).getByTestId('program-from-provider').textContent).toBe("From the provider's guide");
+    const close = async () => {
+      fireEvent.keyDown(window, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    const details = await openDetails(cell);
+    expect(within(details).getByTestId('program-from-provider').textContent).toBe("From the provider's guide");
     // K6: one archive action in the dialog.
-    expect(within(pop).getAllByTestId('program-browse-archive')).toHaveLength(1);
+    expect(within(details).getAllByTestId('program-browse-archive')).toHaveLength(1);
+    await close();
     // Not on a programme that has not aired yet: there is nothing of it to catch up on (walkthrough-10).
-    fireEvent.click(screen.getByRole('button', { name: /^Provider next c0,/ }));
-    const next = await screen.findByTestId('program-popover');
-    await waitFor(() => expect(within(next).getByRole('heading', { name: 'Provider next c0' })).toBeTruthy());
+    const next = await openDetails(screen.getByRole('button', { name: /^Provider next c0,/ }));
+    expect(within(next).getByRole('heading', { name: 'Provider next c0' })).toBeTruthy();
     expect(within(next).queryByTestId('program-browse-archive')).toBeNull();
-    fireEvent.click(within(next).getByRole('button', { name: 'Close' }));
-    fireEvent.click(cell);
-    fireEvent.click(within(await screen.findByTestId('program-popover')).getByTestId('program-browse-archive'));
+    await close();
+    fireEvent.click(within(await openDetails(cell)).getByTestId('program-browse-archive'));
     expect(await screen.findByText('archive route')).toBeTruthy();
   });
 

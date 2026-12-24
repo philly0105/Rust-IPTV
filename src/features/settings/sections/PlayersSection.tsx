@@ -7,7 +7,7 @@ import { rpc } from '@/api/transport';
 
 import { Button, IconButton, errorDescription } from '@/ui';
 import { pickExecutableDesktop } from '../../sources/lib/files';
-import { CommitInput, SettingsGroup, SettingsRow, SettingsSection, SwitchRow } from '../components';
+import { CommitInput, SettingsBlock, SettingsGroup, SettingsRow, SettingsSection, SwitchRow } from '../components';
 import { cleanPath, optionalStringPatch, playerPathStatus, validateArgs } from '../lib/patch';
 import { parity, type SectionProps } from './types';
 
@@ -76,7 +76,7 @@ export function PlayersSection({ settings, update }: SectionProps) {
             onCommit={(v) => void savePath(key, v)}
             testId={`input-${key}`}
           />
-          <IconButton label={t('browse')} icon={<FolderOpen aria-hidden className="size-4" />} onClick={() => void browse(key)} />
+          <IconButton label={t('browse')} variant="secondary" icon={<FolderOpen aria-hidden size={18} />} onClick={() => void browse(key)} />
         </div>
       )}
     </SettingsRow>
@@ -103,35 +103,37 @@ export function PlayersSection({ settings, update }: SectionProps) {
 
   return (
     <SettingsSection title={t('sectionPlayers')} testId="settings-players">
-      <SettingsGroup
-        title={t('playerPaths')}
-        actions={
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<ScanSearch aria-hidden className="size-4" />}
-            loading={detect.status === 'running'}
-            onClick={() => void runDetect()}
-            data-testid="detect-players"
-          >
-            {t('detectPlayers')}
-          </Button>
-        }
-      >
+      <SettingsGroup title={t('playerPaths')}>
+        <SettingsRow label={t('detectPlayers')} description={t('detectPlayersHint')}>
+          {({ id, describedBy }) => (
+            <Button
+              id={id}
+              aria-describedby={describedBy}
+              icon={<ScanSearch aria-hidden size={18} />}
+              loading={detect.status === 'running'}
+              onClick={() => void runDetect()}
+              data-testid="detect-players"
+            >
+              {t('detectAction')}
+            </Button>
+          )}
+        </SettingsRow>
         {detect.status === 'done' || detect.status === 'failed' ? (
-          <div aria-live="polite" className="px-4 py-3 text-body-sm" data-testid="detect-result">
-            {detect.status === 'failed' ? (
-              <span className="block">
-                <span className="block text-danger">{t('detectFailed')}</span>
-                <span className="block text-fg-muted">{errorDescription(detect.error)}</span>
-              </span>
-            ) : (
-              <span className="text-fg-muted">
-                {detect.mpv ? t('detectFound', { player: 'mpv', path: detect.mpv }) : t('detectMissing', { player: 'mpv' })}{' '}
-                {detect.vlc ? t('detectFound', { player: 'VLC', path: detect.vlc }) : t('detectMissing', { player: 'VLC' })}
-              </span>
-            )}
-          </div>
+          <SettingsBlock testId="detect-result">
+            <div aria-live="polite" className="text-body-sm">
+              {detect.status === 'failed' ? (
+                <>
+                  <p className="text-danger">{t('detectFailed')}</p>
+                  <p className="text-fg-muted">{errorDescription(detect.error)}</p>
+                </>
+              ) : (
+                <p className="text-fg-muted">
+                  {detect.mpv ? t('detectFound', { player: 'mpv', path: detect.mpv }) : t('detectMissing', { player: 'mpv' })}{' '}
+                  {detect.vlc ? t('detectFound', { player: 'VLC', path: detect.vlc }) : t('detectMissing', { player: 'VLC' })}
+                </p>
+              )}
+            </div>
+          </SettingsBlock>
         ) : null}
         {pathRow('mpvPath', t('mpvPath'), 'C:\\Program Files\\mpv\\mpv.exe')}
         {pathRow('vlcPath', t('vlcPath'), 'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe')}

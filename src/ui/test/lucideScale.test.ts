@@ -7,7 +7,7 @@
  *
  * Every JSX element in src with a component tag and a numeric `size` counts as an icon: imported
  * Lucide names, renamed ones, the `Icon` variables that hold one picked at render time, and wrappers
- * that pass the size on (ContentIcon). Components that take a numeric size but draw something else
+ * that pass the size on. Components that take a numeric size but draw something else
  * are listed in NOT_LUCIDE. A size is read from a literal, from each arm of a ternary or `??`/`||`,
  * or from the const or default value in scope that holds one; a size passed in as a prop or computed
  * is not checked at the icon, only where a literal is written.
@@ -178,6 +178,9 @@ function lucideImports(f: Source): string[] {
 
 const RULE_FIX = "add an svg.lucide[width='n'] rule to src/styles/globals.css (width and height calc(nrem / 15)), or use a size that has one";
 
+/** The scans parse every .tsx file under src: seconds, more on a busy machine. */
+const SCAN_TIMEOUT_MS = 60_000;
+
 describe('Lucide icon sizes follow the UI scale', () => {
   const rules = iconRules(readFileSync(join(ROOT, CSS), 'utf8'));
   let repo: Source[] | undefined;
@@ -250,7 +253,7 @@ describe('Lucide icon sizes follow the UI scale', () => {
     // An entry excuses one element, so a second copy of a listed gap in the same file still fails.
     for (const gap of Object.keys(KNOWN_GAPS)) if (fresh.includes(gap)) fresh.splice(fresh.indexOf(gap), 1);
     expect(fresh, `${RULE_FIX}:\n${fresh.join('\n')}`).toEqual([]);
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('keeps KNOWN_GAPS and NOT_LUCIDE current', () => {
     const current = new Set(unscaledIcons(files(), rules.scaled));
@@ -259,5 +262,5 @@ describe('Lucide icon sizes follow the UI scale', () => {
     expect(Object.keys(NOT_LUCIDE).filter((tag) => !sized.has(tag)), 'no longer sized with a number: delete from NOT_LUCIDE').toEqual([]);
     const icons = new Set(files().flatMap(lucideImports));
     expect(Object.keys(NOT_LUCIDE).filter((tag) => icons.has(tag)), 'a Lucide icon cannot be exempt').toEqual([]);
-  });
+  }, SCAN_TIMEOUT_MS);
 });

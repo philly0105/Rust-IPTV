@@ -1,5 +1,5 @@
 /**
- * The Sports page's guide chunks wait their turn in the page's read limit. On a big account it sent
+ * Game Day's guide chunks wait their turn in the page's read limit. On a big account it sent
  * every chunk at once (16 epg.grid calls for 8,000 channels), which took every database connection
  * the core has and left the other pages' reads queued behind it.
  */

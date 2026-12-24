@@ -24,9 +24,9 @@ export interface PlayOptions {
   target?: PlayTarget;
 }
 
-/** The player's arguments for a movie or one episode of `tgt`. */
+/** The player's arguments for a movie or one episode of `tgt`. A press on Play opens the full window. */
 export function playItemArgs(tgt: PlayTarget, opts: PlayOptions = {}): PlayItemArgs {
-  const args: PlayItemArgs = { ref: tgt.ref, title: tgt.title, isLive: false, sourceKind: tgt.sourceKind };
+  const args: PlayItemArgs = { ref: tgt.ref, title: tgt.title, isLive: false, sourceKind: tgt.sourceKind, fill: true };
   if (opts.episodeId) args.episodeId = opts.episodeId;
   if (opts.subtitle) args.subtitle = opts.subtitle;
   if (tgt.posterUrl) args.posterUrl = tgt.posterUrl;
@@ -41,7 +41,7 @@ export function playItemArgs(tgt: PlayTarget, opts: PlayOptions = {}): PlayItemA
  * Plays a title from a page that draws no player (a category grid's poster menu). The player
  * loads on the press, as on Home (performance audit SH-2), so the page's chunk does not make a
  * cold visit wait for the player's controls before its first render (`pnpm size:check` guards it).
- * Detail pages, which show the player, use `usePlayback`.
+ * Title pages use `usePlayback`, which downloads too.
  */
 export function usePlayTitle(): (target: PlayTarget, opts?: PlayOptions) => Promise<void> {
   const { t } = useTranslation('vod');

@@ -8,7 +8,7 @@ import { downloadStartSeconds, playDownload } from '../lib/playDownload';
 import { stopTrackingDownloadPosition } from '../lib/positionSync';
 import { DownloadsPage } from '../pages/DownloadsPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
-import { MyVideosPage, librarySubtitle } from '../pages/MyVideosPage';
+import { MyVideosPage } from '../pages/MyVideosPage';
 import { makeDownload } from './fixtures';
 import { fakePlayer, installDomStubs, renderAt } from './harness';
 
@@ -42,6 +42,7 @@ beforeEach(() => {
   rpc.reset();
   rpc.handlers['sources.list'] = () => [];
   rpc.handlers['downloads.dir'] = () => ({ path: 'D:/Videos' });
+  rpc.handlers['recordings.library'] = () => [];
   fakePlayer.usePlayerStore.setState({ source: undefined, positionSeconds: 0 });
   fakePlayer.played.length = 0;
 });
@@ -57,6 +58,8 @@ describe('Start over (L1-guide-library-3)', () => {
     expect(downloadStartSeconds(watched, { fromStart: true })).toBe(0);
     expect(downloadStartSeconds(watched)).toBe(600);
     expect(downloadStartSeconds(makeDownload({ positionSeconds: 3 }))).toBe(0);
+    // Watched to its end: its button says Play, not Resume.
+    expect(downloadStartSeconds(makeDownload({ positionSeconds: 980, durationSeconds: 1000 }))).toBe(0);
   });
 
   it('overrides the resume point the core fills in', async () => {
@@ -118,19 +121,21 @@ describe('row actions on the keyboard (L1-guide-library-17)', () => {
   });
 });
 
-describe('My Videos header (L1-guide-library-18)', () => {
-  const t = (key: string, vars?: Record<string, unknown>) =>
-    key === 'libraryTitleCount' ? `${String(vars?.['count'])} titles` : `${String(vars?.['count'])} recordings`;
-
-  // joinList bidi-isolates each part; compare the visible text.
-  const subtitle = (args: { titles: number; recordings: number; size: string; lang: string }) =>
-    librarySubtitle({ ...args, t }).replace(/[⁨⁩]/g, '');
-
-  it('counts recordings next to titles and joins the parts with the locale separator', () => {
-    expect(subtitle({ titles: 8, recordings: 3, size: '94.6 MB', lang: 'en' })).toBe('8 titles, 3 recordings, 94.6 MB');
-    expect(subtitle({ titles: 0, recordings: 2, size: '1 GB', lang: 'en' })).toBe('2 recordings, 1 GB');
-    expect(subtitle({ titles: 0, recordings: 0, size: '0 B', lang: 'en' })).toBe('0 titles, 0 B');
-    expect(subtitle({ titles: 2, recordings: 1, size: '1 GB', lang: 'ja' })).toBe('2 titles、1 recordings、1 GB');
+describe('what My videos holds (L1-guide-library-18)', () => {
+  it('counts recordings beside movies and shows, and says what each part takes on disk', async () => {
+    const mb = 1024 * 1024;
+    rpc.handlers['myvideos.list'] = () => [
+      makeDownload({ id: 1, status: 'completed', title: 'Heat', fileAvailable: true, totalBytes: 60 * mb }),
+      makeDownload({ id: 2, status: 'completed', title: 'Ronin', fileAvailable: true, totalBytes: 30 * mb }),
+      // A file that is gone takes no room.
+      makeDownload({ id: 3, status: 'completed', title: 'Gone', fileAvailable: false, totalBytes: 500 * mb }),
+    ];
+    rpc.handlers['recordings.library'] = () => [{ id: 'f1', fileName: 'News.ts', sizeBytes: 5 * mb, date: '2026-10-01T00:00:00Z', fileAvailable: true }];
+    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
+    const list = await screen.findByTestId('my-videos-list');
+    expect(screen.getAllByRole('tab').map((c) => c.textContent)).toEqual(['All4', 'Movies3', 'Recordings1', 'Missing files1']);
+    const headings = within(list).getAllByRole('heading', { level: 2 });
+    expect(headings.map((h) => [h.textContent, h.nextElementSibling?.textContent])).toEqual([['Recordings', '5.0 MB'], ['Movies', '90.0 MB']]);
   });
 });
 
@@ -142,7 +147,7 @@ describe('Back from a My Videos detail page (L1-guide-library-13)', () => {
       { path: '/my-videos/:id', element: <MyVideoDetailPage /> },
     ]);
     expect((await screen.findByRole('tab', { name: /Movies/ })).getAttribute('aria-selected')).toBe('true');
-    fireEvent.click(await screen.findByTestId('library-card'));
+    fireEvent.click(await screen.findByRole('link', { name: /^Heat/ }));
     expect(await screen.findByTestId('play-offline')).toBeTruthy();
     fireEvent.click(await within(screen.getByTestId('fake-header')).findByRole('button', { name: 'Back' }));
     expect((await screen.findByRole('tab', { name: /Movies/ })).getAttribute('aria-selected')).toBe('true');

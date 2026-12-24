@@ -1,4 +1,4 @@
-import { CircleAlert, LoaderCircle } from 'lucide-react';
+import { CircleAlert, LoaderCircle, PencilLine } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -7,15 +7,17 @@ import { invalidate, useRpcQuery } from '@/api/query';
 import type { SourcesAddArgs } from '@/api/rpc';
 import { RpcError, isDesktop, rpc, rpcRaw } from '@/api/transport';
 import type { Source, SourceKind } from '@/api/types';
+import { useStable } from '@/features/live/guide/useStable';
 
 import { formatList, intlLocale, numberFormat } from '@/lib/intl';
 import { sourceHomePath } from '@/shell/railLinks';
-import { Button, Dialog, Input, Tabs, Toggle, useToast } from '@/ui';
+import { Button, Dialog, Input, Tabs, Toggle, cn, useToast } from '@/ui';
 import {
   blurError,
   buildAddArgs,
   buildUpdatePatch,
   clearChangedErrors,
+  defaultName,
   emptyDraft,
   withFieldError,
   type DraftErrors,
@@ -39,12 +41,15 @@ import { SOURCE_ERROR_KEYS, classifySourceError } from '../lib/sourceError';
 import { useFocusInvalid } from '../lib/useFocusInvalid';
 import { useAutoRefreshHint } from '../lib/useAutoRefreshHint';
 import { useNextFrame } from '../lib/useNextFrame';
+import { usePasteBox } from '../lib/usePasteBox';
 import { checkHttpUrl, displayHost, parseXtreamLink, suggestName } from '../lib/validate';
 import { sameDraft, useDiscardGuard } from './DiscardGuard';
 import { Field } from './Field';
 import { HeadersFields } from './HeadersFields';
 import { ImportProgressView } from './ImportProgressView';
 import { M3uForm } from './M3uForm';
+import { FORM_NOTE, TechnicalDetails } from './parts';
+import { ChooseFileButton, PasteField } from './PasteField';
 import { StalkerForm } from './StalkerForm';
 import { XtreamForm } from './XtreamForm';
 
@@ -53,14 +58,25 @@ export interface AddSourceInitial {
   /** Prefills the M3U URL, or the Xtream fields when it is a `get.php` link. */
   url?: string;
   name?: string;
+  /**
+   * The form as the page's paste box filled it in. It holds a login, so it is passed on as an
+   * object, never written into a link.
+   */
+  draft?: SourceDraft;
+  /** Adds `draft` at once: the dialog opens on the import, and shows the form only if that fails. */
+  start?: boolean;
 }
 
+/** Asked for nothing in particular, the dialog starts with the box for whatever the provider sent. */
+const startsWithPaste = (initial: AddSourceInitial | undefined): boolean => !initial?.kind && !initial?.url && !initial?.draft;
+
 /**
- * Draft for an initial request (deep link / onboarding tile). With no kind, an address opens as
- * the playlist it most likely is, and a bare Add opens on Xtream, the most common kind (the one
- * the empty Sources page puts first).
+ * Draft for an initial request (a deep link, or a kind picked on the page). With no kind, an address
+ * opens as the playlist it most likely is, and a bare form opens on Xtream, the most common kind (the
+ * one the empty Sources page puts first).
  */
 export function initialDraft(initial: AddSourceInitial | undefined): SourceDraft {
+  if (initial?.draft) return initial.draft;
   const url = initial?.url?.trim() ?? '';
   const xt = url ? parseXtreamLink(url) : null;
   if (xt && (initial?.kind === undefined || initial.kind === 'xtream')) {
@@ -86,30 +102,6 @@ export function draftHost(d: SourceDraft): string | undefined {
   const raw = d.kind === 'm3u' ? (d.m3u.origin === 'url' ? d.m3u.url : '') : d.kind === 'xtream' ? d.xtream.serverUrl : d.stalker.portalUrl;
   const check = checkHttpUrl(raw);
   return check.ok ? displayHost(check.url) : undefined;
-}
-
-/**
- * The name an add uses when the optional Name field is left empty: the one the current address or
- * file suggests, or `pasted` for a pasted playlist, which has neither. A name another source already
- * has (`taken`, any case) gets the first free number, "sports (2)", so the rail never lists two
- * sources that read the same.
- */
-export function defaultName(d: SourceDraft, pasted: string, taken: readonly string[] = []): string {
-  const name =
-    d.kind === 'xtream'
-      ? suggestName(d.xtream.serverUrl)
-      : d.kind === 'stalker'
-        ? suggestName(d.stalker.portalUrl)
-        : d.m3u.origin === 'url'
-          ? suggestName(d.m3u.url)
-          : d.m3u.origin === 'file'
-            ? suggestName(d.m3u.filePath || d.m3u.fileName)
-            : pasted;
-  const used = new Set(taken.map((n) => n.trim().toLocaleLowerCase()));
-  if (!name || !used.has(name.toLocaleLowerCase())) return name;
-  let n = 2;
-  while (used.has(`${name} (${n})`.toLocaleLowerCase())) n++;
-  return `${name} (${n})`;
 }
 
 /** The kind's name, for the import heading while the source has no name yet. */
@@ -139,9 +131,12 @@ export function AddSourceDialog({
   const refreshHint = useAutoRefreshHint();
 
   const [draft, setDraft] = useState<SourceDraft>(() => initialDraft(initial));
+  const [pasting, setPasting] = useState(() => startsWithPaste(initial));
+  const box = usePasteBox();
+  const pasteRef = useRef<HTMLTextAreaElement>(null);
   const [errors, setErrors] = useState<DraftErrors>({});
   const [nameTouched, setNameTouched] = useState(Boolean(initial?.name));
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState(Boolean(initial?.start));
   const [startedAt, setStartedAt] = useState<number | null>(null);
   // Source ids that existed when the submit started. The live list would absorb the new source as soon as
   // `sources.list` refetches mid-import, and the dialog would lose its progress and Cancel button.
@@ -177,14 +172,18 @@ export function AddSourceDialog({
   // focuses that kind's address field. Reset in an effect, a host that keeps the dialog mounted
   // (the Sources page) had the previous kind's field focused, then unmounted, and focus fell to
   // <body>, out of reach of Escape and the focus trap.
-  const initialKey = JSON.stringify(initial ?? null);
-  const [openedFor, setOpenedFor] = useState<string | null>(open ? initialKey : null);
-  if (open && openedFor !== initialKey) {
-    setOpenedFor(initialKey);
+  const { kind: askedKind, url: askedUrl, name: askedName, draft: givenDraft, start = false } = initial ?? {};
+  // The request as one object, compared by identity: the login a draft holds never becomes a string.
+  const request = useMemo(() => ({ askedKind, askedUrl, askedName, givenDraft, start }), [askedKind, askedUrl, askedName, givenDraft, start]);
+  const [openedFor, setOpenedFor] = useState<object | null>(open ? request : null);
+  if (open && openedFor !== request) {
+    setOpenedFor(request);
     setDraft(initialDraft(initial));
+    setPasting(startsWithPaste(initial));
+    box.clear();
     setErrors({});
     setNameTouched(Boolean(initial?.name));
-    setSubmitting(false);
+    setSubmitting(start);
     setSubmitError(null);
     setStartedAt(null);
     setIdsAtSubmit([]);
@@ -197,13 +196,13 @@ export function AddSourceDialog({
     () => () => {
       runRef.current += 1;
     },
-    [open, initialKey],
+    [open, request],
   );
   useEffect(() => {
     if (!open) return;
     cancelIdRef.current = null;
     claimRef.current = { failedId: null, knownAtSubmit: null };
-  }, [open, initialKey]);
+  }, [open, request]);
 
   useEffect(() => {
     if (!open) return;
@@ -295,21 +294,25 @@ export function AddSourceDialog({
     return removeOnUnload(failedId);
   }, [open, submitting, failedId]);
 
-  /** `afterFlush`: the second try once a pending removal of the duplicated source went through. */
-  const submit = async (afterFlush = false) => {
+  /**
+   * `afterFlush`: the second try once a pending removal of the duplicated source went through.
+   * `form`: what to add when the state does not hold it yet (the paste box handing over).
+   */
+  const submit = async (afterFlush = false, form = draft) => {
     const run = runRef.current;
     const live = () => run === runRef.current;
     setSubmitError(null);
     setCancelled(false);
     cancelIdRef.current = null;
-    const named = draft.name.trim() ? draft : { ...draft, name: defaultName(draft, t('originPasted'), takenNames) };
+    const named = form.name.trim() ? form : { ...form, name: defaultName(form, t('originPasted'), takenNames) };
     const built = buildAddArgs(named, { isDesktop });
     // An empty Name is optional: it takes the address's name. With no address yet there is none to
     // take, and the address's own error already says what is missing, so Name is not marked too.
     const { name: nameError, ...otherErrors } = built.errors;
-    const nameFromAddress = !draft.name.trim() && nameError === 'errorRequired' && Object.keys(otherErrors).length > 0;
+    const nameFromAddress = !form.name.trim() && nameError === 'errorRequired' && Object.keys(otherErrors).length > 0;
     setErrors(nameFromAddress ? otherErrors : built.errors);
     if (!built.ok) {
+      setSubmitting(false);
       focusFirstInvalid();
       return;
     }
@@ -367,7 +370,7 @@ export function AddSourceDialog({
         // It is the one the user just removed and can still undo: let the removal finish, then add again.
         if (!afterFlush && isRemovalPending(duplicate)) {
           await flushPendingRemovals();
-          if (live()) await submit(true);
+          if (live()) await submit(true, form);
           return;
         }
         setSubmitError(err);
@@ -413,6 +416,30 @@ export function AddSourceDialog({
     }
   };
 
+  // Opened to add what the page's box holds: straight to the import. A tick later, so that the
+  // development build, which runs a new effect twice, still adds it once.
+  const startNow = useStable(() => void submit());
+  useEffect(() => {
+    if (!open || !request.start) return;
+    const id = setTimeout(startNow, 0);
+    return () => clearTimeout(id);
+  }, [open, request, startNow]);
+
+  /** From the box to the form, filled in with what the box holds. */
+  const enterByHand = () => {
+    const found = box.take();
+    if (found) setDraft(found);
+    setPasting(false);
+    focusFrame(() => bodyRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus());
+  };
+  const addPasted = () => {
+    const found = box.take();
+    if (!found || !box.ready) return;
+    setDraft(found);
+    setPasting(false);
+    void submit(false, found);
+  };
+
   /**
    * Closing the dialog after a failed add takes the source that add left behind with it, so a
    * broken entry never stays in the list (and in every Refresh all) unasked. The toast offers Undo.
@@ -454,16 +481,15 @@ export function AddSourceDialog({
   // Typed details (SS-1): anything that differs from the form the dialog opened with. Switching
   // the kind alone changes nothing the user typed. A running import is never lost by closing
   // ("Close, keep importing"), so it needs no prompt.
-  const baseline = useMemo(() => initialDraft(initial), [initialKey]);
-  const dirty =
-    !submitting &&
-    !(
-      draft.name === baseline.name &&
-      draft.autoRefresh === baseline.autoRefresh &&
-      sameDraft(draft.m3u, baseline.m3u) &&
-      sameDraft(draft.xtream, baseline.xtream) &&
-      sameDraft(draft.stalker, baseline.stalker)
-    );
+  const baseline = useMemo(() => initialDraft(initial), [request]);
+  const typed = !(
+    draft.name === baseline.name &&
+    draft.autoRefresh === baseline.autoRefresh &&
+    sameDraft(draft.m3u, baseline.m3u) &&
+    sameDraft(draft.xtream, baseline.xtream) &&
+    sameDraft(draft.stalker, baseline.stalker)
+  );
+  const dirty = !submitting && (pasting ? box.dirty : typed);
   const guard = useDiscardGuard({ open, dirty, onClose: dismiss });
 
   // The source a refused add duplicates: the error offers to open or refresh it instead.
@@ -594,6 +620,8 @@ export function AddSourceDialog({
     </Field>
   );
 
+  // While the import runs the fields step aside; they come back as they were when it ends.
+  const fields = !submitting && !pasting;
   const isTextOrigin = draft.kind === 'm3u' && draft.m3u.origin !== 'url' && !(draft.m3u.origin === 'file' && isDesktop);
   // The request headers are an advanced option: last in the form, after the name and auto refresh.
   const setHeaders = (headers: HeadersDraft) =>
@@ -609,9 +637,8 @@ export function AddSourceDialog({
         // A click on the backdrop never throws typed details away (SS-1); Escape and Cancel ask first.
         dismissible={!dirty}
         title={t('addSource')}
-        // Opened from a tile, the user just chose the kind; asking again above its tab only
-        // pushed the form down a line.
-        description={initial?.kind ? undefined : t('addSourceLead')}
+        // With a kind picked on the page, or found by its box, there is nothing to choose any more.
+        description={pasting ? `${t('addBoxLead')} ${t('addBoxDrop')}` : initial?.kind || initial?.draft ? undefined : t('addSourceLead')}
         size="lg"
         // As tall as the window allows on a phone, whatever the kind: a sheet as tall as its form
         // moved the kind and origin choices under the finger at every switch.
@@ -622,7 +649,13 @@ export function AddSourceDialog({
             <Button variant="ghost" onClick={guard.request}>
               {submitting ? t('closeKeepImporting') : t('cancel')}
             </Button>
-            <Button variant="primary" loading={submitting} onClick={() => void submit()} data-testid="add-source-submit">
+            <Button
+              variant="primary"
+              loading={submitting}
+              disabled={pasting && !box.ready}
+              onClick={() => (pasting ? addPasted() : void submit())}
+              data-testid="add-source-submit"
+            >
               {submitting ? t(failed ? 'retrying' : 'adding') : t(failed ? 'retryImport' : 'addSourceSubmit')}
             </Button>
           </>
@@ -634,107 +667,36 @@ export function AddSourceDialog({
           className="flex flex-col gap-6"
           onSubmit={(e) => {
             e.preventDefault();
-            void submit();
+            if (pasting) addPasted();
+            else void submit();
           }}
         >
-          <div
-            onPointerDown={() => {
-              pointerPick.current = true;
-            }}
-            onKeyDown={() => {
-              pointerPick.current = false;
-            }}
-          >
-            <Tabs items={kinds} value={draft.kind} label={t('sourceType')} onChange={(id) => setKind(id as SourceKind)} />
-          </div>
-
-          {/* While the import runs the fields step aside (they come back as they were when it ends):
-              a disabled copy of the form pushed the progress, the one thing to watch, under a
-              phone's footer. The progress heading names the source, its line the host. */}
-          {!submitting && draft.kind === 'm3u' ? (
-            <M3uForm
-              mode="add"
-              autoFocusAddress
-              value={draft.m3u}
-              onChange={(m3u) => setDraft((d) => ({ ...d, m3u }))}
-              errors={errors}
-              isDesktop={isDesktop}
-              disabled={submitting}
-              onFieldBlur={onFieldBlur}
-              showHeaders={false}
-              onUseXtream={(xtream) => {
-                setDraft((d) => ({ ...d, kind: 'xtream', xtream: { ...d.xtream, ...xtream } }));
-                setErrors({});
-              }}
-            />
-          ) : null}
-          {!submitting && draft.kind === 'xtream' ? (
-            <XtreamForm
-              value={draft.xtream}
-              onChange={(xtream) => setDraft((d) => ({ ...d, xtream }))}
-              errors={errors}
-              onErrors={setErrors}
-              disabled={submitting}
-              autoFocusAddress
-              onFieldBlur={onFieldBlur}
-              showHeaders={false}
-            />
-          ) : null}
-          {!submitting && draft.kind === 'stalker' ? (
-            <StalkerForm
-              value={draft.stalker}
-              onChange={(stalker) => setDraft((d) => ({ ...d, stalker }))}
-              errors={errors}
-              onErrors={setErrors}
-              disabled={submitting}
-              autoFocusAddress
-              onFieldBlur={onFieldBlur}
-              showHeaders={false}
-            />
-          ) : null}
-
-          {submitting ? null : (
+          {pasting ? (
             <>
-              {nameField}
-
-              <Toggle
-                checked={draft.autoRefresh && !isTextOrigin}
-                disabled={isTextOrigin}
-                onChange={(autoRefresh) => setDraft((d) => ({ ...d, autoRefresh }))}
-                label={t('autoRefresh')}
-                description={isTextOrigin ? t('autoRefreshUnavailable') : refreshHint}
-              />
-
-              <HeadersFields value={draft[draft.kind].headers} onChange={setHeaders} errors={errors} prefix={`${draft.kind}.headers`} />
+              <PasteField box={box} fieldRef={pasteRef} autoFocus />
+              <div className="-mt-1 flex flex-wrap items-center gap-2">
+                <ChooseFileButton box={box} />
+                <Button icon={<PencilLine aria-hidden size={18} />} onClick={enterByHand} data-testid="add-source-by-hand">
+                  {t('addByHand')}
+                </Button>
+              </div>
             </>
+          ) : submitting && start ? null : (
+            <div
+              onPointerDown={() => {
+                pointerPick.current = true;
+              }}
+              onKeyDown={() => {
+                pointerPick.current = false;
+              }}
+            >
+              <Tabs items={kinds} value={draft.kind} label={t('sourceType')} onChange={(id) => setKind(id as SourceKind)} />
+            </div>
           )}
 
-          {submitting ? (
-            <div
-              ref={progressRef}
-              tabIndex={-1}
-              className="flex scroll-my-4 flex-col gap-3 rounded-lg border border-edge bg-surface-2 p-4 outline-none"
-              data-testid="add-source-progress"
-            >
-              <p className="flex items-center gap-2 text-body-sm font-medium text-fg">
-                <LoaderCircle aria-hidden size={16} className="shrink-0 text-accent motion-safe:animate-spin" />
-                <span className="min-w-0 truncate" dir="auto">
-                  {t('importingTitle', { name: draft.name.trim() || defaultName(draft, t('originPasted'), takenNames) || t(KIND_NAME[draft.kind]) })}
-                </span>
-              </p>
-              <ImportProgressView
-                entry={progress}
-                kind={draft.kind}
-                host={draftHost(draft)}
-                startedAt={startedAt ?? undefined}
-                onCancel={progress ? onCancelImport : undefined}
-                cancelling={cancellingImport}
-              />
-            </div>
-          ) : null}
-
+          {/* How the last try ended stands over the fields: under them it sat below the fold of most windows. */}
           {cancelled && !submitting ? (
-            <div ref={cancelledRef} tabIndex={-1} role="status" className="rounded-md border border-edge bg-surface-2/60 p-3 outline-none" data-testid="add-source-cancelled">
+            <div ref={cancelledRef} tabIndex={-1} role="status" className={cn(FORM_NOTE, 'bg-field')} data-testid="add-source-cancelled">
               <ImportProgressView
                 entry={{ sourceId: '', phase: 'cancelled', done: 0, at: 0 }}
                 cancelledNote={t(failed ? 'cancelledRetryNote' : 'cancelledAddNote')}
@@ -743,8 +705,8 @@ export function AddSourceDialog({
           ) : null}
 
           {submitError ? (
-            <div ref={errorRef} tabIndex={-1} role="alert" className="flex gap-3 rounded-md border border-danger/50 bg-danger/10 p-3 text-sm outline-none" data-testid="add-source-error">
-              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+            <div ref={errorRef} tabIndex={-1} role="alert" className={cn(FORM_NOTE, 'flex gap-3 bg-danger/12')} data-testid="add-source-error">
+              <CircleAlert aria-hidden size={18} className="mt-0.5 shrink-0 text-danger" />
               <div className="flex min-w-0 flex-col gap-1">
                 {duplicateId ? (
                   // Nothing failed: the address is already a source. Name it, and offer it right here.
@@ -790,13 +752,93 @@ export function AddSourceDialog({
                     </Button>
                   </div>
                 )}
-                <details className="mt-1 text-fg-muted">
-                  <summary className="w-fit cursor-pointer select-none rounded-sm text-xs hover:underline">{t('technicalDetails')}</summary>
-                  <p className="mt-1 break-words font-mono text-xs" dir="ltr">
-                    {redactText(submitError.message)}
-                  </p>
-                </details>
+                <TechnicalDetails className="mt-1">{redactText(submitError.message)}</TechnicalDetails>
               </div>
+            </div>
+          ) : null}
+
+          {/* No disabled copy of the form during the import: it pushed the progress, the one thing
+              to watch, under a phone's footer. Its heading names the source, its line the host. */}
+          {fields && draft.kind === 'm3u' ? (
+            <M3uForm
+              mode="add"
+              autoFocusAddress
+              value={draft.m3u}
+              onChange={(m3u) => setDraft((d) => ({ ...d, m3u }))}
+              errors={errors}
+              isDesktop={isDesktop}
+              disabled={submitting}
+              onFieldBlur={onFieldBlur}
+              showHeaders={false}
+              onUseXtream={(xtream) => {
+                setDraft((d) => ({ ...d, kind: 'xtream', xtream: { ...d.xtream, ...xtream } }));
+                setErrors({});
+              }}
+            />
+          ) : null}
+          {fields && draft.kind === 'xtream' ? (
+            <XtreamForm
+              value={draft.xtream}
+              onChange={(xtream) => setDraft((d) => ({ ...d, xtream }))}
+              errors={errors}
+              onErrors={setErrors}
+              disabled={submitting}
+              autoFocusAddress
+              onFieldBlur={onFieldBlur}
+              showHeaders={false}
+            />
+          ) : null}
+          {fields && draft.kind === 'stalker' ? (
+            <StalkerForm
+              value={draft.stalker}
+              onChange={(stalker) => setDraft((d) => ({ ...d, stalker }))}
+              errors={errors}
+              onErrors={setErrors}
+              disabled={submitting}
+              autoFocusAddress
+              onFieldBlur={onFieldBlur}
+              showHeaders={false}
+            />
+          ) : null}
+
+          {fields ? (
+            <>
+              {nameField}
+
+              <Toggle
+                checked={draft.autoRefresh && !isTextOrigin}
+                disabled={isTextOrigin}
+                onChange={(autoRefresh) => setDraft((d) => ({ ...d, autoRefresh }))}
+                label={t('autoRefresh')}
+                description={isTextOrigin ? t('autoRefreshUnavailable') : refreshHint}
+              />
+
+              <HeadersFields value={draft[draft.kind].headers} onChange={setHeaders} errors={errors} prefix={`${draft.kind}.headers`} />
+            </>
+          ) : null}
+
+          {submitting ? (
+            <div
+              ref={progressRef}
+              tabIndex={-1}
+              data-autofocus=""
+              className="flex scroll-my-4 flex-col gap-3 rounded-xl bg-field p-5 outline-none"
+              data-testid="add-source-progress"
+            >
+              <p className="flex items-center gap-2.5 text-body font-semibold text-fg">
+                <LoaderCircle aria-hidden size={18} className="shrink-0 motion-safe:animate-spin" />
+                <span className="min-w-0 truncate" dir="auto">
+                  {t('importingTitle', { name: draft.name.trim() || defaultName(draft, t('originPasted'), takenNames) || t(KIND_NAME[draft.kind]) })}
+                </span>
+              </p>
+              <ImportProgressView
+                entry={progress}
+                kind={draft.kind}
+                host={draftHost(draft)}
+                startedAt={startedAt ?? undefined}
+                onCancel={progress ? onCancelImport : undefined}
+                cancelling={cancellingImport}
+              />
             </div>
           ) : null}
 

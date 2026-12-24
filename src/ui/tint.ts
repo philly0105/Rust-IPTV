@@ -30,20 +30,40 @@ const srgb = (v: number) => {
   return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
 };
 
-/** OKLCH (lightness 0..1, chroma, hue in degrees) as `#rrggbb`, clipped into sRGB. */
-export function oklchHex(l: number, c: number, h: number): string {
+/** OKLCH (lightness 0..1, chroma, hue in degrees) as linear light, red to blue: under 0 or over 1 where a screen cannot show it. */
+function oklchLight(l: number, c: number, h: number): [number, number, number] {
   const rad = (h * Math.PI) / 180;
   const a = c * Math.cos(rad);
   const b = c * Math.sin(rad);
   const l3 = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m3 = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s3 = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const rgb = [
+  return [
     4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
     -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
     -0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3,
   ];
-  return `#${rgb.map((v) => Math.round(srgb(v) * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
+const hexOf = (light: readonly number[]) => `#${light.map((v) => Math.round(srgb(v) * 255).toString(16).padStart(2, '0')).join('')}`;
+
+/** OKLCH (lightness 0..1, chroma, hue in degrees) as `#rrggbb`, clipped into sRGB. */
+export function oklchHex(l: number, c: number, h: number): string {
+  return hexOf(oklchLight(l, c, h));
+}
+
+/**
+ * The same, giving up chroma, never lightness or hue, when a screen cannot show the colour. Clipped,
+ * it would turn: the dark brown under a sunset came out blood red.
+ */
+export function oklchFit(l: number, c: number, h: number): string {
+  let chroma = c;
+  let light = oklchLight(l, chroma, h);
+  while (chroma > 0 && light.some((v) => v < -0.0005 || v > 1.0005)) {
+    chroma = Math.max(0, chroma - 0.004);
+    light = oklchLight(l, chroma, h);
+  }
+  return hexOf(light);
 }
 
 /** `#rrggbb` at an opacity, as `#rrggbbaa`. */
@@ -64,19 +84,15 @@ function hslHueOf(hex: string): number {
 export interface Tint {
   /** OKLCH hue. */
   hue: number;
-  /** The HSL hue of the dark top stop, for a glow written in hsl(). */
+  /** The HSL hue of the top stop, for a glow written in hsl(). */
   hslHue: number;
   /**
-   * For white initials: a top stop at L 0.38 and a bottom one at L 0.26, a little further round. Low
-   * in chroma (0.045 and 0.035): with artwork missing, a row of fuller slabs out-shouted the titles,
-   * the one primary action and the real artwork beside them in a dark room.
+   * For white initials: a top stop at L 0.43 and a bottom one at L 0.28, a little further round, as a
+   * room's own card is lit (identTones in room.ts). Moderate in chroma: with artwork missing, a row of
+   * fuller slabs out-shouted the titles and the real artwork beside them.
    */
   dark: readonly [string, string];
-  /** The light theme's: pale (L 0.93 and 0.86) and low in chroma, so a grid of them stays quiet. */
-  light: readonly [string, string];
-  /** Initials on the light stops: the same hue, deep (L 0.36). */
-  ink: string;
-  /** Under the dark stops, for a large field (Home's hero): L 0.18. */
+  /** Under the two stops, for a large field: L 0.18. */
   deep: string;
 }
 
@@ -88,48 +104,27 @@ export function tintOf(name: string): Tint {
   let tint = tints.get(hue);
   if (!tint) {
     const second = hue + 25;
-    const dark = [oklchHex(0.38, 0.045, hue), oklchHex(0.26, 0.035, second)] as const;
-    tint = {
-      hue,
-      hslHue: hslHueOf(dark[0]),
-      dark,
-      light: [oklchHex(0.93, 0.035, hue), oklchHex(0.86, 0.05, second)],
-      ink: oklchHex(0.36, 0.09, hue),
-      deep: oklchHex(0.18, 0.035, second),
-    };
+    const dark = [oklchHex(0.43, 0.07, hue), oklchHex(0.28, 0.05, second)] as const;
+    tint = { hue, hslHue: hslHueOf(dark[0]), dark, deep: oklchHex(0.18, 0.035, second) };
     tints.set(hue, tint);
   }
   return tint;
 }
 
-export type TintScheme = 'dark' | 'light';
-
 /** A name's tint as a two-stop gradient. */
-export function tintFill(name: string, scheme: TintScheme = 'dark'): string {
-  const [a, b] = tintOf(name)[scheme];
+export function tintFill(name: string): string {
+  const [a, b] = tintOf(name).dark;
   return `linear-gradient(160deg, ${a}, ${b})`;
 }
 
-/** The custom properties {@link TINT_THEME} and {@link TINT_DARK} read: both gradients and the light ink. */
+/** The custom property {@link TINT} reads: the name's gradient. */
 export function tintVars(name: string): CSSProperties {
-  return { '--tint-dark': tintFill(name, 'dark'), '--tint-light': tintFill(name, 'light'), '--tint-ink': tintOf(name).ink } as CSSProperties;
+  return { '--tint-dark': tintFill(name) } as CSSProperties;
 }
 
 /**
- * A tile in the name's tint ({@link tintVars} on the same element) with its initials in the right
- * colour: white at 75 % on the deep stops (bright enough to read, quiet enough for a fallback), and in the light theme the pale stops with the hue's own ink.
- * Deep slabs were the heaviest things on the light theme's pale page.
- *
- * Inside the player's stage (`data-player-stage`, black in every theme) the tile keeps the deep
- * stops, as {@link TINT_DARK}'s do: a pale slab on the black stage (Live's idle card, the guide's
- * preview picture, Radio's recent stations) was the brightest thing there, and the same channel
- * turned deep in the zap banner once it played. Below md the idle stage is a slim bar on the page
- * surface instead (LiveStageColumn), so there the tile follows the theme again.
+ * A tile in the name's tint ({@link tintVars} on the same element) with its initials in white at
+ * 80 %, bright enough to read and quiet enough for a fallback. The same in every theme: the light
+ * one is a brighter room with white text, not a pale page.
  */
-export const TINT_THEME =
-  '[background-image:var(--tint-dark)] text-white/75 ' +
-  'light:not-in-data-player-stage:[background-image:var(--tint-light)] light:not-in-data-player-stage:[color:var(--tint-ink)] ' +
-  'light:max-md:[background-image:var(--tint-light)] light:max-md:[color:var(--tint-ink)]';
-
-/** The deep stops in every theme, for a tile on glass or over video (Home's hero). */
-export const TINT_DARK = '[background-image:var(--tint-dark)] text-white/75';
+export const TINT = '[background-image:var(--tint-dark)] text-white/80';

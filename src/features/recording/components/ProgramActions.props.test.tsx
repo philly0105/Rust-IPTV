@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import fc from 'fast-check';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -58,5 +58,35 @@ describe('ProgramActions props (00650d65: F-RECORD-SERIES-PROVIDER, Record serie
     // The concrete case: tonight's news from the provider's own guide.
     await run('Evening News', true, false);
     await fc.assert(fc.asyncProperty(fc.stringMatching(/^[A-Z][a-z]{2,8}( [A-Z][a-z]{2,8}){0,2}$/), fc.boolean(), fc.boolean(), run), { numRuns: 25 });
+  });
+});
+
+describe('ProgramActions without the series', () => {
+  it('leaves Record series out where the card has no room for it, whatever else is offered', async () => {
+    queryClient.clear();
+    rpc.reset();
+    rpc.handlers['recordings.capabilities'] = () => ({ supported: true });
+    rpc.handlers['settings.get'] = () => settings();
+    rpc.handlers['reminders.list'] = () => [];
+    rpc.handlers['recordings.list'] = () => [];
+    rpc.handlers['recordings.rules'] = () => [rule({ ref: REF, title: 'Evening News' })];
+    const program: EpgProgram = { channelId: 'ch', title: 'Evening News', start: iso(NOW + 3_600_000), end: iso(NOW + 7_200_000) };
+    const card = (series: boolean) => (
+      <div data-testid={series ? 'with' : 'without'}>
+        <ProgramActions channelRef={REF} channelName="Channel 1" program={program} now={NOW} series={series} />
+      </div>
+    );
+    renderGuide(
+      <>
+        {card(true)}
+        {card(false)}
+      </>,
+      queryClient,
+    );
+    expect(await within(screen.getByTestId('with')).findByTestId('program-record-series')).toBeTruthy();
+    const without = within(screen.getByTestId('without'));
+    expect(without.getByTestId('program-record')).toBeTruthy();
+    expect(without.getByTestId('program-remind')).toBeTruthy();
+    expect(without.queryByTestId('program-record-series')).toBeNull();
   });
 });

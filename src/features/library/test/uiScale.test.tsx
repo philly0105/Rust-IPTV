@@ -21,8 +21,8 @@ import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
 import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
-import { makeDownload, makeEpisode, makeFavorite, makeRecent } from './fixtures';
-import { installDomStubs, renderAt } from './harness';
+import { makeDownload, makeEpisode, makeFavorite, makePosition, makeRecent } from './fixtures';
+import { favoritesAsLines, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -65,27 +65,36 @@ afterEach(() => {
   setUiScaleState(1, 'comfortable');
 });
 
-/** Each type utility's line height at 100 %, from globals.css: `--text-caption--line-height: calc(16rem / 15)` is 16. */
-const LINE_PX: ReadonlyMap<string, number> = new Map(
-  [...readFileSync(join(__dirname, '..', '..', '..', 'styles', 'globals.css'), 'utf8').matchAll(/--text-([\w-]+?)--line-height:\s*calc\(([\d.]+)rem\s*\/\s*15\)/g)].map(
-    ([, name, px]) => [`text-${name}`, Number(px)] as const,
-  ),
-);
+/** The root font size at 100 %. */
+const REM = 15;
+/** Each type utility's line height at 100 %, from globals.css: in rem (`1.125rem`), or as a multiple of the size (`1.2`). */
+const LINE_PX: ReadonlyMap<string, number> = (() => {
+  const css = readFileSync(join(__dirname, '..', '..', '..', 'styles', 'globals.css'), 'utf8');
+  const sizes = new Map([...css.matchAll(/--text-([\w-]+?):\s*([\d.]+)rem/g)].map(([, name, rem]) => [name!, Number(rem) * REM]));
+  return new Map(
+    [...css.matchAll(/--text-([\w-]+?)--line-height:\s*([\d.]+)(rem)?;/g)].map(([, name, value, rem]) => [`text-${name}`, rem ? Number(value) * REM : Number(value) * (sizes.get(name!) ?? 0)] as const),
+  );
+})();
 
 /**
  * The height of the text lines `el` holds at 100 %, as its classes lay them out. The children of a
- * flex column stack, so their lines add up; elsewhere they sit side by side, so the tallest counts.
+ * flex column or a plain grid stack, so their lines add up; elsewhere they sit side by side, so the
+ * tallest counts.
  * Text takes the line height of its own type class or the one it inherits, times its line-clamp
- * (a failed download's reason keeps two lines).
+ * (a failed download's reason keeps two lines). A line height of so many spacing steps (`leading-5.5`)
+ * follows the density like the rest of the spacing, so it counts with that.
  */
 function textLinesPx(el: Element, inherited = 0): number {
   const classes = (el.getAttribute('class') ?? '').split(/\s+/);
   if (classes.includes('sr-only')) return 0;
-  const line = classes.reduce((px, c) => LINE_PX.get(c) ?? px, inherited);
+  const line = classes.some((c) => /^leading-[\d.]+$/.test(c)) ? 0 : classes.reduce((px, c) => LINE_PX.get(c) ?? px, inherited);
   const clamp = Number(/^line-clamp-(\d+)$/.exec(classes.find((c) => c.startsWith('line-clamp-')) ?? '')?.[1] ?? 1);
-  const text = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '') ? line * clamp : 0;
+  // The lines are kept for all it holds, also for words in elements of their own.
+  if (clamp > 1 && el.textContent!.trim() !== '') return line * clamp;
+  const text = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '') ? line : 0;
   const children = [...el.children].map((c) => textLinesPx(c, line));
-  return classes.includes('flex-col') ? children.reduce((a, b) => a + b, text) : Math.max(text, ...children);
+  const stacks = classes.includes('flex-col') || (classes.includes('grid') && !classes.some((c) => c.startsWith('grid-cols-')));
+  return stacks ? children.reduce((a, b) => a + b, text) : Math.max(text, ...children);
 }
 
 interface Slot {
@@ -115,6 +124,8 @@ const SCALES: ReadonlyArray<readonly [number, Density]> = [
 /**
  * Takes every slot of the open list at 100 %, then sets each other scale and density and checks
  * the list reserved the row again: its text lines at the scale, the rest at the scale and density.
+ * Rows of one kind share a height, which the fullest of them needs, so that one's lines count. Type
+ * sizes are fractions of a pixel (18.75), slots whole ones: a pixel either way is right.
  */
 async function expectSlotsFollowScale(list: () => HTMLElement): Promise<Slot[]> {
   const base = slotsOf(list());
@@ -122,10 +133,16 @@ async function expectSlotsFollowScale(list: () => HTMLElement): Promise<Slot[]> 
     expect(s.text, `${s.name}: text lines read from its classes`).toBeGreaterThan(0);
     expect(s.px, `${s.name}: at 100 % the slot holds its text lines`).toBeGreaterThanOrEqual(s.text);
   }
+  const fullest = (of: Slot) => Math.max(...base.filter((s) => s.px === of.px && s.name === of.name).map((s) => s.text));
   for (const [uiScale, density] of SCALES) {
     act(() => setUiScaleState(uiScale, density));
-    const want = base.map((s) => `${s.name}: ${Math.round((s.text + (s.px - s.text) * DENSITY_FACTOR[density]) * uiScale)}px`);
-    await waitFor(() => expect(slotsOf(list()).map((s) => `${s.name}: ${s.px}px`), `at ${Math.round(uiScale * 100)} % ${density}`).toEqual(want));
+    const want = base.map((s) => (fullest(s) + (s.px - fullest(s)) * DENSITY_FACTOR[density]) * uiScale);
+    await waitFor(() => {
+      const got = slotsOf(list());
+      const off = got.map((s, i) => ({ name: s.name, got: s.px, want: want[i]! })).filter((s) => Math.abs(s.got - s.want) > 1);
+      expect(off, `at ${Math.round(uiScale * 100)} % ${density}`).toEqual([]);
+      expect(got).toHaveLength(base.length);
+    });
   }
   return base;
 }
@@ -150,21 +167,25 @@ function asPhone(): () => void {
 
 describe('library rows at the UI scale and density', () => {
   it('Favorites: headings and rows', async () => {
+    favoritesAsLines();
     rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1), makeFavorite('movie', 'm2', 2)];
+    // The fullest line: what is on, and how long that still runs.
+    rpc.handlers['epg.nowNext'] = () => ({ 'src1|live|ch1': { now: { channelId: 'ch1', title: 'News', start: new Date(Date.now() - 600_000).toISOString(), end: new Date(Date.now() + 600_000).toISOString() } } });
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
     const list = () => screen.getByTestId('favorites-list');
-    await waitFor(() => expect(within(list()).getAllByTestId('entry-row')).toHaveLength(3));
+    await waitFor(() => expect(within(list()).getByText(/left$/)).toBeTruthy());
     const base = await expectSlotsFollowScale(list);
     // The first group's heading row and a later one, which differ in height.
     expect(base.map((s) => s.name === 'entry-row')).toEqual([false, true, false, true, true]);
   });
 
   it('Favorites: the loading rows are as tall as the rows that replace them', async () => {
+    favoritesAsLines();
     setUiScaleState(1.25, 'compact');
     let load!: (rows: unknown) => void;
     rpc.handlers['favorites.list'] = () => new Promise((resolve) => (load = resolve));
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    const skeleton = await screen.findByTestId('entry-rows-skeleton');
+    const skeleton = screen.getAllByRole('status').find((el) => el.getAttribute('aria-busy') === 'true')!;
     const loading = new Set([...skeleton.querySelectorAll<HTMLElement>(':scope > div[style]')].map((el) => el.style.height));
     act(() => load([makeFavorite('movie', 'm1', 0)]));
     const row = await screen.findByTestId('entry-row');
@@ -175,9 +196,12 @@ describe('library rows at the UI scale and density', () => {
     const now = new Date();
     const lastWeek = new Date(now.getTime() - 8 * 86_400_000);
     rpc.handlers['recent.list'] = () => [makeRecent('a', now.toISOString()), makeRecent('b', lastWeek.toISOString()), makeRecent('c', lastWeek.toISOString())];
+    // The fullest line: a title left half-watched.
+    rpc.handlers['positions.continueWatching'] = () => [makePosition('b', 600, 2400)];
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
     const list = () => screen.getByTestId('recent-list');
-    await waitFor(() => expect(within(list()).getAllByTestId('entry-row')).toHaveLength(3));
+    await waitFor(() => expect(within(list()).getByText(/left$/)).toBeTruthy());
+    expect(within(list()).getAllByTestId('entry-row')).toHaveLength(3);
     const base = await expectSlotsFollowScale(list);
     // The first day's heading row and a later one, which differ in height.
     expect(base.filter((s) => s.name !== 'entry-row')).toHaveLength(2);
@@ -186,13 +210,15 @@ describe('library rows at the UI scale and density', () => {
   const queue = () => [
     makeDownload({ id: 1, status: 'queued', title: 'Waiting' }),
     makeEpisode('s1', 'Severance', 'S01E03 In Perpetuity', { id: 2, status: 'paused', totalBytes: 4096, bytesDownloaded: 1024, fileAvailable: undefined }),
-    makeDownload({ id: 3, status: 'failed', title: 'Blocked', errorMessage: 'HTTP 403' }),
+    makeDownload({ id: 3, status: 'failed', title: 'Blocked', errorMessage: 'HTTP 403', totalBytes: 4096, bytesDownloaded: 1024 }),
     makeDownload({ id: 4, status: 'completed', title: 'Heat', totalBytes: 2048, bytesDownloaded: 2048, fileAvailable: true }),
     makeDownload({ id: 5, status: 'completed', title: 'Ronin', totalBytes: 2048, bytesDownloaded: 2048, fileAvailable: true, fileName: 'Ronin.mkv' }),
     makeEpisode('s1', 'Severance', 'S01E01 Good News', { id: 6, fileName: 'Severance S01E01.mkv' }),
     makeEpisode('s2', 'Dark', 'S01E01 Secrets', { id: 7 }),
   ];
   const downloadsList = () => screen.getByTestId('downloads-list');
+  /** How many lines of small text each row of that kind holds, the title apart. */
+  const lines = (slots: Slot[], name: string) => slots.filter((s) => s.name === name).map((s) => Math.round(s.text / LINE_PX.get('text-caption')!));
 
   it('Downloads: section headings, transfers and finished rows', async () => {
     rpc.handlers['downloads.list'] = queue;
@@ -200,7 +226,7 @@ describe('library rows at the UI scale and density', () => {
     await waitFor(() => expect(within(downloadsList()).getAllByTestId('finished-row')).toHaveLength(4));
     const base = await expectSlotsFollowScale(downloadsList);
     // jsdom has no matchMedia, so the page takes the wide layout; a failure's reason takes two lines.
-    expect(base.filter((s) => s.name === 'download-row').map((s) => s.text)).toEqual([36, 36, 52]);
+    expect(lines(base, 'download-row')).toEqual([1, 2, 3]);
   });
 
   it('Downloads on a phone: a line per name, file name and detail', async () => {
@@ -210,10 +236,10 @@ describe('library rows at the UI scale and density', () => {
       renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
       await waitFor(() => expect(within(downloadsList()).getAllByTestId('finished-row')).toHaveLength(4));
       const base = await expectSlotsFollowScale(downloadsList);
-      // A transfer's detail keeps two lines, under a subtitle of its own when it has one; a finished
-      // row adds the subtitle and the file name.
-      expect(base.filter((s) => s.name === 'download-row').map((s) => s.text)).toEqual([52, 68, 52]);
-      expect(base.filter((s) => s.name === 'finished-row').map((s) => s.text).sort((a, b) => a - b)).toEqual([36, 52, 52, 68]);
+      // A transfer's detail keeps two lines, under its facts when it has any; a finished row has its
+      // subtitle and the file name on lines of their own.
+      expect(lines(base, 'download-row')).toEqual([2, 3, 3]);
+      expect(lines(base, 'finished-row').sort()).toEqual([1, 2, 2, 3]);
     } finally {
       restore();
     }
@@ -221,7 +247,8 @@ describe('library rows at the UI scale and density', () => {
 
   it("an offline series' page: season headings and episode rows", async () => {
     rpc.handlers['myvideos.list'] = () => [
-      makeEpisode('s1', 'Severance', 'S01E02 Half Loop', { id: 2, completedAt: '2026-10-03T00:00:00Z' }),
+      // The fullest line: an episode left half-watched.
+      makeEpisode('s1', 'Severance', 'S01E02 Half Loop', { id: 2, completedAt: '2026-10-03T00:00:00Z', positionSeconds: 600, durationSeconds: 3000 }),
       makeEpisode('s1', 'Severance', 'S01E01 Good News', { id: 3, completedAt: '2026-10-02T00:00:00Z' }),
       makeEpisode('s1', 'Severance', 'S02E01 Hello, Ms. Cobel', { id: 4, completedAt: '2026-10-04T00:00:00Z' }),
     ];
@@ -232,44 +259,19 @@ describe('library rows at the UI scale and density', () => {
     expect(base.filter((s) => s.name !== 'episode-row')).toHaveLength(2);
   });
 
-  it("My Videos' grid: the poster gap follows the scale and density, the caption the scale", async () => {
-    // jsdom has no layout: a 600 px wide grid.
-    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 600 });
-    try {
-      rpc.handlers['myvideos.list'] = () => [
-        makeDownload({ id: 1, status: 'completed', title: 'Heat', totalBytes: 2048, fileAvailable: true }),
-        makeDownload({ id: 4, status: 'completed', title: 'Ronin', totalBytes: 2048, fileAvailable: true }),
-      ];
-      renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-      const grid = await screen.findByTestId('my-videos-grid');
-      await waitFor(() => expect(within(grid).getAllByTestId('library-card')).toHaveLength(2));
-      /** The row's gap, and what it reserves under the 2:3 poster for the caption. */
-      const layout = () => {
-        const row = within(grid).getAllByRole('listitem')[0]!.parentElement!;
-        const gap = Number.parseFloat(row.style.columnGap);
-        const columns = Number(/repeat\((\d+),/.exec(row.style.gridTemplateColumns)![1]);
-        const cardWidth = (600 - gap * (columns - 1)) / columns;
-        return { gap, caption: Number.parseFloat(row.style.height) - cardWidth * 1.5 };
-      };
-      const base = layout();
-
-      act(() => setUiScaleState(1.25, 'compact'));
-      await waitFor(() => expect(layout().gap, 'the gap at 125 % compact').toBe(Math.round(base.gap * 1.25 * DENSITY_FACTOR.compact)));
-      // Each row height is rounded with its poster, so the caption is within a pixel.
-      const caption = layout().caption;
-      expect(Math.abs(caption - base.caption * 1.25), `the caption is ${caption} px at 125 %, from ${base.caption} px at 100 %`).toBeLessThanOrEqual(1);
-      // The card fits what was reserved: its caption box, which CSS scales, under its gap-2 (two
-      // spacing steps of 3.75 px at 100 %, which compact tightens).
-      const card = within(grid).getAllByTestId('library-card')[0]!;
-      expect(card.className.split(' ')).toContain('gap-2');
-      const box = (card.lastElementChild as HTMLElement).style.height;
-      const scaled = /^calc\(([\d.]+)px \* var\(--ui-scale, 1\)\)$/.exec(box);
-      expect(scaled, `the caption box follows the UI scale, not ${box}`).not.toBeNull();
-      expect(layout().caption).toBeGreaterThanOrEqual(Number(scaled![1]) * 1.25 + 2 * 3.75 * DENSITY_FACTOR.compact * 1.25);
-    } finally {
-      if (width) Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
-      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
-    }
+  it("My videos: headings, recordings and titles", async () => {
+    rpc.handlers['recordings.library'] = () => [
+      { id: 'f1', fileName: 'a.ts', title: 'Film', channelName: 'Alpha', sizeBytes: 2048, date: '2026-10-01T00:00:00Z', durationSeconds: 3600, fileAvailable: true },
+    ];
+    rpc.handlers['myvideos.list'] = () => [
+      makeDownload({ id: 1, status: 'completed', title: 'Heat', totalBytes: 2048, positionSeconds: 600, durationSeconds: 6000, fileAvailable: true }),
+      makeDownload({ id: 4, status: 'completed', title: 'Ronin', totalBytes: 2048, fileAvailable: false }),
+    ];
+    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
+    const list = () => screen.getByTestId('my-videos-list');
+    await waitFor(() => expect(within(list()).getAllByTestId('video-line')).toHaveLength(2));
+    const base = await expectSlotsFollowScale(list);
+    expect(lines(base, 'recording-file')).toEqual([2]);
+    expect(lines(base, 'video-line')).toEqual([2, 2]);
   });
 });

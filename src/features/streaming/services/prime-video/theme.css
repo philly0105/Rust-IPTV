@@ -1,0 +1,1109 @@
+/*
+ * Prime Video: a midnight blue-black page, cool slate panels, white type and the service's blue
+ * for marks, fills and the "included" tick. Type is Source Sans 3, a humanist sans close in
+ * spirit to the service's own interface face (which a look may not use).
+ *
+ * Shape: 8 px corners on cards and buttons, round icon buttons, a white primary action on art,
+ * pill-shaped section links with the current one filled white.
+ *
+ * Motion: one easing everywhere, a fast start that settles long (measured from the service's
+ * banner crossfade), slides that glide in sideways, cards that grow and open a dark panel after
+ * a short rest, and a top bar that fills with the page colour once the page scrolls.
+ */
+
+:root[data-service='prime-video'][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* The page is the service's near-black midnight; panels climb in cool slate steps. */
+  --color-bg: #00050d;
+  --color-surface: #0f171e;
+  --color-surface-2: #1a242f;
+  --color-surface-3: #232d38;
+  --color-pressed: #2e3946;
+  --color-raised: #1f2a35;
+  --color-selected: #263241;
+  --color-border: #8592a0;
+  --color-edge: #2a3541;
+  --color-divider: #18212b;
+
+  --color-fg: #ffffff;
+  --color-fg-muted: #c2ccd6;
+  --color-fg-subtle: #9aa6b2;
+
+  /* Prime blue at full strength fills buttons and marks; a lighter tone carries small text. */
+  --color-accent: #47abff;
+  --color-accent-hover: #79c0ff;
+  --color-accent-pressed: #2f9fff;
+  --color-accent-fg: #00050d;
+  --color-accent-mark: #1a98ff;
+  --color-accent-solid: #1a98ff;
+  --color-accent-solid-hover: #47abff;
+  --color-accent-solid-pressed: #0e8eff;
+  --color-accent-solid-fg: #00050d;
+
+  --color-danger: #ff7a7a;
+  --color-danger-solid: #cc2f38;
+  --color-danger-solid-hover: #b8262f;
+  --color-danger-solid-pressed: #a11f28;
+  --color-success: #4fd08c;
+  --color-warning: #f2c94c;
+  --color-live: #ff6b6b;
+  --color-live-solid: #cc2f38;
+
+  /* Focus is the service's blue itself: 3.9:1 or better on every panel and 6.8:1 on the page,
+     and 3:1 even against the white buttons and the current section pill it can sit beside. */
+  --color-focus: #1a98ff;
+  --color-skeleton: #121c26;
+  --color-skeleton-shine: #1e2a37;
+  --color-logo-plate: #e9eef3;
+  --color-logo-plate-dark: #121a23;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #d0d8e0;
+  --color-glass-accent: #1a98ff;
+  --color-glass-accent-fg: #00050d;
+
+  --color-hover: rgb(255 255 255 / 0.08);
+  --color-active: rgb(255 255 255 / 0.14);
+  --color-scrim: rgb(0 5 13 / 0.78);
+  --color-glow: rgb(26 152 255 / 0.45);
+  --color-glass: rgb(0 5 13 / 0.72);
+  --color-glass-strong: rgb(0 5 13 / 0.88);
+  --color-glass-border: rgb(255 255 255 / 0.16);
+
+  --elevation-1: 0 1px 0 rgb(255 255 255 / 0.04), 0 4px 12px rgb(0 0 0 / 0.5);
+  --elevation-2: 0 2px 6px rgb(0 0 0 / 0.45), 0 14px 36px rgb(0 0 0 / 0.6);
+  --elevation-3: 0 6px 16px rgb(0 0 0 / 0.5), 0 28px 64px rgb(0 0 0 / 0.7);
+
+  --font-sans: 'Source Sans 3 Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Source Sans 3 Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-numeric: 'Source Sans 3 Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+  --duration-slow: 400ms;
+}
+
+@font-face {
+  font-family: 'Source Sans 3 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+    U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Source Sans 3 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('@fontsource-variable/source-sans-3/files/source-sans-3-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Source Sans 3 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('@fontsource-variable/source-sans-3/files/source-sans-3-cyrillic-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Source Sans 3 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('@fontsource-variable/source-sans-3/files/source-sans-3-greek-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: 'Source Sans 3 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url('@fontsource-variable/source-sans-3/files/source-sans-3-vietnamese-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309,
+    U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+/* ------------------------------------------------------------------ knobs */
+
+:root[data-service='prime-video'] {
+  --svc-gutter: clamp(1rem, 4vw, 4.5rem);
+  --svc-card-radius: 8px;
+  --svc-card-scale: 1.06;
+  --svc-hover-ms: 320ms;
+  --svc-ease: cubic-bezier(0.2, 0.45, 0, 1);
+  --svc-ease-in-out: cubic-bezier(0.45, 0, 0.1, 1);
+  --svc-hero-change-ms: 800ms;
+  --svc-hero-height: clamp(26rem, 42vw, min(42rem, 80vh));
+  --svc-drift-ms: 40s;
+  --svc-track-pad: 1.5rem;
+  /* The banner copy's own shade, a little past the kit's default: the blue kicker needs 0.78 to
+     hold 4.5:1 over a white picture, and this leaves a margin. */
+  --svc-copy-shade: 0.82;
+  --pv-blue: #1a98ff;
+  --pv-midnight: #00050d;
+  --pv-on-white: #0f171e;
+  /* Slate glass for secondary buttons on art: white reads on it at 5:1 or better even over white art. */
+  --pv-glass: rgb(35 45 56 / 0.74);
+  --pv-glass-hover: rgb(62 74 88 / 0.86);
+  /* A little more air between rows, to match the roomier gap under each heading. */
+  --svc-row-space: clamp(2rem, 1.5rem + 1vw, 2.75rem);
+  /* Continue watching cards for titles with only a poster: a midnight shade over the blurred field. */
+  --svc-fallback-field-opacity: 0.75;
+  --svc-fallback-scrim:
+    linear-gradient(to right, rgb(0 5 13 / 0.88) 0%, rgb(0 5 13 / 0.62) 45%, rgb(0 5 13 / 0.22) 70%, rgb(0 5 13 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 5 13 / 0.5), rgb(0 5 13 / 0) 60%);
+  --svc-fallback-poster-shadow: 0 0 1.5rem 0.25rem rgb(0 5 13 / 0.7);
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-title-color: #ffffff;
+}
+:root[data-service='prime-video'][dir='rtl'],
+:root[data-service='prime-video'] [dir='rtl'] {
+  --svc-fallback-scrim:
+    linear-gradient(to left, rgb(0 5 13 / 0.88) 0%, rgb(0 5 13 / 0.62) 45%, rgb(0 5 13 / 0.22) 70%, rgb(0 5 13 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 5 13 / 0.5), rgb(0 5 13 / 0) 60%);
+}
+
+/* ------------------------------------------------------------------ chrome */
+
+:root[data-service='prime-video'] [data-svc='top-bar'] {
+  height: calc(72rem / 15);
+  box-shadow: none;
+}
+:root[data-service='prime-video'] [data-svc='top-bar'][data-phone] {
+  height: calc(56rem / 15);
+}
+/* A long, soft shade like the service's: deep at the top, gone well before the copy. */
+:root[data-service='prime-video'] [data-svc='top-bar'][data-variant='overlay']::before {
+  inset: 0 0 -3rem;
+  background: linear-gradient(to bottom, rgb(0 5 13 / 0.85), rgb(0 5 13 / 0.45) 55%, rgb(0 5 13 / 0));
+}
+:root[data-service='prime-video'] [data-svc='top-bar'][data-variant='overlay'][data-scrolled] {
+  background-color: var(--pv-midnight);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.06), 0 8px 24px rgb(0 0 0 / 0.55);
+}
+:root[data-service='prime-video'] [data-svc='top-bar'][data-variant='solid'] {
+  box-shadow: inset 0 -1px 0 var(--color-divider);
+}
+
+:root[data-service='prime-video'] [data-svc='brand-link'] {
+  font-size: calc(30rem / 15);
+  padding-block: 0.25rem;
+  /* The ink box runs from the i's dot to the p's tail; nudge so the x-height sits on the bar's centre. */
+  margin-top: 0.3rem;
+  color: #ffffff;
+}
+:root[data-service='prime-video'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(24rem / 15);
+}
+:root[data-service='prime-video'] [data-svc='brand-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 9px var(--pv-midnight), 0 0 0 13px var(--color-glow);
+}
+
+/* The nav scrolls sideways and clips what reaches past its box; a focused link's ring, band and
+   halo reach 11px, so the scroller gets 12px of room, given back with a negative margin. */
+:root[data-service='prime-video'] [data-svc='nav'] {
+  padding: calc(12rem / 15);
+  margin: calc(-12rem / 15);
+}
+:root[data-service='prime-video'] [data-svc='nav-list'] {
+  gap: 0.25rem;
+}
+:root[data-service='prime-video'] [data-svc='nav-link'] {
+  height: calc(38rem / 15);
+  padding-inline: 0.875rem;
+  border-radius: 8px;
+  color: #e3e8ee;
+  font-size: calc(17rem / 15);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+:root[data-service='prime-video'] [data-svc='nav-link']::after {
+  display: none;
+}
+:root[data-service='prime-video'] [data-svc='nav-link']:hover {
+  background: rgb(255 255 255 / 0.14);
+  color: #ffffff;
+}
+:root[data-service='prime-video'] [data-svc='nav-link'][data-current] {
+  background: #ffffff;
+  color: var(--pv-on-white);
+  font-weight: 700;
+}
+:root[data-service='prime-video'] [data-svc='nav-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--pv-midnight), 0 0 0 11px var(--color-glow);
+}
+/*
+ * In the bar the blue ring runs between midnight on both sides, as it does on the banner actions:
+ * the shadow fills the gap inside the ring and shows 3 px past it, and the glow starts beyond. Over
+ * the banner the see-through bar let the glow under the ring turn pale, down to 2.1:1 against it;
+ * midnight holds 6.8:1.
+ */
+:root[data-service='prime-video'] :is([data-svc='top-bar'], [data-svc='bottom-bar']) button:focus-visible {
+  box-shadow: 0 0 0 7px var(--pv-midnight), 0 0 0 11px var(--color-glow);
+}
+
+:root[data-service='prime-video'] [data-svc='search-input'] {
+  height: calc(40rem / 15);
+  border-radius: 8px;
+  border-color: rgb(255 255 255 / 0.22);
+  background: var(--color-surface);
+  font-size: calc(15rem / 15);
+}
+/* The blue ring stands outside the field's white edge; forced colours keep the outline. */
+:root[data-service='prime-video'] [data-svc='search-input']:focus-visible {
+  border-color: #ffffff;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--pv-midnight), 0 0 0 11px var(--color-glow);
+}
+:root[data-service='prime-video'] [data-svc='search-icon'] {
+  color: #e3e8ee;
+}
+
+:root[data-service='prime-video'] [data-svc='exit'],
+:root[data-service='prime-video'] [data-svc='back'] {
+  background: rgb(255 255 255 / 0.1);
+}
+:root[data-service='prime-video'] [data-svc='exit'] {
+  width: calc(40rem / 15);
+  height: calc(40rem / 15);
+}
+:root[data-service='prime-video'] [data-svc='exit']:hover,
+:root[data-service='prime-video'] [data-svc='back']:hover {
+  background: #ffffff;
+  color: var(--pv-on-white);
+}
+:root[data-service='prime-video'] [data-svc='back'] {
+  border-radius: 999px;
+  padding-inline: 0.625rem 0.875rem;
+  font-weight: 600;
+}
+:root[data-service='prime-video'] [data-svc='page-title'] {
+  font-size: calc(18rem / 15);
+  font-weight: 700;
+}
+
+:root[data-service='prime-video'] [data-svc='bottom-bar'] {
+  background: var(--pv-midnight);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+:root[data-service='prime-video'] [data-svc='bottom-bar-item'] {
+  position: relative;
+  font-size: calc(11.5rem / 15);
+  font-weight: 600;
+  color: var(--color-fg-subtle);
+}
+:root[data-service='prime-video'] [data-svc='bottom-bar-item'][data-current] {
+  color: #ffffff;
+}
+:root[data-service='prime-video'] [data-svc='bottom-bar-item'][data-current] [data-svc='bottom-bar-icon'] {
+  color: var(--pv-blue);
+}
+/* The current item carries a short blue bar along the bar's top edge. */
+:root[data-service='prime-video'] [data-svc='bottom-bar-item']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline: 32%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--pv-blue);
+  transform: scaleX(0);
+}
+:root[data-service='prime-video'] [data-svc='bottom-bar-item'][data-current]::before {
+  transform: scaleX(1);
+}
+
+/* ------------------------------------------------------------------ banner */
+
+/* The foot shade blends the banner into the rows. The kit's copy shade lights the art from the
+   start edge as far as the copy reaches (--svc-copy-shade), so the look adds no side shade. */
+:root[data-service='prime-video'] [data-svc='hero-scrim'],
+:root[data-service='prime-video'][dir='rtl'] [data-svc='hero-scrim'],
+:root[data-service='prime-video'] [dir='rtl'] [data-svc='hero-scrim'] {
+  background: linear-gradient(to top, #00050d 0%, rgb(0 5 13 / 0.75) 12%, rgb(0 5 13 / 0.2) 30%, rgb(0 5 13 / 0) 44%);
+}
+:root[data-service='prime-video'] [data-svc='hero-image'][data-kind='backdrop'] {
+  object-position: 70% 20%;
+}
+:root[data-service='prime-video'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+  padding-bottom: 5.5rem;
+}
+:root[data-service='prime-video'] [data-svc='hero-copy'] {
+  gap: 0.875rem;
+  max-width: 34rem;
+}
+:root[data-service='prime-video'] [data-svc='hero-kicker'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--color-accent);
+}
+:root[data-service='prime-video'] [data-svc='hero-title'] {
+  font-size: clamp(2.25rem, 4.6cqw, 4rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.015em;
+  text-shadow: 0 2px 24px rgb(0 5 13 / 0.6);
+}
+:root[data-service='prime-video'] [data-svc='hero-meta'] {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #dfe5eb;
+}
+/* The "included" line: the service's blue tick before the meta. */
+:root[data-service='prime-video'] [data-svc='hero-meta']::before,
+:root[data-service='prime-video'] [data-svc='preview-meta']::before {
+  content: '';
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  background-color: var(--pv-blue);
+  mask: url('./check.svg') center / contain no-repeat;
+}
+:root[data-service='prime-video'] [data-svc='hero-plot'] {
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  color: #dfe5eb;
+}
+:root[data-service='prime-video'] [data-svc='hero-actions'] {
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+/*
+ * Actions on art and on title pages: a big white primary, a slate-glass secondary that keeps its
+ * words, and round glass buttons for the actions that show only an icon. The glass is a dark slate
+ * rather than a white wash, so white type and icons on it stay legible over pale artwork as well
+ * as dark. Play, Resume and Episodes look the same on a title page as on the banner.
+ */
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
+  height: 3.5rem;
+  border: 0;
+  border-radius: 8px;
+  font-weight: 700;
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary'] {
+  padding-inline: 1.25rem 1.625rem;
+  background: #ffffff;
+  color: var(--pv-on-white);
+  font-size: 1.1875rem;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary']:hover {
+  background: #e6ecf2;
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary'] {
+  background: var(--pv-glass);
+  color: #ffffff;
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:hover {
+  background: var(--pv-glass-hover);
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+  gap: 0.5rem;
+  padding-inline: 1.125rem 1.375rem;
+  font-size: 1.0625rem;
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) svg {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.5rem;
+  padding: 0;
+  gap: 0;
+  border-radius: 999px;
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+/*
+ * On art the blue ring runs between two midnight lines (the shadow fills the gap inside the ring
+ * and shows 2 px past it), so it holds on pale, dark and blue pictures alike. The kit makes the
+ * banner's ring the text colour; this look keeps its blue there too.
+ */
+:root[data-service='prime-video'] [data-svc='hero'] {
+  --color-focus: var(--pv-blue);
+}
+:root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 8px var(--pv-midnight),
+    0 0 1rem 8px var(--color-glow);
+}
+
+/* Position: plain dots centred at the foot, the current one a white pill; arrows ride beside them. */
+:root[data-service='prime-video'] [data-svc='hero-controls'] {
+  inset-inline: 0;
+  bottom: 1.25rem;
+  width: max-content;
+  margin-inline: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+}
+:root[data-service='prime-video'] [data-svc='hero-control'] {
+  width: 2.25rem;
+  height: 2.25rem;
+  color: rgb(255 255 255 / 0.85);
+}
+:root[data-service='prime-video'] [data-svc='hero-control']:hover {
+  background: rgb(255 255 255 / 0.16);
+  color: #ffffff;
+}
+:root[data-service='prime-video'] [data-svc='hero-tick'] {
+  padding-inline: 0.25rem;
+}
+:root[data-service='prime-video'] [data-svc='hero-tick-bar'] {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: rgb(255 255 255 / 0.4);
+}
+:root[data-service='prime-video'] [data-svc='hero-tick']:hover [data-svc='hero-tick-bar'] {
+  background: rgb(255 255 255 / 0.7);
+}
+:root[data-service='prime-video'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: 1.75rem;
+  background: rgb(255 255 255 / 0.3);
+}
+:root[data-service='prime-video'] [data-svc='hero-tick-fill'] {
+  background: #ffffff;
+}
+:root[data-service='prime-video'] [data-svc='hero-poster'] {
+  border-radius: 8px;
+}
+
+@media (max-width: 639px) {
+  /* On a phone the copy fills the width and most of a short banner, so the banner grows to leave
+     a band of clear picture between the top bar and the copy, as the service's phone banner does. */
+  :root[data-service='prime-video'] {
+    --svc-hero-height: clamp(30rem, 128vw, 36rem);
+  }
+  :root[data-service='prime-video'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+    padding-bottom: 3.75rem;
+  }
+  :root[data-service='prime-video'] [data-svc='hero-title'] {
+    font-size: 2.125rem;
+  }
+  :root[data-service='prime-video'] [data-svc='hero-plot'] {
+    font-size: 0.9375rem;
+  }
+  :root[data-service='prime-video'] [data-svc='hero-actions'] {
+    gap: 0.625rem;
+  }
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
+    height: 3rem;
+  }
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary'] {
+    font-size: 1.0625rem;
+  }
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+    padding-inline: 0.875rem 1.125rem;
+    font-size: 1rem;
+  }
+  :root[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
+    width: 3rem;
+  }
+  :root[data-service='prime-video'] [data-svc='hero-controls'] {
+    bottom: 0.5rem;
+  }
+}
+
+/* -------------------------------------------------------------------- rows */
+
+/* Room above the cards for a focused card's ring and its midnight line: the card grows 6 % and
+   rings 6 px out, which reached into the heading at a tighter gap. */
+:root[data-service='prime-video'] [data-svc='row'] {
+  gap: 0.875rem;
+}
+:root[data-service='prime-video'] [data-svc='row-header'] {
+  align-items: center;
+  gap: 0.625rem;
+}
+:root[data-service='prime-video'] [data-svc='row-title'] {
+  font-size: clamp(1.1875rem, 1.6vw, 1.5rem);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+:root[data-service='prime-video'] [data-svc='row-count'] {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+:root[data-service='prime-video'] [data-svc='row-see-all'] {
+  margin-inline-start: 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--color-accent);
+}
+:root[data-service='prime-video'] [data-svc='row-see-all']:hover {
+  color: var(--color-accent-hover);
+}
+
+/* Paging arrows: a tall dark band with a large white chevron, as on the service. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-service='prime-video'] [data-svc='row-page'][data-dir]:not([hidden]) {
+    width: max(var(--svc-gutter), 3rem);
+    color: #ffffff;
+  }
+  :root[data-service='prime-video'] [data-svc='row-page'][data-dir='previous'] {
+    background: linear-gradient(to right, rgb(0 5 13 / 0.92), rgb(0 5 13 / 0.5) 70%, rgb(0 5 13 / 0));
+  }
+  :root[data-service='prime-video'] [data-svc='row-page'][data-dir='next'] {
+    background: linear-gradient(to left, rgb(0 5 13 / 0.92), rgb(0 5 13 / 0.5) 70%, rgb(0 5 13 / 0));
+  }
+  :root[data-service='prime-video'] [data-svc='row-page'][data-dir] svg {
+    width: 2rem;
+    height: 2rem;
+  }
+}
+/* The arrow's band fades to clear over the cards, so its inset ring keeps a midnight line on
+   both sides. */
+:root[data-service='prime-video'] [data-svc='row-page'][data-dir]:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -6px;
+  box-shadow: inset 0 0 0 11px var(--pv-midnight);
+}
+
+/* Top 10: tall numerals in a white-to-slate fade, the poster tucked over their foot. */
+:root[data-service='prime-video'] [data-svc='rank-numeral'] {
+  font-weight: 900;
+  letter-spacing: -0.08em;
+  color: transparent;
+  -webkit-text-stroke: 0;
+  background: linear-gradient(to bottom, #e8edf2 8%, #7d8b9a 68%, #2c3846 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+:root[data-service='prime-video'] [data-svc='rank-numeral'][data-skeleton] {
+  background: none;
+}
+
+/* ------------------------------------------------------------------- cards */
+
+:root[data-service='prime-video'] [data-svc='card-frame'] {
+  border-radius: 8px;
+}
+:root[data-service='prime-video'] [data-svc='card-sheen'] {
+  background: linear-gradient(to top, rgb(0 5 13 / 0.5), rgb(0 5 13 / 0) 45%);
+}
+:root[data-service='prime-video'] [data-svc='card']:hover [data-svc='card-sheen'],
+:root[data-service='prime-video'] [data-svc='card']:focus-within [data-svc='card-sheen'] {
+  opacity: 1;
+}
+@media (hover: hover) {
+  :root[data-service='prime-video'] [data-svc='card'][data-hover='expand']:hover [data-svc='card-frame'] {
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.65);
+  }
+}
+:root[data-service='prime-video'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+:root[data-service='prime-video'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+  /* Midnight on both sides of the ring, so it holds where it crosses a pale Top 10 numeral. */
+  box-shadow: 0 0 0 9px var(--pv-midnight), 0 0 0 12px var(--color-glow);
+}
+:root[data-service='prime-video'] [data-svc='card-badge'],
+:root[data-service='prime-video'] [data-svc='card-mark'],
+:root[data-service='prime-video'] [data-svc='card-lock'] {
+  border-radius: 3px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: rgb(0 5 13 / 0.88);
+}
+:root[data-service='prime-video'] [data-svc='card-mark'][data-mark='my-list'] {
+  background: var(--pv-blue);
+  color: var(--pv-midnight);
+}
+:root[data-service='prime-video'] [data-svc='card-progress'] {
+  height: 0.25rem;
+  background: rgb(255 255 255 / 0.28);
+}
+:root[data-service='prime-video'] [data-svc='card-progress-fill'] {
+  background: var(--pv-blue);
+}
+:root[data-service='prime-video'] [data-svc='card'][data-open] [data-svc='card-frame'] {
+  opacity: 0.2;
+}
+:root[data-service='prime-video'] [data-svc='card-title'] {
+  font-weight: 600;
+}
+/* Cards carry no caption, so a wide Continue watching card names its title over the art and says
+   how much is left, as the service's resume tiles do. */
+:root[data-service='prime-video'] [data-svc='card-art-title'],
+:root[data-service='prime-video'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='prime-video'] [data-svc='card-art-title'] {
+  --svc-art-title-weight: 800;
+}
+:root[data-service='prime-video'] [data-svc='card-time-left'] {
+  font-weight: 600;
+}
+
+/* ----------------------------------------------------------- preview panel */
+
+/* Art on top, then a dark slab: round play beside its words, the title, the tick and the plot. */
+:root[data-service='prime-video'] [data-svc='preview'] {
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-surface);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 0.55), 0 32px 72px rgb(0 0 0 / 0.75);
+}
+:root[data-service='prime-video'] [data-svc='preview-art'] {
+  border-radius: 8px 8px 0 0;
+  overflow: hidden;
+}
+:root[data-service='prime-video'] [data-svc='preview-art']::after {
+  content: '';
+  position: absolute;
+  inset: 55% 0 0;
+  background: linear-gradient(to top, #0f171e, rgb(15 23 30 / 0));
+  pointer-events: none;
+}
+:root[data-service='prime-video'] [data-svc='preview-body'] {
+  gap: 0.5rem;
+  padding: 0.25rem 1.125rem 1.125rem;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] {
+  gap: 0.5rem;
+  margin-bottom: 0.375rem;
+}
+/*
+ * The primary becomes the service's round white play disc with its words beside it, and takes the
+ * spare room after it, so the round icon-only buttons gather at the panel's end.
+ */
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary'] {
+  position: relative;
+  height: 3rem;
+  margin-inline-end: auto;
+  padding-block: 0;
+  padding-inline: 3.625rem 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #ffffff;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  box-shadow: none;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 999px;
+  background: #ffffff;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary'] svg {
+  position: absolute;
+  inset-inline-start: 0.875rem;
+  top: 0.875rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--pv-midnight);
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary']:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary'] {
+  height: 2.75rem;
+  border: 0;
+  background: rgb(255 255 255 / 0.16);
+  color: #ffffff;
+  font-weight: 700;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary']:hover {
+  background: rgb(255 255 255 / 0.3);
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary']:not([data-icon-only]) {
+  gap: 0.375rem;
+  padding-inline: 0.875rem 1rem;
+  border-radius: 8px;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-icon-only] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  padding: 0;
+  gap: 0;
+  border-radius: 999px;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='secondary'] svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+:root[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--pv-midnight), 0 0 0 11px var(--color-glow);
+}
+:root[data-service='prime-video'] [data-svc='preview-title'] {
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+:root[data-service='prime-video'] [data-svc='preview-meta'] {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-fg-muted);
+}
+:root[data-service='prime-video'] [data-svc='preview-meta']::before {
+  width: 1rem;
+  height: 1rem;
+}
+:root[data-service='prime-video'] [data-svc='preview-plot'] {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--color-fg-muted);
+}
+
+/* ------------------------------------------------------ brand tiles, grid */
+
+:root[data-service='prime-video'] [data-svc='brand-art'] {
+  border-color: rgb(255 255 255 / 0.08);
+  background: linear-gradient(160deg, #1a242f, #0f171e 70%);
+}
+:root[data-service='prime-video'] [data-svc='brand-name'] {
+  font-weight: 800;
+}
+@media (hover: hover) {
+  :root[data-service='prime-video'] [data-svc='brand']:hover [data-svc='brand-art'] {
+    border-color: #ffffff;
+    box-shadow: 0 0 0 1px #ffffff, 0 16px 36px rgb(0 0 0 / 0.6);
+  }
+}
+
+/* -------------------------------------------------------- states, controls */
+
+:root[data-service='prime-video'] [data-svc='skeleton-block'],
+:root[data-service='prime-video'] [data-svc='skeleton-line'] {
+  border-radius: 4px;
+}
+:root[data-service='prime-video'] [data-svc='skeleton-block'][data-shape='art'],
+:root[data-service='prime-video'] [data-svc='skeleton-block'][data-shape='card'],
+:root[data-service='prime-video'] [data-svc='skeleton-block'][data-shape='wide'] {
+  border-radius: 8px;
+}
+:root[data-service='prime-video'] [data-svc='hero'][data-skeleton] [data-svc='skeleton-block'][data-shape='fill'] {
+  background: linear-gradient(100deg, #0b141d 0%, #101b26 60%, #0a1018 100%);
+}
+:root[data-service='prime-video'] [data-svc='panel-icon'] {
+  border-radius: 999px;
+  background: rgb(26 152 255 / 0.14);
+  color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px rgb(26 152 255 / 0.4);
+}
+:root[data-service='prime-video'] [data-svc='error-panel'] [data-svc='panel-icon'] {
+  background: rgb(255 122 122 / 0.12);
+  color: var(--color-danger);
+  box-shadow: inset 0 0 0 1px rgb(255 122 122 / 0.35);
+}
+:root[data-service='prime-video'] [data-svc='panel-title'] {
+  font-weight: 800;
+  letter-spacing: -0.005em;
+}
+:root[data-service='prime-video'] [data-svc='panel-actions'] [data-svc='action'] {
+  border-radius: 8px;
+  font-weight: 700;
+}
+:root[data-service='prime-video'] [data-svc='panel-actions'] [data-svc='action'][data-variant='primary'] {
+  border: 0;
+  background: #ffffff;
+  color: var(--pv-on-white);
+}
+:root[data-service='prime-video'] [data-svc='panel-actions'] [data-svc='action'][data-variant='primary']:hover {
+  background: #e6ecf2;
+}
+
+/*
+ * Title pages: the primary action is white here too, as on the banner and the panels, so Play
+ * looks the same wherever it appears. The fill tokens are re-pointed on the page's own buttons
+ * and links only; the player and every other blue mark keep Prime blue.
+ */
+:root[data-service='prime-video'] [data-svc-page='title'] :is(button, a):not([data-player-stage] *) {
+  --color-accent-solid: #ffffff;
+  --color-accent-solid-hover: #e6ecf2;
+  --color-accent-solid-pressed: #d3dbe3;
+  --color-accent-solid-fg: #0f171e;
+}
+
+/* ------------------------------------------------------- entrance animation */
+
+:root[data-service='prime-video'] [data-pv-ident] {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--pv-midnight);
+  opacity: 0;
+}
+:root[data-service='prime-video'] [data-pv-ident-glow] {
+  position: absolute;
+  inset-inline: -20%;
+  bottom: -55%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(26 152 255 / 0.5), rgb(26 152 255 / 0.12) 55%, rgb(26 152 255 / 0));
+  opacity: 0;
+}
+:root[data-service='prime-video'] [data-pv-ident-lockup] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: clamp(0.75rem, 1.6vw, 1.25rem);
+}
+:root[data-service='prime-video'] [data-pv-ident-mark] {
+  display: block;
+  font-size: clamp(3rem, 8vw, 6.5rem);
+  line-height: 1;
+  color: #ffffff;
+  opacity: 0;
+}
+:root[data-service='prime-video'] [data-pv-ident-rule] {
+  display: block;
+  height: clamp(4px, 0.6vw, 7px);
+  border-radius: 999px;
+  background: linear-gradient(to right, #1a98ff, #79c0ff 60%, #1a98ff);
+  box-shadow: 0 0 18px rgb(26 152 255 / 0.8);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+:root[data-service='prime-video'][dir='rtl'] [data-pv-ident-rule],
+:root[data-service='prime-video'] [dir='rtl'] [data-pv-ident-rule] {
+  transform-origin: right center;
+}
+
+/* ------------------------------------------------------------------ motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='nav-link'] {
+    transition:
+      background-color 200ms var(--svc-ease),
+      color 200ms var(--svc-ease),
+      transform 160ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='nav-link']:active {
+    transform: scale(0.97);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='top-bar'] {
+    transition:
+      background-color 400ms var(--svc-ease),
+      box-shadow 400ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='exit'],
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='back'] {
+    transition:
+      background-color 180ms var(--svc-ease),
+      color 180ms var(--svc-ease),
+      transform 160ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='exit']:active,
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='back']:active {
+    transform: scale(0.92);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='bottom-bar-item']::before {
+    transition: transform 300ms var(--svc-ease);
+  }
+
+  /* Buttons on art: a quick swell under the pointer and a press that sinks. */
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+    transition:
+      background-color 180ms var(--svc-ease),
+      transform 220ms var(--svc-ease),
+      box-shadow 220ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions']) [data-svc='action']:hover {
+    transform: scale(1.05);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:active {
+    transform: scale(0.96);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='preview-actions'] [data-svc='action'][data-variant='primary']::before {
+    transition: transform 220ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='row-see-all'] {
+    transition: color 160ms var(--svc-ease);
+  }
+
+  /* The banner: the copy rises in after the slide has mostly landed. */
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
+    animation: pv-copy-in 700ms var(--svc-ease) 260ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='hero-tick-bar'] {
+    transition:
+      width 400ms var(--svc-ease),
+      background-color 400ms var(--svc-ease);
+  }
+
+  /* Cards: the art warms under the pointer, the panel grows from the card. */
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='card-sheen'] {
+    transition: opacity var(--svc-hover-ms) var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='preview']:not([data-pinned]) {
+    animation: pv-preview-in 340ms var(--svc-ease) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='preview']:not([data-pinned]) [data-svc='preview-body'] {
+    animation: pv-preview-body 420ms var(--svc-ease) 80ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='brand-art'] {
+    transition:
+      transform var(--svc-hover-ms) var(--svc-ease),
+      box-shadow var(--svc-hover-ms) var(--svc-ease),
+      border-color var(--svc-hover-ms) var(--svc-ease);
+  }
+
+  /* The entrance: glow rises, the mark settles, the rule draws out, the card lifts away. */
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-pv-ident] {
+    animation: pv-ident-field 1100ms linear both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-pv-ident-glow] {
+    animation: pv-ident-glow 1100ms var(--svc-ease) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-pv-ident-mark] {
+    animation: pv-ident-mark 1100ms var(--svc-ease) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-pv-ident-rule] {
+    animation: pv-ident-rule 1100ms var(--svc-ease-in-out) both;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  html:not([data-reduced-motion='true'])[data-service='prime-video'] [data-svc='row-page'][data-dir]:not([hidden]) {
+    transition: opacity 220ms var(--svc-ease);
+  }
+}
+
+@keyframes pv-copy-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-1.5rem * var(--svc-dir, 1)));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pv-preview-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--svc-preview-from, 0.7));
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes pv-preview-body {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pv-ident-field {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes pv-ident-glow {
+  0% {
+    opacity: 0;
+    transform: translateY(18%);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0.6;
+    transform: translateY(-6%);
+  }
+}
+@keyframes pv-ident-mark {
+  0% {
+    opacity: 0;
+    transform: translateY(0.35em) scale(0.94);
+  }
+  12% {
+    opacity: 0;
+    transform: translateY(0.35em) scale(0.94);
+  }
+  45% {
+    opacity: 1;
+    transform: none;
+  }
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-0.2em) scale(1.02);
+  }
+}
+@keyframes pv-ident-rule {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  28% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  64% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  82% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}

@@ -5,8 +5,8 @@ import { expectFirstSourceOpened, gotoSources, openAddSourceDialog, submitAndWai
 
 // Subscription warnings: the mock's `expiring` Xtream user is a trial that
 // expires 3 days from now with 1 of 2 connections in use (crates/iptv-mock,
-// xtream.rs). The default 7-day warning window flags it on the dashboard and on
-// its source card.
+// xtream.rs). The default 7-day warning window flags it on Home and on its
+// source card.
 
 const NAME = 'Expiring Xtream';
 
@@ -36,7 +36,7 @@ test.describe.serial('account warnings', () => {
     await expect(card.getByTestId('account-badge-expired')).toHaveCount(0);
   });
 
-  test('the dashboard warns before the subscription runs out', async ({ page }) => {
+  test('Home warns before the subscription runs out', async ({ page }) => {
     await page.goto('/dashboard');
     const alerts = page.getByTestId('account-alerts');
     await expect(alerts).toBeVisible();

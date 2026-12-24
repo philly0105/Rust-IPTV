@@ -41,7 +41,7 @@ describe('RadioPlayer', () => {
         status: 'playing',
       });
     });
-    render(<RadioPlayer variant="bar" />);
+    render(<RadioPlayer />);
     expect(screen.getByText('Jazz FM')).toBeTruthy();
     // No ref: no station zapping.
     expect(screen.queryByRole('button', { name: /next station/i })).toBeNull();
@@ -51,6 +51,22 @@ describe('RadioPlayer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^mute$/i }));
     expect(usePlayerStore.getState().muted).toBe(true);
+
+    // The volume keeps no key from the player: Escape still leaves full screen, M mutes.
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Escape' });
+    window.removeEventListener('keydown', heard);
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
+  it('in full screen has a way out on the screen itself, for a hand without a keyboard', () => {
+    act(() => usePlayerStore.setState({ source: radio, mode: 'radio', status: 'playing' }));
+    render(<RadioPlayer />);
+    expect(screen.queryByRole('button', { name: 'Exit fullscreen' })).toBeNull();
+    act(() => usePlayerStore.getState().toggleFullscreen());
+    fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen' }));
+    expect(usePlayerStore.getState()).toMatchObject({ isFullscreen: false, status: 'playing' });
   });
 
   it('keeps the camera on the stage, disabled with the reason, and says it when pressed (C6)', async () => {
@@ -70,13 +86,14 @@ describe('RadioPlayer', () => {
     expect(useMediaStore.getState().osd).toBeUndefined();
   });
 
-  it('leaves the camera off the compact strip, like the mini player bar', async () => {
+  it("is the station's art alone in the bottom strip, which holds the controls itself", async () => {
     act(() => usePlayerStore.setState({ source: radio, mode: 'radio', status: 'playing' }));
-    render(<RadioPlayer variant="bar" />);
-    // Let the lazy part settle before asserting it is absent.
+    render(<RadioPlayer variant="thumb" />);
+    // Let the lazy camera settle before asserting it is absent.
     await act(async () => {
       await import('./ScreenshotButton');
     });
-    expect(screen.queryByRole('button', { name: 'Take screenshot' })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
   });
 });

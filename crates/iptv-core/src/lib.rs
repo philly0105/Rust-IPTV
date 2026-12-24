@@ -40,6 +40,8 @@ pub mod remote;
 // screenshot: player frames saved to Pictures\Tsrust IPTV (Run 3 contract C6).
 pub mod screenshot;
 pub mod settings;
+// streaming: service tabs built from playlist group names.
+pub mod services;
 pub mod sources;
 pub mod stalker;
 // stats: watch log and statistics (Run 2 contract C7).

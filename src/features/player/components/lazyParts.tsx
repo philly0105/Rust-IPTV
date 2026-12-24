@@ -3,8 +3,8 @@ import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode
 import { cn } from '../cn';
 
 /**
- * Player parts that only show on demand (popovers, sub-menus, the stream info panel, the
- * fullscreen channel panel), split out of the main chunk. The first player part that
+ * Player parts that only show on demand (popovers, sub-menus, the stream info panel, the full
+ * window's panels), split out of the main chunk. The first player part that
  * mounts schedules an idle-time preload of all of them, so by the time the user opens one it
  * renders synchronously: no empty frame, no layout shift, and a shortcut works on first press.
  */
@@ -56,6 +56,8 @@ export function lazyPart<P extends object>(load: () => Promise<ComponentType<P>>
   return part;
 }
 
+/** The dock itself, with the surfaces, the controls and the strip: the shell mounts it, and the pages behind it need only the store and the stage. */
+export const PlayerDock = lazyPart(() => import('./PlayerDock').then((m) => m.PlayerDock));
 export const ChannelHistory = lazyPart(() => import('./ChannelHistory').then((m) => m.ChannelHistory));
 export const AlternatesRow = lazyPart(() => import('./AlternateSources').then((m) => m.AlternatesRow));
 export const AlternatesMenu = lazyPart(() => import('./AlternateSources').then((m) => m.AlternatesMenu));
@@ -63,8 +65,13 @@ export const StreamInfoPanel = lazyPart(() => import('./StreamInfoPanel').then((
 export const VideoContextMenu = lazyPart(() => import('./VideoContextMenu').then((m) => m.VideoContextMenu));
 /** Favourite and Add to multi-view for the live channel playing (the options menu's rows; the multi-view store comes with it). */
 export const ChannelActions = lazyPart(() => import('./ChannelActions').then((m) => m.ChannelActions));
-/** Fullscreen-only; its guide lines pull in the live feature's EPG helpers. */
-export const FullscreenChannelPanel = lazyPart(() => import('./FullscreenChannelPanel').then((m) => m.FullscreenChannelPanel));
+/** The full window's own actions for the item (favourite, record, My List, start over): the library, the recordings and the guide come with them. */
+export const ItemActions = lazyPart(() => import('./cinema/ItemActions').then((m) => m.ItemActions));
+export const StartOverLive = lazyPart(() => import('./cinema/ItemActions').then((m) => m.StartOverLive));
+/** The full window's panels: the channels, the guide of this one, episodes, titles like it, sound, and the rest. */
+export const PanelSheet = lazyPart(() => import('./cinema/PanelSheet').then((m) => m.PanelSheet));
+/** Channel numbers typed in the full window; Live's digit entry comes with it. */
+export const NumberEntry = lazyPart(() => import('./cinema/NumberEntry').then((m) => m.NumberEntry));
 /** The tuner's info banner (C5); mounted with every surface, so it loads right after the player. */
 export const ZapBanner = lazyPart(() => import('./ZapBanner').then((m) => m.ZapBanner));
 export const ZapAnnouncer = lazyPart(() => import('./ZapBanner').then((m) => m.ZapAnnouncer));
@@ -87,7 +94,7 @@ export const ScreenshotButton = lazyPart(
 /** The channel's logo in the title bar; a same-size gap while it loads. */
 export const TitleLogo = lazyPart(
   () => import('./ZapBanner').then((m) => m.TitleLogo),
-  (p) => <span aria-hidden className={p.big ? 'size-14 shrink-0' : 'size-10 shrink-0'} />,
+  () => <span aria-hidden className="size-10 shrink-0" />,
 );
 /** What airs now under the channel's name in the title bar; the tuned subtitle until it loads. */
 export const LiveProgrammeLine = lazyPart(
@@ -107,9 +114,4 @@ export const PlayerChannelName = lazyPart(
       {p.title}
     </span>
   ),
-);
-/** The mini player's header line while the zap banner is up; the plain name until it loads. */
-export const ZapHeaderLine = lazyPart(
-  () => import('./ZapBanner').then((m) => m.ZapHeaderLine),
-  (p) => <span className="min-w-0 truncate">{p.title}</span>,
 );

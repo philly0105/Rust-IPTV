@@ -1,17 +1,15 @@
 /** Small presentational pieces shared by the library pages. */
 
-import { k } from '../lib/keys';
-import { Clapperboard, Film, Pause, Radio, Tv } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import type { ContentType, DownloadStatus, Source } from '@/api/types';
+import type { Source } from '@/api/types';
 import { buttonClass } from '@/ui/Button';
 import { cn } from '@/ui/cn';
 import { SourceMonogram as Monogram } from '@/ui/SourceMonogram';
 
-import { Badge, Button, Dialog, NoSourcesActions, SectionHeader, railLinkIds, useNoSourcesAdding, useRowHeight } from '../deps';
+import { Button, Dialog, NoSourcesActions, SectionHeader, railLinkIds, useNoSourcesAdding } from '../deps';
 
 /**
  * Source provenance: the rail's monogram (same hue, so a source is recognised at a glance) and
@@ -34,35 +32,6 @@ export function SourceBadge({ source, className }: { source: Source | undefined;
 /** The rail's source monogram at 16 px: two initials on the source's own hue. Decorative; the name sits beside it. */
 export function SourceMonogram({ name, className }: { name: string; className?: string }) {
   return <Monogram name={name} className={cn('size-4 rounded-xs text-[calc(8rem/15)] leading-none', className)} />;
-}
-
-export function ContentIcon({ type, size = 16, className }: { type: ContentType; size?: number; className?: string }) {
-  const Icon = type === 'live' ? Tv : type === 'radio' ? Radio : type === 'series' ? Clapperboard : Film;
-  return <Icon aria-hidden size={size} className={className} />;
-}
-
-/**
- * Only the running transfer takes the accent (as text on a neutral chip); paused and queued are
- * neutral, paused with its glyph, so a paused row no longer reads as the warning-yellow twin of a
- * downloading one.
- */
-const STATUS_VARIANT: Record<DownloadStatus, 'accent' | 'neutral' | 'warning' | 'danger' | 'outline' | 'success'> = {
-  downloading: 'accent',
-  queued: 'neutral',
-  paused: 'neutral',
-  failed: 'danger',
-  canceled: 'outline',
-  completed: 'success',
-};
-
-export function StatusBadge({ status, className }: { status: DownloadStatus; className?: string }) {
-  const { t } = useTranslation('library');
-  return (
-    <Badge variant={STATUS_VARIANT[status]} className={className} data-status={status}>
-      {status === 'paused' && <Pause aria-hidden size={12} className="shrink-0" />}
-      {t(k('status', status))}
-    </Badge>
-  );
 }
 
 export interface ConfirmDialogProps {
@@ -142,18 +111,6 @@ export function SectionHeading({ title, count, hint, action }: { title: string; 
   );
 }
 
-/** The heading's one line of text-title-sm at 100 %. */
-const HEADING_LINE_PX = 24;
-
-/**
- * A SectionHeading row's height at the current UI scale and density, from its height at 100 %.
- * The heading's text line follows the scale only; the rest of the row (the heading's min-h-8 box,
- * its pb-2 and the room above it) is spacing, which compact density tightens.
- */
-export function useHeadingRowHeight(px: number): number {
-  return useRowHeight(px, px - HEADING_LINE_PX);
-}
-
 /**
  * Empty-state action for Favorites and History: points at where items come
  * from. Inside a source (or when any source exists) it opens that source's
@@ -175,24 +132,6 @@ export function BrowseAction({ sourceId, sources, loading }: { sourceId?: string
     );
   }
   return <NoSourcesActions testId="library-empty-add-source" />;
-}
-
-/**
- * Removing the last row of Favorites or Recently watched (Delete, the row's remove button) swaps the
- * list for the empty state, and focus, which sat in a row, would drop to <body>. When that happens
- * focus moves to the empty state's {@link BrowseAction}, else to the page (#main).
- */
-export function useFocusWhenEmptied(empty: boolean): void {
-  const was = useRef(empty);
-  useEffect(() => {
-    const before = was.current;
-    was.current = empty;
-    if (!empty || before) return;
-    const active = document.activeElement;
-    if (active !== null && active !== document.body && active.isConnected) return;
-    const action = document.querySelector<HTMLElement>('[data-testid="library-empty-browse"], [data-testid="library-empty-add-source"]');
-    (action ?? document.getElementById('main'))?.focus();
-  }, [empty]);
 }
 
 /**

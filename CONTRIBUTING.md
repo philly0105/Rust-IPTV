@@ -53,7 +53,10 @@ To try the app without a real provider, run `pnpm mock` and add a source:
 
 - M3U URL: `http://127.0.0.1:7290/m3u/sample.m3u`
 - Xtream: server `http://127.0.0.1:7290/xtream`, user `demo`, password `secret`
+- Xtream with groups named after streaming services, which fill the Streaming page: the same server, user `streamer`, password `secret`. Add user `streamer2` (same password) as a second source for multi-subtitle groups and titles that repeat across sources.
 - Stalker: portal `http://127.0.0.1:7290/stalker/c/`, MAC `00:1A:79:00:00:01`
+
+In a development build, `/streaming/preview/<service id>` (for example `/streaming/preview/netflix`) shows a Streaming look's top bar, rows, cards and states from sample data, with no server needed. Anyone adding or changing a look should read [src/features/streaming/kit/THEMING.md](src/features/streaming/kit/THEMING.md) first.
 
 ## Checks
 
@@ -79,7 +82,7 @@ This runs, in order: `pnpm typecheck` (tsc-rs), `pnpm test` (vitest), `cargo tes
 
 ### Screenshots
 
-`e2e/screens.spec.ts` captures the main screens (dashboard, live TV, movie detail, player, multi-view, settings, lists, stats, the guide with its search, the tour and What's new) at 1280 x 800 and 390 x 844, in the dark, light and OLED themes, into `test-results/screens/<screen>-<viewport>-<theme>.png`. It also fails when a screen scrolls sideways. Run it alone with `pnpm e2e e2e/screens.spec.ts`; CI uploads the folder as the `screens` artifact. The README's images live in `docs/screenshots/`, whose README lists each file.
+`e2e/screens.spec.ts` captures the main screens (Home, live TV, movie detail, player, multi-view, settings, lists, stats, the guide with its search, the tour and What's new) at 1280 x 800 and 390 x 844, in the dark, light and OLED themes, into `test-results/screens/<screen>-<viewport>-<theme>.png`. It also fails when a screen scrolls sideways. Run it alone with `pnpm e2e e2e/screens.spec.ts`; CI uploads the folder as the `screens` artifact. The README's images live in `docs/screenshots/`, whose README lists each file.
 
 `tools/brand-icons.mjs` renders every app, installer and web icon from the SVG masters in `docs/brand/` (see the README there).
 

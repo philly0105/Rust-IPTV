@@ -1,4 +1,4 @@
-// My List toggle (contract C3): MyListButton in both variants, useInMyList,
+// My List toggle: MyListButton in its shapes, the keys of what is saved,
 // the menu item, and the toggle's optimistic patch, rollback and Undo.
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -19,7 +19,8 @@ const h = await import('./harness');
 const rpc = h.createRpcMock();
 rpcMock.current = rpc;
 const { queryClient } = await import('@/api/query');
-const { MyListButton, useInMyList, useMyListMenuItem, useMyListToggle } = await import('..');
+const { MyListButton, useMyListMenuItem, useMyListToggle } = await import('..');
+const { useMyListKeys } = await import('../hooks/useMyList');
 const { LIST_KEY } = await import('../lib/cache');
 
 const arrival: ItemRef = { sourceId: 'src1', contentType: 'movie', itemId: 'm1' };
@@ -77,11 +78,33 @@ describe('MyListButton', () => {
     await waitFor(() => expect(h.location.current).toBe('/my-list'));
   });
 
+  it("opens the tab's own My List from a title saved inside a Streaming tab", async () => {
+    const { useShellStore } = await import('@/shell/store');
+    h.installCore(rpc, [h.entry(dark, 'Dark')]);
+    render(
+      <Wrap>
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} />
+      </Wrap>,
+    );
+    await waitFor(() => expect(button().dataset['state']).toBe('ready'));
+    try {
+      act(() => useShellStore.getState().setTakeover('netflix'));
+      fireEvent.click(button());
+      await waitFor(() => expect(h.lastToast()?.title).toBe('Added Arrival to My List'));
+      // Leaving the tab before pressing it still opens the My List of the tab it was saved in.
+      act(() => useShellStore.getState().setTakeover(null));
+      act(() => h.lastToast()!.action!.onClick());
+      await waitFor(() => expect(h.location.current).toBe('/streaming/netflix/my-list'));
+    } finally {
+      act(() => useShellStore.getState().setTakeover(null));
+    }
+  });
+
   it('removes a title and Undo puts it back in its old place', async () => {
     const core = h.installCore(rpc, [h.entry(dark, 'Dark'), h.entry(arrival, 'Arrival'), h.entry(severance, 'Severance')]);
     render(
       <Wrap>
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
       </Wrap>,
     );
     await waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('true'));
@@ -149,7 +172,7 @@ describe('MyListButton', () => {
     };
     render(
       <Wrap>
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
         <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} />
       </Wrap>,
     );
@@ -172,7 +195,7 @@ describe('MyListButton', () => {
     render(
       <Wrap>
         <div onClick={outer}>
-          <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+          <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
         </div>
       </Wrap>,
     );
@@ -182,26 +205,12 @@ describe('MyListButton', () => {
     await waitFor(() => expect(h.lastToast()).toBeDefined());
   });
 
-  it('the icon variant blurs only on its hovered card or with focus, and is opaque without hover (C5)', async () => {
-    h.installCore(rpc, []);
-    render(
-      <Wrap>
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
-      </Wrap>,
-    );
-    await waitFor(() => expect(button().dataset['state']).toBe('ready'));
-    const classes = button().className.split(/\s+/);
-    // Both placements (PosterCard and the dashboard cards) wrap it in `group/poster`.
-    expect(classes).not.toContain('glass-blur');
-    expect(classes).toEqual(expect.arrayContaining(['group-hover/poster:glass-blur', 'focus-visible:glass-blur', '[@media(hover:none)]:bg-glass-strong']));
-  });
-
   it('renders nothing for live and radio refs', async () => {
     h.installCore(rpc, []);
     const { container } = render(
       <Wrap>
         <MyListButton itemRef={channel} snapshot={{ title: 'News 24', contentType: 'live' }} />
-        <MyListButton itemRef={{ ...channel, contentType: 'radio' }} snapshot={{ title: 'Jazz FM', contentType: 'radio' }} variant="icon" />
+        <MyListButton itemRef={{ ...channel, contentType: 'radio' }} snapshot={{ title: 'Jazz FM', contentType: 'radio' }} variant="round" />
       </Wrap>,
     );
     expect(container.querySelector('[data-testid="mylist-button"]')).toBeNull();
@@ -236,7 +245,7 @@ describe('MyListButton before the list is known (V1-10)', () => {
     render(
       <Wrap>
         <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} />
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
       </Wrap>,
     );
     const [labelled, icon] = screen.getAllByTestId('mylist-button');
@@ -263,7 +272,7 @@ describe('MyListButton before the list is known (V1-10)', () => {
     core.fail['watchlist.list'] = 'db';
     render(
       <Wrap>
-        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="icon" />
+        <MyListButton itemRef={arrival} snapshot={snap('Arrival', arrival)} variant="round" />
       </Wrap>,
     );
     await waitFor(() => expect(button().dataset['state']).toBe('error'));
@@ -308,21 +317,20 @@ describe('MyListButton before the list is known (V1-10)', () => {
   });
 });
 
-describe('useInMyList', () => {
-  it('answers which refs are saved, keyed sourceId|contentType|itemId, from one query', async () => {
+describe('useMyListKeys', () => {
+  it('answers what is saved, keyed sourceId|contentType|itemId, from one query for every reader', async () => {
     h.installCore(rpc, [h.entry(arrival, 'Arrival'), h.entry(severance, 'Severance')]);
-    const { result } = renderHook(() => ({ a: useInMyList([arrival, dark, severance]), b: useInMyList([dark]) }), { wrapper: Wrap });
+    const { result } = renderHook(() => ({ a: useMyListKeys(), b: useMyListKeys() }), { wrapper: Wrap });
     await waitFor(() => expect([...result.current.a]).toEqual(['src1|movie|m1', 'src1|series|s2']));
-    expect(result.current.b.size).toBe(0);
+    expect(result.current.b).toBe(result.current.a);
     expect(rpc.callsOf('watchlist.list')).toHaveLength(1);
   });
 
-  it('is empty before the list loads and for an empty ref list', () => {
+  it('is empty before the list loads', () => {
     h.installCore(rpc, [h.entry(arrival, 'Arrival')]);
     rpc.handlers['watchlist.list'] = () => new Promise(() => undefined);
-    const { result } = renderHook(() => ({ some: useInMyList([arrival]), none: useInMyList([]) }), { wrapper: Wrap });
-    expect(result.current.some.size).toBe(0);
-    expect(result.current.none.size).toBe(0);
+    const { result } = renderHook(() => useMyListKeys(), { wrapper: Wrap });
+    expect(result.current.size).toBe(0);
   });
 });
 

@@ -6,11 +6,12 @@ import { useShortcut } from '@/shell/shortcuts';
 import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, positionReadout, SEEK_STEP, SEEK_STEP_JL, SEEK_STEP_LARGE, targetOwnsKey, type KeyKind } from './format';
 import { playPreviousChannel, setHistoryOpen, useHistoryStore } from './history';
 import { showOsd, useMediaStore } from './media';
+import { closePanel, coversWindow, roomForPanel, togglePanel } from './panel';
 import { exitPip, usePipStore } from './pip';
 import { announceSleep } from './sleepReadout';
 import { cycleSleepTimer } from './sleepTimer';
 import { canZap, nextInQueue, prevInQueue, usePlayerStore, zap } from './store';
-import { toggleStreamInfo } from './streamInfo';
+import { toggleStreamInfo, useStreamInfoStore } from './streamInfo';
 import { adjustDelay, formatDelay, type DelayKind } from './sync';
 
 const AREA = 'Playback';
@@ -67,6 +68,17 @@ export function playerOwnsPageKeys(e: KeyboardEvent): boolean {
   return target instanceof Element && target.closest('[data-player-mini], [data-player-host], [data-pip-layer]') !== null;
 }
 
+/** Live, its radio page, and a channel list. */
+const CHANNELS_PAGE = /^\/(?:s\/[^/]+\/(?:live|radio)|lists\/[^/]+)(?:\/|$)/;
+
+/**
+ * Page Up and Page Down are channel up and down on the pages of channels as well, wherever the
+ * picture is: their lists leave the two keys to the player while a channel plays (`zapKeys`).
+ */
+function playerOwnsChannelKeys(e: KeyboardEvent): boolean {
+  return playerOwnsPageKeys(e) || CHANNELS_PAGE.test(window.location.pathname);
+}
+
 /**
  * Playback shortcuts (C16: space/k, f, arrows, m; plus c, page up/down; and the player
  * slice's j/l, g/h, i, b, shift+b, shift+p, z for the sleep timer, shift+c for the
@@ -78,7 +90,7 @@ export function playerOwnsPageKeys(e: KeyboardEvent): boolean {
 export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): void {
   const { t, i18n } = useTranslation('player');
   const active = usePlayerStore((s) => !!s.source && s.mode !== 'external');
-  const isWindowFilled = usePlayerStore((s) => s.isWindowFilled);
+  const covers = usePlayerStore((s) => s.isWindowFilled || s.isFullscreen);
   const live = usePlayerStore((s) => !!s.source?.isLive);
   // Live TV, or catch-up of a channel: channel up/down leaves the archive for the neighbour live.
   const zappable = usePlayerStore(canZap);
@@ -159,9 +171,16 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     description: t('shortcutWindowFill'),
     when: () => !usePipStore.getState().active,
   });
-  useShortcut('escape', () => s().toggleWindowFill(), {
+  // One step out with each press, however long it is held: an open panel, full screen (a browser
+  // leaves it by itself), the full window.
+  const stepOut = (): void => {
+    if (closePanel()) return;
+    if (s().isFullscreen) s().toggleFullscreen();
+    else s().toggleWindowFill();
+  };
+  useShortcut('escape', once(stepOut), {
     ...base,
-    enabled: active && isWindowFilled,
+    enabled: active && covers,
     description: t('exitWindowFill'),
     priority: 1,
     when: () => document.querySelector('[aria-modal="true"]') === null,
@@ -218,8 +237,8 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     once(
       guard('letter', () => {
         const media = useMediaStore.getState();
-        if (opts.channelPanelAvailable && (s().isFullscreen || s().isWindowFilled)) {
-          useMediaStore.setState({ channelPanelOpen: !media.channelPanelOpen });
+        if (opts.channelPanelAvailable && coversWindow()) {
+          togglePanel('channels');
           return;
         }
         const on = media.tracks.text.some((x) => x.selected);
@@ -232,11 +251,16 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     { ...base, description: opts.channelPanelAvailable ? t('shortcutCaptionsOrPanel') : t('shortcutCaptions') },
   );
   // Subtitles (C6): Shift+C opens the control bar's Subtitles submenu (tracks, loading a file, style).
-  useShortcut('shift+c', once(guard('letter', () => useMediaStore.setState({ subtitleMenuAt: Date.now() }))), {
-    ...base,
-    enabled: active && video,
-    description: t('shortcutSubtitleMenu'),
-  });
+  useShortcut(
+    'shift+c',
+    once(
+      guard('letter', () => {
+        roomForPanel();
+        useMediaStore.setState({ subtitleMenuAt: Date.now() });
+      }),
+    ),
+    { ...base, enabled: active && video, description: t('shortcutSubtitleMenu') },
+  );
   // J/L: 10 s, like most video sites. Live only inside a rewind window.
   const seekJL = (delta: number) => () => {
     if (!seekWindow()) {
@@ -267,7 +291,16 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     ),
     { ...base, description: t('shortcutSleepTimer') },
   );
-  useShortcut('i', once(guard('letter', () => void toggleStreamInfo())), { ...base, enabled: active && video, description: t('shortcutStreamInfo') });
+  useShortcut(
+    'i',
+    once(
+      guard('letter', () => {
+        if (roomForPanel()) useStreamInfoStore.setState({ open: true });
+        else toggleStreamInfo();
+      }),
+    ),
+    { ...base, enabled: active && video, description: t('shortcutStreamInfo') },
+  );
   // Screenshot (C6): video only, one per press. A focused Live list row or multi-view tile keeps its own S.
   useShortcut('s', once(guard('letter', () => void screenshot().catch(() => showOsd(t('screenshotFailed'))))), {
     ...base,
@@ -285,17 +318,26 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
   );
   useShortcut(
     'shift+b',
-    once(guard('letter', () => setHistoryOpen(!useHistoryStore.getState().open))),
+    once(
+      guard('letter', () => {
+        const open = !roomForPanel() && useHistoryStore.getState().open;
+        // In the full window it is the channel panel's view of them: the panel goes with it.
+        if (open && closePanel()) return;
+        setHistoryOpen(!open);
+      }),
+    ),
     { ...base, enabled: active && live && video, description: t('shortcutChannelHistory') },
   );
   // A held key's repeats are one burst: they tell the zap, which then asks no stream ahead of them.
   useShortcut('pageup', guard('arrow', (e) => void zap('up', { held: e.repeat }).catch(() => undefined)), {
     ...pageKeys,
+    when: playerOwnsChannelKeys,
     enabled: active && zappable,
     description: t('shortcutChannelUp'),
   });
   useShortcut('pagedown', guard('arrow', (e) => void zap('down', { held: e.repeat }).catch(() => undefined)), {
     ...pageKeys,
+    when: playerOwnsChannelKeys,
     enabled: active && zappable,
     description: t('shortcutChannelDown'),
   });

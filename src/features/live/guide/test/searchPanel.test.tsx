@@ -5,13 +5,15 @@
  * time (EPG offset applied); select, Watch on an airing hit, the keyboard and Escape.
  */
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EpgSourceStatus, GuideSearchHit } from '@/api/types';
+import { SEARCH_FIELD } from '@/shell/focusSearch';
 
 import { DAY, HOUR, MINUTE } from '../../lib/epgTime';
 import { HeaderSlot, lastHeader } from '../../test/fakes';
-import { ALSO_SHOWN, GuideHeaderSearch, GuideSearchPanel, SEARCH_DEBOUNCE_MS } from '../GuideSearchPanel';
+import { ALSO_SHOWN, GuideSearch, GuideSearchPanel, SEARCH_DEBOUNCE_MS, type GuideSearchProps } from '../GuideSearchPanel';
 import { SEARCH_LIMIT } from '../search';
 import { createRpcMock, hit, i18n, installDomStubs, renderGuide, settings } from './harness';
 
@@ -325,42 +327,49 @@ describe('GuideSearchPanel results', () => {
   });
 });
 
-describe("GuideHeaderSearch: the guide's field in the header's search slot", () => {
-  function field() {
+/** The guide's field beside a place for it in a row of tools, as the page has it. */
+function PlacedSearch(props: GuideSearchProps) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <HeaderSlot />
+      <div ref={setSlot} data-testid="tools" />
+      <GuideSearch {...props} slot={slot} />
+    </>
+  );
+}
+
+describe.each([
+  ['a phone, whose field is in the header', true],
+  ['a wider page, whose field is in the row of tools', false],
+])("GuideSearch: the guide's own search on %s", (_, inHeader) => {
+  function field(over: Partial<GuideSearchProps> = {}) {
     const onSelect = vi.fn();
     const onWatch = vi.fn();
     const inputRef = { current: null as HTMLInputElement | null };
-    renderGuide(
-      <>
-        <HeaderSlot />
-        <GuideHeaderSearch title="TV guide" subtitle="Demo" inputRef={inputRef} sourceId="src1" offsetMinutes={0} now={NOW} onSelect={onSelect} onSelectChannel={vi.fn()} onWatch={onWatch} />
-      </>,
-    );
+    renderGuide(<PlacedSearch title="TV guide" inHeader={inHeader} inputRef={inputRef} sourceId="src1" offsetMinutes={0} now={NOW} onSelect={onSelect} onSelectChannel={vi.fn()} onWatch={onWatch} {...over} />);
     const input = screen.getByRole('searchbox', { name: 'Search the guide' }) as HTMLInputElement;
     return { onSelect, onWatch, input, inputRef };
   }
 
-  it('sets the header: title, subtitle and the field, which points at the panel while it shows', async () => {
+  it('sets the page title and puts the field in its place, which points at the panel while it shows', async () => {
     const { input } = field();
-    expect(lastHeader()).toMatchObject({ title: 'TV guide', subtitle: 'Demo', search: { placeholder: 'Search programmes and channels', label: 'Search the guide' } });
-    expect(input.hasAttribute('data-shell-search')).toBe(true);
+    expect(lastHeader()!.title).toBe('TV guide');
+    expect(lastHeader()!.search?.label).toBe(inHeader ? 'Search the guide' : undefined);
+    expect(screen.getByTestId(inHeader ? 'page-head' : 'tools').contains(input)).toBe(true);
+    // The field the shell's `/` and Ctrl+F go to.
+    expect(input.matches(SEARCH_FIELD)).toBe(true);
     expect(input.getAttribute('aria-controls')).toBeNull();
     fireEvent.change(input, { target: { value: 'news' } });
     const panelEl = screen.getByTestId('guide-search-panel');
     expect(input.getAttribute('aria-controls')).toBe(panelEl.id);
-    // Fixed under the header, so neither the header's edge nor the page's scroll box clips it.
-    expect(panelEl.className).toContain('fixed');
+    // Under the header it is fixed, so the header's edge does not clip it; in the row it hangs from the field.
+    expect(panelEl.className).toContain(inHeader ? 'fixed' : 'absolute');
+    expect(screen.getByTestId('tools').contains(panelEl)).toBe(!inHeader);
   });
 
   it('a disabled field (no source yet) opens no panel', async () => {
-    const inputRef = { current: null as HTMLInputElement | null };
-    renderGuide(
-      <>
-        <HeaderSlot />
-        <GuideHeaderSearch title="TV guide" inputRef={inputRef} sourceId="" disabled offsetMinutes={0} now={NOW} onSelect={vi.fn()} onSelectChannel={vi.fn()} onWatch={vi.fn()} />
-      </>,
-    );
-    const input = screen.getByRole('searchbox', { name: 'Search the guide' });
+    const { input } = field({ sourceId: '', disabled: true });
     expect(input.hasAttribute('disabled')).toBe(true);
     expect(screen.queryByTestId('guide-search-panel')).toBeNull();
   });

@@ -79,8 +79,9 @@ async function turnOn(): Promise<void> {
   if (!(await enterPipWindow(aspect))) {
     // Nothing changed after all: put the player back in fullscreen if it was.
     const now = usePlayerStore.getState();
-    if (player.isFullscreen && now.source && !now.isFullscreen) now.toggleFullscreen();
+    // The full window first: it stays under full screen.
     if (wasWindowFilled && now.source && !now.isWindowFilled) now.toggleWindowFill();
+    if (player.isFullscreen && now.source && !now.isFullscreen) now.toggleFullscreen();
     wasFullscreen = false;
     wasWindowFilled = false;
     return;
@@ -108,8 +109,8 @@ async function turnOff(): Promise<void> {
   wasWindowFilled = false;
   // Only when something is still playing: the PiP close button stops playback first.
   const player = usePlayerStore.getState();
-  if (backToFullscreen && player.source && !player.isFullscreen) player.toggleFullscreen();
   if (backToWindowFill && player.source && !player.isWindowFilled) player.toggleWindowFill();
+  if (backToFullscreen && player.source && !player.isFullscreen) player.toggleFullscreen();
 }
 
 async function drain(): Promise<void> {

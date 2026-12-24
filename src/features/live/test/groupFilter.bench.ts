@@ -1,11 +1,11 @@
 /**
- * The group filters on a big playlist: Live TV's group column (CategorySidebar), Manage groups
- * and the guide's group picker filter every group's name on each keystroke, and with a region
- * picked read every group's region too. `pnpm vitest bench --run src/features/live/test/groupFilter.bench.ts`.
+ * The group filters on a big playlist: Live TV's Groups panel, Manage groups and the guide's group
+ * picker filter every group's name on each keystroke, and with a region picked read every group's
+ * region too. `pnpm vitest bench --run src/features/live/test/groupFilter.bench.ts`.
  */
 import { bench, describe } from 'vitest';
 
-import { filterByName, foldForFilter } from '../components/CategorySidebar';
+import { filterByName, foldForFilter } from '../lib/groupFilter';
 import { groupRegion, groupRegions } from '../lib/groupRegion';
 import { groupNames } from './groupNames';
 

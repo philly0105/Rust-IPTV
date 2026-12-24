@@ -1,5 +1,5 @@
 /**
- * The channels the Sports page matches games against, built from RPCs the app already has (no core
+ * The channels Game Day matches games against, built from RPCs the app already has (no core
  * changes). Per visible source: the live groups whose names look like sports, paged whole. Across every
  * source: one `catalog.search` per network alias, kept when the name really is a known network. Both read
  * through the catalog readers, so the Live TV quality filter, parental hiding, English-only and hidden

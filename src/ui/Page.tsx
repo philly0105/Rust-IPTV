@@ -8,20 +8,27 @@ import { cn } from './cn';
 import { GLASS_FOCUS } from './focus';
 
 /**
- * Page widths (DS-PAGE-FRAME), in rem against the 15 px root so they follow the UI scale:
- *   narrow   56rem  (840 px)  settings, forms, a single column of rows
- *   default  80rem (1200 px)  lists, stats, archive, scheduled
- *   wide    120rem (1800 px)  poster grids, pages that mix rails with rows of text
- *   full     no cap           the guide, the player, anything that scrolls sideways (the Movies
- *                             and Series landings and an actor's page, whose rails take the extra
- *                             width as cards, as Home's do)
+ * Page widths (DS-PAGE-FRAME), in rem so they follow the UI scale:
+ *   narrow   60rem  a single column of rows
+ *   column   74rem  settings and forms, in the middle of the window with their page head
+ *   default  84rem  lists, stats, archive, scheduled
+ *   wide     no cap poster grids, pages that mix rails with rows of text
+ *   full     no cap the guide, the player, anything that scrolls sideways
  */
-export type PageWidth = 'narrow' | 'default' | 'wide' | 'full';
+export type PageWidth = 'narrow' | 'column' | 'default' | 'wide' | 'full';
+
+/**
+ * A centred column. Rows with a name at one end and a control at the other fall apart when they are
+ * as wide as a big window, and a sheet of them hugging one side leaves the rest empty. The page head
+ * takes the same box (`header.column`), so the two keep one starting line.
+ */
+export const PAGE_COLUMN = 'mx-auto max-w-[calc(74rem+2*var(--page-gutter))]';
 
 const PAGE_WIDTHS: Record<PageWidth, string> = {
-  narrow: 'max-w-[56rem]',
-  default: 'max-w-[80rem]',
-  wide: 'max-w-[120rem]',
+  narrow: 'max-w-[calc(60rem+2*var(--page-gutter))]',
+  column: PAGE_COLUMN,
+  default: 'max-w-[calc(84rem+2*var(--page-gutter))]',
+  wide: 'max-w-none',
   full: 'max-w-none',
 };
 
@@ -32,14 +39,14 @@ export interface PageProps extends ComponentPropsWithRef<'div'> {
 }
 
 /**
- * The page container: side padding from --page-gutter (1rem on phones, 1.5rem from sm, 2rem
- * from lg; tokens.css), which the shell header uses too, so page content starts on the same
- * line as the header title. Content starts at the gutter and stops at the width's cap; it is
- * not centred, or it would leave that line on wide windows. Vertical padding is py-6; pass
- * classes to change it or to lay out children (`flex flex-col gap-8`).
+ * The page container: side padding from --page-gutter (tokens.css), which the top bar and the page
+ * head use too, so everything starts on the same line. Content starts at the gutter and stops at
+ * the width's cap; only a `column` is centred, with its head, or a page would leave that line on wide
+ * windows. The page head (PageHead in the shell) brings the space above; pass classes to lay out
+ * children (`flex flex-col gap-8`).
  */
 export function Page({ width = 'default', as: Tag = 'div', className, ...rest }: PageProps) {
-  return <Tag data-page={width} className={cn('w-full px-(--page-gutter) py-6', PAGE_WIDTHS[width], className)} {...rest} />;
+  return <Tag data-page={width} className={cn('w-full px-(--page-gutter) pt-2 pb-14', PAGE_WIDTHS[width], className)} {...rest} />;
 }
 
 export interface PageHeaderProps {
@@ -58,17 +65,17 @@ export interface PageHeaderProps {
 
 /**
  * An in-page title row: heading (text-title), optional count and subtitle, and an actions slot.
- * Most pages put their title in the shell header with usePageHeader and keep a visually hidden
- * h1; PageHeader is for pages whose title belongs in the content (a detail page body, a page
- * the header leaves untitled).
+ * Most pages put their title in the shell's page head with usePageHeader and keep a visually hidden
+ * h1; PageHeader is for pages whose title belongs in the content (a detail page body, a page the
+ * head leaves untitled).
  */
 export function PageHeader({ title, subtitle, count, actions, as: Heading = 'h1', id, className }: PageHeaderProps) {
   return (
     <div className={cn('flex flex-wrap items-end justify-between gap-x-6 gap-y-3', className)}>
       <div className="flex min-w-0 flex-col gap-1">
-        <Heading id={id} dir="auto" className="flex min-w-0 items-baseline gap-2 text-title text-fg">
+        <Heading id={id} dir="auto" className="flex min-w-0 items-baseline gap-2.5 text-title text-fg">
           <span className="min-w-0 break-words">{title}</span>
-          {count !== undefined && count !== null && <span className="shrink-0 text-body font-normal text-fg-subtle tabular">{count}</span>}
+          {count !== undefined && count !== null && <span className="shrink-0 text-body font-normal tracking-normal text-fg-subtle tabular">{count}</span>}
         </Heading>
         {subtitle ? <p className="text-body-sm text-fg-muted">{subtitle}</p> : null}
       </div>
@@ -81,6 +88,8 @@ export interface SectionHeaderProps {
   title: ReactNode;
   /** A number after the title, muted. */
   count?: ReactNode;
+  /** The same place for what is not part of the heading's name ("11 titles", a badge). */
+  meta?: ReactNode;
   /** Where "See all" goes; the link text defaults to "See all". */
   seeAll?: { to: string; label?: ReactNode };
   /** Controls on the inline end, before See all (rail arrows, a sort menu). */
@@ -92,38 +101,35 @@ export interface SectionHeaderProps {
 }
 
 /**
- * The "See all" link at the end of a section's heading row, for a row that builds its own heading
- * (a dashboard rail with a meta line beside the title). On a touch screen an invisible band
- * around the 19 px link takes its target to 44 px (a "See all" was a 59 x 19 tap), without
- * changing how the row looks.
+ * The "See all" link in a section's heading row. A bare pill, so it reads as something to press; on a
+ * touch screen an invisible band takes its target to 44 px.
  */
 export const SEE_ALL_LINK =
-  'relative inline-flex items-center gap-0.5 rounded-sm text-sm font-medium text-fg-muted hover:text-fg active:text-accent-pressed motion-safe:transition-colors ' +
-  'pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[calc(12.5rem/15)]';
+  'relative inline-flex h-9 shrink-0 items-center gap-1 rounded-control px-3 text-ui font-medium whitespace-nowrap text-fg-muted hover:bg-active hover:text-fg active:bg-pressed pointer-coarse:min-h-[calc(34rem/15)] ' +
+  'motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-[0.955] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[calc(5rem/15)]';
 
 /**
- * The heading row of a section or rail: an h2 in text-title-sm with an optional count, and on
- * the inline end any controls and a "See all" link with a chevron (SEE_ALL_LINK).
+ * The heading row of a section or rail: an h2 in text-title with an optional count and, right
+ * after it, a "See all" link with a chevron (SEE_ALL_LINK), then any controls at the inline end.
+ * See all follows the words it belongs to: at the far end of a wide window it was a glance and a
+ * long reach away from them.
  */
-export function SectionHeader({ title, count, seeAll, action, as: Heading = 'h2', id, className }: SectionHeaderProps) {
+export function SectionHeader({ title, count, meta, seeAll, action, as: Heading = 'h2', id, className }: SectionHeaderProps) {
   const { t } = useTranslation('common');
   return (
-    <div className={cn('flex min-h-8 items-center justify-between gap-4', className)}>
-      <Heading id={id} dir="auto" className="flex min-w-0 items-baseline gap-2 text-title-sm text-fg">
+    <div data-arrow-loose="" className={cn('flex min-h-11 items-center gap-2', className)}>
+      <Heading id={id} dir="auto" className={cn('flex min-w-0 items-baseline gap-2.5 text-fg', Heading === 'h2' ? 'text-title' : 'text-title-sm')}>
         <span className="truncate">{title}</span>
-        {count !== undefined && count !== null && <span className="shrink-0 text-body-sm font-normal text-fg-subtle tabular">{count}</span>}
+        {count !== undefined && count !== null && <span className="shrink-0 text-ui font-normal tracking-normal text-fg-subtle tabular">{count}</span>}
       </Heading>
-      {(action || seeAll) && (
-        <div className="flex shrink-0 items-center gap-2">
-          {action}
-          {seeAll && (
-            <Link to={seeAll.to} className={SEE_ALL_LINK}>
-              {seeAll.label ?? t('seeAll')}
-              <ChevronRight aria-hidden size={16} className="rtl:rotate-180" />
-            </Link>
-          )}
-        </div>
+      {meta}
+      {seeAll && (
+        <Link to={seeAll.to} className={SEE_ALL_LINK}>
+          {seeAll.label ?? t('seeAll')}
+          <ChevronRight aria-hidden size={14} className="rtl:rotate-180" />
+        </Link>
       )}
+      {action && <div className="ms-auto flex shrink-0 items-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -138,28 +144,20 @@ export interface BackButtonProps {
   onClick?: () => void;
   /** Defaults to "Back". Name the destination when it helps ("Movies", "My Videos"). */
   label?: ReactNode;
-  /** `glass` over artwork or video (a detail hero); the shape stays the same. */
+  /** `glass` over artwork or video. The dark pill reads on both, so the two look alike. */
   tone?: 'default' | 'glass';
   className?: string;
   'data-testid'?: string;
 }
 
-/** The back control: a small ghost button with a leading arrow (mirrored in RTL). */
+/** The back control: a dark pill with a leading arrow (mirrored in RTL), where the wordmark stands on other pages. */
 export function BackButton({ to, onClick, label, tone = 'default', className, ...rest }: BackButtonProps) {
   const { t } = useTranslation('common');
-  const cls = buttonClass(
-    'ghost',
-    'sm',
-    cn(
-      'gap-1.5 ps-2',
-      tone === 'glass' && cn('border border-glass-border bg-glass text-on-glass shadow-1 glass-blur hover:bg-glass-strong hover:text-on-glass active:bg-glass-strong', GLASS_FOCUS),
-      className,
-    ),
-  );
+  const cls = buttonClass('secondary', 'md', cn('ps-3.5', tone === 'glass' && GLASS_FOCUS, className));
   const content = (
     <>
-      <ArrowLeft aria-hidden size={16} className="rtl:rotate-180" />
-      {label ?? t('back')}
+      <ArrowLeft aria-hidden size={18} className="rtl:rotate-180" />
+      <span className="min-w-0 truncate">{label ?? t('back')}</span>
     </>
   );
   if (to) {

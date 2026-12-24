@@ -1,36 +1,20 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { useTranslation } from 'react-i18next';
 
 import { MyListKey, useMyListKeyFocus, type MyListTarget } from '../hooks/useMyListKey';
 import { menuPosition } from '../hooks/usePosterMenu';
 import { useLongPress } from '@/features/live/hooks/useLongPress';
+import { useKeepFocus } from '@/shell/dashboard/keepFocus';
 import { useRailCardWidth } from '../hooks/useRailCardWidth';
 import { handleGridKeyDown } from '../lib/gridNav';
-import { IconButton, PosterWidthContext, SectionHeader, cn } from '@/ui';
+import { PosterWidthContext, SectionHeader, ShelfArrows, cn, stepShelf, useOpenRow, type OpenCards } from '@/ui';
 import { GridMyListProvider, PosterCardSkeleton } from './PosterCard';
 
-/** True when the user asked the OS to reduce motion. */
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 /**
- * Horizontal scroll delta for a step toward the inline end (`dir = 1`) or
- * start (`dir = -1`). RTL scrollers count `scrollLeft` from 0 down to
- * negative values, so the sign flips there.
+ * Slack for the edge checks. No less than the rail's inline padding (6 px), so a snap that settles on
+ * the first card's edge still counts as the start.
  */
-export function railScrollDelta(dir: 1 | -1, rtl: boolean, clientWidth: number, cardWidth: number): number {
-  return dir * (rtl ? -1 : 1) * Math.max(cardWidth, clientWidth - cardWidth);
-}
-
-/**
- * Slack for the edge checks. Above the rail's 4 px inline padding, so a snap
- * that settles on the first card's edge (scrollLeft 4, or -4 in RTL) still
- * counts as the start.
- */
-export const RAIL_EDGE_TOLERANCE = 6;
+export const RAIL_EDGE_TOLERANCE = 7;
 
 /**
  * Whether the rail sits at its inline start / end. Uses `|scrollLeft|` so it
@@ -82,17 +66,38 @@ export interface PosterRailProps<T> {
    * without it the browser's own link menu shows.
    */
   menu?: ((item: T, index: number, pos: { x: number; y: number }) => void) | undefined;
+  /**
+   * The card a poster opens into while the pointer or the keyboard rests on it (`useOpenTitles`). The
+   * poster marks its picture with `data-open-art`.
+   */
+  open?: OpenCards<T> | undefined;
+  /** The cards carry a name under the poster (`PosterCard`'s `caption`), so their placeholders do. */
+  captions?: boolean;
 }
 
 /**
  * Horizontal rail of fixed-width cards (capped lists: recently added,
  * similar, known for). The rail is one Tab stop (roving tabindex): Tab lands
  * on the card you were last on, arrow keys move between cards, and S saves
- * the focused card to My List when the rail has `myList`. The step buttons
- * page by the visible width.
+ * the focused card to My List when the rail has `myList`.
  */
-export function PosterRail<T>({ title, items, render, loading, empty, action, count, seeAll, cardWidth: fixedWidth, bleed, className, myList, menu }: PosterRailProps<T>) {
-  const { t } = useTranslation('vod');
+export function PosterRail<T>({
+  title,
+  items,
+  render,
+  loading,
+  empty,
+  action,
+  count,
+  seeAll,
+  cardWidth: fixedWidth,
+  bleed,
+  className,
+  myList,
+  menu,
+  open,
+  captions,
+}: PosterRailProps<T>) {
   const headingId = useId();
   const autoWidth = useRailCardWidth();
   const cardWidth = fixedWidth ?? autoWidth;
@@ -109,8 +114,18 @@ export function PosterRail<T>({ title, items, render, loading, empty, action, co
   const [current, setCurrent] = useState(0);
   const tabStop = Math.max(0, Math.min(current, items.length - 1));
   const myListFocus = useMyListKeyFocus();
+  // A card that goes (Remove in its menu) leaves the focus to the one that moves up into its place;
+  // after the last one that is the card before it, and after the only one the page.
+  const keepFocus = useKeepFocus(() => [...(scroller.current?.querySelectorAll<HTMLElement>('[data-grid-index]') ?? [])].at(-1));
+  const opening = useOpenRow(scroller, {
+    enabled: !!open && !loading,
+    resetKey: items,
+    onOpen: (index) => open?.onOpen?.(index === null ? null : (items[index] ?? null)),
+  });
   const onCardFocus = (e: FocusEvent<HTMLDivElement>) => {
     myListFocus.onFocus();
+    keepFocus.onFocus(e);
+    opening.handlers.onFocus(e);
     const cell = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-grid-index]') : null;
     const index = Number(cell?.dataset['gridIndex']);
     if (cell && Number.isInteger(index) && index !== current) setCurrent(index);
@@ -162,14 +177,6 @@ export function PosterRail<T>({ title, items, render, loading, empty, action, co
     return () => ro.disconnect();
   }, [updateEdges, items.length, loading]);
 
-  const page = (dir: 1 | -1) => {
-    const el = scroller.current;
-    if (!el) return;
-    const rtl = getComputedStyle(el).direction === 'rtl';
-    // 'auto' defers to CSS scroll-behavior, which is smooth only under motion-safe.
-    el.scrollBy({ left: railScrollDelta(dir, rtl, el.clientWidth, cardWidth), behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
-  };
-
   if (!loading && items.length === 0 && !empty) return null;
   const scrolls = items.length > 0 && !(edges.start && edges.end);
 
@@ -189,33 +196,12 @@ export function PosterRail<T>({ title, items, render, loading, empty, action, co
         title={title}
         count={count}
         seeAll={seeAll}
-        className="mb-3"
+        className="mb-2.5"
         action={
           action || scrolls ? (
             <>
               {action}
-              {scrolls && (
-                // Touch screens swipe the track; the step buttons are for a mouse (no sideways wheel) and the keyboard.
-                // A rail whose cards all fit has none: two disabled arrows would only be noise.
-                <span className="flex items-center gap-1 pointer-coarse:hidden">
-                  <IconButton
-                    size="sm"
-                    label={t('railPrevious')}
-                    icon={<ChevronLeft aria-hidden size={18} className="rtl:rotate-180" />}
-                    disabled={edges.start}
-                    onClick={() => page(-1)}
-                    className="disabled:opacity-30"
-                  />
-                  <IconButton
-                    size="sm"
-                    label={t('railNext')}
-                    icon={<ChevronRight aria-hidden size={18} className="rtl:rotate-180" />}
-                    disabled={edges.end}
-                    onClick={() => page(1)}
-                    className="disabled:opacity-30"
-                  />
-                </span>
-              )}
+              {scrolls && <ShelfArrows back={!edges.start} next={!edges.end} onStep={(dir) => scroller.current && stepShelf(scroller.current, dir)} />}
             </>
           ) : undefined
         }
@@ -228,7 +214,12 @@ export function PosterRail<T>({ title, items, render, loading, empty, action, co
           role="list"
           onScroll={updateEdges}
           onFocus={onCardFocus}
-          onBlur={myListFocus.onBlur}
+          onBlur={(e) => {
+            myListFocus.onBlur(e);
+            keepFocus.onBlur(e);
+            opening.handlers.onBlur(e);
+          }}
+          onPointerLeave={opening.handlers.onPointerLeave}
           onKeyDown={(e) => handleGridKeyDown(e, { orientation: 'horizontal', count: items.length })}
           onContextMenu={
             menu
@@ -239,11 +230,17 @@ export function PosterRail<T>({ title, items, render, loading, empty, action, co
               : undefined
           }
           {...(menu ? longPress : {})}
+          onPointerMove={(e) => {
+            opening.handlers.onPointerMove(e);
+            if (menu) longPress.onPointerMove(e);
+          }}
           // Skeletons have nothing to focus, so the loading row clips instead of scrolling (axe scrollable-region-focusable).
           className={cn(
-            'flex snap-x gap-4 pt-1 pb-3 motion-safe:scroll-smooth',
+            // Room for the frame of a focused card. Cards snap under a finger only: a mouse steps by whole
+            // cards already, and a card that slides aside for an opening one would be snapped back.
+            '-my-1.5 flex gap-4 py-1.5 pointer-coarse:snap-x',
             // Bleeding through the gutter, the first card still snaps to the content edge (scroll padding = gutter).
-            bleed ? '-mx-(--page-gutter) scroll-px-(--page-gutter) px-(--page-gutter)' : '-mx-1 scroll-px-1 px-1',
+            bleed ? '-mx-(--page-gutter) scroll-px-(--page-gutter) px-(--page-gutter)' : '-mx-1.5 scroll-px-1.5 px-1.5',
             loading ? 'overflow-x-hidden' : 'overflow-x-auto scrollbar-none',
             // A long press opens the poster's menu: no link preview or text selection on touch.
             menu && 'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
@@ -254,12 +251,13 @@ export function PosterRail<T>({ title, items, render, loading, empty, action, co
             {loading
               ? Array.from({ length: 8 }, (_, i) => (
                   <div key={i} className="shrink-0" style={{ width: cardWidth }}>
-                    <PosterCardSkeleton />
+                    <PosterCardSkeleton caption={captions} />
                   </div>
                 ))
               : items.map((item, i) => (
-                  <div key={i} role="listitem" className="shrink-0 snap-start" style={{ width: cardWidth }}>
+                  <div key={i} role="listitem" data-open-cell={open ? i : undefined} className="relative shrink-0 snap-start" style={{ width: cardWidth }}>
                     {render(item, i, { tabIndex: i === tabStop ? 0 : -1 })}
+                    {open && opening.at(i) ? open.render(item, i, opening.at(i)!) : null}
                   </div>
                 ))}
           </PosterWidthContext.Provider>

@@ -1,6 +1,6 @@
 /**
- * Review round 2 (library): a recording card draws its channel's logo and says "Recorded" once the
- * file is done, a file with no programme reads without its extension and date stamp, a failed
+ * Review round 2 (library): a recording's line draws its channel's logo and says so while the file
+ * is being written, a file with no programme reads without its extension and date stamp, a failed
  * download keeps Retry and Remove on screen in a fixed actions column, Clear history takes the
  * recent searches with it, and an offline title's page says its facts once, with the way back to
  * the catalogue in About and the resume bar under Resume.
@@ -14,13 +14,13 @@ import { queryClient } from '@/api/query';
 import type { Channel, Download, Recording, RecordingFile } from '@/api/types';
 
 import { DownloadRow } from '../components/DownloadRow';
-import { RecordingCard } from '../components/RecordingCard';
-import { fileTitle, recordingEntry } from '../lib/myvideos';
+import { RecordingLine } from '../components/RecordingLine';
+import { fileTitle, recordingName } from '../lib/myvideos';
 import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
 import { RecentPage } from '../pages/RecentPage';
 import { makeDownload, makeFavorite, makeRecent } from './fixtures';
-import { i18n, installDomStubs, renderAt } from './harness';
+import { atWidth, favoritesAsLines, i18n, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -62,11 +62,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderCard(file: RecordingFile) {
+function renderLine(f: RecordingFile) {
   return render(
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <RecordingCard entry={recordingEntry(file)} />
+        <RecordingLine file={f} tabbable={false} onPlay={() => undefined} onRemove={() => undefined} onMenu={() => undefined} />
       </I18nextProvider>
     </QueryClientProvider>,
   );
@@ -86,30 +86,23 @@ const file = (over: Partial<RecordingFile> = {}): RecordingFile => ({
   ...over,
 });
 
-describe('recording cards', () => {
-  it("draw the channel's logo, found through the recording that wrote the file, and say Recorded", async () => {
+describe('recording lines', () => {
+  it("draw the channel's logo, found through the recording that wrote the file", async () => {
     const ref = { sourceId: 'src1', contentType: 'live' as const, itemId: 'ch9' };
     rpc.handlers['recordings.list'] = () => [{ id: 'rec1', ref, channelName: 'Juniper One' } as Recording];
     rpc.handlers['catalog.item'] = () => ({ ref, name: 'Juniper One', categoryId: 'g', isRadio: false, logoUrl: 'http://logos/juniper.png' }) as Channel;
-    const { container } = renderCard(file());
+    const { container } = renderLine(file());
     await waitFor(() => expect(rpc.callsOf('catalog.item')).toEqual([{ ref }]));
-    await waitFor(() => expect(container.querySelector('[data-poster-fallback]')).toBeNull());
-    // The logo is fitted small on black, like a frame of the stream, not stretched over the card.
-    expect(container.querySelector('img')).not.toBeNull();
-    expect(container.querySelector('.bg-black')).not.toBeNull();
-    // A finished file is "Recorded"; the red dot and REC are for a file still being written.
-    expect(screen.getByText('Recorded')).toBeTruthy();
-    expect(screen.queryByText('REC')).toBeNull();
-    expect(screen.queryByTestId('recording-live-dot')).toBeNull();
+    await waitFor(() => expect(container.querySelector('img')).not.toBeNull());
+    // "Recording now" is for a file still being written.
+    expect(screen.queryByText('Recording now')).toBeNull();
   });
 
-  it('say REC with a red dot while the file is still being written, and fall back to initials with no channel', () => {
+  it('say so with a red dot while the file is still being written, and ask the catalog nothing with no channel', async () => {
     rpc.handlers['recordings.list'] = () => [];
-    const { container } = renderCard(file({ status: 'recording', recordingId: undefined }));
-    expect(screen.getByText('REC')).toBeTruthy();
-    expect(screen.getByTestId('recording-live-dot').className).toContain('bg-live');
-    expect(container.querySelector('[data-poster-fallback]')).not.toBeNull();
-    // No recording to follow: nothing is asked of the catalog.
+    renderLine(file({ status: 'recording', recordingId: undefined }));
+    expect(screen.getByText('Recording now').closest('[data-live-pill]')).not.toBeNull();
+    await waitFor(() => expect(rpc.callsOf('recordings.list')).toHaveLength(1));
     expect(rpc.callsOf('catalog.item')).toHaveLength(0);
   });
 
@@ -120,8 +113,7 @@ describe('recording cards', () => {
     expect(fileTitle('Deep Atlas - The Abyss.ts')).toBe('Deep Atlas - The Abyss');
     // A name that is only a stamp keeps it, without the extension.
     expect(fileTitle('2026-09-28.ts')).toBe('2026-09-28');
-    const entry = recordingEntry(file({ title: undefined, channelName: undefined, fileName: 'Matchday Live 2026-09-28.ts' }));
-    expect(entry.title).toBe('Matchday Live');
+    expect(recordingName(file({ title: undefined, channelName: undefined, fileName: 'Matchday Live 2026-09-28.ts' }))).toBe('Matchday Live');
   });
 });
 
@@ -130,19 +122,19 @@ describe('download rows', () => {
     render(
       <QueryClientProvider client={queryClient}>
         <I18nextProvider i18n={i18n}>
-          <DownloadRow download={d} source={undefined} actions={actions} busy={false} onAction={() => undefined} />
+          <DownloadRow download={d} source={undefined} actions={actions} busy={false} onAction={() => undefined} onMenu={() => undefined} />
         </I18nextProvider>
       </QueryClientProvider>,
     );
 
-  it('keep Retry and Remove on screen for a failed download, and hide a waiting row\'s until hover', () => {
-    row(makeDownload({ id: 1, status: 'failed', errorMessage: 'HTTP 503' }), ['retry', 'remove']);
-    const failed = screen.getByTestId('download-actions');
-    expect(failed.className).not.toContain('pointer-fine:opacity-0');
-    expect(within(failed).getAllByRole('button')).toHaveLength(2);
-    cleanup();
-    row(makeDownload({ id: 2, status: 'queued' }), ['pause', 'cancel']);
-    expect(screen.getByTestId('download-actions').className).toContain('pointer-fine:opacity-0');
+  it('keep their action and their menu on screen, without waiting for the pointer', () => {
+    for (const [status, first] of [['failed', 'retry'], ['queued', 'pause'], ['paused', 'resume']] as const) {
+      row(makeDownload({ id: 1, status, title: 'Long Film' }), [first, 'remove']);
+      const buttons = screen.getAllByRole('button');
+      expect(buttons.map((b) => b.dataset['action'])).toEqual([first, 'menu']);
+      for (const b of buttons) expect(b.closest('[class*="opacity-0"]')).toBeNull();
+      cleanup();
+    }
   });
 
   it('say what a queued row waits for: its turn, playback, or a free connection on its source', () => {
@@ -174,47 +166,26 @@ describe('download rows', () => {
     expect(screen.getByTestId('download-detail').textContent).not.toContain('connections');
   });
 
-  it('on a phone keep the first action as a button and put the rest in the row\'s menu', () => {
-    const before = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener() {},
-      removeEventListener() {},
-      addListener() {},
-      removeListener() {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
+  it('on a phone show the action as its icon, and give the detail two lines', () => {
+    const undo = atWidth(390);
     try {
-      render(
-        <QueryClientProvider client={queryClient}>
-          <I18nextProvider i18n={i18n}>
-            <DownloadRow
-              download={makeDownload({ id: 4, status: 'queued', title: 'Long Film' })}
-              source={undefined}
-              actions={['pause', 'cancel', 'next']}
-              busy={false}
-              onAction={() => undefined}
-              onSpeedLimit={() => undefined}
-            />
-          </I18nextProvider>
-        </QueryClientProvider>,
-      );
-      const column = screen.getByTestId('download-actions');
-      expect(within(column).getAllByRole('button').map((b) => b.dataset['action'] ?? b.getAttribute('aria-haspopup'))).toEqual(['pause', 'menu']);
-      fireEvent.click(within(column).getByRole('button', { name: 'Actions for Long Film' }));
-      expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Cancel download', 'Download next', 'Download speed']);
-      // The detail line may wrap to a second line instead of cutting the waiting reason to a word.
-      expect(screen.getByTestId('download-detail').className).toContain('line-clamp-2');
+      row(makeDownload({ id: 4, status: 'queued', title: 'Long Film' }), ['pause', 'cancel', 'next']);
+      // Its words are there for whoever cannot see the icon.
+      expect(within(screen.getByRole('button', { name: 'Pause Long Film' })).getByText('Pause').className).toContain('max-sm:sr-only');
+      // The waiting reason may wrap instead of being cut to a word.
+      expect(screen.getByTestId('download-detail').closest('.line-clamp-2')).not.toBeNull();
     } finally {
-      window.matchMedia = before;
+      undo();
     }
   });
 
-  it('reserve the widest row\'s actions column on every row, so bars and badges end on one line', () => {
+  it('give Pause and Resume one width, so that bars end on one line and nothing moves between the two', () => {
     row(makeDownload({ id: 3, status: 'paused' }), ['resume', 'remove']);
-    expect(screen.getByTestId('download-actions').className).toContain('pointer-fine:w-[calc(5*2rem+4*0.125rem)]');
+    const resume = screen.getByRole('button', { name: /^Resume/ }).className;
+    cleanup();
+    row(makeDownload({ id: 3, status: 'downloading' }), ['pause', 'cancel']);
+    expect(screen.getByRole('button', { name: /^Pause/ }).className).toBe(resume);
+    expect(resume).toContain('sm:min-w-28');
   });
 });
 
@@ -237,7 +208,7 @@ describe('Clear history', () => {
     rpc.handlers['recent.clear'] = () => undefined;
     rpc.handlers['recent.add'] = () => undefined;
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
-    fireEvent.click(await within(screen.getByTestId('fake-header')).findByRole('button', { name: 'Clear history' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear history' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/recent searches/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }));
@@ -265,9 +236,9 @@ describe('an offline title page', () => {
     await screen.findByTestId('play-offline');
     const about = screen.getByTestId('vod-about');
     expect(within(about).getByTestId('myvideo-catalogue-link').getAttribute('href')).toBe('/s/src1/movie/m7');
-    // The plot and the length come from the catalogue's own row, and the bar shows how far Resume is.
+    // The plot and the length come from the catalogue's own row, and the button says how much is left.
     expect(await screen.findByText('A thief plans one last job.')).toBeTruthy();
-    expect((await screen.findByTestId('vod-hero-progress')).textContent).toContain('60 minutes left');
+    await waitFor(() => expect(screen.getByTestId('play-offline').textContent).toMatch(/^Resume · 1\s?h.* left$/));
     // Facts of the file sit in About only: no "Downloaded …" note and no size chip in the hero.
     expect(screen.queryByText(/^Downloaded /)).toBeNull();
     expect(within(screen.getByTestId('vod-detail-meta')).queryByText(/GB/)).toBeNull();
@@ -277,6 +248,7 @@ describe('an offline title page', () => {
 
 describe('page tops', () => {
   it("Favorites' first heading row is only as tall as the heading; later ones keep the gap above them", async () => {
+    favoritesAsLines();
     rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1)];
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
     const list = await screen.findByTestId('favorites-list');
@@ -284,8 +256,6 @@ describe('page tops', () => {
     const heights = within(list)
       .getAllByRole('heading', { level: 2 })
       .map((hd) => (hd.closest('[style*="translateY"]') as HTMLElement).style.height);
-    expect(heights).toEqual(['36px', '56px']);
-    // No top padding of its own: the Page's py-6 sets where the first line starts, as on the other pages.
-    expect(screen.getByTestId('favorites-page').className).not.toMatch(/(^|\s)pt-\d/);
+    expect(heights).toEqual(['44px', '60px']);
   });
 });

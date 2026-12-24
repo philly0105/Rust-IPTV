@@ -24,17 +24,16 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'mod+shift+l', descKey: 'scTheme', area: 'Global' },
   { combo: 'f8', descKey: 'scNotifications', area: 'Global' },
   { combo: 'f11', descKey: 'scFullscreen', area: 'Global' },
+  // Only while the bar shows Streaming (GlobalShortcuts).
+  { combo: 'alt+shift+s', descKey: 'scStreaming', area: 'Global' },
   // Bound by useParentalEvents only while a session unlock is active.
   { combo: 'mod+alt+l', descKey: 'parental:shortcutLockNow', area: 'Parental controls' },
-  { combo: 'mod+b', descKey: 'scSidebar', area: 'Live' },
+  { combo: 'mod+b', descKey: 'live:shortcutToggleSidebar', area: 'Live' },
   { combo: 'digit', descKey: 'scDigits', area: 'Live' },
-  // The group column and the channel list hand focus across (CategorySidebar onListKey, ChannelList onKeyDown).
-  { combo: 'arrowleft', descKey: 'live:shortcutColumns', area: 'Live' },
-  { combo: 'arrowright', descKey: 'live:shortcutColumns', area: 'Live' },
   { combo: 'enter', descKey: 'scSearchToList', area: 'Live' },
   { combo: 'arrowdown', descKey: 'scSearchToList', area: 'Live' },
   { combo: 'escape', descKey: 'scSearchClear', area: 'Live' },
-  // Bound by the focused channel list (ChannelList.tsx onKeyDown).
+  // Bound by the focused channel (useChannelPresses.ts).
   { combo: 's', descKey: 'scChannelFavorite', area: 'Live' },
   { combo: 'shift+f10', descKey: 'scItemMenu', area: 'Live' },
   { combo: 'contextmenu', descKey: 'scItemMenu', area: 'Live' },
@@ -42,11 +41,12 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'l', descKey: 'lists:shortcutAddToList', area: 'Live' },
   { combo: 'f2', descKey: 'channels:shortcutRename', area: 'Live' },
   { combo: 'shift+delete', descKey: 'channels:shortcutHide', area: 'Live' },
-  // The focused channel list (ChannelList.tsx onKeyDown): while a live channel plays, plain Page Up/Down zap.
+  // The focused channel list (ChannelGrid.tsx onKeyDown): while a live channel plays, plain Page Up/Down zap.
   { combo: 'shift+pageup', descKey: 'scChannelListPage', area: 'Live' },
   { combo: 'shift+pagedown', descKey: 'scChannelListPage', area: 'Live' },
-  // Guide (EpgGridPage.tsx): jump to a date and time. Its search is the shell's Ctrl+F and "/".
+  // Guide (EpgGridPage.tsx): jump to a date and time, or to a channel. Its search is the shell's Ctrl+F and "/".
   { combo: 't', descKey: 'guide:jumpTitle', area: 'Guide' },
+  { combo: 'digit', descKey: 'guide:shortcutDigits', area: 'Guide' },
   // The focused guide grid (EpgGridPage.tsx onGridKey).
   { combo: 'arrowup', descKey: 'scGuideChannel', area: 'Guide' },
   { combo: 'arrowdown', descKey: 'scGuideChannel', area: 'Guide' },
@@ -60,15 +60,15 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'enter', descKey: 'scGuideOpen', area: 'Guide' },
   { combo: 'shift+f10', descKey: 'scItemMenu', area: 'Guide' },
   { combo: 'contextmenu', descKey: 'scItemMenu', area: 'Guide' },
-  // Home's rails (DashboardRail.tsx): Left, Right, Home and End move inside a rail (Dialogs and lists).
+  // Home's rows (DashboardRail.tsx): Left, Right, Home and End move inside a row (Dialogs and lists).
   { combo: 'arrowup', descKey: 'scHomeRows', area: 'Home' },
   { combo: 'arrowdown', descKey: 'scHomeRows', area: 'Home' },
-  // Only inside the Manage lists and Edit channels dialogs (SortableList.tsx onKeyDown); the list
-  // page and the Lists sidebar reorder through those dialogs, so the text names them.
+  // Only inside the Manage lists and Edit channels dialogs (SortableList.tsx onKeyDown); the pages
+  // reorder through those dialogs, so the text names them.
   { combo: 'alt+arrowup', descKey: 'scListsDialogMoveUp', area: 'Lists' },
   { combo: 'alt+arrowdown', descKey: 'scListsDialogMoveDown', area: 'Lists' },
   // Multi-view page (MultiviewPage.tsx); the focused-slot keys are bound by the wall (useWallKeyboard.ts).
-  { combo: 'digit', descKey: 'multiview:shortcutSound', area: 'Multi-view' },
+  { combo: '1-4', descKey: 'multiview:shortcutSound', area: 'Multi-view' },
   { combo: 'f', descKey: 'multiview:shortcutFullscreen', area: 'Multi-view' },
   { combo: 'm', descKey: 'multiview:shortcutMute', area: 'Multi-view' },
   { combo: 'l', descKey: 'multiview:shortcutLayout', area: 'Multi-view' },
@@ -94,7 +94,7 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'contextmenu', descKey: 'vod:shortcutPosterMenu', area: 'Vod' },
   { combo: 'w', descKey: 'vod:shortcutWatched', area: 'Vod' },
   { combo: 'shift+w', descKey: 'vod:shortcutHideWatched', area: 'Vod' },
-  // The search page (SearchPage.tsx): the header field's onKeyDown and the first result's ArrowUp.
+  // The search page (SearchPage.tsx): the field's onKeyDown, and the shell's arrows up from the first results.
   { combo: 'arrowdown', descKey: 'scSearchToResults', area: 'Search' },
   { combo: 'arrowup', descKey: 'scResultsToSearch', area: 'Search' },
   // My List page (MyListPage.tsx), acting on the focused row.
@@ -125,8 +125,9 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: '3', descKey: 'stats:showMonth', area: 'Stats' },
   { combo: 'space', descKey: 'scPlayPause', area: 'Playback' },
   { combo: 'k', descKey: 'scPlayPause', area: 'Playback' },
-  { combo: 'f', descKey: 'scFullscreen', area: 'Playback' },
+  { combo: 'f', descKey: 'player:shortcutFullscreen', area: 'Playback' },
   { combo: 'shift+f', descKey: 'player:shortcutWindowFill', area: 'Playback' },
+  { combo: 'escape', descKey: 'player:exitWindowFill', area: 'Playback' },
   { combo: 'arrowleft', descKey: 'scSeekBack', area: 'Playback' },
   { combo: 'arrowright', descKey: 'scSeekForward', area: 'Playback' },
   { combo: 'n', descKey: 'scNextItem', area: 'Playback' },
@@ -179,6 +180,13 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   // Favorites and Recent rows and a My Videos title's episode rows (onRowKeyDown); Downloads registers
   // its own. The My Videos grid has no Delete: a title is removed from its page.
   { combo: 'delete', descKey: 'scListRemove', area: 'Dialogs and lists' },
+  // The Streaming page's frame (features/streaming/frame): its tab strip and its way out.
+  { combo: 'digit', descKey: 'scStreamingTab', area: 'Streaming' },
+  { combo: 'escape', descKey: 'scStreamingExit', area: 'Streaming' },
+  { combo: 'arrowleft', descKey: 'scStreamingTabs', area: 'Streaming' },
+  { combo: 'arrowright', descKey: 'scStreamingTabs', area: 'Streaming' },
+  // A focused card of a look whose cards expand (kit/content's preview host): nothing on the card says so.
+  { combo: 'space', descKey: 'scStreamingPreview', area: 'Streaming' },
   // Run 3 first-run tour (onboarding/tour/Tour.tsx): its own capture-phase key handler while it is
   // open. The arrows follow the reading direction (mirrored in RTL), so one text covers both.
   { combo: 'escape', descKey: 'scTourSkip', area: 'Tour' },
@@ -202,6 +210,7 @@ const AREA_ORDER = [
   'Home',
   'Multi-view',
   'Vod',
+  'Streaming',
   'Search',
   'Navigation',
   'Lists',
@@ -232,6 +241,7 @@ export const SHORTCUT_AREA_KEYS: Readonly<Record<string, string>> = {
   Lists: 'lists:title',
   'Multi-view': 'multiview:shortcutArea',
   Vod: 'shell:areaVod',
+  Streaming: 'shell:areaStreaming',
   Search: 'shell:navSearch',
   'My List': 'mylist:title',
   Sources: 'sources:title',
@@ -251,22 +261,18 @@ export const SHORTCUT_AREA_KEYS: Readonly<Record<string, string>> = {
  * `label` maps an area id to its display name. Areas are compared by label,
  * so a feature that registers under its own translated area name (Live TV
  * uses `live:shortcutArea`) lands in the same group as the documented `Live`
- * entries and replaces them instead of listing them twice.
+ * entries and replaces them instead of listing them twice. A key the reference
+ * documents twice in one area (Escape leaves the full window, or
+ * picture-in-picture) keeps both lines.
  */
 export function groupShortcuts(
   registered: ShortcutInfo[],
   documented: ShortcutInfo[],
   label: (area: string) => string = (a) => a,
 ): [string, ShortcutInfo[]][] {
-  const areaOf = (a: string) => label(a).trim().toLowerCase();
-  const seen = new Set(registered.map((r) => `${areaOf(r.area)}|${normalizeCombo(r.combo)}`));
-  const all = [...registered];
-  for (const d of documented) {
-    const key = `${areaOf(d.area)}|${normalizeCombo(d.combo)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    all.push(d);
-  }
+  const keyOf = (s: ShortcutInfo) => `${label(s.area).trim().toLowerCase()}|${normalizeCombo(s.combo)}`;
+  const taken = new Set(registered.map(keyOf));
+  const all = [...registered, ...documented.filter((d) => !taken.has(keyOf(d)))];
   const map = new Map<string, ShortcutInfo[]>();
   const rankOf = new Map<string, number>();
   for (const s of all) {
@@ -285,10 +291,8 @@ export function groupShortcuts(
 /**
  * The full shortcut reference, as both the ? overlay and Settings > Shortcuts
  * show it: the registered shortcuts merged with the documented ones, grouped
- * under translated area names. `t` must resolve namespaced keys
- * (`multiview:shortcutArea`), which any `useTranslation` t does. Sharing this
- * keeps the two lists from drifting apart (an area missing from a second
- * label map used to show its raw English id in Settings).
+ * under translated area names. `t` is the `shell` namespace's: a bare key in the
+ * list is one of its own. Sharing this keeps the two lists from drifting apart.
  */
 export function shortcutReference(registered: ShortcutInfo[], t: (key: string) => string, desktop = isDesktop): [string, ShortcutInfo[]][] {
   const documented = DOCUMENTED_SHORTCUTS.filter((d) => desktop || !d.desktopOnly).map((d) => ({ combo: d.combo, area: d.area, description: t(d.descKey) }));
@@ -302,7 +306,7 @@ export function shortcutReference(registered: ShortcutInfo[], t: (key: string) =
 /**
  * One row per action: keys that do the same thing in an area (Enter and Down both move from the
  * search box to the list) share a row, "Enter or Down", instead of the sentence twice. Order is
- * kept. Settings > Shortcuts merges its rows the same way.
+ * kept.
  */
 export function mergeShortcutRows(items: readonly ShortcutInfo[]): { description: string; combos: string[] }[] {
   const out: { description: string; combos: string[] }[] = [];
@@ -332,13 +336,65 @@ export function ShortcutOverlay() {
   return open ? <OpenShortcutOverlay /> : null;
 }
 
+/**
+ * The reference as people read it, in the ? overlay and in Settings: a plain sentence with its keys
+ * at the end of the line, in two columns where there is room for two. An area is never split over
+ * both.
+ */
+export function ShortcutColumns({ groups }: { groups: readonly (readonly [string, readonly ShortcutInfo[]])[] }) {
+  const { t } = useTranslation('shell');
+  const idBase = useId();
+  return (
+    <div className="@container">
+      <div
+        role="region"
+        aria-label={t('shortcutsListLabel')}
+        // Nothing in the list takes focus, so the list itself does: the arrow and Page keys then
+        // scroll it. Its ring is drawn inside, with a little room, as a scroller around it would cut
+        // an outline to two side lines; scroll-mt keeps its top below what sticks above it.
+        tabIndex={0}
+        className="-mx-2 scroll-mt-16 gap-x-12 rounded-lg px-2 pt-2 focus-visible:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset @min-[44rem]:columns-2"
+        data-testid="shortcuts-list"
+      >
+        {groups.map(([area, list], gi) => (
+          // Area names have spaces; an IDREF must not, so the id comes from useId plus the index.
+          <section key={area} aria-labelledby={`${idBase}-area-${gi}`} className="min-w-0 break-inside-avoid pb-7" data-testid="shortcut-area">
+            <h3 id={`${idBase}-area-${gi}`} className="pb-1 text-body-sm font-semibold text-fg-subtle">
+              {area}
+            </h3>
+            <dl className="flex flex-col divide-y divide-divider" data-testid="shortcut-group">
+              {mergeShortcutRows(list).map((s) => (
+                <div
+                  key={`${s.combos.join(' ')}|${s.description}`}
+                  data-combo={s.combos[0]}
+                  data-combos={s.combos.join(' ')}
+                  className="flex min-h-11 items-center justify-between gap-5 py-1.5"
+                >
+                  <dt className="min-w-0 text-ui text-fg">{s.description}</dt>
+                  <dd className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    {s.combos.map((combo, i) => (
+                      <Fragment key={combo}>
+                        {i > 0 ? <span className="text-caption text-fg-subtle">{t('settings:shortcutsOr')}</span> : null}
+                        <Kbd combo={combo} />
+                      </Fragment>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Mounted only while open, so the filter starts empty each time. */
 function OpenShortcutOverlay() {
   const { t } = useTranslation('shell');
   const setOpen = useShellStore((s) => s.setHelpOpen);
   const registered = useShortcutList();
   const [filter, setFilter] = useState('');
-  const idBase = useId();
 
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -359,53 +415,10 @@ function OpenShortcutOverlay() {
       bodyClassName="pb-8 [mask-image:linear-gradient(to_bottom,#000_calc(100%-2rem),transparent)]"
       testId="shortcut-overlay"
     >
-      <div className="sticky top-0 z-[1] -mx-1 bg-surface px-1 pt-1 pb-4">
-        <SearchInput value={filter} onChange={setFilter} placeholder={t('filterShortcuts')} size="sm" data-autofocus="" />
+      <div className="sticky top-0 z-1 -mx-1 bg-deep px-1 pt-1 pb-4">
+        <SearchInput value={filter} onChange={setFilter} placeholder={t('filterShortcuts')} data-autofocus="" />
       </div>
-      {groups.length === 0 ? (
-        <p className="py-8 text-center text-sm text-fg-muted">{t('noShortcutsMatch')}</p>
-      ) : (
-        // Focusable so arrow and Page keys scroll a long list from the keyboard.
-        <div
-          role="region"
-          aria-label={t('shortcutsListLabel')}
-          tabIndex={0}
-          // Two balanced columns: each area flows into the next, with no gap where a short one sat beside a long one.
-          // Focused, it keeps its top below the sticky filter (scroll-mt), and its ring is drawn
-          // inside it with a little room, as the scroller would clip an outline to two side lines.
-          className="-mx-2 scroll-mt-16 gap-x-10 rounded-md px-2 pt-2 focus-visible:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset md:columns-2"
-        >
-          {groups.map(([area, list], gi) => (
-            // Area names have spaces; an IDREF must not, so the id comes from useId plus the index.
-            <section key={area} aria-labelledby={`${idBase}-area-${gi}`} className="mb-7 min-w-0 break-inside-avoid">
-              {/* Quiet group labels in sentence case, as the rail, the palette and the More sheet label their groups. */}
-              <h3 id={`${idBase}-area-${gi}`} className="mb-1.5 text-caption font-medium text-fg-subtle">
-                {area}
-              </h3>
-              <dl className="flex flex-col">
-                {mergeShortcutRows(list).map((s) => (
-                  <div
-                    key={`${s.combos.join(' ')}|${s.description}`}
-                    data-combo={s.combos[0]}
-                    data-combos={s.combos.join(' ')}
-                    className="flex min-h-10 items-center justify-between gap-4 border-b border-divider py-1.5 last:border-b-0"
-                  >
-                    <dt className="text-body-sm text-fg">{s.description}</dt>
-                    <dd className="flex shrink-0 items-center gap-1.5">
-                      {s.combos.map((combo, i) => (
-                        <Fragment key={combo}>
-                          {i > 0 && <span className="text-caption text-fg-subtle">{t('settings:shortcutsOr')}</span>}
-                          <Kbd combo={combo} />
-                        </Fragment>
-                      ))}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-      )}
+      {groups.length === 0 ? <p className="py-10 text-center text-fg-muted">{t('noShortcutsMatch')}</p> : <ShortcutColumns groups={groups} />}
     </Dialog>
   );
 }

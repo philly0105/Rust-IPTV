@@ -1915,6 +1915,14 @@ fn hide_filtered() -> Vec<(&'static str, Value)> {
         ("recordings.rules", Value::Null),
         ("reminders.list", Value::Null),
         ("reminders.unhandled", Value::Null),
+        // Streaming tabs: each reads the service index's catalog rows
+        // through one filtered snapshot (`services::rpc::read_fresh`).
+        ("services.list", Value::Null),
+        ("services.groups", json!({"service": "netflix"})),
+        ("services.rows", json!({"service": "netflix"})),
+        ("services.titles", json!({"service": "netflix"})),
+        ("services.continueWatching", json!({"service": "netflix"})),
+        ("services.myList", json!({"service": "netflix"})),
     ]
 }
 

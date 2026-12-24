@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { MAX_TILES } from '@/features/multiview/layout';
 import { SEEK_STEP } from '@/features/player/usePlaybackShortcuts';
 
 import { DOCUMENTED_SHORTCUTS, SHORTCUT_AREA_KEYS, groupShortcuts, shortcutHaystack, shortcutReference } from '../ShortcutOverlay';
@@ -57,7 +58,15 @@ describe('shortcut overlay accuracy', () => {
     expect(DOCUMENTED_SHORTCUTS.some((d) => d.combo === 's' && d.area === 'Playback' && d.descKey === 'player:screenshot')).toBe(true);
   });
 
-  it("documents the guide grid's own keys and Home's rail jumps under their areas (a11y-keyboard-10)", () => {
+  it('documents the Streaming keys the frame and a focused card handle themselves', () => {
+    const has = (combo: string, descKey: string) => DOCUMENTED_SHORTCUTS.some((d) => d.combo === combo && d.area === 'Streaming' && d.descKey === descKey);
+    expect(has('digit', 'scStreamingTab')).toBe(true);
+    expect(has('escape', 'scStreamingExit')).toBe(true);
+    // Space opens an expanding card's preview (the kit's preview host), and nothing on the card says so.
+    expect(has('space', 'scStreamingPreview')).toBe(true);
+  });
+
+  it("documents the guide grid's own keys and the steps between Home's rows under their areas (a11y-keyboard-10)", () => {
     const has = (combo: string, area: string) => DOCUMENTED_SHORTCUTS.some((d) => d.combo === combo && d.area === area);
     for (const c of ['arrowup', 'arrowleft', 'pageup', 'home', 'mod+home', 'end', 'enter', 'shift+f10', 'contextmenu']) expect(has(c, 'Guide'), c).toBe(true);
     for (const c of ['arrowup', 'arrowdown']) expect(has(c, 'Home'), c).toBe(true);
@@ -217,6 +226,11 @@ describe('shortcut overlay accuracy', () => {
     }
   });
 
+  it('shows the digits of the tiles Multi-view can have, not all ten', () => {
+    const sound = DOCUMENTED_SHORTCUTS.filter((d) => d.descKey === 'multiview:shortcutSound');
+    expect(sound.map((d) => d.combo)).toEqual([`1-${MAX_TILES}`]);
+  });
+
   it('documents Escape for going back in movie and series views', () => {
     expect(DOCUMENTED_SHORTCUTS.some((d) => d.combo === 'escape' && d.area === 'Vod' && d.descKey === 'scVodBack')).toBe(true);
   });
@@ -241,9 +255,9 @@ describe('shortcut overlay accuracy', () => {
   it('merges a feature area registered under its translated name with the documented area', () => {
     const label = (a: string) => (a === 'Live' ? 'Live TV' : a);
     const groups = groupShortcuts(
-      [{ combo: 'mod+b', description: 'Toggle sidebar (live)', area: 'Live TV' }],
+      [{ combo: 'mod+b', description: 'Groups (live)', area: 'Live TV' }],
       [
-        { combo: 'mod+b', description: 'Sidebar (doc)', area: 'Live' },
+        { combo: 'mod+b', description: 'Groups (doc)', area: 'Live' },
         { combo: 'digit', description: 'Digits (doc)', area: 'Live' },
         { combo: 'mod+k', description: 'Palette', area: 'Global' },
       ],
@@ -251,7 +265,7 @@ describe('shortcut overlay accuracy', () => {
     );
     expect(groups.map(([a]) => a)).toEqual(['Global', 'Live TV']);
     const live = groups.find(([a]) => a === 'Live TV')![1];
-    expect(live.map((s) => s.description)).toEqual(['Toggle sidebar (live)', 'Digits (doc)']);
+    expect(live.map((s) => s.description)).toEqual(['Groups (live)', 'Digits (doc)']);
   });
 
   it('the filter matches printed key names, not only the combo syntax', () => {

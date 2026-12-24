@@ -280,61 +280,58 @@ function ToastItem({ t, paused, leaving = false, onLeft }: { t: ToastRecord; pau
       }}
       className={cn(
         // shrink-0: in the capped flex column a long stack must scroll, not squash each toast.
-        'pointer-events-auto relative flex w-full shrink-0 gap-3 overflow-hidden rounded-lg border border-edge bg-surface-2 py-3 pe-2 ps-4 shadow-2',
+        'pointer-events-auto relative mx-auto flex min-h-13 w-fit max-w-full shrink-0 gap-3 rounded-[1.75rem] py-2 ps-5 pe-2 paper',
+        t.description || t.progress ? 'items-start' : 'items-center',
         leaving ? 'pointer-events-none motion-safe:animate-toast-out' : 'motion-safe:animate-toast-in',
       )}
     >
-      <span
-        aria-hidden
-        className={cn(
-          'absolute inset-y-0 start-0 w-1',
-          t.variant === 'success' ? 'bg-success' : t.variant === 'error' ? 'bg-danger' : t.variant === 'warning' ? 'bg-warning' : 'bg-fg-subtle',
-        )}
-      />
       <Icon
         aria-hidden
         size={18}
         className={cn(
-          'mt-0.5 shrink-0',
+          'shrink-0',
+          (t.description || t.progress) && 'mt-2.25',
           t.variant === 'success' ? 'text-success' : t.variant === 'error' ? 'text-danger' : t.variant === 'warning' ? 'text-warning' : 'text-fg-muted',
         )}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-sm font-semibold text-fg">{t.title}</p>
-        {t.description && <p className="text-sm break-words text-fg-muted">{t.description}</p>}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-1.75">
+        <p className="text-ui font-medium text-fg">{t.title}</p>
+        {t.description && <p className="text-body-sm break-words text-fg-muted">{t.description}</p>}
         {t.progress && (
           <ProgressBar
-            className="mt-1"
+            className="mt-1.5 min-w-60"
             value={t.progress.value ?? 0}
             max={t.progress.max ?? 100}
             indeterminate={t.progress.value === undefined}
             label={typeof t.title === 'string' ? t.title : undefined}
           />
         )}
-        {t.action && (
-          <button
-            type="button"
-            onClick={() => {
-              t.action?.onClick();
-              close();
-            }}
-            className="-ms-1.5 mt-0.5 inline-flex min-h-8 items-center self-start rounded-sm px-1.5 text-sm font-semibold text-accent hover:underline hover:bg-hover active:bg-pressed motion-safe:transition-colors"
-          >
-            {t.action.label}
-          </button>
-        )}
       </div>
+      {t.action && (
+        <button
+          type="button"
+          onClick={() => {
+            t.action?.onClick();
+            close();
+          }}
+          className={cn(
+            'ms-1 inline-flex h-9.5 shrink-0 items-center rounded-control bg-surface-2 px-4.5 text-ui font-semibold text-fg hover:bg-surface-3 active:bg-active',
+            'motion-safe:transition-[background-color,scale] motion-safe:active:scale-[0.955]',
+            TOUCH_TARGET,
+          )}
+        >
+          {t.action.label}
+        </button>
+      )}
       <button
         type="button"
         aria-label={tr('dismiss')}
         onClick={close}
         data-toast-dismiss=""
         className={cn(
-          'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-hover hover:text-fg active:bg-active motion-safe:transition-colors',
+          'inline-flex size-9.5 shrink-0 items-center justify-center rounded-control text-fg-subtle hover:bg-hover hover:text-fg active:bg-active motion-safe:transition-colors',
           TOUCH_TARGET,
-          // The 44 px touch target reaches into the toast's padding instead of growing it: a
-          // one-line toast stays one line tall, with the X level with its title.
-          'pointer-coarse:-my-2.5 pointer-coarse:min-w-[calc(44rem/15)]',
+          'pointer-coarse:min-w-[calc(44rem/15)]',
         )}
       >
         <X aria-hidden size={14} />
@@ -489,7 +486,7 @@ function useToastClearance(sectionRef: { current: HTMLElement | null }, active: 
 }
 
 /**
- * Renders the toast stack (bottom-right). Mount once; the shell does. In element
+ * Renders the toast stack (at the bottom, in the middle). Mount once; the shell does. In element
  * fullscreen (player, multi-view wall) the stack moves into the fullscreen element
  * (portalContainer), so an Undo offered there can be seen and reached.
  *
@@ -572,7 +569,7 @@ export function ToastViewport() {
       <p key={a.seq}>
         {a.toast.title}
         {a.toast.description ? <>{spokenBreak(a.toast.title)}{a.toast.description}</> : null}
-        {/* The action is a button in the corner: say it is there and how to reach it. */}
+        {/* The action is a button at the edge of the window: say it is there and how to reach it. */}
         {a.toast.action ? <>{spokenBreak(a.toast.description || a.toast.title)}{t('toastActionHint', { action: a.toast.action.label })}</> : null}
       </p>
     );
@@ -588,7 +585,7 @@ export function ToastViewport() {
       className={cn(
         // --toast-clear lifts the stack above the docked mini player (useToastClearance); the
         // capped list below shrinks by the same amount so the top toast stays on screen.
-        'pointer-events-none fixed end-4 bottom-[max(calc(var(--spacing)*4),var(--toast-clear,0px))] z-[80] w-[min(380px,calc(100vw-32px))]',
+        'pointer-events-none fixed inset-x-0 bottom-[max(calc(var(--spacing)*7),var(--toast-clear,0px))] z-[80] mx-auto w-[min(40rem,calc(100vw-2rem))]',
         // Below sm a centred dialog spans the window and its footer (Save, Cancel) sits at
         // the bottom, where the toasts are: while one is open they move to the top edge, and
         // the dialog moves down below them (the reserve above), so neither its actions nor

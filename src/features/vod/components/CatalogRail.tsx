@@ -8,6 +8,7 @@ import { useNearViewport } from '../hooks/useNearViewport';
 import { useRailCardWidth } from '../hooks/useRailCardWidth';
 import { useWatchedLookup } from '../hooks/useWatched';
 import { filterByRating, ratingFilterInCore, type GridQueryInput } from '../lib/paging';
+import { titleOf, useOpenTitles } from './OpenTitle';
 import { myListTarget } from './PosterCard';
 import { PosterRail, type RailCardProps } from './PosterRail';
 
@@ -19,9 +20,6 @@ export const CATALOG_RAIL_LIMIT = 20;
  * playlists) would otherwise show a "Top rated" rail of titles in no particular order.
  */
 const MIN_RATED = 3;
-
-/** Caption, gap and the track's padding under a rail card's artwork, for the placeholder's height. */
-const RAIL_CHROME_PX = 76;
 
 export interface CatalogRailProps {
   title: ReactNode;
@@ -53,8 +51,8 @@ export function CatalogRail({ title, count, seeAll, input, rootRef, card, eager,
   if (!eager && !near) {
     return (
       <section ref={ref} className="min-w-0" data-testid="vod-rail-placeholder">
-        <SectionHeader title={title} count={count} seeAll={seeAll} className="mb-3" />
-        <div aria-hidden style={{ height: Math.round(cardWidth * 1.5 + RAIL_CHROME_PX) }} />
+        <SectionHeader title={title} count={count} seeAll={seeAll} className="mb-2.5" />
+        <div aria-hidden style={{ height: Math.round(cardWidth * 1.5) }} />
       </section>
     );
   }
@@ -93,6 +91,7 @@ function CatalogRailBody({
     [candidates, hideWatched, watched],
   );
   const checking = hideWatched && !lookup.settled;
+  const open = useOpenTitles<VodItem | SeriesItem>({ title: titleOf, sourceKind: () => input?.sourceKind, menu });
   // A retry clears the error state until the next answer.
   const [retrying, setRetrying] = useState(false);
   if (page.isSuccess && !checking && items.length < (byRating ? MIN_RATED : 1)) return null;
@@ -119,6 +118,7 @@ function CatalogRailBody({
       }
       myList={myListTarget}
       menu={menu}
+      open={open}
       render={(item, i, rail) => card(item, i, rail, watched.has(itemKey(item.ref)))}
     />
   );

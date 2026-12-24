@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { RecordingRule } from '@/api/types';
-import { buttonClass, cn, EmptyState, ErrorState, IconButton, SkeletonList, Toggle } from '@/ui';
+import { buttonClass, cn, EmptyState, ErrorState, IconButton, ROW_GRID, SkeletonList, Toggle } from '@/ui';
 
 import { useRecordingRules, useRuleActions } from '../hooks';
 import { sortRules } from '../lib/rules';
@@ -26,7 +26,7 @@ export function RecordingRulesPanel() {
 
   let body;
   if (rules.isLoading) {
-    body = <SkeletonList rows={2} className="p-2" />;
+    body = <SkeletonList rows={2} />;
   } else if (rules.error) {
     body = <ErrorState size="inline" error={rules.error} retrying={rules.isFetching} onRetry={() => void rules.refetch()} />;
   } else if (list.length === 0) {
@@ -46,7 +46,7 @@ export function RecordingRulesPanel() {
     );
   } else {
     body = (
-      <ul className="flex flex-col divide-y divide-divider" aria-labelledby={headingId}>
+      <ul className={ROW_GRID} aria-labelledby={headingId}>
         {list.map((r) => (
           <RuleRow key={r.id} rule={r} onRemove={() => setRemoving(r)} />
         ))}
@@ -57,12 +57,12 @@ export function RecordingRulesPanel() {
   return (
     <section aria-labelledby={headingId} data-testid="recording-rules" className="flex flex-col gap-3">
       <div className="flex items-baseline gap-3">
-        <h2 id={headingId} className="text-title-sm text-fg">
+        <h2 id={headingId} className="text-title text-fg">
           {t('rulesTitle')}
         </h2>
-        {rules.data ? <span className="text-body-sm tabular-nums text-fg-subtle">{list.length}</span> : null}
+        {rules.data && list.length > 0 ? <span className="text-ui text-fg-muted tabular">{list.length}</span> : null}
       </div>
-      <div className="overflow-hidden rounded-lg border border-edge bg-surface">{body}</div>
+      {body}
       <RemoveRuleDialog rule={removing} onClose={() => setRemoving(null)} />
     </section>
   );
@@ -86,31 +86,31 @@ function RuleRow({ rule, onRemove }: { rule: RecordingRule; onRemove: () => void
   };
 
   return (
-    <li className="flex items-center gap-3 px-4 py-3 sm:gap-4" data-testid="rule-row" data-rule-id={rule.id} data-enabled={enabled ? '' : undefined}>
+    <li className="flex min-w-0 items-center gap-4 rounded-lg px-2 py-2.5 hover:bg-hover" data-testid="rule-row" data-rule-id={rule.id} data-enabled={enabled ? '' : undefined}>
       {/* A neutral glyph: red read as an error, and the switch already says whether the rule is on. */}
       <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
         <Repeat size={16} className={enabled ? 'text-fg-muted' : 'text-fg-subtle'} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span dir="auto" className={cn('truncate text-body-sm font-medium', enabled ? 'text-fg' : 'text-fg-muted')}>
+        <span dir="auto" title={rule.title} className={cn('truncate text-ui font-semibold text-match-parent', enabled ? 'text-fg' : 'text-fg-muted')}>
           {rule.title}
         </span>
-        <span className="flex min-w-0 flex-wrap gap-x-3 text-caption text-fg-muted">
+        <span className="flex min-w-0 flex-wrap gap-x-3 text-body-sm text-fg-muted">
           <span dir="auto" className="max-w-full truncate">
             {rule.channelName}
           </span>
           {!enabled ? (
             <span className="shrink-0 text-warning">{t('rulePaused')}</span>
           ) : when ? (
-            <span className="shrink-0 tabular-nums">{t('ruleNext', { when })}</span>
+            <span className="shrink-0 tabular">{t('ruleNext', { when })}</span>
           ) : (
             <span className="shrink-0">{t('ruleNoneScheduled')}</span>
           )}
-          {rule.upcoming > 0 ? <span className="shrink-0 tabular-nums text-fg-subtle">{t('ruleUpcoming', { n: rule.upcoming })}</span> : null}
+          {rule.upcoming > 0 ? <span className="shrink-0 tabular text-fg-subtle">{t('ruleUpcoming', { n: rule.upcoming })}</span> : null}
         </span>
       </div>
       {/* What the switch does, in a word beside it; its accessible label names the series. */}
-      <span aria-hidden className="shrink-0 text-caption text-fg-muted max-sm:hidden" data-testid="rule-switch-label">
+      <span aria-hidden className="shrink-0 text-body-sm text-fg-muted max-sm:hidden" data-testid="rule-switch-label">
         {t('live:record')}
       </span>
       <Toggle checked={enabled} onChange={(on) => void toggle(on)} disabled={pending !== null} hideLabel label={t('ruleToggle', { title: rule.title })} />

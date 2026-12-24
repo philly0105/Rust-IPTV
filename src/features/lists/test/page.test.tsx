@@ -1,13 +1,14 @@
-// The list page (/lists/:listId) and /lists: channels from several sources in
-// the Live ChannelList, play through Live's playChannel with zapping kept in
-// the list, the dropped-channels tray, and the designed empty states.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// The list page (/lists/:listId) and /lists: channels from several sources as tiles or lines, played
+// through Live's playChannel with zapping kept in the list, put in order and taken off by hand, the
+// dropped channels under them, and the designed empty states.
+import { act, cleanup, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_SETTINGS, itemKey, type Channel, type ParentalLock, type Settings, type SourceKind } from '@/api/types';
+import { DEFAULT_SETTINGS, itemKey, type Channel, type EpgProgram, type ParentalLock, type Settings, type SourceKind } from '@/api/types';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | { call: (cmd: string, args?: unknown) => Promise<unknown> } }));
-const played = vi.hoisted(() => [] as { channel: Channel; kind: SourceKind | undefined; name: string }[]);
+const played = vi.hoisted(() => [] as { channel: Channel; kind: SourceKind | undefined; now: string | undefined; name: string }[]);
+const replayed = vi.hoisted(() => [] as { channel: Channel; program: EpgProgram; from: number | undefined }[]);
 vi.mock('@/api/transport', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/transport')>()),
   rpc: (cmd: string, args?: unknown) => rpcMock.current!.call(cmd, args),
@@ -15,12 +16,14 @@ vi.mock('@/api/transport', async (importOriginal) => ({
   isDesktop: false,
 }));
 vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEvent: () => () => undefined }));
-// The player itself is out of scope: a stage placeholder and a recorder for playChannel.
+// The player itself is out of scope: recorders for what is played.
 vi.mock('../deps', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../deps')>()),
-  PlayerStage: ({ children }: { children?: React.ReactNode }) => <div data-testid="player-stage">{children}</div>,
-  playChannel: async (channel: Channel, kind: SourceKind | undefined, _now: string | undefined, name: string) => {
-    played.push({ channel, kind, name });
+  playChannel: async (channel: Channel, kind: SourceKind | undefined, now: string | undefined, name: string) => {
+    played.push({ channel, kind, now, name });
+  },
+  playCatchup: async (channel: Channel, _kind: SourceKind, program: EpgProgram, _at: number, _name: string, from?: number) => {
+    replayed.push({ channel, program, from });
   },
   sourceKindOf: async (sourceId: string) => (sourceId === 'src2' ? 'm3u' : 'xtream'),
 }));
@@ -32,11 +35,12 @@ const { ListPage } = await import('../pages/ListPage');
 const { ListsIndexPage } = await import('../pages/ListsIndexPage');
 const { ListsDialogHost } = await import('../host');
 // Load the lazy dialogs up front so a busy run doesn't outlast findBy's timeout.
-await Promise.all([import('../dialogs/CreateListDialog'), import('../dialogs/EditItemsDialog')]);
+await Promise.all([import('../dialogs/CreateListDialog'), import('../dialogs/EditItemsDialog'), import('../dialogs/RenameListDialog')]);
 const { CustomListRails } = await import('../rails');
 const { ChannelMenuHost } = await import('@/shell/dashboard/ChannelCardMenu');
 const { usePlayerStore } = await import('../deps');
 const { useShellStore } = await import('@/shell/store');
+const { usePlaying } = await import('@/shell/playing');
 const { useListsDialogs } = await import('../store');
 const { resetPendingRemovalsForTests, usePendingRemovals } = await import('@/features/sources/lib/pendingRemoval');
 
@@ -50,49 +54,143 @@ const routes = [
   { path: '/lists', element: <ListsIndexPage /> },
   { path: '/lists/:listId', element: <ListPage /> },
 ];
-const rows = () => within(screen.getByTestId('channel-list')).getAllByRole('button').filter((b) => b.hasAttribute('data-row-index'));
+/** The channels on show, whichever view they are in. */
+const rows = () => [...document.querySelectorAll<HTMLElement>('[data-testid="list-channels"] [data-row-index]')];
+const names = () => rows().map((r) => heard(open(r).getAttribute('aria-label')!));
+const open = (row: HTMLElement) => row.querySelector<HTMLElement>('[data-action="open"]')!;
+/** A name as it is heard: without the marks round each part of it. */
+const heard = (name: string) => name.replace(/[\u2066-\u2069]/g, '');
+const chip = (name: RegExp) => within(screen.getByTestId('list-tabs')).getByRole('tab', { name });
+const asLines = () => localStorage.setItem('lists.view', 'list');
+const stored = (core: ReturnType<typeof h.installCore>) => core.lists[0]!.items.map((i) => i.title);
+const liveSource = (ref: Channel['ref']) => ({ url: 'http://x/1.ts', kind: 'direct' as const, title: 'BBC One', ref, isLive: true, isRadio: false });
 
 function stubLiveExtras() {
   rpc.handlers['epg.programs'] = () => [];
   rpc.handlers['epg.mapping'] = () => null;
-  rpc.handlers['catalog.item'] = () => null;
+  rpc.handlers['recent.list'] = () => [];
+  rpc.handlers['channels.edits'] = () => [];
   rpc.handlers['settings.update'] = (a) => a;
 }
+/** What the guide has on: every channel its own programme, ten minutes in, twenty to go. */
+const onAir = (...channels: Channel[]) => {
+  const start = new Date(Date.now() - 10 * 60_000).toISOString();
+  const end = new Date(Date.now() + 20 * 60_000).toISOString();
+  rpc.handlers['epg.nowNext'] = () =>
+    Object.fromEntries(channels.map((c) => [itemKey(c.ref), { now: { channelId: c.ref.itemId, start, end, title: `${c.name} Tonight` } }]));
+};
 
 beforeAll(h.installDomStubs);
 beforeEach(() => {
   rpc.reset();
   h.resetShared();
   played.length = 0;
+  replayed.length = 0;
   localStorage.clear();
   usePlayerStore.setState({ zapContext: undefined, source: undefined });
+  usePlaying.setState({ item: null });
   resetPendingRemovalsForTests();
 });
 afterEach(cleanup);
 
 describe('list page', () => {
-  it('shows the channels in list order, the sources they come from, and the sidebar', async () => {
+  it('shows the channels in list order, the sources they come from, and the lists with the open one chosen', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE]), h.coreList('L2', 'Kids', [CNN])]);
     stubLiveExtras();
+    onAir(BBC);
     h.renderAt('/lists/L1', routes);
     await waitFor(() => expect(rows()).toHaveLength(3));
-    expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining('BBC One'), expect.stringContaining('CNN'), expect.stringContaining('Arte')]);
+    await waitFor(() => expect(names()).toEqual([expect.stringMatching(/^Play BBC One, BBC One Tonight, \d+\S* left$/), 'Play CNN', 'Play Arte']));
     const sources = screen.getByTestId('list-sources');
-    expect(within(sources).getByText(/Home portal/)).toBeTruthy();
-    expect(within(sources).getByText(/Backup list/)).toBeTruthy();
-    const sidebar = await screen.findByTestId('lists-sidebar');
-    expect(within(sidebar).getByRole('link', { name: /Sports/ }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByTestId('player-stage')).toBeTruthy();
+    expect(within(sources).getByText('Home portal').parentElement!.textContent).toContain('2');
+    expect(within(sources).getByText('Backup list').parentElement!.textContent).toContain('1');
+    expect(chip(/Sports/).getAttribute('aria-selected')).toBe('true');
+    expect(chip(/Kids/).getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByRole('heading', { name: 'Sports' })).toBeTruthy();
+    // The window is called after the list, the page after the place it is in.
+    expect(useShellStore.getState().header).toMatchObject({ title: 'Channel lists', documentTitle: 'Sports' });
+    // Nothing plays in the page: a channel opens in the full window.
+    expect(document.querySelector('video')).toBeNull();
   });
 
-  it('plays a row through Live and keeps zapping inside the list', async () => {
-    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
+  it('one on a line, each channel has its place, its number and its source', async () => {
+    asLines();
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [{ ...BBC, number: 101 }, CNN])]);
     stubLiveExtras();
+    onAir(BBC, CNN);
     h.renderAt('/lists/L1', routes);
     await waitFor(() => expect(rows()).toHaveLength(2));
-    fireEvent.click(rows()[1]!);
-    await waitFor(() => expect(played.map((p) => [p.channel.name, p.kind, p.name])).toEqual([['CNN', 'm3u', 'CNN']]));
+    expect(screen.getAllByTestId('line-place').map((p) => p.textContent)).toEqual(['1', '2']);
+    await waitFor(() => expect(heard(rows()[0]!.textContent!)).toContain('BBC One Tonight · Channel 101 · Home portal'));
+    expect(heard(rows()[1]!.textContent!)).toContain('CNN Tonight · Backup list');
+  });
+
+  it('plays a channel through Live and keeps zapping inside the list', async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
+    stubLiveExtras();
+    onAir(CNN);
+    h.renderAt('/lists/L1', routes);
+    await waitFor(() => expect(names()[1]).toContain('CNN Tonight'));
+    fireEvent.click(open(rows()[1]!));
+    await waitFor(() => expect(played.map((p) => [p.channel.name, p.kind, p.now, p.name])).toEqual([['CNN', 'm3u', 'CNN Tonight', 'CNN']]));
     expect(usePlayerStore.getState().zapContext).toEqual({ sourceId: 'src2', listId: 'L1' });
+    // The keyboard stops at the channel itself, and Enter plays it.
+    fireEvent.keyDown(rows()[0]!, { key: 'Enter' });
+    await waitFor(() => expect(played.at(-1)!.channel.name).toBe('BBC One'));
+  });
+
+  it('with the double click setting one click plays nothing, two do, and Enter still does', async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC])]);
+    stubLiveExtras();
+    rpc.handlers['settings.get'] = () => ({ ...DEFAULT_SETTINGS, openStreamOnDoubleClick: true });
+    h.renderAt('/lists/L1', routes);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await waitFor(() => expect(rpc.callsOf('settings.get').length).toBeGreaterThan(0));
+    fireEvent.click(open(rows()[0]!), { detail: 1 });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(played).toEqual([]);
+    fireEvent.doubleClick(open(rows()[0]!));
+    await waitFor(() => expect(played).toHaveLength(1));
+    fireEvent.keyDown(rows()[0]!, { key: 'Enter' });
+    await waitFor(() => expect(played).toHaveLength(2));
+  });
+
+  describe('Watch this list', () => {
+    const watched = (...channels: Channel[]) =>
+      (rpc.handlers['recent.list'] = () => channels.map((c) => ({ ref: c.ref, snapshot: { title: c.name, contentType: 'live' }, viewedAt: new Date().toISOString() })));
+
+    it('goes on with the channel of the list that was watched last, else begins at its top', async () => {
+      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
+      stubLiveExtras();
+      const first = h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      expect(screen.getByTestId('list-watch').getAttribute('title')).toBe('Play BBC One');
+      first.unmount();
+      h.resetShared();
+      // What was watched since and is not on the list does not count.
+      watched(GONE, ARTE, CNN);
+      h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(screen.getByTestId('list-watch').getAttribute('title')).toBe('Play Arte'));
+      fireEvent.click(screen.getByRole('button', { name: 'Watch this list' }));
+      await waitFor(() => expect(played.map((p) => p.channel.name)).toEqual(['Arte']));
+      expect(usePlayerStore.getState().zapContext).toEqual({ sourceId: 'src1', listId: 'L1' });
+    });
+
+    it('offers to go back to a catch-up programme where it stopped', async () => {
+      const caught = { ...BBC, archive: { enabled: true, durationHours: 7 * 24 } };
+      h.installCore(rpc, [h.coreList('L1', 'Sports', [caught, CNN])]);
+      stubLiveExtras();
+      const start = new Date(Date.now() - 26 * 3600_000);
+      const program = { channelId: '1', title: 'Late film', start: start.toISOString(), end: new Date(+start + 2 * 3600_000).toISOString() };
+      localStorage.setItem('player.catchupResume', JSON.stringify({ ref: BBC.ref, program, positionSeconds: 1500 }));
+      h.renderAt('/lists/L1', routes);
+      const resume = await screen.findByTestId('list-resume');
+      expect(heard(resume.textContent!)).toContain('Late film');
+      expect(resume.textContent).toContain('25');
+      fireEvent.click(resume);
+      await waitFor(() => expect(replayed).toEqual([{ channel: caught, program, from: 1500 }]));
+      expect(played).toEqual([]);
+    });
   });
 
   describe('switching lists while a channel plays', () => {
@@ -108,9 +206,9 @@ describe('list page', () => {
       return () => act(() => release());
     }
     const playing = (ref: Channel['ref']) =>
-      usePlayerStore.setState({
-        source: { url: 'http://x/1.ts', kind: 'direct', title: 'BBC One', ref, isLive: true, isRadio: false },
-        zapContext: { sourceId: ref.sourceId, listId: 'L2' },
+      act(() => {
+        usePlayerStore.setState({ source: liveSource(ref), zapContext: { sourceId: ref.sourceId, listId: 'L2' } });
+        usePlaying.setState({ item: { ref, isLive: true, title: 'BBC One' } });
       });
 
     it('keeps zapping in the old list when the new one does not hold the channel', async () => {
@@ -120,15 +218,17 @@ describe('list page', () => {
       await waitFor(() => expect(rows()).toHaveLength(2));
       playing(BBC.ref);
       const release = holdItems('L1');
-      const sidebar = await screen.findByTestId('lists-sidebar');
-      fireEvent.click(within(sidebar).getByRole('link', { name: /Zap one/ }));
+      fireEvent.click(chip(/Zap one/));
       await waitFor(() => expect(h.location.current).toBe('/lists/L1'));
-      // The previous list's rows are still up (they hold BBC One): no switch.
+      // The previous list's rows are still up (they hold BBC One): no switch, and nothing is done to them.
       await waitFor(() => expect(rpc.callsOf('lists.items')).toContainEqual({ id: 'L1' }));
-      expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining('BBC One'), expect.stringContaining('Arte')]);
+      expect(names()).toEqual(['Play BBC One', 'Play Arte']);
       expect(usePlayerStore.getState().zapContext).toEqual({ sourceId: 'src1', listId: 'L2' });
+      expect(screen.queryByTestId('list-watch')).toBeNull();
+      fireEvent.click(open(rows()[1]!));
+      expect(played).toEqual([]);
       release();
-      await waitFor(() => expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining('CNN')]));
+      await waitFor(() => expect(names()).toEqual(['Play CNN']));
       expect(usePlayerStore.getState().zapContext).toEqual({ sourceId: 'src1', listId: 'L2' });
     });
 
@@ -139,26 +239,217 @@ describe('list page', () => {
       await waitFor(() => expect(rows()).toHaveLength(2));
       playing(BBC.ref);
       const release = holdItems('L1');
-      fireEvent.click(within(await screen.findByTestId('lists-sidebar')).getByRole('link', { name: /Zap one/ }));
+      fireEvent.click(chip(/Zap one/));
       await waitFor(() => expect(rpc.callsOf('lists.items')).toContainEqual({ id: 'L1' }));
       expect(usePlayerStore.getState().zapContext?.listId).toBe('L2');
       release();
       await waitFor(() => expect(usePlayerStore.getState().zapContext).toEqual({ sourceId: 'src1', listId: 'L1' }));
+      // It is marked as what plays.
+      expect(open(rows()[1]!).getAttribute('aria-current')).toBe('true');
+      expect(open(rows()[0]!).hasAttribute('aria-current')).toBe(false);
     });
   });
 
-  it('dropped channels wait in a tray with Remove each and Remove all', async () => {
+  describe('putting the channels in order', () => {
+    it('Alt with Up or Down moves the one the keyboard is at, in both views, and says where it went', async () => {
+      const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE], { dropped: [GONE] })]);
+      stubLiveExtras();
+      h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      act(() => rows()[0]!.focus());
+      fireEvent.keyDown(rows()[0]!, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+      await waitFor(() => expect(names()).toEqual(['Play CNN', 'Play BBC One', 'Play Arte']));
+      await waitFor(() => expect(stored(core)).toEqual(['CNN', 'BBC One', 'Arte', 'Old Sports']));
+      expect(screen.getByText('BBC One moved to position 2 of 3')).toBeTruthy();
+      // Focus went along with it, so the next press moves it on.
+      expect(document.activeElement).toBe(rows()[1]);
+      fireEvent.keyDown(rows()[1]!, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+      await waitFor(() => expect(stored(core)).toEqual(['CNN', 'Arte', 'BBC One', 'Old Sports']));
+      // At the end of the list there is nowhere further.
+      const sent = rpc.callsOf('lists.reorderItems').length;
+      fireEvent.keyDown(rows()[2]!, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+      expect(rpc.callsOf('lists.reorderItems')).toHaveLength(sent);
+    });
+
+    it('a line can be dragged by its handle', async () => {
+      asLines();
+      const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
+      stubLiveExtras();
+      h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      const line = (i: number) => within(rows()[i]!).getByTestId('entry-row');
+      const dataTransfer = { setData: () => undefined, setDragImage: () => undefined, effectAllowed: '', dropEffect: '' };
+      line(2).getBoundingClientRect = () => ({ top: 100, height: 80, bottom: 180, left: 0, right: 0, width: 0, x: 0, y: 100, toJSON: () => ({}) });
+      fireEvent.dragStart(within(line(0)).getByTestId('line-grip'), { dataTransfer });
+      const over = createEvent.dragOver(line(2), { dataTransfer });
+      Object.defineProperty(over, 'clientY', { value: 170 });
+      fireEvent(line(2), over);
+      expect(within(line(2)).getByTestId('drop-mark')).toBeTruthy();
+      const drop = createEvent.drop(line(2), { dataTransfer });
+      Object.defineProperty(drop, 'clientY', { value: 170 });
+      fireEvent(line(2), drop);
+      await waitFor(() => expect(stored(core)).toEqual(['CNN', 'Arte', 'BBC One']));
+    });
+
+    it('what a search leaves is not put in order: a place among some is no place in the list', async () => {
+      asLines();
+      const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
+      stubLiveExtras();
+      h.renderAt('/lists/L1?q=n', routes);
+      await waitFor(() => expect(names()).toEqual(['Play BBC One', 'Play CNN']));
+      expect(screen.queryByTestId('line-grip')).toBeNull();
+      act(() => rows()[0]!.focus());
+      fireEvent.keyDown(rows()[0]!, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+      fireEvent.contextMenu(open(rows()[0]!), { clientX: 40, clientY: 40 });
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).queryByRole('menuitem', { name: 'Move down' })).toBeNull();
+      expect(within(menu).getByRole('menuitem', { name: 'Remove from this list' })).toBeTruthy();
+      expect(rpc.callsOf('lists.reorderItems')).toEqual([]);
+      expect(stored(core)).toEqual(['BBC One', 'CNN', 'Arte']);
+      // The lines keep the places they have in the whole list.
+      expect(screen.getAllByTestId('line-place').map((p) => p.textContent)).toEqual(['1', '2']);
+    });
+  });
+
+  it('Delete takes the channel the keyboard is at off the list, with Undo, and leaves the keyboard on the next one', async () => {
+    const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
+    stubLiveExtras();
+    h.renderAt('/lists/L1', routes);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    act(() => rows()[1]!.focus());
+    fireEvent.keyDown(rows()[1]!, { key: 'Delete', code: 'Delete' });
+    await waitFor(() => expect(stored(core)).toEqual(['BBC One', 'Arte']));
+    await waitFor(() => expect(names()).toEqual(['Play BBC One', 'Play Arte']));
+    await waitFor(() => expect(document.activeElement).toBe(rows()[1]));
+    expect(h.lastToast()?.title).toBe('Removed CNN from Sports');
+    act(() => h.lastToast()!.action!.onClick());
+    await waitFor(() => expect(stored(core)).toEqual(['BBC One', 'CNN', 'Arte']));
+  });
+
+  it("S makes it a favorite, and the channel's menu has what Live's has, with its place in this list", async () => {
+    const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
+    stubLiveExtras();
+    rpc.handlers['favorites.toggle'] = (a) => {
+      core.favorites.push((a as { ref: Channel['ref'] }).ref);
+      return { isFavorite: true };
+    };
+    h.renderAt('/lists/L1', routes);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    act(() => rows()[1]!.focus());
+    fireEvent.keyDown(rows()[1]!, { key: 's', code: 'KeyS' });
+    await waitFor(() => expect(rpc.callsOf('favorites.toggle')).toEqual([expect.objectContaining({ ref: CNN.ref })]));
+    await waitFor(() => expect(within(rows()[1]!).getByTestId('row-favorite')).toBeTruthy());
+    fireEvent.contextMenu(open(rows()[1]!), { clientX: 40, clientY: 40 });
+    const menu = await screen.findByRole('menu', { name: 'CNN' });
+    const items = within(menu).getAllByRole('menuitem').map((i) => i.textContent);
+    expect(items).toEqual(expect.arrayContaining(['Play', 'Programmes on this channel', 'Open in TV guide', 'Move up', 'Move down', 'Remove from this list']));
+    expect(within(menu).getByRole<HTMLButtonElement>('menuitem', { name: 'Move down' }).disabled).toBe(true);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open in TV guide' }));
+    // The guide opens on this list, at the channel.
+    await waitFor(() => expect(h.location.current).toBe('/epg?source=src2&view=list%3AL1&focus=2'));
+  });
+
+  it('the search field narrows the list by name or number, and says when nothing matches', async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, { ...CNN, number: 7 }, ARTE]), h.coreList('L2', 'Kids', [ARTE])]);
+    stubLiveExtras();
+    h.renderAt('/lists/L1', routes);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const field = screen.getByRole('searchbox', { name: 'Search this list' });
+    fireEvent.change(field, { target: { value: 'ART' } });
+    await waitFor(() => expect(names()).toEqual(['Play Arte']));
+    fireEvent.change(field, { target: { value: '7' } });
+    await waitFor(() => expect(names()).toEqual(['Play CNN']));
+    fireEvent.change(field, { target: { value: 'zebra' } });
+    expect(await screen.findByText('No matches')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('library-clear-search'));
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    // Another list starts without the words typed for this one.
+    fireEvent.change(field, { target: { value: 'ART' } });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    fireEvent.click(chip(/Kids/));
+    await waitFor(() => expect(h.location.current).toBe('/lists/L2'));
+  });
+
+  describe('the menu of a list', () => {
+    const openMore = async () => {
+      fireEvent.click(await screen.findByTestId('list-more'));
+      return screen.findByRole('menu');
+    };
+    const pick = (menu: HTMLElement, name: string) => fireEvent.click(within(menu).getByRole('menuitem', { name }));
+
+    it('renames it, puts it on Home and moves it among the others', async () => {
+      const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC]), h.coreList('L2', 'Kids', [CNN])]);
+      stubLiveExtras();
+      h.renderAt('/lists/L1', routes, <ListsDialogHost />);
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      pick(await openMore(), 'Rename');
+      const dialog = await screen.findByTestId('list-rename');
+      const field = within(dialog).getByRole('textbox');
+      expect((field as HTMLInputElement).value).toBe('Sports');
+      // A name another list has is refused, in the dialog.
+      fireEvent.change(field, { target: { value: 'kids' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+      expect(await within(dialog).findByText('A list with this name already exists.')).toBeTruthy();
+      fireEvent.change(field, { target: { value: 'Matches' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.queryByTestId('list-rename')).toBeNull());
+      expect(core.lists[0]!.name).toBe('Matches');
+      expect(chip(/Matches/)).toBeTruthy();
+
+      pick(await openMore(), 'Show on Home');
+      await waitFor(() => expect(core.lists[0]!.onDashboard).toBe(true));
+      const menu = await openMore();
+      expect(within(menu).getByRole('menuitem', { name: 'Take off Home' })).toBeTruthy();
+      expect(within(menu).getByRole<HTMLButtonElement>('menuitem', { name: 'Move earlier' }).disabled).toBe(true);
+      pick(menu, 'Move later');
+      await waitFor(() => expect(core.lists.map((l) => l.id)).toEqual(['L2', 'L1']));
+      await waitFor(() => expect(screen.getAllByRole('tab').map((c) => c.textContent)).toEqual(['Kids1', 'Matches1']));
+      pick(await openMore(), 'Manage lists');
+      expect(useListsDialogs.getState().dialog).toEqual({ kind: 'manage', focusId: 'L1' });
+    });
+
+    it('a right click on a chip opens that list, not the one on show; Delete list has Undo', async () => {
+      const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC]), h.coreList('L2', 'Kids', [CNN])]);
+      stubLiveExtras();
+      h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      fireEvent.contextMenu(within(chip(/Kids/)).getByText('Kids'), { clientX: 40, clientY: 40 });
+      pick(await screen.findByRole('menu'), 'Delete list');
+      await waitFor(() => expect(screen.getAllByRole('tab').map((c) => c.textContent)).toEqual(['Sports1']));
+      // The one on show stays open.
+      expect(h.location.current).toBe('/lists/L1');
+      act(() => h.lastToast()!.action!.onClick());
+      await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(2));
+      expect(core.lists).toHaveLength(2);
+
+      pick(await openMore(), 'Delete list');
+      // Deleting the open one goes on to the first that is left.
+      await waitFor(() => expect(h.location.current).toBe('/lists/L2'));
+    });
+
+    it('New list stands behind the chips', async () => {
+      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC])]);
+      stubLiveExtras();
+      h.renderAt('/lists/L1', routes);
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      fireEvent.click(within(screen.getByTestId('list-tabs')).getByRole('button', { name: 'New list' }));
+      expect(useListsDialogs.getState().dialog).toEqual({ kind: 'create', channel: undefined, openAfter: true });
+    });
+  });
+
+  it('dropped channels wait under the list with Remove each and Remove all', async () => {
     const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC], { dropped: [GONE, GONE2] })]);
     stubLiveExtras();
     h.renderAt('/lists/L1', routes);
-    const tray = await screen.findByTestId('list-unavailable');
-    expect(tray.querySelector('summary')?.textContent).toBe('No longer offered2');
-    expect(within(tray).getByText('Old Sports')).toBeTruthy();
-    fireEvent.click(within(tray).getByRole('button', { name: 'Remove all' }));
+    const dropped = await screen.findByTestId('list-unavailable');
+    expect(within(dropped).getByRole('heading', { name: /No longer offered/ })).toBeTruthy();
+    expect(within(dropped).getByText('Old Sports')).toBeTruthy();
+    expect(within(dropped).getByRole('button', { name: 'Remove Old Sports' })).toBeTruthy();
+    fireEvent.click(within(dropped).getByRole('button', { name: 'Remove all' }));
     await waitFor(() => expect(rpc.callsOf('lists.removeItems')).toEqual([{ id: 'L1', refs: [GONE.ref, GONE2.ref] }]));
     await waitFor(() => expect(screen.queryByTestId('list-unavailable')).toBeNull());
     await waitFor(() => expect(h.lastToast()?.title).toBe('Removed 2 unavailable channels from Sports'));
-    expect(core.lists[0]!.items.map((i) => i.title)).toEqual(['BBC One']);
+    expect(stored(core)).toEqual(['BBC One']);
     expect(rows()).toHaveLength(1);
   });
 
@@ -172,6 +463,13 @@ describe('list page', () => {
     await waitFor(() => expect(screen.getByTestId('list-browse-channels').getAttribute('href')).toBe('/s/src1/live'));
     // The quality filter is off: nothing about it.
     expect(screen.queryByTestId('live-quality-note')).toBeNull();
+    // Nothing to watch, to search or to put in order: Add channels is the one thing to do, and is there once.
+    expect(screen.getAllByRole('button', { name: 'Add channels' })).toHaveLength(1);
+    expect(screen.queryByTestId('list-watch')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByTestId('list-view')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add channels' }));
+    expect(useListsDialogs.getState().dialog).toEqual({ kind: 'add', listId: 'L1' });
   });
 
   it('an empty list says the quality filter may be hiding channels, and Show all qualities brings them back', async () => {
@@ -180,12 +478,12 @@ describe('list page', () => {
     // As the core with Full HD and up and untagged channels hidden: neither name carries a tag.
     const hide = (hidden: boolean) => core.lists[0]!.items.forEach((i) => (i.hidden = hidden));
     hide(true);
-    let stored: Settings = { ...DEFAULT_SETTINGS, liveMinQuality: 'fhd', liveHideUntagged: true };
-    rpc.handlers['settings.get'] = () => stored;
+    let settings: Settings = { ...DEFAULT_SETTINGS, liveMinQuality: 'fhd', liveHideUntagged: true };
+    rpc.handlers['settings.get'] = () => settings;
     rpc.handlers['settings.update'] = (a) => {
-      stored = { ...stored, ...(a as { patch: Partial<Settings> }).patch };
-      hide(stored.liveMinQuality !== null);
-      return stored;
+      settings = { ...settings, ...(a as { patch: Partial<Settings> }).patch };
+      hide(settings.liveMinQuality !== null);
+      return settings;
     };
     h.renderAt('/lists/L1', routes);
     expect(await screen.findByText('This list is empty')).toBeTruthy();
@@ -201,97 +499,62 @@ describe('list page', () => {
     expect(screen.queryByTestId('live-quality-note')).toBeNull();
   });
 
-  it('a list whose channels were all dropped says so', async () => {
+  it('a list whose channels were all dropped says so, above them', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [], { dropped: [GONE] })]);
     stubLiveExtras();
     h.renderAt('/lists/L1', routes);
     expect(await screen.findByText('None of these channels are offered now')).toBeTruthy();
-    // No channel for the guide ribbon: below md its empty state gives the room to the list.
-    expect(screen.getByTestId('list-ribbon').className).toContain('max-md:hidden');
+    expect(within(screen.getByTestId('list-unavailable')).getByText('Old Sports')).toBeTruthy();
+    expect(screen.queryByTestId('list-watch')).toBeNull();
   });
 
-  // L3-visual-4 changed this test: it pinned a ribbon held in place on a phone while the channels
-  // load with nothing playing, which then hid itself on an empty list (CLS 0.15). The phone ribbon
-  // now comes with playback only, as on Live; the hold stays for a channel playing.
-  it('keeps the ribbon in place while the channels load and something plays (L2-vod-5: no shift when they arrive)', async () => {
+  it('taking the last channel off leaves the keyboard on the way to add one', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC])]);
     stubLiveExtras();
-    rpc.handlers['lists.items'] = () => new Promise(() => undefined);
-    usePlayerStore.setState({ source: { url: 'http://x/1.ts', kind: 'direct', title: 'BBC One', ref: BBC.ref, isLive: true, isRadio: false } });
     h.renderAt('/lists/L1', routes);
-    const ribbon = await screen.findByTestId('list-ribbon');
-    expect(ribbon.className).not.toContain('max-md:hidden');
-    expect(screen.getByTestId('list-stage').hasAttribute('data-idle')).toBe(false);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    act(() => rows()[0]!.focus());
+    fireEvent.keyDown(rows()[0]!, { key: 'Delete', code: 'Delete' });
+    expect(await screen.findByText('This list is empty')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add channels' })));
   });
 
-  describe('on a phone with nothing playing (L3-visual-4, L3-visual-5)', () => {
-    const phoneHidden = (id: string) => screen.getByTestId(id).className.split(' ').includes('max-md:hidden');
-
-    it('a list with channels opens with a slim idle prompt and no ribbon, from the first frame', async () => {
-      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
-      stubLiveExtras();
-      rpc.handlers['lists.items'] = () => new Promise(() => undefined);
-      h.renderAt('/lists/L1', routes);
-      const stage = await screen.findByTestId('list-stage');
-      // The phone prompt is a 56 px bar, not a black 16:9 box; md and up keep the stage, a 16:9
-      // screen as on Live, not the tall black box around a letterboxed picture (LG-07).
-      expect(stage.hasAttribute('data-idle')).toBe(true);
-      expect(stage.className.split(' ')).toEqual(expect.arrayContaining(['max-md:h-14', 'md:aspect-video']));
-      expect(stage.className.split(' ')).not.toContain('md:flex-1');
-      expect(stage.className.split(' ')).not.toContain('aspect-video');
-      expect(within(stage).getByText('Pick a channel from the list.')).toBeTruthy();
-      expect(phoneHidden('list-ribbon')).toBe(true);
-      expect(phoneHidden('list-stage-section')).toBe(false);
-      await waitFor(() => expect(screen.getByTestId('channel-list-loading')).toBeTruthy());
-    });
-
-    it('an empty list drops the stage and the ribbon as soon as the lists say it is empty, before its rows load', async () => {
-      h.installCore(rpc, [h.coreList('L1', 'Sports', [])]);
-      stubLiveExtras();
-      rpc.handlers['lists.items'] = () => new Promise(() => undefined);
-      h.renderAt('/lists/L1', routes);
-      await waitFor(() => expect(phoneHidden('list-stage-section')).toBe(true));
-      expect(phoneHidden('list-ribbon')).toBe(true);
-      expect(screen.getByTestId('channel-list-loading')).toBeTruthy();
-    });
-
-    it('an empty list shows its empty state without a stage above it; playback brings the 16:9 stage back', async () => {
-      h.installCore(rpc, [h.coreList('L1', 'Sports', [])]);
-      stubLiveExtras();
-      h.renderAt('/lists/L1', routes);
-      expect(await screen.findByText('This list is empty')).toBeTruthy();
-      expect(phoneHidden('list-stage-section')).toBe(true);
-      act(() =>
-        usePlayerStore.setState({ source: { url: 'http://x/1.ts', kind: 'direct', title: 'BBC One', ref: BBC.ref, isLive: true, isRadio: false } }),
-      );
-      await waitFor(() => expect(phoneHidden('list-stage-section')).toBe(false));
-      expect(screen.getByTestId('list-stage').className.split(' ')).toContain('aspect-video');
-      // No channel of this list to show: the ribbon's empty state stays off the phone.
-      expect(phoneHidden('list-ribbon')).toBe(true);
-    });
-  });
-
-  it('the header count adds up to the sidebar one, naming the dropped channels', async () => {
-    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC], { dropped: [GONE, GONE2] }), h.coreList('L2', 'Kids', [], { dropped: [GONE] })]);
+  it("the page's count adds up to the chip's, naming the dropped channels", async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC], { dropped: [GONE, GONE2] }), h.coreList('L2', 'Kids', [BBC, CNN])]);
     stubLiveExtras();
     h.renderAt('/lists/L1', routes);
-    const sidebar = await screen.findByTestId('lists-sidebar');
-    await waitFor(() => expect(within(sidebar).getByRole('link', { name: /Sports/ }).textContent).toContain('3'));
-    await waitFor(() => expect(useShellStore.getState().header?.subtitle).toBe('1 channel, 2 unavailable channels'));
-    fireEvent.click(within(sidebar).getByRole('link', { name: /Kids/ }));
-    await waitFor(() => expect(useShellStore.getState().header?.subtitle).toBe('0 channels, 1 unavailable channel'));
-  });
-
-  it('a list without dropped channels counts them plainly; a channel to show brings the ribbon back on a phone', async () => {
-    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
-    stubLiveExtras();
-    h.renderAt('/lists/L1', routes);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(chip(/Sports/).textContent).toBe('Sports3');
+    expect(within(screen.getByTestId('list-head')).getByText('1 channel, 2 unavailable channels')).toBeTruthy();
+    // With nothing dropped the chip says it all.
+    fireEvent.click(chip(/Kids/));
     await waitFor(() => expect(rows()).toHaveLength(2));
-    await waitFor(() => expect(useShellStore.getState().header?.subtitle).toBe('2 channels'));
-    act(() =>
-      usePlayerStore.setState({ source: { url: 'http://x/1.ts', kind: 'direct', title: 'BBC One', ref: BBC.ref, isLive: true, isRadio: false } }),
-    );
-    await waitFor(() => expect(screen.getByTestId('list-ribbon').className).not.toContain('max-md:hidden'));
+    expect(chip(/Kids/).textContent).toBe('Kids2');
+    expect(screen.getByTestId('list-head').textContent).not.toMatch(/channels?,/);
+  });
+
+  it('while the channels load it holds their place, and a list with none shows no tools for them', async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC]), h.coreList('L2', 'Kids', [])]);
+    stubLiveExtras();
+    rpc.handlers['lists.items'] = () => new Promise(() => undefined);
+    h.renderAt('/lists/L1', routes);
+    expect((await screen.findByText('Loading channels')).closest('[role="status"]')!.getAttribute('aria-busy')).toBe('true');
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search this list' })).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Edit channels' })).toBeTruthy();
+    expect(screen.queryByTestId('list-watch')).toBeNull();
+    fireEvent.click(chip(/Kids/));
+    await waitFor(() => expect(screen.queryByRole('searchbox')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Edit channels' })).toBeNull();
+  });
+
+  it('channels that do not load say so, with a way to try again', async () => {
+    const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC])]);
+    core.fail['lists.items'] = 'db';
+    stubLiveExtras();
+    h.renderAt('/lists/L1', routes);
+    expect(await screen.findByText("Couldn't load this list")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(rows()).toHaveLength(1));
   });
 
   describe('parental controls', () => {
@@ -306,15 +569,11 @@ describe('list page', () => {
       name: targetId,
       createdAt: '2026-10-15T00:00:00Z',
     });
-    const onAir = (...channels: Channel[]) => {
-      const start = new Date(Date.now() - 10 * 60_000).toISOString();
-      const end = new Date(Date.now() + 20 * 60_000).toISOString();
-      rpc.handlers['epg.nowNext'] = () =>
-        Object.fromEntries(channels.map((c) => [itemKey(c.ref), { now: { channelId: c.ref.itemId, start, end, title: `${c.name} Tonight` } }]));
-    };
     const locked = (row: HTMLElement) => within(row).queryByTestId('row-locked') !== null;
+    const says = (i: number) => heard(rows()[i]!.textContent!);
 
-    it('Ask mode marks locked channels by their own source and keeps their programme titles back', async () => {
+    it.each(['grid', 'list'])('Ask mode marks locked channels by their own source and keeps their programme titles back (%s)', async (view) => {
+      localStorage.setItem('lists.view', view);
       h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
       stubLiveExtras();
       onAir(BBC, CNN, ARTE);
@@ -324,31 +583,19 @@ describe('list page', () => {
       h.renderAt('/lists/L1', routes);
       await waitFor(() => expect(rows()).toHaveLength(3));
       await waitFor(() => expect(locked(rows()[1]!)).toBe(true));
-      expect(rows()[1]!.getAttribute('aria-label')).toContain('Locked');
-      expect(rows()[1]!.textContent).not.toContain('CNN Tonight');
+      expect(names()[1]).toContain('Locked');
+      expect(says(1)).toContain('Locked');
       expect(rows().map(locked)).toEqual([false, true, false]);
-      expect(rows()[0]!.textContent).toContain('BBC One Tonight');
+      expect(says(0)).toContain('BBC One Tonight');
+      expect(document.body.innerHTML).not.toContain('CNN Tonight');
       // One lock list covers every source in the list.
       expect(rpc.callsOf('parental.locks')).toContainEqual({});
+      // Played from here, its programme stays back too.
+      fireEvent.click(open(rows()[1]!));
+      await waitFor(() => expect(played.map((p) => [p.channel.name, p.now])).toEqual([['CNN', undefined]]));
     });
 
-    it("Ask mode keeps a locked channel's programme off the idle card, as off its row (review round 3)", async () => {
-      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
-      stubLiveExtras();
-      onAir(BBC, CNN, ARTE);
-      status('ask');
-      rpc.handlers['parental.locks'] = () => [lock('src2', '2')];
-      // CNN was watched last: the idle card offers it.
-      rpc.handlers['recent.list'] = () => [{ ref: CNN.ref, snapshot: { title: 'CNN', contentType: 'live' }, viewedAt: new Date().toISOString() }];
-      rpc.handlers['catalog.item'] = () => CNN;
-      h.renderAt('/lists/L1', routes);
-      const card = await screen.findByTestId('stage-idle');
-      await waitFor(() => expect(within(card).getByTestId('stage-resume').getAttribute('aria-label')).toContain('CNN'));
-      await waitFor(() => expect(within(card).queryByTestId('stage-idle-locked')).toBeTruthy());
-      expect(card.textContent).not.toContain('CNN Tonight');
-    });
-
-    /** Holds `parental.locks` back, whatever its arguments (the list's `{}` and the ribbon's source), until released. */
+    /** Holds `parental.locks` back until released. */
     function holdLocks() {
       const answer = rpc.handlers['parental.locks']!;
       let release!: () => void;
@@ -359,50 +606,36 @@ describe('list page', () => {
       };
       return () => act(async () => release());
     }
-    /** Every programme titled after its channel, for the ribbon. */
-    const ribbonPrograms = (...channels: Channel[]) => {
-      const start = new Date(Date.now() - 10 * 60_000).toISOString();
-      const end = new Date(Date.now() + 20 * 60_000).toISOString();
-      rpc.handlers['epg.programs'] = (a) => {
-        const c = channels.find((x) => itemKey(x.ref) === itemKey((a as { ref: Channel['ref'] }).ref));
-        return c ? [{ channelId: c.ref.itemId, start, end, title: `${c.name} Tonight` }] : [];
-      };
-    };
 
     it('Ask mode shows no programme title while the lock list loads', async () => {
       h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN, ARTE])]);
       stubLiveExtras();
       onAir(BBC, CNN, ARTE);
-      ribbonPrograms(BBC, CNN, ARTE);
       status('ask');
-      rpc.handlers['recent.list'] = () => [{ ref: CNN.ref, snapshot: { title: 'CNN', contentType: 'live' }, viewedAt: new Date().toISOString() }];
-      rpc.handlers['catalog.item'] = () => CNN;
       rpc.handlers['parental.locks'] = () => [lock('src2', '2')];
       const release = holdLocks();
       h.renderAt('/lists/L1', routes);
       await waitFor(() => expect(rows()).toHaveLength(3));
       await waitFor(() => expect(rpc.callsOf('epg.nowNext').length).toBeGreaterThan(0));
       await waitFor(() => expect(rpc.callsOf('parental.locks').length).toBeGreaterThan(0));
-      await screen.findByTestId('stage-idle');
       await new Promise((r) => setTimeout(r, 100));
 
-      // Covers the rows, the idle card, the ribbon, and their `title` and aria-label attributes.
+      // Covers the tiles with their `title` and aria-label attributes.
       expect(document.body.innerHTML).not.toContain('Tonight');
       expect(rows().map(locked)).toEqual([false, false, false]);
       const cnnRow = rows()[1]!;
-      fireEvent.contextMenu(cnnRow, { clientX: 40, clientY: 40 });
+      fireEvent.contextMenu(open(cnnRow), { clientX: 40, clientY: 40 });
       const menu = await screen.findByRole('menu');
       expect(within(menu).getByTestId('context-menu-header').textContent).not.toContain('CNN Tonight');
       fireEvent.keyDown(menu, { key: 'Escape' });
       await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
       await release();
-      await waitFor(() => expect(rows()[0]!.textContent).toContain('BBC One Tonight'));
+      await waitFor(() => expect(says(0)).toContain('BBC One Tonight'));
       // The same row, now marked: nothing unmounted while the lock list loaded.
       expect(rows()[1]).toBe(cnnRow);
       expect(locked(rows()[1]!)).toBe(true);
       expect(document.body.innerHTML).not.toContain('CNN Tonight');
-      expect(await screen.findByTestId('stage-idle-locked')).toBeTruthy();
     });
 
     it('a session unlock running out marks the locked channel at once and the open ones keep their titles', async () => {
@@ -416,35 +649,18 @@ describe('list page', () => {
       rpc.handlers['parental.locks'] = () => [lock('src2', '2')];
       h.renderAt('/lists/L1', routes);
       await waitFor(() => expect(rows()).toHaveLength(3));
-      await waitFor(() => expect(rows()[1]!.textContent).toContain('CNN Tonight'));
+      await waitFor(() => expect(says(1)).toContain('CNN Tonight'));
 
       // From here a new read of the lock list never answers: the marks must come from the one made during the unlock.
       rpc.handlers['parental.locks'] = () => new Promise(() => {});
       act(() => queryClient.setQueryData(STATUS_KEY, { ...unlocked, unlocked: false }));
       await waitFor(() => expect(locked(rows()[1]!)).toBe(true));
-      expect(rows()[1]!.textContent).not.toContain('CNN Tonight');
-      expect(rows()[0]!.textContent).toContain('BBC One Tonight');
-      expect(rows()[2]!.textContent).toContain('Arte Tonight');
+      expect(says(1)).not.toContain('CNN Tonight');
+      expect(says(0)).toContain('BBC One Tonight');
+      expect(says(2)).toContain('Arte Tonight');
     });
 
-    it('Ask mode reads the adult groups of each source in the list', async () => {
-      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
-      stubLiveExtras();
-      status('ask', true);
-      rpc.handlers['parental.locks'] = () => [];
-      rpc.handlers['parental.adultCategories'] = (a) => ((a as { sourceId: string }).sourceId === 'src2' ? ['cat1'] : []);
-      h.renderAt('/lists/L1', routes);
-      await waitFor(() => expect(rows()).toHaveLength(2));
-      await waitFor(() => expect(rows().map(locked)).toEqual([false, true]));
-      expect(rpc.callsOf('parental.adultCategories')).toEqual(
-        expect.arrayContaining([
-          { sourceId: 'src1', contentType: 'live' },
-          { sourceId: 'src2', contentType: 'live' },
-        ]),
-      );
-    });
-
-    it('Ask mode shows no programme title while the adult groups load', async () => {
+    it('Ask mode reads the adult groups of each source in the list, and shows no programme title until it has', async () => {
       h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
       stubLiveExtras();
       onAir(BBC, CNN);
@@ -460,15 +676,21 @@ describe('list page', () => {
       h.renderAt('/lists/L1', routes);
       await waitFor(() => expect(rows()).toHaveLength(2));
       await waitFor(() => expect(rpc.callsOf('epg.nowNext').length).toBeGreaterThan(0));
-      await waitFor(() => expect(rpc.callsOf('parental.adultCategories').length).toBeGreaterThan(0));
+      await waitFor(() =>
+        expect(rpc.callsOf('parental.adultCategories')).toEqual(
+          expect.arrayContaining([
+            { sourceId: 'src1', contentType: 'live' },
+            { sourceId: 'src2', contentType: 'live' },
+          ]),
+        ),
+      );
       await new Promise((r) => setTimeout(r, 100));
-
       expect(document.body.innerHTML).not.toContain('Tonight');
       expect(rows().map(locked)).toEqual([false, false]);
 
       await act(async () => release());
       await waitFor(() => expect(rows().map(locked)).toEqual([false, true]));
-      expect(rows()[0]!.textContent).toContain('BBC One Tonight');
+      expect(says(0)).toContain('BBC One Tonight');
       expect(document.body.innerHTML).not.toContain('CNN Tonight');
     });
 
@@ -481,7 +703,7 @@ describe('list page', () => {
       h.renderAt('/lists/L1', routes);
       await waitFor(() => expect(rows()).toHaveLength(2));
       await waitFor(() => expect(rpc.callsOf('parental.status').length).toBeGreaterThan(0));
-      await waitFor(() => expect(rows()[1]!.textContent).toContain('CNN Tonight'));
+      await waitFor(() => expect(says(1)).toContain('CNN Tonight'));
       expect(rows().map(locked)).toEqual([false, false]);
       expect(rpc.callsOf('parental.locks')).toEqual([]);
     });
@@ -492,59 +714,31 @@ describe('list page', () => {
     stubLiveExtras();
     h.renderAt('/lists/nope', routes);
     expect(await screen.findByText('List not found')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open lists' }).getAttribute('href')).toBe('/lists');
+    // The others are there to open.
+    expect(chip(/Sports/).getAttribute('aria-selected')).toBe('false');
   });
 
-  it('Edit channels and Manage open their dialogs from the header', async () => {
+  it('Add channels and Edit channels open their dialogs', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
     stubLiveExtras();
     h.renderAt('/lists/L1', routes, <ListsDialogHost />);
     await waitFor(() => expect(rows()).toHaveLength(2));
-    act(() => {
-      // The shell renders header actions; here they are opened the way the header would.
-      screen.getAllByRole('button', { name: 'Edit channels' })[0]!.click();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit channels' }));
     expect(await screen.findByTestId('edit-list-dialog')).toBeTruthy();
+    act(() => useListsDialogs.setState({ dialog: null }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add channels' }));
+    expect(useListsDialogs.getState().dialog).toEqual({ kind: 'add', listId: 'L1' });
   });
 
-  it('L3-app-pages-x1: on a phone the header leaves the room to the list name', async () => {
-    h.installCore(rpc, [h.coreList('L1', 'Weekend picks', [BBC])]);
-    stubLiveExtras();
-    h.renderAt('/lists/L1', routes);
-    await waitFor(() => expect(rows()).toHaveLength(1));
-    const bar = screen.getByRole('button', { name: 'Edit channels' });
-    await waitFor(() => expect(useShellStore.getState().header?.actions).toBeTruthy());
-    const header = render(<>{useShellStore.getState().header!.actions}</>).container;
-    // Edit channels stays in the channels bar right under the header; the header's copy is wide-only.
-    const edit = within(header).getByRole('button', { name: 'Edit channels' });
-    expect(edit.className).toContain('max-sm:hidden');
-    expect(bar.className).not.toContain('max-sm:hidden');
-    // Manage lists shows once: while the lists column is on screen it is the column's gear alone.
-    expect(within(header).queryByRole('button', { name: 'Manage lists' })).toBeNull();
-    expect(within(screen.getByTestId('lists-section')).getByRole('button', { name: 'Manage lists' })).toBeTruthy();
-    // With the column folded away (or a drawer, below 1024 px) the header carries it.
-    fireEvent.click(screen.getByRole('button', { name: 'Hide lists' }));
-    expect(screen.queryByTestId('lists-section')).toBeNull();
-    // Found by its name: the button no longer repeats its label as a native title (9a5ddbaf).
-    await waitFor(() => expect(within(render(<>{useShellStore.getState().header!.actions}</>).container).queryByRole('button', { name: 'Manage lists' })).toBeTruthy());
-    const folded = render(<>{useShellStore.getState().header!.actions}</>).container;
-    // Folded away on a wide page it keeps its label (on a phone the lists are a drawer, where it
-    // is a bare gear: see the narrow-page test below).
-    const manage = within(folded).getByRole('button', { name: 'Manage lists' });
-    expect(manage.textContent).toBe('Manage lists');
-    expect(manage.hasAttribute('title')).toBe(false);
-    expect(manage.className.split(' ')).not.toContain('w-8');
-    fireEvent.click(manage);
-    expect(useListsDialogs.getState().dialog).toEqual({ kind: 'manage', focusId: 'L1' });
-  });
-
-  it('L3-live-ch-x2: PageUp/PageDown on a list row are left to channel up/down while a live channel plays', async () => {
+  it('PageUp/PageDown on a channel are left to channel up/down while a live channel plays', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
     stubLiveExtras();
     h.renderAt('/lists/L1', routes);
     await waitFor(() => expect(rows()).toHaveLength(2));
     // Nothing plays: the list pages.
     expect(fireEvent.keyDown(rows()[0]!, { key: 'PageDown' })).toBe(false);
-    act(() => usePlayerStore.setState({ source: { url: 'http://x/1.ts', kind: 'direct', title: 'BBC One', ref: BBC.ref, isLive: true, isRadio: false } }));
+    act(() => usePlayerStore.setState({ source: liveSource(BBC.ref) }));
     // A live channel plays: the key goes through to the playback shortcuts; Shift still pages.
     expect(fireEvent.keyDown(rows()[0]!, { key: 'PageDown' })).toBe(true);
     expect(fireEvent.keyDown(rows()[0]!, { key: 'PageUp' })).toBe(true);
@@ -555,7 +749,7 @@ describe('list page', () => {
     usePlayerStore.setState({ mode: 'inline' });
   });
 
-  it('F2 renames the row that has focus, read when the key is pressed, not tracked per focus move (LV-5)', async () => {
+  it('F2 renames the channel that has focus, read when the key is pressed, not tracked per focus move', async () => {
     const { registerRenameHost, useRenameStore } = await import('@/features/channeledit/store');
     const unregister = registerRenameHost();
     h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN])]);
@@ -566,101 +760,6 @@ describe('list page', () => {
     fireEvent.keyDown(rows()[1]!, { key: 'F2', code: 'F2' });
     expect(useRenameStore.getState().request?.channel.ref).toEqual(CNN.ref);
     unregister();
-  });
-});
-
-describe('lists drawer on a narrow page (beside the expanded rail)', () => {
-  // The page's width reaches the hook through its ResizeObserver, as the browser reports it after
-  // layout; the harness's own stub reports nothing. These observers record what they watch, so a
-  // test can report a width for the list page alone.
-  const original = globalThis.ResizeObserver;
-  let observed: { cb: ResizeObserverCallback; ro: ResizeObserver; el: Element }[] = [];
-  beforeEach(() => {
-    observed = [];
-    globalThis.ResizeObserver = class {
-      constructor(private cb: ResizeObserverCallback) {}
-      observe(el: Element) {
-        observed.push({ cb: this.cb, ro: this as unknown as ResizeObserver, el });
-      }
-      unobserve() {}
-      disconnect() {
-        observed = observed.filter((o) => o.ro !== (this as unknown as ResizeObserver));
-      }
-    } as unknown as typeof ResizeObserver;
-  });
-  afterEach(() => {
-    globalThis.ResizeObserver = original;
-  });
-  const reportPageWidth = (width: number) =>
-    act(() => {
-      for (const o of observed.filter((x) => (x.el as HTMLElement).dataset.testid === 'list-page')) {
-        o.cb([{ target: o.el, contentRect: { width } } as unknown as ResizeObserverEntry], o.ro);
-      }
-    });
-
-  it('keeps the lists out of a page narrower than 79rem, behind the bar toggle, even on a wide window', async () => {
-    // The harness answers every min-width query as matching (a wide window); the page itself is
-    // 776 px wide, as beside the expanded rail in a 1024 px window, where three columns pushed the
-    // stage off the page's end.
-    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN]), h.coreList('L2', 'Kids', [CNN])]);
-    stubLiveExtras();
-    h.renderAt('/lists/L1', routes);
-    await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(screen.getByTestId('lists-section')).toBeTruthy();
-    reportPageWidth(776);
-    expect(screen.queryByTestId('lists-section')).toBeNull();
-    // With the column gone the header carries Manage lists again, as a bare gear at any window
-    // size (a phone's too), so the list's channel count keeps its room beside the title. It keeps
-    // its name for screen readers and the kit tooltip, not a native title box.
-    await waitFor(() => expect(render(<>{useShellStore.getState().header!.actions}</>).container.querySelector('[aria-label="Manage lists"]')).toBeTruthy());
-    const header = render(<>{useShellStore.getState().header!.actions}</>).container;
-    const manage = within(header).getByRole('button', { name: 'Manage lists' });
-    expect(manage.textContent).toBe('');
-    expect(manage.hasAttribute('title')).toBe(false);
-    expect(manage.className.split(' ')).toContain('w-8');
-    fireEvent.click(manage);
-    expect(useListsDialogs.getState().dialog).toEqual({ kind: 'manage', focusId: 'L1' });
-    act(() => useListsDialogs.setState({ dialog: null }));
-    // The way to the other lists names the list that is open (library-03).
-    // Read as a screen reader reads it: jsdom's name drops the space after the sr-only "Show lists:".
-    const toggle = screen.getByTestId('lists-toggle');
-    expect(toggle.textContent).toBe('Show lists: Sports');
-    expect(toggle.getAttribute('aria-haspopup')).toBe('dialog');
-    fireEvent.click(toggle);
-    const drawer = await screen.findByTestId('lists-drawer');
-    expect(within(drawer).getByRole('link', { name: /Kids/ })).toBeTruthy();
-    // Escape closes it.
-    fireEvent.keyDown(drawer, { key: 'Escape' });
-    expect(screen.queryByTestId('lists-drawer')).toBeNull();
-  });
-
-  it('shows the lists as a column once the page has room for them', async () => {
-    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC])]);
-    stubLiveExtras();
-    h.renderAt('/lists/L1', routes);
-    await waitFor(() => expect(rows()).toHaveLength(1));
-    // jsdom's root is 16 px, so 79rem is 1264 px (1185 px at the app's 15 px root).
-    reportPageWidth(1300);
-    expect(screen.getByTestId('lists-section')).toBeTruthy();
-    expect(screen.queryByTestId('lists-drawer')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Hide lists' })).toBeTruthy();
-  });
-
-  it('stacks the stage over the channels in a window held upright, with the lists in the drawer, as Live does', async () => {
-    const real = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ ...real(query), matches: query.includes('min-width') || query.includes('portrait') })) as typeof window.matchMedia;
-    try {
-      h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC])]);
-      stubLiveExtras();
-      h.renderAt('/lists/L1', routes);
-      await waitFor(() => expect(rows()).toHaveLength(1));
-      reportPageWidth(1300);
-      expect(screen.queryByTestId('lists-section')).toBeNull();
-      expect(screen.getByTestId('list-stage-section').className).toContain('md:order-first');
-      expect(screen.getByTestId('list-page').className).toContain('md:landscape:flex-row');
-    } finally {
-      window.matchMedia = real;
-    }
   });
 });
 
@@ -697,6 +796,8 @@ describe('/lists', () => {
 });
 
 describe('Home rails', () => {
+  const named = (what: RegExp) => (name: string) => what.test(heard(name));
+
   it('one rail per list shown on Home, in list order; a card plays and zaps within its list', async () => {
     h.installCore(rpc, [
       h.coreList('L1', 'Sports', [BBC, CNN], { onDashboard: true }),
@@ -731,7 +832,7 @@ describe('Home rails', () => {
     ]);
     const sports = await screen.findByTestId('dashboard-rail-list-L1');
     // The card itself, not its visible "More actions for CNN" button beside it.
-    fireEvent.contextMenu(await within(sports).findByRole('button', { name: /^Play.*CNN/ }), { clientX: 40, clientY: 40 });
+    fireEvent.contextMenu(await within(sports).findByRole('button', { name: named(/^Play CNN/) }), { clientX: 40, clientY: 40 });
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: /Add to list/ })).toBeTruthy();
     // The list's rail offers to take the channel out of the list.
@@ -739,6 +840,19 @@ describe('Home rails', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: /^Play/ }));
     await waitFor(() => expect(played.map((p) => p.channel.name)).toEqual(['CNN']));
     expect(usePlayerStore.getState().zapContext).toEqual({ sourceId: 'src2', listId: 'L1' });
+  });
+
+  it('a channel that asks for the PIN says so in place of what is on it', async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, ARTE], { onDashboard: true })]);
+    rpc.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    rpc.handlers['parental.check'] = () => [BBC.ref];
+    onAir(BBC, ARTE);
+    h.renderAt('/dashboard', [{ path: '/dashboard', element: <CustomListRails /> }]);
+    const sports = await screen.findByTestId('dashboard-rail-list-L1');
+    const card = await within(sports).findByRole('button', { name: named(/^Play BBC One.*Locked/) });
+    expect(card.textContent).toMatch(/Locked$/);
+    expect(sports.textContent).not.toMatch(/BBC One (now|on air)/i);
+    expect((await within(sports).findByRole('button', { name: named(/^Play Arte/) })).textContent).not.toContain('Locked');
   });
 
   // v-shell-home-08: with one source, its name under a card with nothing on air read like a programme.
@@ -749,12 +863,12 @@ describe('Home rails', () => {
     expect(await within(sports).findByText('Backup list')).toBeTruthy();
   });
 
-  it('with one source, a card with nothing on says Live TV, as the other Home rails do', async () => {
+  it('with one source, a card with nothing on says so instead, as the other Home rails do', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [CNN], { onDashboard: true })]);
     rpc.handlers['sources.list'] = () => [h.SOURCES[1]!];
     h.renderAt('/dashboard', [{ path: '/dashboard', element: <CustomListRails /> }]);
     const sports = await screen.findByTestId('dashboard-rail-list-L1');
-    expect(await within(sports).findByText('Live TV')).toBeTruthy();
+    expect(await within(sports).findByText('No guide information')).toBeTruthy();
     expect(within(sports).queryByText('Backup list')).toBeNull();
   });
 
@@ -774,7 +888,7 @@ describe('Home rails', () => {
       },
     ]);
     const sports = await screen.findByTestId('dashboard-rail-list-L1');
-    const card = await within(sports).findByRole('button', { name: /^Play BBC Two \(UK\)/ });
+    const card = await within(sports).findByRole('button', { name: named(/^Play BBC Two \(UK\)/) });
     fireEvent.contextMenu(card, { clientX: 40, clientY: 40 });
     fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Remove from this list' }));
     await waitFor(() => expect(h.lastToast()?.title).toBe('Removed BBC Two (UK) from Sports'));

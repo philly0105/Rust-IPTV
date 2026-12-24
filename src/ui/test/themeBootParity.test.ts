@@ -1,8 +1,8 @@
 /**
  * public/theme-boot.js paints the first frame before the app loads, so it repeats the storage keys,
- * accent list, UI scale range and big-screen size and factor of src/shell/theme.tsx and
- * src/api/types.ts. If they drift, a cold start paints the wrong theme, accent or size and the page
- * jumps when theme.tsx takes over.
+ * accent list, UI scale range and window sizes of src/shell/theme.tsx and src/api/types.ts, and
+ * reads the room src/shell/ambient.ts leaves behind. If they drift, a cold start paints the wrong
+ * theme, accent, room or size and the page jumps when theme.tsx takes over.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ACCENTS, UI_SCALE_MAX, UI_SCALE_MIN } from '@/api/types';
+import { ROOM_STORAGE_KEY, resetRoomForTests } from '@/shell/ambient';
 import {
   APPEARANCE_STORAGE_KEY,
   BIG_SCREEN,
@@ -17,15 +18,16 @@ import {
   applyAppearanceToDocument,
   useAppearanceStore,
   useThemeStore,
+  viewportScaleFactor,
   type Appearance,
 } from '@/shell/theme';
+import { ROOM_TOKENS, roomColors } from '@/ui/room';
 
 const BOOT = readFileSync(join(__dirname, '..', '..', '..', 'public', 'theme-boot.js'), 'utf8');
 const html = document.documentElement;
 
 function resetDocument() {
-  for (const a of ['data-theme', 'data-oled', 'data-accent', 'data-density', 'data-theme-switching']) html.removeAttribute(a);
-  html.style.removeProperty('--ui-scale');
+  for (const a of ['data-theme', 'data-oled', 'data-accent', 'data-density', 'data-theme-switching', 'style']) html.removeAttribute(a);
 }
 
 function boot({ prefersLight = false }: { prefersLight?: boolean } = {}) {
@@ -34,8 +36,8 @@ function boot({ prefersLight = false }: { prefersLight?: boolean } = {}) {
   new Function(BOOT)();
 }
 
-/** --ui-scale as the boot script leaves it; it skips the property when the scale is 1. */
-const bootScale = () => html.style.getPropertyValue('--ui-scale') || '1';
+/** --ui-scale as the boot script leaves it. */
+const bootScale = () => html.style.getPropertyValue('--ui-scale');
 
 /** --ui-scale as theme.tsx applies it for a raw (possibly out-of-range) mirror. */
 function themeScale(raw: Record<string, unknown>): string {
@@ -51,7 +53,7 @@ function setWindow(width: number, height: number) {
 
 beforeEach(() => {
   localStorage.clear();
-  document.head.innerHTML = '<meta name="theme-color" content="#0c1320" />';
+  document.head.innerHTML = '<meta name="theme-color" content="#1b2a21" />';
   setWindow(1280, 800);
 });
 afterEach(() => {
@@ -92,9 +94,10 @@ describe('theme-boot.js matches theme.tsx', () => {
   });
 
   it('clamps the UI scale to the api/types range, as theme.tsx does', () => {
+    const inThisWindow = (scale: number) => String(Math.round(scale * viewportScaleFactor() * 10000) / 10000);
     const cases: [number, string][] = [
-      [UI_SCALE_MIN - 0.5, String(UI_SCALE_MIN)],
-      [UI_SCALE_MAX + 1, String(UI_SCALE_MAX)],
+      [UI_SCALE_MIN - 0.5, inThisWindow(UI_SCALE_MIN)],
+      [UI_SCALE_MAX + 1, inThisWindow(UI_SCALE_MAX)],
     ];
     for (const [uiScale, expected] of cases) {
       localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ uiScale }));
@@ -104,23 +107,36 @@ describe('theme-boot.js matches theme.tsx', () => {
     }
   });
 
-  it('grows by the big-screen factor from the same window size as theme.tsx', () => {
+  it('sizes one rem as theme.tsx does, in every window', () => {
     const sizes: [number, number][] = [
+      [390, 844],
       [BIG_SCREEN.width, BIG_SCREEN.height],
       [BIG_SCREEN.width - 1, BIG_SCREEN.height],
       [BIG_SCREEN.width, BIG_SCREEN.height - 1],
     ];
+    for (let width = 1400; width <= 2700; width += 13) sizes.push([width, 1000]);
     for (const [width, height] of sizes) {
       setWindow(width, height);
-      for (const uiScale of [1, UI_SCALE_MAX]) {
+      for (const uiScale of [1, 1.1, UI_SCALE_MAX]) {
         localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ uiScale }));
         boot();
         expect(bootScale(), `${width}x${height} at ${uiScale}`).toBe(themeScale({ uiScale }));
       }
     }
-    setWindow(BIG_SCREEN.width, BIG_SCREEN.height);
-    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ uiScale: 1 }));
-    boot();
-    expect(bootScale()).toBe(String(BIG_SCREEN.factor));
+  });
+
+  it('paints the room ambient.ts left behind, and only in the theme it was worked out for', () => {
+    const seed = { c: 0.1, h: 44 };
+    for (const theme of ['dark', 'light', 'oled'] as const) {
+      const tokens = roomColors(seed, theme);
+      localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify({ theme, seed, tokens }));
+      for (const now of ['dark', 'light', 'oled'] as const) {
+        localStorage.setItem('tsrust.theme', now === 'light' ? 'light' : 'dark');
+        localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify({ oledBlack: now === 'oled' }));
+        boot();
+        for (const token of ROOM_TOKENS) expect(html.style.getPropertyValue(`--color-${token}`), `${theme} room, ${now} theme: ${token}`).toBe(now === theme ? tokens[token] : '');
+      }
+    }
+    resetRoomForTests();
   });
 });

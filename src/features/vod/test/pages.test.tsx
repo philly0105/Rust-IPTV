@@ -7,7 +7,6 @@ import type { Category, Page, PageQuery, SeriesDetail, TmdbMovie, VodDetail, Vod
 import { downloadToastId } from '@/features/library/lib/queue';
 import { useToastStore } from '@/ui';
 
-import { CORNER_TOUCH_INERT } from '../components/PosterCard';
 import { ActorPage } from '../pages/ActorPage';
 import { CategoryGridPage } from '../pages/CategoryGridPage';
 import { MovieDetailPage } from '../pages/MovieDetailPage';
@@ -16,7 +15,21 @@ import { SeriesDetailPage } from '../pages/SeriesDetailPage';
 import { VodLandingPage } from '../pages/VodLandingPage';
 import { forgetSpots } from '../hooks/useScrollMemory';
 import { vodRoutes } from '../routes';
-import { currentLocation, i18n, installDomStubs, makeSource, openCategoryIndex, openHeroMenu, played, renderAt, settings, usePlayerStore } from './harness';
+import {
+  currentLocation,
+  findListLink,
+  i18n,
+  installDomStubs,
+  makeSource,
+  openCategoryList,
+  openEpisodeMenu,
+  openHeroMenu,
+  pickHeroAction,
+  played,
+  renderAt,
+  settings,
+  usePlayerStore,
+} from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -133,15 +146,13 @@ describe('vodRoutes', () => {
 });
 
 describe('VodLandingPage', () => {
-  it('shows the recently added rail and the category index with an all-movies entry', async () => {
+  it('shows the row of new titles, and the list of all categories with All movies first', async () => {
     renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
-    await screen.findByText('Recently added');
-    await screen.findByText('Movie 1');
-    // VL-landing-index: the full index waits behind "Browse all categories", under the rails.
-    await openCategoryIndex();
-    const index = await screen.findByRole('list', { name: 'Categories' });
-    expect(within(index).getByText('All movies')).toBeTruthy();
-    expect(within(index).getByText('Action').closest('a')?.getAttribute('href')).toBe('/s/src1/movies/c/c1');
+    await screen.findByRole('heading', { name: /Recently added/ });
+    await screen.findByRole('link', { name: /^Movie 1 / });
+    const list = within(await openCategoryList()).getByRole('list', { name: 'Categories' });
+    expect(within(list).getAllByRole('link').map((a) => a.textContent)).toEqual(['All movies2,000', 'Action1,200', 'Drama800']);
+    expect((await findListLink(/^Action/)).getAttribute('href')).toBe('/s/src1/movies/c/c1');
   });
 });
 
@@ -176,80 +187,48 @@ describe('CategoryGridPage', () => {
     expect(callsOf('stalker.movies')[0]!.args).toEqual({ sourceId: 'src1', query: { offset: 0, limit: 42, sort: 'added', dir: 'desc' } });
   });
 
-  it('marks saved titles and toggles My List from the poster corner and the S key (C3)', async () => {
+  it('names saved titles, and saves one with the S key and from its menu (C3)', async () => {
     const saved = movie(1);
-    const toggles: unknown[] = [];
+    const toggles: { ref: { itemId: string } }[] = [];
     const list = [{ ref: saved.ref, snapshot: { title: saved.title, contentType: 'movie' as const }, addedAt: '2026-10-10T00:00:00Z', watched: false }];
     rpcMock.handlers['watchlist.list'] = () => list;
     // The toggle reads the app-wide list cache (the harness renders with its own client).
     const { queryClient } = await import('@/api/query');
     queryClient.setQueryData(['watchlist.list', {}], list);
     rpcMock.handlers['watchlist.toggle'] = (a) => {
-      toggles.push(a);
+      toggles.push(a as { ref: { itemId: string } });
       return { inList: true };
     };
     renderAt('/s/src1/movies/c/c1', [{ path: '/s/:sourceId/movies/c/:categoryId', element: <CategoryGridPage kind="movie" /> }]);
     await screen.findByText('Movie 0');
-    // The saved title says so in its option name and keeps its marker; others have a hover toggle.
+    // The saved title says so in its option's name.
     await waitFor(() => expect(screen.getByRole('group', { name: /^Movie 1 \(.*, In My List$/ })).toBeTruthy());
-    const marker = (name: RegExp) => screen.getByRole('group', { name }).querySelector('[data-testid="mylist-grid-toggle"]');
-    expect(marker(/^Movie 1 \(/)?.getAttribute('data-in-list')).toBe('true');
-    expect(marker(/^Movie 0 \(/)?.hasAttribute('data-in-list')).toBe(false);
-    // C5 (data-perf r1 F5): an unsaved corner blurs only while it is up on one card (hover or the cursor).
-    const resting = marker(/^Movie 3 \(/)!.className.split(/\s+/);
-    expect(resting).not.toContain('glass-blur');
-    expect(resting).toEqual(expect.arrayContaining(['opacity-0', 'group-hover/card:opacity-100', 'group-hover/card:glass-blur']));
-    // VL-poster-chips: the toggle is never forced up on every card (touch screens save from the
-    // poster's menu); a saved title carries the small glass chip on its top-end corner instead.
-    expect(resting).not.toContain('[@media(hover:none)]:opacity-100');
-    // Hidden, it is not a tap target there either: a tap on the corner opens the title.
-    expect(resting).toContain(CORNER_TOUCH_INERT);
-    expect(marker(/^Movie 1 \(/)!.className.split(/\s+/)).toContain('opacity-0');
-    expect(within(screen.getByRole('group', { name: /^Movie 1 \(/ })).getByTestId('poster-saved')).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: /^Movie 0 \(/ })).queryByTestId('poster-saved')).toBeNull();
+    expect(screen.queryByRole('group', { name: /^Movie 0 \(.*In My List/ })).toBeNull();
     // Nothing focusable inside an option (axe nested-interactive).
     expect(document.querySelectorAll('[role="option"] button, [role="option"] a, [role="option"] [tabindex]')).toHaveLength(0);
 
-    // The corner toggles without opening the title.
-    const before = currentLocation;
-    fireEvent.click(marker(/^Movie 0 \(/)!);
-    await waitFor(() => expect(toggles).toHaveLength(1));
-    expect((toggles[0] as { ref: { itemId: string } }).ref.itemId).toBe(movie(0).ref.itemId);
-    expect(currentLocation).toBe(before);
-
     // S toggles the title under the keyboard cursor.
     const grid = screen.getByTestId('vod-grid');
-    grid.focus();
-    fireEvent.keyDown(grid, { key: 'ArrowRight' });
+    act(() => grid.focus());
+    fireEvent.keyDown(grid, { key: 'Home' });
     fireEvent.keyDown(grid, { key: 'ArrowRight' });
     fireEvent.keyDown(grid, { key: 's' });
-    await waitFor(() => expect(toggles).toHaveLength(2));
-    expect((toggles[1] as { ref: { itemId: string } }).ref.itemId).toBe(movie(1).ref.itemId);
+    await waitFor(() => expect(toggles).toHaveLength(1));
+    expect(toggles[0]!.ref.itemId).toBe(movie(1).ref.itemId);
 
     // A poster's menu (right click, or Shift+F10 on the cursor) offers My List too.
     fireEvent.contextMenu(screen.getByRole('group', { name: /^Movie 2 \(/ }), { clientX: 30, clientY: 30 });
     let menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Open details' })).toBeTruthy();
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /menuAdd|Add to My List/ }));
-    await waitFor(() => expect(toggles).toHaveLength(3));
-    expect((toggles[2] as { ref: { itemId: string } }).ref.itemId).toBe(movie(2).ref.itemId);
-    grid.focus();
-    // A right click puts the cursor on the pressed title (L3-visual-1), so place it by keyboard.
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add to My List' }));
+    await waitFor(() => expect(toggles).toHaveLength(2));
+    expect(toggles[1]!.ref.itemId).toBe(movie(2).ref.itemId);
+    act(() => grid.focus());
     fireEvent.keyDown(grid, { key: 'Home' });
     fireEvent.keyDown(grid, { key: 'ArrowRight' });
-    // The cursor's card shows its toggle (S acts on it).
-    expect(screen.getByRole('group', { name: /^Movie 1 \(/ }).querySelector('[data-testid="mylist-grid-toggle"]')!.className).toContain('opacity-100');
-    // Up under the cursor, it takes taps again.
-    expect(screen.getByRole('group', { name: /^Movie 1 \(/ }).querySelector('[data-testid="mylist-grid-toggle"]')!.className).not.toContain(CORNER_TOUCH_INERT);
-    // An unsaved corner under the cursor is up on that one card, so it may blur.
-    fireEvent.keyDown(grid, { key: 'ArrowRight' });
-    fireEvent.keyDown(grid, { key: 'ArrowRight' });
-    await waitFor(() => expect(marker(/^Movie 3 \(/)!.className.split(/\s+/)).toEqual(expect.arrayContaining(['glass-blur', 'opacity-100'])));
-    fireEvent.keyDown(grid, { key: 'ArrowLeft' });
-    fireEvent.keyDown(grid, { key: 'ArrowLeft' });
     fireEvent.keyDown(grid, { key: 'F10', shiftKey: true });
     menu = await screen.findByRole('menu');
-    expect(within(menu).getByRole('menuitem', { name: 'Open details' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Remove from My List' })).toBeTruthy();
     queryClient.clear();
   });
 
@@ -299,29 +278,22 @@ describe('CategoryGridPage', () => {
     }
   });
 
-  it('the corner toggle is busy and neither pressed nor saved until My List has loaded (C3)', async () => {
+  it('S sends nothing until My List has loaded, and no title counts as saved meanwhile (C3)', async () => {
     let resolve: ((v: unknown) => void) | undefined;
     rpcMock.handlers['watchlist.list'] = () => new Promise((r) => (resolve = r));
     rpcMock.handlers['watchlist.toggle'] = () => ({ inList: true });
     renderAt('/s/src1/movies/c/c1', [{ path: '/s/:sourceId/movies/c/:categoryId', element: <CategoryGridPage kind="movie" /> }]);
     await screen.findByText('Movie 0');
-    const corner = () => screen.getByRole('group', { name: /^Movie 0 \(/ }).querySelector('[data-testid="mylist-grid-toggle"]')!;
-    expect(corner().getAttribute('aria-busy')).toBe('true');
-    expect(corner().hasAttribute('aria-pressed')).toBe(false);
-    expect(corner().hasAttribute('data-in-list')).toBe(false);
-
-    // Neither the corner nor S sends a toggle from the unknown state.
-    fireEvent.click(corner());
+    expect(screen.queryByRole('group', { name: /In My List/ })).toBeNull();
     const grid = screen.getByTestId('vod-grid');
-    grid.focus();
+    act(() => grid.focus());
+    fireEvent.keyDown(grid, { key: 'Home' });
     fireEvent.keyDown(grid, { key: 's' });
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(callsOf('watchlist.toggle')).toHaveLength(0);
 
-    resolve?.([]);
-    await waitFor(() => expect(corner().getAttribute('aria-pressed')).toBe('false'));
-    expect(corner().hasAttribute('aria-busy')).toBe(false);
-    expect(corner().getAttribute('data-state')).toBe('ready');
+    resolve?.([{ ref: movie(0).ref, snapshot: { title: 'Movie 0', contentType: 'movie' }, addedAt: '2026-10-10T00:00:00Z', watched: false }]);
+    await waitFor(() => expect(screen.getByRole('group', { name: /^Movie 0 \(.*, In My List$/ })).toBeTruthy());
   });
 
   it('shows the empty search state when nothing matches', async () => {
@@ -338,17 +310,38 @@ describe('MovieDetailPage', () => {
     renderAt('/s/src1/movie/m7', route);
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
     await screen.findByText('Paul Atreides unites with the Fremen.');
-    expect(await screen.findByRole('button', { name: 'Resume from 12:34' })).toBeTruthy();
+    // How much is left, not where it was: 754 of 9960 seconds are behind.
+    expect(await screen.findByRole('button', { name: 'Resume · 2h 33m left' })).toBeTruthy();
     const actor = await screen.findByRole('link', { name: /Timothee Chalamet/ });
     expect(actor.getAttribute('href')).toBe(`/s/src1/actor/${ACTOR_ID}`);
-    // The other copy is listed under the hero and offered in the More menu (VL-hero-actions); Start
-    // over has its own button beside Resume (vod-detail-07).
-    expect(await screen.findByTestId('vod-other-sources')).toBeTruthy();
+    // The other copy is named among the details and offered in the "…" menu, and either opens the
+    // copies; Start over has its own button beside Resume (vod-detail-07).
+    expect((await screen.findByTestId('vod-other-sources')).textContent).toBe('Beta Portal');
     expect(screen.getByRole('button', { name: 'Start over' })).toBeTruthy();
     const menu = await openHeroMenu();
     expect(within(menu).queryByRole('menuitem', { name: 'Start over' })).toBeNull();
-    expect(within(menu).getByRole('menuitem', { name: '1 other source' })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '1 other source' }));
+    expect(within(await screen.findByRole('dialog')).getByText('Beta Portal')).toBeTruthy();
     expect(callsOf('tmdb.movie')[0]!.args).toMatchObject({ title: 'Dune: Part Two', year: 2007 });
+  });
+
+  it('plays the copy of another source on its own page, once that is there', async () => {
+    renderAt('/s/src1/movie/m7', route);
+    await screen.findByTestId('vod-other-sources');
+    fireEvent.click(within(await openHeroMenu()).getByRole('menuitem', { name: '1 other source' }));
+    const plays = within(await screen.findByRole('dialog')).getAllByRole('button', { name: 'Play' });
+    // The page's own copy plays where it is.
+    fireEvent.click(plays[0]!);
+    await waitFor(() => expect(played).toHaveLength(1));
+    expect(played[0]).toMatchObject({ ref: { sourceId: 'src1', itemId: 'm7' }, fill: true });
+    expect(currentLocation).toBe('/s/src1/movie/m7');
+    act(() => usePlayerStore.setState({ source: undefined, status: 'idle' }));
+    // The other one is another page: a start before it is there would lose the window to the page change.
+    fireEvent.click(within(await openHeroMenu()).getByRole('menuitem', { name: '1 other source' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getAllByRole('button', { name: 'Play' })[1]!);
+    expect([currentLocation, played.length]).toEqual(['/s/src2/movie/m7', 1]);
+    await waitFor(() => expect(played).toHaveLength(2));
+    expect(played[1]).toMatchObject({ ref: { sourceId: 'src2', itemId: 'm7' }, sourceKind: 'stalker', fill: true });
   });
 
   it('stops showing cached TMDB details once TMDB is turned off (data-perf r1 F6)', async () => {
@@ -380,35 +373,31 @@ describe('MovieDetailPage', () => {
     expect(screen.getByRole('heading', { name: 'Dune: Part Two', level: 1 })).toBeTruthy();
   });
 
-  it('plays inline and switches to the watch state; Escape closes it', async () => {
+  it('plays in its own picture, which the main button then opens full; Escape goes back and it plays on', async () => {
     renderAt('/s/src1/movie/m7', route);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume from 12:34' }));
-    await screen.findByTestId('player-stage');
+    fireEvent.click(await screen.findByRole('button', { name: /^Resume · / }));
+    const full = await screen.findByRole('button', { name: 'Full window' });
     expect(played).toHaveLength(1);
-    // The watch stage's title is now the page's single h1 (the hero is gone).
+    // A press on it asks for no second stream, and there is nothing to start over or resume meanwhile.
+    fireEvent.click(full);
+    expect(played).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Dune: Part Two']);
-    // The header right above it names the section, not the title a second time; the window keeps the title.
+    // The page draws its own top, playing or not; the bar has Back and, further down, the title.
     const { useShellStore } = await import('@/shell/store');
-    // Back stays, so leaving the page keeps playback going in the mini player (PV-10).
-    await waitFor(() => expect(useShellStore.getState().header).toEqual({ title: 'Movies', documentTitle: 'Dune: Part Two', back: { onClick: expect.any(Function) } }));
+    expect(useShellStore.getState().header).toEqual({ title: 'Dune: Part Two', bare: true, back: { onClick: expect.any(Function) } });
     act(() => {
       fireEvent.keyDown(document.body, { key: 'Escape' });
     });
-    await waitFor(() => expect(screen.queryByTestId('player-stage')).toBeNull());
-    // Browsing again, the header leads with Back and names the section until the hero's title scrolls away.
-    await waitFor(() =>
-      expect(useShellStore.getState().header).toEqual({ title: 'Dune: Part Two', subtitle: 'Alpha IPTV', section: 'Movies', back: { onClick: expect.any(Function) } }),
-    );
+    await waitFor(() => expect(currentLocation).toBe('/s/src1/movies'));
+    // Leaving the page keeps playback going (PV-10).
+    expect(usePlayerStore.getState().status).toBe('playing');
   });
 
-  it('names the source in the header only when there are other sources (round 3)', async () => {
-    rpcMock.handlers['sources.list'] = () => [makeSource('src1', 'xtream', 'Alpha IPTV')];
+  it('names its source among the details', async () => {
     renderAt('/s/src1/movie/m7', route);
-    await screen.findByRole('button', { name: 'Resume from 12:34' });
-    const { useShellStore } = await import('@/shell/store');
-    await waitFor(() => expect(useShellStore.getState().header).toEqual({ title: 'Dune: Part Two', section: 'Movies', back: { onClick: expect.any(Function) } }));
-    // The About facts (and the other-sources list) still name it.
-    expect(screen.getAllByText('Alpha IPTV').length).toBeGreaterThan(0);
+    await screen.findByRole('button', { name: /^Resume · / });
+    expect(screen.getByText('Source').parentElement!.textContent).toBe('SourceAlpha IPTV');
   });
 
   it('B4-vod-D20: a Stalker movie (not in the local catalog) never asks catalog.sameTitle and shows no other sources', async () => {
@@ -419,9 +408,10 @@ describe('MovieDetailPage', () => {
     };
     renderAt('/s/src1/movie/m7', route);
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
-    expect(await screen.findByRole('button', { name: 'Resume from 12:34' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Resume · / })).toBeTruthy();
     expect(callsOf('catalog.sameTitle')).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: /other source/ })).toBeNull();
+    expect(screen.queryByTestId('vod-other-sources')).toBeNull();
+    expect(within(await openHeroMenu()).queryByRole('menuitem', { name: /other source/ })).toBeNull();
   });
 
   it('shows an error state with retry when the provider fails', async () => {
@@ -453,19 +443,20 @@ describe('SeriesDetailPage', () => {
     rpcMock.handlers['tmdb.tv'] = () => null;
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     await screen.findByRole('heading', { name: 'Severance', level: 1 });
-    expect(await screen.findByRole('button', { name: 'Resume season 1, episode 2' })).toBeTruthy();
+    // Which episode Resume means is on the line over it, and in what a screen reader says of the button.
+    const main = await screen.findByRole('button', { name: 'Resume · 40m left' });
+    const described = main.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
+    expect(described).toEqual(['Severance', 'S01E02 · Episode 1.2']);
     expect(screen.getByRole('tab', { name: /Season 1/ })).toBeTruthy();
-    // Phone-sized here: the row's facts leave the percent to the thumbnail's bar, and its play button says it.
     // The episode Resume points at is marked Up next (vod-detail-06).
     expect(screen.getByRole('button', { name: 'Resume S01E02 Episode 1.2, Up next, 20% watched' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /Season 2/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Play S02E01 Episode 2.1' }));
     await waitFor(() => expect(played).toHaveLength(1));
     expect(played[0]).toMatchObject({ ref: sref, episodeId: 'e21' });
-    // Watching, the stage's bar names the series; the header names the section, the window the series.
-    await screen.findByTestId('player-stage');
-    const { useShellStore } = await import('@/shell/store');
-    await waitFor(() => expect(useShellStore.getState().header).toEqual({ title: 'Series', documentTitle: 'Severance', back: { onClick: expect.any(Function) } }));
+    // The line names the episode that plays, and the main button opens its picture full.
+    await screen.findByRole('button', { name: 'Full window' });
+    expect(document.getElementById('vod-detail-line')!.textContent).toBe('S02E01 · Episode 2.1');
   });
 });
 
@@ -486,11 +477,13 @@ describe('ActorPage', () => {
     await screen.findByRole('heading', { name: 'Timothee Chalamet' });
     expect(screen.getByText('American actor.')).toBeTruthy();
     // A year apart still matches (providers list other release dates); the title the source lacks is left out.
-    expect((await screen.findByRole('link', { name: /Wonka/ })).getAttribute('href')).toBe('/s/src1/movie/w1');
-    expect(screen.queryByRole('link', { name: /Not Here/ })).toBeNull();
+    const wonkaPoster = await screen.findByRole('option', { name: /Wonka/ });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(callsOf('catalog.search').map((c) => c.args)).toEqual(
       expect.arrayContaining([{ query: 'Wonka', sourceId: 'src1', contentTypes: ['movie'], limit: 8 }]),
     );
+    fireEvent.click(wonkaPoster);
+    await waitFor(() => expect(currentLocation).toBe('/s/src1/movie/w1'));
   });
 
   it('explains that TMDB is off', async () => {
@@ -504,7 +497,10 @@ describe('ActorPage', () => {
 describe('SearchPage', () => {
   beforeEach(() => {
     rpcMock.handlers['catalog.search'] = () => ({
-      live: [{ ref: { sourceId: 'src1', contentType: 'live', itemId: 'c1' }, name: 'Dune TV', number: 5, categoryId: 'g', categoryName: 'Films', isRadio: false }],
+      live: [
+        { ref: { sourceId: 'src1', contentType: 'live', itemId: 'c1' }, name: 'Dune TV', number: 5, categoryId: 'g', categoryName: 'Films', isRadio: false },
+        { ref: { sourceId: 'src1', contentType: 'live', itemId: 'c2' }, name: 'Dune News', number: 6, categoryId: 'g', categoryName: 'Films', isRadio: false },
+      ],
       movies: [movie(1), movie(2, 'src2')],
       series: [],
     });
@@ -514,56 +510,59 @@ describe('SearchPage', () => {
         : { items: [], total: 0, offset: 0, limit: 14 };
   });
 
-  it('groups global results into type tabs with source badges and portal results', async () => {
+  it('groups global results into type tabs that name their sources, portal results among them', async () => {
     renderAt('/search?q=dune', [{ path: '/search', element: <SearchPage /> }]);
     // Results of several types open on Top results: a slice of each type, each with See all.
     const topTab = await screen.findByRole('tab', { name: 'Top results' });
     expect(topTab.getAttribute('aria-selected')).toBe('true');
     const top = await screen.findByTestId('search-top');
+    // What was typed is the beginning of a channel's name, and of no title's.
+    expect(within(within(top).getByTestId('search-best')).getByRole('heading', { name: 'Dune TV' })).toBeTruthy();
     expect(within(top).getByRole('heading', { name: /Movies/ })).toBeTruthy();
     expect(within(top).getByRole('heading', { name: /Channels/ })).toBeTruthy();
     // Movies, as a tab of their own, fill the page as a vertical grid; the other types wait behind their tabs.
     const moviesTab = screen.getByRole('tab', { name: /Movies\s*2/ });
     fireEvent.click(moviesTab);
     await waitFor(() => expect(screen.getByRole('tab', { name: /Movies\s*2/ }).getAttribute('aria-selected')).toBe('true'));
-    expect(screen.getByTestId('vod-search-movies')).toBeTruthy();
-    expect(await screen.findByText('Movie 1')).toBeTruthy();
-    expect(screen.getAllByText('Beta Portal').length).toBeGreaterThan(0);
+    const grid = screen.getByTestId('vod-search-movies');
+    expect(await within(grid).findByText('Movie 1')).toBeTruthy();
+    expect(within(grid).getByRole('group', { name: /^Movie 2.*Beta Portal/ })).toBeTruthy();
     expect(screen.queryByText('Dune TV')).toBeNull();
     expect(callsOf('catalog.search')[0]!.args).toEqual({ query: 'dune', limit: 61 });
 
-    fireEvent.click(await screen.findByRole('tab', { name: /Series\s*1/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Shows\s*1/ }));
     expect(await screen.findByText('Portal Show')).toBeTruthy();
     expect(currentLocation).toBe('/search?q=dune&type=series');
 
-    fireEvent.click(screen.getByRole('tab', { name: /Channels\s*1/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Channels\s*2/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Dune TV/ }));
     await waitFor(() => expect(played).toHaveLength(1));
   });
 
   it('labels each search result with the language the provider gives it', async () => {
+    const copy = (i: number, title: string, categoryName?: string) => ({ ...movie(i), title, titleBase: 'Interstellar', year: 2014, ...(categoryName ? { categoryName } : {}) });
     rpcMock.handlers['catalog.search'] = () => ({
       live: [],
       movies: [
-        { ...movie(1), title: 'EN - Interstellar (2014)', titleBase: 'Interstellar' },
-        { ...movie(2), title: 'IT - Interstellar (2014)', titleBase: 'Interstellar', categoryName: 'VOD - FILM [IT]' },
-        { ...movie(3), title: 'NF - Interstellar (2014)', titleBase: 'Interstellar', categoryName: 'VOD - NETFLIX [MULTISUB]' },
-        { ...movie(4), title: 'Interstellar (2014)', titleBase: 'Interstellar', categoryName: 'VOD - GERMANY [DE]' },
+        copy(1, 'EN - Interstellar (2014)'),
+        copy(2, 'IT - Interstellar (2014)', 'VOD - FILM [IT]'),
+        copy(3, 'NF - Interstellar (2014)', 'VOD - NETFLIX [MULTISUB]'),
+        copy(4, 'Interstellar (2014)', 'VOD - GERMANY [DE]'),
       ],
       series: [],
     });
-    renderAt('/search?q=interstellar', [{ path: '/search', element: <SearchPage /> }]);
+    rpcMock.handlers['epg.search'] = () => [];
+    renderAt('/search?q=interstellar&type=movies', [{ path: '/search', element: <SearchPage /> }]);
     const grid = await screen.findByTestId('vod-search-movies');
-    await within(grid).findByRole('link', { name: /English/ });
-    const names = within(grid).getAllByRole('link').map((a) => a.getAttribute('aria-label'));
-    expect(names).toEqual([
-      expect.stringMatching(/English/),
-      expect.stringMatching(/Italian/),
-      expect.stringMatching(/Multi-sub/),
-      expect.stringMatching(/German/),
-    ]);
-    expect(within(grid).getByText('EN')).toBeTruthy();
-    expect(within(grid).getByText('IT')).toBeTruthy();
+    await within(grid).findByRole('group', { name: /English/ });
+    const names = within(grid).getAllByRole('option').map((o) => within(o).getByRole('group').getAttribute('aria-label'));
+    const languages = ['English', 'Italian', 'Multi-sub', 'German'];
+    expect(names).toEqual(languages.map((l) => expect.stringContaining(l)));
+    // Four copies of one film look the same, so the posters say it too.
+    for (const language of languages) expect(within(grid).getByText(language)).toBeTruthy();
+    // And the best answer among its facts.
+    fireEvent.click(screen.getByRole('tab', { name: 'Top results' }));
+    expect(within(await screen.findByTestId('search-best')).getByText('English')).toBeTruthy();
   });
 
   it('scopes to one source and asks a stalker portal directly', async () => {
@@ -595,7 +594,7 @@ describe('Downloads of M3U movies and whole seasons', () => {
     rpcMock.handlers['catalog.item'] = () => ({ ref: mref, title: 'Heat', categoryId: 'c1', url: 'http://m/films/heat.mkv?t=1', headers: { userAgent: 'Row/1' } });
     rpcMock.handlers['downloads.start'] = (a) => ({ id: 1, ...(a as object), status: 'queued' });
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
+    await pickHeroAction('Download');
     await waitFor(() => expect(callsOf('downloads.start')).toHaveLength(1));
     expect(callsOf('downloads.start')[0]!.args).toMatchObject({
       ref: mref,
@@ -614,7 +613,7 @@ describe('Downloads of M3U movies and whole seasons', () => {
     rpcMock.handlers['catalog.item'] = () => ({ ref: mref, title: 'Heat', categoryId: 'c1', url: 'http://m/films/heat/index.m3u8' });
     rpcMock.handlers['downloads.start'] = (a) => ({ id: 1, ...(a as object), status: 'queued' });
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
+    await pickHeroAction('Download');
     await act(async () => new Promise((r) => setTimeout(r, 50)));
     expect(callsOf('downloads.start')).toHaveLength(0);
   });
@@ -650,7 +649,7 @@ describe('Downloads of M3U movies and whole seasons', () => {
     rpcMock.handlers['downloads.start'] = (a) => ({ id: 1, ...(a as object), status: 'queued' });
     renderAt('/s/src1/series/s9', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     // The finished episode is known before the season is queued.
-    await screen.findByRole('link', { name: /^Downloaded/ });
+    await screen.findByTestId('episode-offline');
     fireEvent.click(screen.getByTestId('vod-download-season'));
     await waitFor(() => expect(callsOf('downloads.start')).toHaveLength(2));
     expect(callsOf('downloads.start').map((c) => (c.args as { episodeId: string }).episodeId)).toEqual(['e2', 'e3']);
@@ -706,7 +705,7 @@ describe('U4-fix1: stalker VOD-as-series, episode downloads, TMDB attribution', 
     rpcMock.handlers['stalker.streamUrl'] = () => ({ url: 'http://mock/ep.mkv', kind: 'direct', title: 'x', isLive: false, isRadio: false });
     rpcMock.handlers['downloads.start'] = (a) => ({ id: 1, ...(a as object), status: 'queued' });
     renderAt('/s/src1/series/7001', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Download S01E02 Half Loop' }));
+    fireEvent.click(within(await openEpisodeMenu('S01E02 Half Loop')).getByRole('menuitem', { name: 'Download' }));
     await waitFor(() => expect(callsOf('downloads.start')).toHaveLength(1));
     expect(callsOf('stalker.streamUrl')[0]!.args).toEqual({ ref: sref, episodeId: 's|7001:1|2' });
     expect(callsOf('downloads.start')[0]!.args).toMatchObject({
@@ -787,25 +786,29 @@ describe('U4-fix4: backdrop stacking, capped search, localized runtimes', () => 
     return cur;
   };
 
-  it('F1: the series backdrop paints in the page stacking context, under the season tabs', async () => {
+  /** The picture behind the top of the page. */
+  const pictureOf = (page: HTMLElement) => page.querySelector('[data-hero-art]')!;
+
+  it('F1: the picture of a series paints in the page stacking context, under the season tabs', async () => {
     rpcMock.handlers['xtream.seriesDetail'] = seriesWithSeasons;
     rpcMock.handlers['positions.forSeries'] = () => [];
     rpcMock.handlers['tmdb.tv'] = () => null;
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     const tab = await screen.findByRole('tab', { name: /Season 1/ });
     const page = screen.getByTestId('vod-series-detail');
-    const backdrop = screen.getByTestId('vod-detail-backdrop');
-    expect(backdrop.className).toContain('-z-10');
-    // The hero must not isolate: its -z-10 bleed would then paint over later in-flow content.
+    const backdrop = pictureOf(page);
+    expect(backdrop.className).toContain('-z-1');
+    // The hero must not isolate: the picture reaches below it, and would paint over what follows.
     expect(backdrop.closest('section')?.classList.contains('isolate')).toBe(false);
     expect(stackingRoot(backdrop)).toBe(page);
     expect(stackingRoot(tab)).toBe(page);
   });
 
-  it('F1: the movie backdrop also resolves against the page root', async () => {
+  it('F1: the picture of a movie also resolves against the page root', async () => {
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
-    expect(stackingRoot(screen.getByTestId('vod-detail-backdrop'))).toBe(screen.getByTestId('vod-movie-detail'));
+    const page = screen.getByTestId('vod-movie-detail');
+    expect(stackingRoot(pictureOf(page))).toBe(page);
   });
 
   it('F11: episode and hero runtimes follow the active language', async () => {
@@ -873,28 +876,30 @@ describe('U4-fix4: backdrop stacking, capped search, localized runtimes', () => 
     it('fetches a channel hit logo through the image cache under its own source (data-perf r1 F7)', async () => {
       // Without the source id a guarded server refuses a LAN logo (403) and never caches it.
       rpcMock.handlers['catalog.search'] = () => ({
-        live: [{ ref: { sourceId: 'src1', contentType: 'live' as const, itemId: 'c1' }, name: 'News 1', categoryId: 'g', isRadio: false, logoUrl: 'http://192.168.1.5/logo.png' }],
+        live: ['News', 'News 1'].map((name, i) => ({ ref: { sourceId: 'src1', contentType: 'live' as const, itemId: `c${i}` }, name, categoryId: 'g', isRadio: false, logoUrl: `http://192.168.1.5/logo${i}.png` })),
         movies: [],
         series: [],
       });
       rpcMock.handlers['stalker.search'] = () => ({ items: [], total: 0, offset: 0, limit: 14 });
+      rpcMock.handlers['epg.search'] = () => [];
       renderAt('/search?q=news', [{ path: '/search', element: <SearchPage /> }]);
-      fireEvent.click(await screen.findByRole('tab', { name: /Channels/ }));
       await screen.findByText('News 1');
-      const img = within(screen.getByTestId('vod-search-channels')).getByRole('button', { name: /News 1/ }).querySelector('img')!;
-      // At the logo's 45 px width (P2-GRID-2), which the cache serves from its 64 px copy.
-      expect(img.getAttribute('src')).toBe(`/api/img?url=${encodeURIComponent('http://192.168.1.5/logo.png')}&sourceId=src1&w=64`);
+      const cached = (el: HTMLElement) => el.querySelector('img')!.getAttribute('src');
+      const at = (i: number) => `/api/img?url=${encodeURIComponent(`http://192.168.1.5/logo${i}.png`)}&sourceId=src1&w=`;
+      expect(cached(within(screen.getByTestId('vod-search-channels')).getByRole('button', { name: /News 1/ }))).toContain(at(1));
+      expect(cached(screen.getByTestId('search-best'))).toContain(at(0));
     });
 
     it('shows no cap notice when every type fits', async () => {
       rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: many(60), series: [] });
       rpcMock.handlers['stalker.search'] = () => ({ items: [], total: 0, offset: 0, limit: 14 });
+      rpcMock.handlers['epg.search'] = () => [];
       renderAt('/search?q=dune', [{ path: '/search', element: <SearchPage /> }]);
-      await screen.findByRole('tab', { name: /Movies\s*60$/ });
+      await screen.findByRole('heading', { name: /^Movies\s*60$/ });
       expect(screen.queryByTestId('vod-search-capped')).toBeNull();
     });
 
-    it('a source facet searches that source and marks capped chip counts "N+" (R2-r2 F4)', async () => {
+    it('a picked source is searched alone, and the source menu marks capped counts "N+" (R2-r2 F4)', async () => {
       // Each source has 100 matching movies; the all-sources page interleaves them.
       rpcMock.handlers['catalog.search'] = (a) => {
         const { limit, sourceId } = a as { limit: number; sourceId?: string };
@@ -903,36 +908,41 @@ describe('U4-fix4: backdrop stacking, capped search, localized runtimes', () => 
       };
       rpcMock.handlers['stalker.search'] = () => ({ items: [], total: 0, offset: 0, limit: 14 });
       // The guide answers with nothing: a failed guide search keeps a Programmes tab (with its
-      // error), which would open the page on Top results instead of the movies' own grid.
+      // error), and the movies would be a row over it instead of all there on one page.
       rpcMock.handlers['epg.search'] = () => [];
       renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
-      // Chips count from the one all-sources search (L2-perf-desktop-11): each source holds 30 of
+      // The menu counts from the one all-sources search (L2-perf-desktop-11): each source holds 30 of
       // its 60 capped rows, a lower bound, so "30+". No source is searched alone to count it.
-      const chips = await screen.findByRole('group', { name: 'Filter by source' });
-      expect(await within(chips).findByRole('button', { name: /Beta Portal\s*30\+/ })).toBeTruthy();
-      expect(within(chips).getByRole('button', { name: /Alpha IPTV\s*30\+/ })).toBeTruthy();
+      const menu = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Filter by source' });
+      const choices = () => [...menu().options].map((o) => o.text);
+      await screen.findByRole('combobox', { name: 'Filter by source' });
+      expect(choices()).toEqual(['All sources', 'Alpha IPTV (30+)', 'Beta Portal (30+)']);
       expect(callsOf('catalog.search').map((c) => c.args)).toEqual([{ query: 'movie', limit: 61 }]);
 
-      fireEvent.click(within(chips).getByRole('button', { name: /Beta Portal/ }));
-      await screen.findByRole('tab', { name: /Movies\s*60\+/ });
-      expect(currentLocation).toBe('/search?q=movie&source=src2');
+      fireEvent.change(menu(), { target: { value: 'src2' } });
+      await waitFor(() => expect(currentLocation).toBe('/search?q=movie&source=src2'));
       expect(callsOf('catalog.search').at(-1)!.args).toEqual({ query: 'movie', sourceId: 'src2', limit: 61 });
-      // Every card belongs to the facet's source, and the chips still list both sources: the
-      // picked one counts from its own search on screen, the other keeps its global share.
-      expect(document.querySelectorAll('a[href^="/s/src1/movie/"]')).toHaveLength(0);
-      expect(document.querySelectorAll('a[href^="/s/src2/movie/"]').length).toBeGreaterThan(30);
-      const after = screen.getByRole('group', { name: 'Filter by source' });
-      expect(within(after).getByRole('button', { name: /Alpha IPTV\s*30\+/ }).getAttribute('aria-pressed')).toBe('false');
-      expect((await within(after).findByRole('button', { name: /Beta Portal\s*60\+/ })).getAttribute('aria-pressed')).toBe('true');
-      // The chips' all-sources counts come from the cache: the facet added one search, its own.
+      // Every poster is the picked source's, and the menu still lists both: the picked one counts
+      // from its own search on screen, the other keeps its global share.
+      await waitFor(() => expect(choices()).toEqual(['All sources', 'Beta Portal (60+)', 'Alpha IPTV (30+)']));
+      expect(menu().value).toBe('src2');
+      const names = within(screen.getByTestId('vod-search-movies')).getAllByRole('option').map((o) => within(o).getByRole('group').getAttribute('aria-label'));
+      expect(names.length).toBeGreaterThan(10);
+      expect(names.filter((n) => !n!.includes('Beta Portal'))).toEqual([]);
+      expect(screen.getByRole('heading', { name: /^Movies\s*60\+$/ })).toBeTruthy();
+      // The menu's all-sources counts come from the cache: picking a source added one search, its own.
       expect(callsOf('catalog.search')).toHaveLength(2);
 
-      // "Show more" steps the facet's own search, and its chip becomes exact.
+      // "Show more" steps the picked source's own search, and its count becomes exact.
       fireEvent.click(within(screen.getByTestId('vod-search-capped')).getByRole('button', { name: 'Show up to 200' }));
       // A 200-row answer folds and renders slowly on a loaded machine: past the 1 s default here.
-      await screen.findByRole('tab', { name: /Movies\s*100$/ }, { timeout: 15000 });
+      await screen.findByRole('heading', { name: /^Movies\s*100$/ }, { timeout: 15000 });
       expect(callsOf('catalog.search').at(-1)!.args).toEqual({ query: 'movie', sourceId: 'src2', limit: 201 });
-      expect(within(screen.getByRole('group', { name: 'Filter by source' })).getByRole('button', { name: /Beta Portal\s*100$/ })).toBeTruthy();
+      expect(choices()).toContain('Beta Portal (100)');
+
+      // And back to all of them.
+      fireEvent.change(menu(), { target: { value: '' } });
+      await waitFor(() => expect(currentLocation).toBe('/search?q=movie'));
     });
   });
 });

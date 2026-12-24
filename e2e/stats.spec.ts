@@ -1,8 +1,8 @@
-import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 import type { Channel, ItemRef, Page as RpcPage, WatchStats } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
+import { seriousViolations } from './helpers/axe';
 import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll, settle } from './helpers/layout';
@@ -69,13 +69,6 @@ function toastWith(page: Page, text: string) {
   return page.getByRole('region', { name: 'Notifications' }).getByRole('listitem').filter({ hasText: text });
 }
 
-async function seriousViolations(page: Page): Promise<string[]> {
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
-  return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => `${v.impact} ${v.id}: ${v.help} -> ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
-}
-
 test.describe('Watch stats', () => {
   test.beforeAll(async ({ request }) => {
     await resetApp(request);
@@ -102,12 +95,12 @@ test.describe('Watch stats', () => {
     // The chart: today is picked; arrows move, the readout follows.
     const slider = page.getByRole('slider', { name: 'Watch time per day' });
     await expect(slider).toHaveAttribute('aria-valuenow', '6');
-    await expect(page.getByTestId('stats-readout')).toContainText('1 hr 20 min (1 hr live, 20 min movies and series)');
+    await expect(page.getByTestId('stats-readout')).toContainText('1 hr 20 min (1 hr live, 20 min movies and shows)');
     await slider.focus();
     await page.keyboard.press('ArrowLeft');
     await expect(slider).toHaveAttribute('aria-valuenow', '5');
     await expect(page.getByTestId('stats-readout')).toContainText(
-      FILM_DAYS_AGO === 1 ? '1 hr 5 min (1 hr live, 5 min movies and series)' : '1 hr (1 hr live, 0 min movies and series)',
+      FILM_DAYS_AGO === 1 ? '1 hr 5 min (1 hr live, 5 min movies and shows)' : '1 hr (1 hr live, 0 min movies and shows)',
     );
     await page.keyboard.press('Home');
     await expect(slider).toHaveAttribute('aria-valuenow', '0');
@@ -152,7 +145,7 @@ test.describe('Watch stats', () => {
     // Nothing watched at all: no "Show 30 days", point at the source's live TV instead.
     await page.goto('/stats');
     await expect(page.getByText('Nothing watched yet')).toBeVisible();
-    await expect(page.getByText('Time spent on live TV, movies and series shows up here.')).toBeVisible();
+    await expect(page.getByText('The time you spend on live TV, movies and shows is counted here.')).toBeVisible();
     await expect(page.getByTestId('stats-watch-live')).toHaveAttribute('href', `/s/${encodeURIComponent(sourceId)}/live`);
     await expect(page.getByTestId('stats-show-month')).toHaveCount(0);
 

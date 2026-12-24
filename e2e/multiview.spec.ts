@@ -4,6 +4,8 @@ import type { Channel, Page as RpcPage } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { MOCK, XTREAM } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
+import { expectPlaying } from './helpers/media';
+import { expectWatching, fullWindow, playerStrip } from './helpers/ui';
 
 // Multi-view (contract C4, check 4): a wall of up to four live tiles. Every tile
 // plays at once, exactly one has sound, and a tile whose stream fails shows its
@@ -12,7 +14,7 @@ import { expect, test } from './helpers/fixtures';
 // The tiles come from an M3U playlist added as text: four channels that point at
 // the mock's live HLS (`/xtream/live/demo/secret/{id}.m3u8`) and one that points
 // at the same route with a wrong password, which the mock answers with 401. An
-// M3U source has no account limit, so the connection banner stays out of the
+// M3U source has no account limit, so the connection warning stays out of the
 // way until the Xtream test asks for it (the demo account allows 2 streams).
 
 const WALL_KEY = 'tsrust.multiview';
@@ -122,16 +124,13 @@ interface Rect {
   bottom: number;
 }
 
-/**
- * Boxes of every slot drawn on the wall (tiles and free frames), in slot order. A stacked wall
- * leaves out the free slots after the next one.
- */
-function slotRects(page: Page): Promise<Rect[]> {
+/** Boxes of every slot drawn on the wall, in slot order: the tiles, and the next free one while there is room. */
+function slotRects(page: Page): Promise<(Rect & { free: boolean })[]> {
   return page.locator('[data-testid="multiview-wall"] > [data-slot]').evaluateAll((els) =>
     els
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.width > 0 && r.height > 0)
-      .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom })),
+      .map((el) => ({ r: el.getBoundingClientRect(), free: el.getAttribute('data-testid') === 'multiview-next-slot' }))
+      .filter(({ r }) => r.width > 0 && r.height > 0)
+      .map(({ r, free }) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, free })),
   );
 }
 
@@ -140,22 +139,44 @@ function intersects(a: Rect, b: Rect): boolean {
   return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
 }
 
-/** No two slots overlap, and stacked slots follow each other without a band between them. */
+/**
+ * The slots drawn on the wall: no two overlap, each tile has the shape of a TV picture (a free slot
+ * under stacked tiles is lower), none runs off the side of the window, and stacked slots follow each
+ * other without a band between them.
+ */
 async function expectSlotsTiled(page: Page, count: number): Promise<void> {
   await expect.poll(async () => (await slotRects(page)).length).toBe(count);
+  // A tile that changes its place glides there: measure once every slot rests.
+  await page.locator('[data-testid="multiview-wall"] > [data-slot]').evaluateAll((els) =>
+    Promise.allSettled(els.flatMap((el) => el.getAnimations().map((a) => a.finished))),
+  );
   const rects = await slotRects(page);
+  const { width, rem } = await page.evaluate(() => ({
+    width: document.documentElement.clientWidth,
+    rem: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+  }));
   for (let i = 0; i < rects.length; i++) {
+    const r = rects[i]!;
+    if (!r.free) expect((r.right - r.left) / (r.bottom - r.top), `shape of slot ${i + 1}: ${JSON.stringify(r)}`).toBeCloseTo(16 / 9, 1);
+    expect(r.left, `slot ${i + 1} starts in the window`).toBeGreaterThanOrEqual(0);
+    expect(r.right, `slot ${i + 1} ends in the window`).toBeLessThanOrEqual(width);
     for (let j = i + 1; j < rects.length; j++) {
-      expect(intersects(rects[i]!, rects[j]!), `slot ${i + 1} overlaps slot ${j + 1}: ${JSON.stringify([rects[i], rects[j]])}`).toBe(false);
+      expect(intersects(r, rects[j]!), `slot ${i + 1} overlaps slot ${j + 1}: ${JSON.stringify([r, rects[j]])}`).toBe(false);
     }
   }
   // Stacked in one column: each slot starts within a gap of the one above.
   const oneColumn = rects.every((r) => Math.abs(r.left - rects[0]!.left) < 1);
   if (oneColumn) {
     for (let i = 1; i < rects.length; i++) {
-      expect(rects[i]!.top - rects[i - 1]!.bottom, `gap above slot ${i + 1}`).toBeLessThan(12);
+      expect(rects[i]!.top - rects[i - 1]!.bottom, `gap above slot ${i + 1}`).toBeLessThanOrEqual(rem);
     }
   }
+}
+
+/** The whole wall is in view at once: nothing of it is cut off at the foot of its room. */
+async function expectWallInView(page: Page): Promise<void> {
+  const room = page.getByTestId('multiview-wall-host');
+  expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
 }
 
 async function setUiScale(page: Page, uiScale: number): Promise<void> {
@@ -244,6 +265,15 @@ test.describe.serial('multi-view', () => {
     await expect(banner).toBeVisible();
     await expect(banner).toContainText(XTREAM_NAME);
     await expect(banner).toContainText('allows 2 streams');
+
+    // Within what it allows, the line under the wall counts the connections in use.
+    await openWall(
+      page,
+      xtream.slice(0, 2).map((channel, i) => ({ key: `xt-${i + 1}`, channel })),
+    );
+    // The name keeps its own reading direction inside the sentence, with marks nobody sees.
+    await expect(page.getByTestId('multiview-connections')).toHaveText(new RegExp(`^2 of 2 connections in use at .?${XTREAM_NAME}.?$`));
+    await expect(banner).toHaveCount(0);
   });
 
   test('stacked walls tile their slots: no overlap, no gaps (390 px and 1024x768 at 125 %)', async ({ page }) => {
@@ -257,22 +287,19 @@ test.describe.serial('multi-view', () => {
     }
     await openWall(page, two, '1x2');
     await expectSlotsTiled(page, 2);
-    // Two tiles on a grid of four: the next free slot sits right under them, the last is left out.
+    // Two tiles on a grid of four: the next free slot sits right after them, the last is left out.
     await openWall(page, two, '2x2');
     await expectSlotsTiled(page, 3);
 
-    // The empty wall: only the next slot, which says how the wall works.
+    // The empty wall: what it is for, and the way to put the first channel up. No layout to choose yet.
     await page.evaluate((k) => localStorage.removeItem(k), WALL_KEY);
     await page.reload();
-    const toolbar = page.getByTestId('multiview-toolbar');
-    await expect(toolbar).toBeVisible();
-    await expectSlotsTiled(page, 1);
-    await expect(page.getByTestId('multiview-empty-hint')).toBeVisible();
-    // Every layout is the same column below a 45rem stage, so the toolbar leaves the layout
-    // choice out there (L still cycles) and keeps to one row.
-    await expect(toolbar.getByRole('radiogroup', { name: 'Layout' })).toBeHidden();
-    const add = (await toolbar.getByTestId('multiview-add').boundingBox())!;
-    expect(add.x + add.width, 'Add channel inside the viewport').toBeLessThanOrEqual(390);
+    const wall = page.getByTestId('multiview-wall');
+    await expect(wall.getByRole('heading', { name: 'Up to four channels at once' })).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: 'Layout' })).toHaveCount(0);
+    const add = (await wall.getByRole('button', { name: 'Add a channel' }).boundingBox())!;
+    expect(add.x, 'Add a channel inside the viewport').toBeGreaterThanOrEqual(0);
+    expect(add.x + add.width, 'Add a channel inside the viewport').toBeLessThanOrEqual(390);
 
     // 125 % UI scale on a 1024x768 window stays below the wall's 42rem breakpoint: stacked too.
     await setUiScale(page, 1.25);
@@ -285,7 +312,7 @@ test.describe.serial('multi-view', () => {
     }
   });
 
-  test('a broken small tile keeps its buttons clear of the label strip (1280x800, 1+3)', async ({ page }) => {
+  test("a broken small tile keeps its buttons clear of the channel's name (1280x800, 1+3)", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const tiles = [
       { key: 'big', channel: byName(GOOD[0]) },
@@ -294,6 +321,8 @@ test.describe.serial('multi-view', () => {
       { key: 'side-3', channel: byName(GOOD[2]) },
     ];
     await openWall(page, tiles, '1+3');
+    await expectSlotsTiled(page, 4);
+    await expectWallInView(page);
     const broken = tile(page, 'side-broken');
     await expect(broken.getByTestId('multiview-tile-error')).toBeVisible({ timeout: 30_000 });
     const strip = (await broken.getByTestId('multiview-tile-strip').boundingBox())!;
@@ -301,8 +330,42 @@ test.describe.serial('multi-view', () => {
       const b = (await button.boundingBox())!;
       const r = { left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height };
       const s = { left: strip.x, top: strip.y, right: strip.x + strip.width, bottom: strip.y + strip.height };
-      expect(intersects(r, s), `${await button.textContent()} under the label strip: ${JSON.stringify([r, s])}`).toBe(false);
+      expect(intersects(r, s), `${await button.textContent()} over the channel's name: ${JSON.stringify([r, s])}`).toBe(false);
     }
+  });
+
+  test('what is started over the wall plays in the strip; Watch in the player keeps the window it opens', async ({ page }) => {
+    const tiles = GOOD.slice(0, 2).map((name, i) => ({ key: `watch-${i + 1}`, channel: byName(name) }));
+    await openWall(page, tiles, '1x2');
+    await expectTilesPlaying(page, ['watch-1', 'watch-2']);
+
+    // A channel from the command palette: the wall stays in sight, with the line that offers to end one of the two.
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(palette).toBeVisible();
+    await page.keyboard.type(GOOD[2]);
+    await palette.getByRole('option', { name: new RegExp(`^${GOOD[2]}`) }).click();
+    await expect(playerStrip(page)).toContainText(GOOD[2]);
+    await expect(fullWindow(page)).toBeHidden();
+    await expect(page.getByTestId('multiview-main-playing')).toBeVisible();
+    await expectTilesPlaying(page, ['watch-1', 'watch-2']);
+
+    // A tile's own way into the player leaves for Live, and the window it opens stays.
+    const second = tile(page, 'watch-2');
+    await second.hover();
+    await second.getByTestId('multiview-tile-watch').click();
+    await expect(page).toHaveURL(/\/live(\/|$)/);
+    await expectWatching(page, GOOD[1]);
+    await expectPlaying(page, { advance: 1, selector: '[data-player-window-layer] video' });
+    await expect(page.getByTestId('multiview-wall')).toHaveCount(0);
+
+    // Back shows the page underneath, and once more the wall.
+    await page.goBack();
+    await expect(fullWindow(page)).toBeHidden();
+    await expect(page.getByTestId('live-page')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/multiview$/);
+    await expect(page.getByTestId('multiview-tile')).toHaveCount(2);
   });
 
   test('channels go on the wall from the picker, and keys drive the wall', async ({ page }) => {
@@ -310,19 +373,14 @@ test.describe.serial('multi-view', () => {
     await page.evaluate((k) => localStorage.removeItem(k), WALL_KEY);
     await page.goto('/multiview');
 
-    // An empty wall: the header counts the wall, the toolbar is there from the start and says
-    // how the wall works where sound and clear go later. The line holds a "tap" wording for
-    // touch screens too, hidden under a fine pointer, so read only the rendered text.
-    const toolbar = page.getByTestId('multiview-toolbar');
-    await expect(toolbar).toBeVisible();
-    await expect(page.getByTestId('page-subtitle')).toHaveText('0 of 4 on the wall');
-    await expect(toolbar.getByTestId('multiview-toolbar-hint')).toHaveText(
-      'Pick two to four live channels. Every tile plays; the one you click has the sound.',
-      { useInnerText: true },
-    );
+    // An empty wall says what it is for and how to fill it. Its sound, its layout and the way to
+    // clear it come with the channels.
+    const head = page.getByTestId('multiview-head');
+    await expect(head.getByRole('heading', { level: 1, name: 'Multi-view' })).toBeVisible();
     await expect(page.getByTestId('multiview-tile')).toHaveCount(0);
+    await expect(page.getByTestId('multiview-foot')).toHaveCount(0);
 
-    await toolbar.getByTestId('multiview-add').click();
+    await page.getByTestId('multiview-wall').getByRole('button', { name: 'Add a channel' }).click();
     const picker = page.getByTestId('multiview-picker');
     await expect(picker).toBeVisible();
     await picker.getByRole('searchbox').or(picker.getByRole('textbox', { name: 'Search channels' })).first().fill('Wall');
@@ -336,13 +394,15 @@ test.describe.serial('multi-view', () => {
     await expect(picker).toBeHidden();
 
     await expect(page.getByTestId('multiview-tile')).toHaveCount(2);
-    await expect(page.getByTestId('page-subtitle')).toHaveText('2 of 4 on the wall');
-    await expect(toolbar.getByTestId('multiview-toolbar-hint')).toHaveCount(0);
-    await expect(toolbar.getByTestId('multiview-clear')).toBeVisible();
+    await expect(page.getByTestId('multiview-foot')).toContainText('2 of 4 on the wall');
+    await expect(head.getByRole('button', { name: 'Add a channel' })).toBeVisible();
 
-    // Two tiles fit side by side.
-    await page.getByTestId('multiview-layout-1x2').click();
-    await expect(page.getByTestId('multiview-wall')).toHaveAttribute('data-layout', '1x2');
+    // One large to begin with; two channels of the same size stand side by side.
+    const wall = page.getByTestId('multiview-wall');
+    await expect(wall).toHaveAttribute('data-layout', '1+3');
+    await head.getByRole('radio', { name: 'Same size' }).click();
+    await expect(wall).toHaveAttribute('data-layout', '1x2');
+    await expectSlotsTiled(page, 2);
 
     // Arrow keys move focus between tiles; Delete closes the focused one.
     const firstMain = page.getByTestId('multiview-tile-main').first();
@@ -357,5 +417,25 @@ test.describe.serial('multi-view', () => {
     await page.reload();
     await expect(page.getByTestId('multiview-tile')).toHaveCount(1);
     await expect(page.getByTestId('multiview-tile')).toContainText(GOOD[0]);
+
+    // Clear wall takes everything down, and Undo puts it back.
+    await head.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Clear wall' }).click();
+    await expect(page.getByTestId('multiview-tile')).toHaveCount(0);
+    await page.locator('[data-toast-id]').filter({ hasText: 'Wall cleared' }).getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByTestId('multiview-tile')).toHaveCount(1);
+
+    // F shows the wall full screen, with its controls over the pictures, and leaves it again.
+    await page.keyboard.press('f');
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute('data-testid') ?? null)).toBe('multiview-stage');
+    await expect(page.getByRole('group', { name: 'Wall controls' }).getByRole('button', { name: 'Exit full screen' })).toBeVisible();
+    await page.keyboard.press('f');
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(false);
+
+    // Back leaves the page, and the wall is as it was on the next visit.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page).not.toHaveURL(/\/multiview/);
+    await page.goto('/multiview');
+    await expect(page.getByTestId('multiview-tile')).toHaveCount(1);
   });
 });

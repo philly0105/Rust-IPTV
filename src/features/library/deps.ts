@@ -12,32 +12,21 @@ export {
   ErrorState,
   IconButton,
   Kbd,
-  Menu,
   Page,
   Poster,
-  PosterCellWidthContext,
-  ProgressBar,
-  SearchInput,
   SectionHeader,
   Skeleton,
-  SkeletonGrid,
-  SkeletonList,
   Tabs,
   Toggle,
   errorDescription,
-  scaleRowPx,
   useBusyButtons,
-  useDensity,
-  usePosterWidthBox,
   useRowHeight,
   useScaledPx,
   useToast,
-  useUiScale,
   TEXT_LINK,
 } from '@/ui';
-export type { MenuItem, TabsProps } from '@/ui';
-export { useShell, useShortcut } from '@/shell';
-// From its own module, not the barrel: the shared settings query alone (tests stub the barrel).
+// The shell's hooks come from their own modules: its barrel brings the whole layout.
+export { useShortcut } from '@/shell/shortcuts';
 export { useSettings } from '@/shell/useSettings';
 // The rail's rule for which sections a source has, so an empty page links only to one the rail shows.
 export { railLinkIds } from '@/shell/railLinks';
@@ -48,7 +37,7 @@ export { useMediaQuery } from '@/features/live/hooks/useMediaQuery';
 export { ChannelLogo } from '@/features/live/components/ChannelLogo';
 // live: the quality filter leaves out the live favorites and history entries it hides.
 export { QualityFilterNote, useLiveQuality } from '@/features/live/components/QualityFilterButton';
-export { PlayerStage, playItem, playSource, usePlayerStore } from '@/features/player';
+export { playItem, playSource, usePlayerStore } from '@/features/player';
 // parental: when Hide mode's filter last changed, so the download watcher does not announce the rows it let back in.
 export { hideFilterChangedAt } from '@/features/parental/status';
 // recording:
@@ -72,21 +61,22 @@ export {
   useRecordings,
   useReminders,
   useScheduleActions,
-  // Run 2 C5: series recording rules, listed on the Scheduled page.
+  // Series recording rules, listed on the Scheduled page.
   RecordingRulesPanel,
   useRecordingRules,
-  // Loop 1: confirm before stopping a running recording.
+  // Asks before stopping a running recording.
   StopRecordingDialog,
   type UpcomingEntry,
 } from '@/features/recording';
-// vod: the catalogue's detail hero and facts sheet, so an offline title looks like the same title
-// in Movies or Series (My Videos detail).
-export { DetailHero, DetailHeroSkeleton, HeroActionGroup, HeroIcon } from '@/features/vod/components/detail/DetailHero';
-// vod: the catalogue's detail header (Back, the section until the title scrolls away), for My videos' detail page.
-export { usePageHeader as useDetailPageHeader } from '@/features/vod/hooks/usePageHeader';
+// vod: a title's page, so a downloaded one looks and behaves like the same title in Movies or Shows.
+export { TitleHero, TitleHeroSkeleton } from '@/features/vod/components/detail/TitleHero';
 export { AboutSection } from '@/features/vod/components/detail/AboutSection';
+export { useFocusOnOpen } from '@/features/vod/components/detail/useFocusOnOpen';
+export { useEscapeBack } from '@/features/vod/hooks/useBackKey';
+export { useFormatRuntime } from '@/features/vod/hooks/useFormatRuntime';
+export { usePageHeader as useDetailPageHeader } from '@/features/vod/hooks/usePageHeader';
+export { usePageScroller, usePageScrollMemory } from '@/features/vod/hooks/usePageScroller';
+export { useWatchState } from '@/features/vod/hooks/useWatchState';
 export type { DetailModel } from '@/features/vod/lib/merge';
-// vod: the edge fades of a sideways scroller (the VOD chips, the cast row), for the My Videos tabs.
-export { useEdgeFades } from '@/features/vod/hooks/useEdgeFades';
 // vod: the search page's recent searches, which Clear history clears with the watch history.
 export { clearSearches, recentSearchList, rememberSearch } from '@/features/vod/lib/recentSearches';

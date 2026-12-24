@@ -4,9 +4,9 @@ import type { QueryClient } from '@tanstack/react-query';
  * "This rail loaded empty last time" flags. A flagged rail skips its loading
  * skeleton on the next dashboard visit (it would most likely just collapse).
  * Set only by a rail whose own query succeeded with no items; cleared as soon
- * as data for that rail shows up anywhere in the query cache. The hero keeps
- * one too (`hero`, SH-hero-skeleton-flash): a new or M3U-only user has nothing
- * to rotate, and its 22rem placeholder showed and collapsed on every start.
+ * as data for that rail shows up anywhere in the query cache. The top picture keeps
+ * one too (`hero`, SH-hero-skeleton-flash): with nothing to offer yet, its tall
+ * placeholder would show and collapse on every start.
  */
 const RAIL_EMPTY_KEY = 'tsrust.dashRailEmpty.';
 
@@ -27,6 +27,26 @@ export function writeRailEmpty(id: string, empty: boolean): void {
   }
 }
 
+const RAIL_COUNT_KEY = 'tsrust.dashRailCount.';
+
+/** How many items a row had last time, when it was not full; undefined when it was, or nothing is known. */
+export function readRailCount(id: string): number | undefined {
+  try {
+    return Number(localStorage.getItem(RAIL_COUNT_KEY + id)) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeRailCount(id: string, count: number | undefined): void {
+  try {
+    if (count) localStorage.setItem(RAIL_COUNT_KEY + id, String(count));
+    else localStorage.removeItem(RAIL_COUNT_KEY + id);
+  } catch {
+    // As above: the row keeps its whole placeholder.
+  }
+}
+
 type Ref = { ref?: { contentType?: string } };
 const isLive = (x: Ref) => x.ref?.contentType === 'live' || x.ref?.contentType === 'radio';
 const isVod = (x: Ref) => x.ref?.contentType === 'movie' || x.ref?.contentType === 'series';
@@ -37,13 +57,15 @@ export function railsWithContent(cmd: string, data: unknown): string[] {
   const list = data as Ref[];
   switch (cmd) {
     case 'positions.continueWatching':
-      return ['continue-watching', 'hero'];
+      return ['up-next', 'hero'];
     case 'favorites.list':
-      return [...(list.some(isLive) ? ['live-favorites'] : []), ...(list.some(isVod) ? ['favorite-vod'] : [])];
+      return [...(list.some(isLive) ? ['up-next', 'hero'] : []), ...(list.some(isVod) ? ['favorite-vod'] : [])];
     case 'recent.list':
-      return list.some(isLive) ? ['recent-live'] : [];
+      return list.some(isLive) ? ['recent-live', 'hero'] : [];
+    case 'watchlist.list':
+      return ['my-list', 'hero'];
     case 'catalog.recentlyAdded':
-      return ['recently-added', 'hero'];
+      return [...(list.some((x) => x.ref?.contentType === 'series') ? ['new-shows'] : []), ...(list.some((x) => x.ref?.contentType === 'movie') ? ['new-movies'] : []), 'hero'];
     default:
       return [];
   }

@@ -1,8 +1,8 @@
-// The /sports page with its real hooks and actions: ESPN answers (NBA fixture events moved to a fixed
+// Game Day with its real hooks and actions: ESPN answers (NBA fixture events moved to a fixed
 // Thursday) come through a stubbed fetch, and the channel index, the guide window, matching, playback
 // (playChannel, playCatchup) and recording (useScheduleActions) run as shipped against a mocked core.
-// Only the player engine is faked. The page test mocks the game and stream hooks; this one checks the
-// lanes' pieces fit together, and that every request the page makes is one the test answers.
+// Only the player engine is faked. The page's other tests mock the game and channel hooks; this one checks
+// the pieces fit together, and that every request the page makes is one the test answers.
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -29,10 +29,10 @@ vi.mock('@/features/player', async () => {
   return {
     playItem: async (args: { ref: ItemRef; title?: string; subtitle?: string }) => {
       engine.items.push(args);
-      usePlayerStore.setState({ source: { ref: args.ref } as never });
+      usePlayerStore.setState({ source: { ref: args.ref, isLive: true } as never });
     },
-    playSource: async (src: { url: string; title?: string; subtitle?: string }) => {
-      engine.sources.push(src);
+    playOnceResolved: async (_item: unknown, resolve: () => Promise<{ url: string; title?: string; subtitle?: string }>) => {
+      engine.sources.push(await resolve());
     },
   };
 });
@@ -109,11 +109,13 @@ beforeAll(() => {
   h.resetShared();
   const on = rpc.handlers;
   on['sources.list'] = () => h.SOURCES;
+  on['parental.status'] = () => ({ enabled: false, mode: 'hide', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
   on['settings.get'] = () => ({ stripCountryPrefix: true, epgOffsetMinutes: 0 });
   on['recordings.capabilities'] = () => ({ supported: true });
   on['reminders.list'] = () => [];
   on['recordings.list'] = () => [];
   on['recordings.rules'] = () => [];
+  on['downloads.connectionLimits'] = () => [];
   on['catalog.categories'] = () => CATEGORIES;
   on['catalog.channels'] = (a) => {
     const { categoryId, query } = a as { categoryId: string; query: { offset: number; limit: number } };
@@ -155,55 +157,71 @@ function card(key: string, within_: HTMLElement = document.body): HTMLElement {
   return el;
 }
 
-/** Each stream's reason and its name as drawn (a feed's quality words, "HD", are drawn apart from the station). */
-function rows(el: HTMLElement) {
-  return within(el)
+/** Opens "Where to watch" from the game's card. */
+async function channelsOf(key: string): Promise<HTMLElement> {
+  fireEvent.click(within(card(key)).getByRole('button', { name: /^More for / }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Where to watch' }));
+  return screen.findByTestId('sports-channels');
+}
+
+/** Each channel's reason and its name as drawn (a feed's quality words, "HD", are drawn apart from the station). */
+async function rows(key: string) {
+  const dialog = await channelsOf(key);
+  const list = within(dialog)
     .getAllByTestId('sports-stream')
     .map((r) => {
       const name = within(r).getByTestId('sports-stream-name');
       return `${r.getAttribute('data-reason')} ${(name.querySelector('[aria-hidden]') ?? name).textContent}`;
     });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByTestId('sports-channels')).toBeNull());
+  return list;
 }
 
-describe('sports page with its real hooks', () => {
+// One walk through the whole page with nothing mocked but the network: a busy machine needs more than the default 5 s.
+vi.setConfig({ testTimeout: 20_000 });
+
+describe('Game Day with its real hooks', () => {
   it('matches, plays, replays and records from ESPN data and the channel list', async () => {
     h.renderAt('/sports', [{ path: '/sports', element: <SportsPage /> }]);
 
     const live = await screen.findByTestId('sports-live');
+    await waitFor(() => expect(within(card(LIVE, live)).getByTestId('sports-card').getAttribute('aria-label')).toContain('NBA on ESPN HD'));
     // The guide names the game on ESPN; the event channel names both teams; ESPNews carries nothing.
-    // A card shows the best stream, and the rest behind Show all.
-    await waitFor(() => expect(rows(card(LIVE, live))).toEqual(['guide ESPN HD']));
-    fireEvent.click(within(card(LIVE, live)).getByRole('button', { name: 'Show all 2 streams' }));
-    expect(rows(card(LIVE, live))).toEqual(['guide ESPN HD', 'event NBA 05: Timberwolves vs Heat']);
-    expect(within(card(LIVE, live)).getByTestId('sports-clock').textContent).toBe('5:12 - 3rd');
+    expect(await rows(LIVE)).toEqual(['guide ESPN HD', 'event NBA 05: Timberwolves vs Heat']);
+    expect(within(card(LIVE, live)).getByTestId('sports-clock').textContent).toBe(', 3rd quarter, 5:12 left');
+    // The page opens on it, with the first channel of the list.
+    expect(screen.getByTestId('sports-hero').getAttribute('data-game')).toBe(LIVE);
+    expect(screen.getByTestId('sports-hero-facts').textContent).toContain('ESPN HD');
 
-    // The live game leads the page once; the day panel holds the rest, upcoming before final.
+    // The live game leads the page once; the day panel holds the rest, what comes before what is over.
     const day = screen.getByTestId('sports-day-panel');
     expect(within(day).getAllByTestId('sports-game').map((c) => c.getAttribute('data-game'))).toEqual([LATER, FINAL]);
-    expect(within(screen.getByTestId('sports-upcoming')).getByRole('heading', { level: 2 }).textContent).toBe('Upcoming1');
-    expect(within(screen.getByTestId('sports-final')).getByRole('heading', { level: 2 }).textContent).toBe('Final1');
-    expect(within(screen.getByTestId('sports-streams-only')).getByText('3')).toBeTruthy();
+    expect(within(screen.getByTestId('sports-upcoming')).getByRole('heading', { level: 2 }).textContent).toBe('Coming up1');
+    expect(within(screen.getByTestId('sports-final')).getByRole('heading', { level: 2 }).textContent).toBe('Finished1');
+    expect(screen.getByTestId('sports-streams-only').textContent).toBe('On my channels3');
     // Over, on ESPN only: the network channel, whose archive holds it.
-    expect(rows(card(FINAL, day))).toEqual(['network ESPN HD']);
+    expect(await rows(FINAL)).toEqual(['network ESPN HD']);
     // Prime Video is a package, so only the event channel counts.
-    expect(rows(card(LATER, day))).toEqual(['event NBA 07: New York Knicks @ Boston Celtics']);
+    expect(await rows(LATER)).toEqual(['event NBA 07: New York Knicks @ Boston Celtics']);
 
     // Watch: Live's playChannel, then channel up and down walk the event channel's group.
-    const watch = within(card(LIVE, live)).getByRole('button', { name: 'Watch Minnesota Timberwolves at Miami Heat on NBA 05: Timberwolves vs Heat' });
-    fireEvent.click(watch);
+    await channelsOf(LIVE);
+    fireEvent.click(screen.getByRole('button', { name: 'Watch Minnesota Timberwolves at Miami Heat on NBA 05: Timberwolves vs Heat' }));
     await waitFor(() => expect(engine.items).toHaveLength(1));
     expect(engine.items[0]).toMatchObject({ ref: WOLVES.ref, title: 'NBA 05: Timberwolves vs Heat', subtitle: 'Minnesota Timberwolves at Miami Heat' });
     await waitFor(() => expect(usePlayerStore.getState().zapContext).toEqual({ sourceId: 'src1', categoryId: 'nba-ev' }));
 
-    // Replay: the portal's timeshift link from 10 minutes before the start to an hour past the
-    // typical length (12:00Z + 2 h 30 + 1 h), so a game that ran long is not cut off.
-    fireEvent.click(within(card(FINAL, day)).getByTestId('sports-replay'));
+    // Watch again, from the card: the portal's timeshift link from 10 minutes before the start to an hour past
+    // the typical length (12:00Z + 2 h 30 + 1 h), so a game that ran long is not cut off.
+    fireEvent.click(within(card(FINAL, day)).getByTestId('sports-card'));
     await waitFor(() => expect(engine.sources).toHaveLength(1));
     expect(rpc.callsOf('xtream.catchupUrl')).toEqual([{ ref: ESPN.ref, start: '2026-10-22T11:50:00.000Z', durationMinutes: 220 }]);
     expect(engine.sources[0]).toMatchObject({ url: 'http://portal.test/timeshift/10.ts', title: 'ESPN HD', subtitle: 'Cleveland Cavaliers at Philadelphia 76ers' });
 
     // Record: the recording module's schedule call, titled with the game, to the same generous end.
-    fireEvent.click(within(card(LATER, day)).getByTestId('sports-record'));
+    fireEvent.click(within(card(LATER, day)).getByRole('button', { name: /^More for / }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Record' }));
     await waitFor(() => expect(rpc.callsOf('recordings.schedule')).toHaveLength(1));
     expect(rpc.callsOf('recordings.schedule')[0]).toEqual({
       ref: KNICKS.ref,
@@ -213,7 +231,7 @@ describe('sports page with its real hooks', () => {
       end: '2026-10-23T03:00:00.000Z',
     });
 
-    // ESPN only: each league's today and yesterday (Live now), today shared with the day view.
+    // ESPN only: each league's today and yesterday (On now), today shared with the day view.
     const urls = new Set(fetchMock.mock.calls.map(([u]) => u));
     const leagues = ['nfl', 'cfb', 'nba', 'mlb'] as const;
     expect(urls).toEqual(new Set(leagues.flatMap((l) => [scoreboardUrl(l, TODAY), scoreboardUrl(l, YESTERDAY)])));

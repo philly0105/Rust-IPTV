@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { useState } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { defaultStart } from '../../components/EpgGridPage';
+import { defaultStart } from '../layout';
 import { addLocalDays, formatClock, formatDay, jumpDays, MINUTE } from '../../lib/epgTime';
 import { JumpToDialog, slotOptions } from '../JumpToDialog';
 import { installDomStubs, renderGuide } from './harness';

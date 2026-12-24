@@ -1,12 +1,18 @@
 /**
- * /favorites (every source, with source badges) and /s/:sourceId/favorites.
- * Grouped live / movies / series; reorder by drag, by the arrow buttons, or
- * with alt+arrowup / alt+arrowdown on the focused row.
+ * /favorites (every source) and /s/:sourceId/favorites: channels, movies and shows, each kind in the
+ * user's order.
+ *
+ * Two views, remembered in localStorage: channels as tiles that say what is on them now, movies and
+ * shows as posters that open in place, or one entry on a line with a handle to move it by. The kind, the
+ * source and the search are in the page's row of tools and in the URL.
+ *
+ * The keys work on the entry the keyboard is at in both views: Enter plays or opens it, Delete removes
+ * it (with Undo), Alt with Up or Down moves it within its kind, L puts a channel on a list, Shift+F10
+ * opens its menu.
  */
 
-import { k } from '../lib/keys';
-import { ArrowDown, ArrowUp, Heart } from 'lucide-react';
-import { lazy, Suspense, useCallback, useMemo, useState, type DragEvent } from 'react';
+import { ArrowDown, ArrowUp, Heart, Info, Trash2 } from 'lucide-react';
+import { useCallback, useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 
@@ -14,75 +20,75 @@ import { queryClient, rpcKey, useRpcQuery } from '@/api/query';
 import { rpc } from '@/api/transport';
 import { itemKey, sameRef, type FavoriteEntry, type ItemRef } from '@/api/types';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
+import { useLocked } from '@/features/parental/useLocked';
+import { titleOfEntry } from '@/lib/title';
+import { LibraryPage } from '@/shell/LibraryPage';
+import { usePlayingChannel } from '@/shell/playing';
 
-import { Button, EmptyState, ErrorState, Page, QualityFilterNote, TEXT_LINK, useLiveQuality, useNoSourcesAdding, useRowHeight, useShortcut, useToast, errorDescription } from '../deps';
-import { BrowseAction, PageTitle, SectionHeading, useFocusWhenEmptied, useHeadingRowHeight } from '../components/bits';
-import { ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING, EntryRow, EntryRowsSkeleton } from '../components/EntryRow';
+import { BrowseAction } from '../components/bits';
+import { lockedLook } from '../components/ChannelMarks';
+import { ChannelTile, TILE_HEIGHT, TILE_WIDTH, TilesSkeleton } from '../components/ChannelTile';
+import { EntryLine } from '../components/EntryLine';
+import { KIND_TEXT, KindTabs, useKinds } from '../components/KindTabs';
+import { LinesSkeleton } from '../components/LinesSkeleton';
+import { SourceSelect } from '../components/SourceSelect';
+import { TitleGrid } from '../components/TitleGrid';
+import { ViewSwitch } from '../components/ViewSwitch';
 import { VirtualRows } from '../components/VirtualRows';
-import { useNamesSources, usePending, useSourcesById } from '../hooks/useLibraryData';
+import { Button, EmptyState, ErrorState, QualityFilterNote, SectionHeader, TEXT_LINK, errorDescription, useLiveQuality, useNoSourcesAdding, useScaledPx, useShortcut, useToast } from '../deps';
+import { useEntryKeys } from '../hooks/useEntryKeys';
+import { useEntryMenus } from '../hooks/useEntryMenus';
+import { useFocusWhenEmptied, useFocusWhenListGoes } from '../hooks/useFocusWhenEmptied';
+import { usePending, useSourcesById } from '../hooks/useLibraryData';
+import { useLineHeights } from '../hooks/useLineHeights';
 import { useNowOn } from '../hooks/useNowOn';
-import { usePageHeader } from '../hooks/usePageHeader';
+import { landingIndex, useRowDrag } from '../hooks/useRowDrag';
+import { useSavedView } from '../hooks/useSavedView';
 import { useUrlSearch } from '../hooks/useUrlSearch';
-import {
-  buildFavoriteRows,
-  moveWithinGroup,
-  reinsertFavorite,
-  reorderArgs,
-  sortFavorites,
-  withPositions,
-  type FavoriteRow,
-} from '../lib/favorites';
-import { addEntryToList, isAddToListKey, isMenuKey, type EntryMenuRequest } from '../lib/entryMenu';
+import { FAVORITE_GROUPS, buildFavoriteRows, favoriteKey, moveWithinGroup, reinsertFavorite, reorderArgs, sortFavorites, withPositions, type FavoriteGroup, type FavoriteRow } from '../lib/favorites';
 import { SourceGoneError, openEntry, relativeTime, spokenEntryTitle } from '../lib/open';
 
-const EntryChannelMenu = lazy(() => import('../components/EntryChannelMenu').then((m) => ({ default: m.EntryChannelMenu })));
+type Item = Extract<FavoriteRow, { kind: 'item' }>;
 
-const HEADER_HEIGHT = 56;
-/**
- * The first heading has no group above it to keep apart from, so its row is only as tall as the
- * heading: the list's first line then sits where the other pages' first line does, under Page's
- * own top padding.
- */
-const FIRST_HEADER_HEIGHT = 36;
-const DRAG_MIME = 'application/x-tsrust-favorite';
-
-function refKey(r: ItemRef): string {
-  return `${r.sourceId}|${r.contentType}|${r.itemId}`;
-}
-
-function focusedRowKey(): string | undefined {
-  const el = document.activeElement?.querySelector<HTMLElement>('[data-entry-key]');
-  return el?.dataset['entryKey'];
-}
+/** The test id of a kind's tiles or posters: each kind is a list of its own. */
+const gridId = (group: FavoriteGroup): string => `favorites-${group === 'live' ? 'channels' : group}`;
 
 export function FavoritesPage() {
   const { t, i18n } = useTranslation('library');
+  const { language } = i18n;
   const { sourceId } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { byId: sources, isLoading: sourcesLoading } = useSourcesById();
-  const { stripCountryPrefix } = useDisplayPrefs();
+  const { stripCountryPrefix: strip } = useDisplayPrefs();
   // Add a source's dialog is open: the no-source line stays with it (see BrowseAction).
   const adding = useNoSourcesAdding();
   const args = useMemo(() => (sourceId ? { sourceId } : {}), [sourceId]);
   const query = useRpcQuery('favorites.list', args);
   const { pending, run } = usePending<string>();
   const [search, setSearch] = useUrlSearch();
+  const [view, setView] = useSavedView('favorites.view');
   // An empty page may be the Live TV quality filter's doing: it leaves out the channels it hides.
   const quality = useLiveQuality();
-  const [drag, setDrag] = useState<{ key: string; over?: { key: string; where: 'before' | 'after' } } | null>(null);
-  const [menu, setMenu] = useState<EntryMenuRequest | null>(null);
-  // The channel menu's code (Live TV's menu, lists, multi-view, edits) loads with the first menu.
-  const [menuUsed, setMenuUsed] = useState(false);
-  if (menu && !menuUsed) setMenuUsed(true);
+  const playing = usePlayingChannel();
 
   const entries = useMemo(() => sortFavorites(query.data ?? []), [query.data]);
-  const rows = useMemo(() => buildFavoriteRows(entries, search), [entries, search]);
-  const source = sourceId ? sources.get(sourceId) : undefined;
   const refs = useMemo(() => entries.map((e) => e.ref), [entries]);
-  const nowOn = useNowOn(refs);
-  // Read from every favorite, not the search's matches, so the column does not come and go while typing.
-  const namesSources = useNamesSources(refs, sources);
+  const kinds = useKinds(refs);
+  const { kind } = kinds;
+  const rows = useMemo(() => buildFavoriteRows(entries, search, kind === 'all' ? undefined : kind), [entries, search, kind]);
+  const items = useMemo(() => rows.filter((r): r is Item => r.kind === 'item'), [rows]);
+  const locked = useLocked(refs);
+  const nowOn = useNowOn(refs, locked);
+  const manySources = !sourceId && sources.size > 1;
+  /** Entries whose name another one of their kind has too: only these say which source they are from in the tiles and posters. */
+  const twins = useMemo(() => {
+    const seen = new Map<string, number>();
+    const name = (e: FavoriteEntry) => `${e.ref.contentType}|${spokenEntryTitle(e.ref, e.snapshot.title, strip).toLocaleLowerCase()}`;
+    if (manySources) for (const e of entries) seen.set(name(e), (seen.get(name(e)) ?? 0) + 1);
+    return new Set(entries.filter((e) => (seen.get(name(e)) ?? 0) > 1).map((e) => favoriteKey(e.ref)));
+  }, [entries, manySources, strip]);
+  const sourceName = (ref: ItemRef) => sources.get(ref.sourceId)?.name ?? (sourcesLoading ? undefined : t('sourceRemoved'));
 
   const commitOrder = useCallback(
     async (next: FavoriteEntry[]) => {
@@ -122,31 +128,30 @@ export function FavoritesPage() {
         const current = await rpc('favorites.list', args);
         await rpc('favorites.reorder', reorderArgs(reinsertFavorite(current, entry, index), sourceId));
       };
-      void run(refKey(entry.ref), async () => {
+      const refresh = () => queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === 'string' && q.queryKey[0].startsWith('favorites.') });
+      void run(favoriteKey(entry.ref), async () => {
         try {
           await rpc('favorites.remove', { ref: entry.ref });
           toast({
-            title: t('favoriteRemoved', { title: spokenEntryTitle(entry.ref, entry.snapshot.title, stripCountryPrefix) }),
+            title: t('favoriteRemoved', { title: spokenEntryTitle(entry.ref, entry.snapshot.title, strip) }),
             variant: 'info',
             action: {
               label: t('undo'),
               onClick: () => {
                 void restore()
                   .catch((err: unknown) => toast({ title: t('undoFailed'), description: errorDescription(err), variant: 'error' }))
-                  .finally(() =>
-                    queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === 'string' && q.queryKey[0].startsWith('favorites.') }),
-                  );
+                  .finally(refresh);
               },
             },
           });
         } catch (err) {
           toast({ title: t('removeFailed'), description: errorDescription(err), variant: 'error' });
         } finally {
-          await queryClient.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === 'string' && q.queryKey[0].startsWith('favorites.') });
+          await refresh();
         }
       });
     },
-    [args, entries, run, sourceId, stripCountryPrefix, t, toast],
+    [args, entries, run, sourceId, strip, t, toast],
   );
 
   const open = useCallback(
@@ -154,140 +159,161 @@ export function FavoritesPage() {
       // Channel up/down then walks this page's favorites in their order.
       openEntry(entry.ref, entry.snapshot, sources.get(entry.ref.sourceId), navigate, args).catch((err: unknown) => {
         toast({
-          title: t('openFailed', { title: spokenEntryTitle(entry.ref, entry.snapshot.title, stripCountryPrefix) }),
+          title: t('openFailed', { title: spokenEntryTitle(entry.ref, entry.snapshot.title, strip) }),
           description: err instanceof SourceGoneError ? t('sourceRemovedHint') : errorDescription(err),
           variant: 'error',
         });
       });
     },
-    [args, navigate, sources, stripCountryPrefix, t, toast],
+    [args, navigate, sources, strip, t, toast],
   );
 
-  /** A channel's menu is Live TV's (library-04), with this page's moves among Organize. */
-  const openChannelMenu = (row: Extract<FavoriteRow, { kind: 'item' }>, pos: { x: number; y: number }) => {
-    const e = row.entry;
-    const moves = !search;
-    setMenu({
-      pos,
-      ref: e.ref,
-      snapshot: e.snapshot,
-      nowTitle: nowOn.get(itemKey(e.ref))?.title,
-      onPlay: () => open(e),
-      removeFavorite: () => remove(e),
-      organize: moves
-        ? [
-            { id: 'up', label: t('rowMoveUp'), icon: <ArrowUp className="size-4" />, disabled: row.indexInGroup === 0, onSelect: () => move(e.ref, row.indexInGroup - 1) },
-            { id: 'down', label: t('rowMoveDown'), icon: <ArrowDown className="size-4" />, disabled: row.indexInGroup >= row.groupSize - 1, onSelect: () => move(e.ref, row.indexInGroup + 1) },
-          ]
-        : [],
-    });
-  };
-  const closeMenu = useCallback(() => setMenu(null), []);
-  // A movie or series row's own menu, opened from the keyboard at the row (w-a11y-10).
-  const [rowMenu, setRowMenu] = useState<{ key: string; pos: { x: number; y: number } } | null>(null);
-  const closeRowMenu = useCallback(() => setRowMenu(null), []);
-
-  const moveFocused = (delta: -1 | 1) => {
-    const key = focusedRowKey();
-    const row = rows.find((r) => r.kind === 'item' && r.key === key);
-    if (row?.kind === 'item') move(row.entry.ref, row.indexInGroup + delta);
-  };
-  const area = t('favoritesTitle');
-  useShortcut('alt+arrowup', () => moveFocused(-1), { description: t('shortcutMoveUp'), area });
-  useShortcut('alt+arrowdown', () => moveFocused(1), { description: t('shortcutMoveDown'), area });
-
-  const title = source ? t('sourceFavoritesTitle', { source: source.name }) : t('favoritesTitle');
-  // An empty page says so itself; "0 favorites" above it adds nothing (as on My Videos).
-  // After the count, what the page is for (library-01): Favorites, My List, the channel lists and
-  // Recently watched sit side by side in the rail, and one-word names did not tell them apart.
-  const subtitle = query.data && entries.length > 0 ? `${t('favoritesCount', { count: entries.length })} · ${t('favoritesLead')}` : t('favoritesLead');
-  // The page search only once there is something to search: over an empty list the header keeps
-  // its usual Search everything. While the list loads it stays, so a full list does not swap it.
-  const searchable = !query.data || entries.length > 0 || search !== '';
-  usePageHeader(title, subtitle, undefined, searchable ? { value: search, onChange: setSearch, placeholder: t('searchFavorites') } : undefined);
-
-  const onDragStart = (row: Extract<FavoriteRow, { kind: 'item' }>) => (e: DragEvent<HTMLElement>) => {
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData(DRAG_MIME, row.key);
-    e.dataTransfer.setData('text/plain', row.entry.snapshot.title);
-    setDrag({ key: row.key });
-  };
-  const dragRow = drag ? rows.find((r) => r.key === drag.key) : undefined;
-  const onDragOver = (row: Extract<FavoriteRow, { kind: 'item' }>) => (e: DragEvent<HTMLElement>) => {
-    if (!dragRow || dragRow.kind !== 'item' || dragRow.group !== row.group) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    const rect = e.currentTarget.getBoundingClientRect();
-    const where = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-    if (drag?.over?.key !== row.key || drag.over.where !== where) setDrag({ key: drag?.key ?? row.key, over: { key: row.key, where } });
-  };
-  const onDrop = (row: Extract<FavoriteRow, { kind: 'item' }>) => (e: DragEvent<HTMLElement>) => {
-    e.preventDefault();
-    if (!dragRow || dragRow.kind !== 'item' || dragRow.group !== row.group || !drag?.over) {
-      setDrag(null);
+  const { openChannelMenu, openTitleMenu, menus } = useEntryMenus(sources);
+  /** A channel's menu is Live TV's, with this page's moves among Organize. A search shows a part of the order, so nothing moves in it. */
+  const openMenu = ({ entry: e, group, indexInGroup: at, groupSize }: Item, pos: { x: number; y: number }) => {
+    const moves = search
+      ? []
+      : [
+          { id: 'up', label: t('rowMoveUp'), icon: <ArrowUp className="size-4" />, disabled: at === 0, onSelect: () => move(e.ref, at - 1) },
+          { id: 'down', label: t('rowMoveDown'), icon: <ArrowDown className="size-4" />, disabled: at >= groupSize - 1, onSelect: () => move(e.ref, at + 1) },
+        ];
+    if (group === 'live') {
+      openChannelMenu({ pos, ref: e.ref, snapshot: e.snapshot, nowTitle: nowOn.get(itemKey(e.ref))?.title, onPlay: () => open(e), removeFavorite: () => remove(e), organize: moves });
       return;
     }
-    const from = dragRow.indexInGroup;
-    let to = row.indexInGroup + (drag.over.where === 'after' ? 1 : 0);
-    if (from < to) to -= 1;
-    setDrag(null);
-    move(dragRow.entry.ref, to);
+    openTitleMenu({
+      pos,
+      title: titleOfEntry(e).title,
+      about: t(e.ref.contentType === 'movie' ? 'typeMovie' : 'typeSeries'),
+      items: [
+        { id: 'open', label: t('rowDetails'), icon: <Info className="size-4" />, onSelect: () => open(e) },
+        ...(moves.length > 0 ? [{ id: 'sep-move', type: 'separator' as const }, ...moves] : []),
+        { id: 'sep-remove', type: 'separator' as const },
+        { id: 'remove', label: t('removeFromFavorites'), icon: <Trash2 className="size-4" />, danger: true, onSelect: () => remove(e) },
+      ],
+    });
   };
 
-  const renderRow = (row: FavoriteRow) => {
-    if (row.kind === 'header') return <SectionHeading title={t(k('group', row.group))} count={row.count} />;
-    const e = row.entry;
-    // Read aloud: a channel's cleaned name ("BBC Two (UK)"), not the provider's "UK| BBC Two".
-    const spoken = spokenEntryTitle(e.ref, e.snapshot.title, stripCountryPrefix);
-    const isDragTarget = drag?.over?.key === row.key && drag.key !== row.key;
+  const title = sourceId ? t('sourceFavoritesTitle', { source: sources.get(sourceId)?.name ?? (sourcesLoading ? '' : t('sourceRemoved')) }) : t('favoritesTitle');
+  const area = t('favoritesTitle');
+  const itemOf = (key: string) => items.find((r) => r.key === key);
+  const { focused } = useEntryKeys({
+    area,
+    find: (key) => itemOf(key)?.entry,
+    remove,
+    removeText: t('removeFromFavorites'),
+    menu: (e, pos) => openMenu(itemOf(favoriteKey(e.ref))!, pos),
+  });
+  const moveFocused = (by: -1 | 1) => {
+    const entry = focused();
+    const row = entry && itemOf(favoriteKey(entry.ref));
+    if (row) move(row.entry.ref, row.indexInGroup + by);
+  };
+  useShortcut('alt+arrowup', () => moveFocused(-1), { description: t('shortcutMoveUp'), area, enabled: !search });
+  useShortcut('alt+arrowdown', () => moveFocused(1), { description: t('shortcutMoveDown'), area, enabled: !search });
+
+  const drag = useRowDrag({
+    may: (held, target) => itemOf(held)?.group === itemOf(target)?.group,
+    land: (held, target, side) => {
+      const from = itemOf(held);
+      const to = itemOf(target);
+      if (from && to) move(from.entry.ref, landingIndex(from.indexInGroup, to.indexInGroup, side));
+    },
+  });
+
+  useFocusWhenEmptied(query.isSuccess ? items.length : undefined);
+  useFocusWhenListGoes(useMemo(() => (view === 'grid' ? FAVORITE_GROUPS.filter((g) => items.some((r) => r.group === g)).map(gridId) : []), [view, items]));
+  const tileHeight = useScaledPx(TILE_HEIGHT);
+  const height = useLineHeights();
+  // One kind alone has no heading: its chip says it.
+  const headed = new Set(items.map((r) => r.group)).size > 1;
+
+  const renderLine = (row: FavoriteRow) => {
+    if (row.kind === 'header') return <SectionHeader title={t(KIND_TEXT[row.group])} className="h-full items-end px-2 pb-1.5" />;
+    const { entry: e, key } = row;
     return (
-      <div className="h-full" data-entry-key={row.key}>
-        <EntryRow
-          entryRef={e.ref}
-          snapshot={e.snapshot}
-          source={sources.get(e.ref.sourceId)}
-          showSource={!sourceId && namesSources}
-          now={nowOn.get(itemKey(e.ref))}
-          time={t('addedAgo', { time: relativeTime(e.addedAt, i18n.language) })}
-          removeLabel={t('removeFavorite', { title: spoken })}
-          spokenTitle={spoken}
-          menuRemoveLabel={t('removeFromFavorites')}
-          busy={pending.has(refKey(e.ref))}
-          onOpen={() => open(e)}
-          onRemove={() => remove(e)}
-          onChannelMenu={e.ref.contentType === 'live' || e.ref.contentType === 'radio' ? (pos) => openChannelMenu(row, pos) : undefined}
-          menuAt={rowMenu?.key === row.key ? rowMenu.pos : null}
-          onMenuClose={closeRowMenu}
-          reorder={
-            search
-              ? undefined
-              : {
-                  canUp: row.indexInGroup > 0,
-                  canDown: row.indexInGroup < row.groupSize - 1,
-                  onMove: (delta) => move(e.ref, row.indexInGroup + delta),
-                  dragging: drag?.key === row.key,
-                  dropTarget: isDragTarget && drag.over ? drag.over.where : null,
-                  onDragStart: onDragStart(row),
-                  onDragEnd: () => setDrag(null),
-                  onDragOver: onDragOver(row),
-                  onDrop: onDrop(row),
-                }
-          }
-        />
-      </div>
+      <EntryLine
+        entryKey={key}
+        entryRef={e.ref}
+        snapshot={e.snapshot}
+        now={nowOn.get(itemKey(e.ref))}
+        {...lockedLook(locked(itemKey(e.ref)), e.ref, t)}
+        strip={strip}
+        source={manySources ? sourceName(e.ref) : undefined}
+        added={t('addedAgo', { time: relativeTime(e.addedAt, language) })}
+        busy={pending.has(key)}
+        {...(search ? {} : { drag: drag.handlers, held: drag.held === key, drop: drag.over?.key === key && drag.held !== key ? drag.over.side : null })}
+        removeLabel={t('removeFavorite', { title: spokenEntryTitle(e.ref, e.snapshot.title, strip) })}
+        onOpen={() => open(e)}
+        onMenu={(pos) => openMenu(row, pos)}
+        onRemove={() => remove(e)}
+      />
     );
   };
 
-  useFocusWhenEmptied(query.isSuccess && entries.length === 0);
-
-  // The rows' heights at the current UI scale and density: their text grows with the scale, and compact tightens the room around it.
-  const firstHeaderHeight = useHeadingRowHeight(FIRST_HEADER_HEIGHT);
-  const headerHeight = useHeadingRowHeight(HEADER_HEIGHT);
-  const entryRowHeight = useRowHeight(ENTRY_ROW_HEIGHT, ENTRY_ROW_SPACING);
+  const renderGroup = (group: FavoriteGroup) => {
+    const own = items.filter((r) => r.group === group);
+    if (own.length === 0) return null;
+    const heading = t(KIND_TEXT[group]);
+    return (
+      <section key={group} className="not-first:mt-7">
+        {headed && <SectionHeader title={heading} className="mb-1.5" />}
+        {group === 'live' ? (
+          <VirtualRows
+            rows={own}
+            label={heading}
+            columnWidth={TILE_WIDTH}
+            rowHeight={() => tileHeight}
+            isFocusable={() => true}
+            // The tiles' own padding lines their pictures up with the page.
+            className="-mx-2 w-auto"
+            testId={gridId(group)}
+            onRowKeyDown={(row, ev) => {
+              if (ev.key !== 'Enter' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+              ev.preventDefault();
+              open(row.entry);
+            }}
+            renderRow={(row) => (
+              <ChannelTile
+                entryKey={row.key}
+                channel={row.entry.ref}
+                snapshot={row.entry.snapshot}
+                now={nowOn.get(itemKey(row.entry.ref))}
+                {...lockedLook(locked(itemKey(row.entry.ref)), row.entry.ref, t)}
+                source={twins.has(row.key) ? sourceName(row.entry.ref) : undefined}
+                strip={strip}
+                current={playing === itemKey(row.entry.ref)}
+                busy={pending.has(row.key)}
+                onOpen={() => open(row.entry)}
+                onMenu={(pos) => openMenu(row, pos)}
+              />
+            )}
+          />
+        ) : (
+          <TitleGrid
+            items={own}
+            keyOf={(row) => row.key}
+            titleOf={(row) => titleOfEntry(row.entry)}
+            kindOf={(row) => sources.get(row.entry.ref.sourceId)?.kind}
+            lookOf={(row) => ({
+              tag: twins.has(row.key) ? sourceName(row.entry.ref) : undefined,
+              meta: t(group === 'movies' ? 'typeMovie' : 'typeSeries'),
+              busy: pending.has(row.key),
+            })}
+            locked={locked}
+            label={heading}
+            testId={gridId(group)}
+            onOpen={(row) => open(row.entry)}
+            onMenu={openMenu}
+          />
+        )}
+      </section>
+    );
+  };
 
   let body;
-  if (query.isLoading) body = <EntryRowsSkeleton />;
-  else if (query.isError) body = <ErrorState error={query.error} title={t('favoritesLoadFailed')} onRetry={() => void query.refetch()} />;
+  if (query.isLoading) body = view === 'grid' ? <TilesSkeleton label={t('common:loading')} /> : <LinesSkeleton wide label={t('common:loading')} className="-mx-2 max-w-5xl" />;
+  else if (query.isError && !query.data) body = <ErrorState error={query.error} title={t('favoritesLoadFailed')} onRetry={() => void query.refetch()} retrying={query.isFetching} />;
   else if (entries.length === 0)
     body = (
       <EmptyState
@@ -299,7 +325,7 @@ export function FavoritesPage() {
           ) : (
             <>
               {sourceId ? t('favoritesEmptySourceBody') : t('favoritesEmptyBody')}{' '}
-              {/* A movie for later belongs in My List (library-01): the two sit side by side in the rail. */}
+              {/* A movie for later belongs in My List: the two are side by side in Library. */}
               <Trans t={t} i18nKey="favoritesEmptyMyList" components={{ mylist: <Link to="/my-list" className={TEXT_LINK} /> }} />
             </>
           )
@@ -312,7 +338,8 @@ export function FavoritesPage() {
         }
       />
     );
-  else if (rows.length === 0) body = (
+  else if (items.length === 0)
+    body = (
       <EmptyState
         title={t('noMatchTitle')}
         description={t('noMatchSearch', { query: search })}
@@ -323,54 +350,46 @@ export function FavoritesPage() {
         }
       />
     );
+  else if (view === 'grid') body = FAVORITE_GROUPS.map(renderGroup);
   else
     body = (
       <VirtualRows
-        rows={rows}
+        rows={headed ? rows : items}
         label={title}
-        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? firstHeaderHeight : headerHeight) : entryRowHeight)}
+        rowHeight={(r) => height(r.kind !== 'header' ? 'line' : r === rows[0] ? 'first' : 'heading')}
         isFocusable={(r) => r.kind === 'item'}
-        renderRow={renderRow}
+        renderRow={renderLine}
         testId="favorites-list"
-        // The hover fill bleeds into the gutter, so the artwork lines up with the headings and the
-        // header title; the rows keep a reading width, so the time and actions sit near the title
-        // on a wide window.
-        className="-mx-2"
-        listClassName="max-w-4xl"
+        // The rows' padding hangs over the page's edge, so the words line up with it; a reading width
+        // keeps the buttons near the title on a wide window.
+        className="-mx-2 max-w-5xl"
         onRowKeyDown={(r, e) => {
-          if (r.kind !== 'item') return;
-          const channel = r.entry.ref.contentType === 'live' || r.entry.ref.contentType === 'radio';
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            open(r.entry);
-          } else if (e.key === 'Delete') {
-            e.preventDefault();
-            remove(r.entry);
-          } else if (isMenuKey(e)) {
-            e.preventDefault();
-            const box = (e.target as HTMLElement).getBoundingClientRect();
-            const pos = { x: box.left + 16, y: box.bottom - 8 };
-            if (channel) openChannelMenu(r, pos);
-            else setRowMenu({ key: r.key, pos });
-          } else if (channel && isAddToListKey(e)) {
-            e.preventDefault();
-            addEntryToList(r.entry.ref, r.entry.snapshot);
-          }
+          if (r.kind !== 'item' || e.key !== 'Enter' || e.altKey || e.ctrlKey || e.metaKey) return;
+          e.preventDefault();
+          open(r.entry);
         }}
       />
     );
 
+  const some = entries.length > 0;
   return (
-    <Page width="default" className="flex min-h-0 min-w-0 flex-1 flex-col pb-4" data-testid="favorites-page">
-      <PageTitle>{title}</PageTitle>
-      {/* The header's purpose line, which a phone's header has no room for. */}
-      {entries.length > 0 ? <p className="mb-2 text-body-sm text-fg-muted md:hidden">{t('favoritesLead')}</p> : null}
+    <LibraryPage
+      title={title}
+      lists={`${sourceId ?? ''} ${kind} ${search}`}
+      data-testid="favorites-page"
+      data-view={view}
+      // Nothing to search in an empty page. While the favorites load the field is there, so it does not come in late.
+      search={!query.data || some || search !== '' ? { value: search, onChange: setSearch, placeholder: t('searchFavorites') } : undefined}
+      tools={some && <KindTabs kinds={kinds} />}
+      end={
+        <>
+          <SourceSelect page="favorites" sourceId={sourceId} sources={sources} />
+          {some && <ViewSwitch view={view} onView={setView} testId="favorites-view" />}
+        </>
+      }
+    >
       {body}
-      {menuUsed ? (
-        <Suspense fallback={null}>
-          <EntryChannelMenu request={menu} sources={sources} onClose={closeMenu} />
-        </Suspense>
-      ) : null}
-    </Page>
+      {menus}
+    </LibraryPage>
   );
 }

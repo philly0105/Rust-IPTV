@@ -1,10 +1,12 @@
 /**
- * Shell UI state: header slots, context panel, overlays. Module-level zustand
+ * Shell UI state: the page head's slots, context panel, overlays. Module-level zustand
  * store so `useShell()` works anywhere (pages, tests) without a provider.
  */
 
-import { useCallback, useEffect, useId, useMemo, type KeyboardEvent, type ReactNode, type Ref, type RefCallback } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, type KeyboardEvent, type ReactNode, type Ref, type RefCallback } from 'react';
 import { create } from 'zustand';
+
+import type { ServiceId } from '@/api/types';
 
 export interface HeaderSearch {
   value: string;
@@ -27,12 +29,6 @@ export interface HeaderSearch {
   controls?: string;
   /** The field holds its place but takes no input (the guide before its source is known). */
   disabled?: boolean;
-  /**
-   * The field is the global search itself (the Search page), so the header leaves out the palette
-   * button it otherwise keeps beside a page's own field; Ctrl+K still opens the palette. On a phone
-   * the field stays a whole box instead of folding into an icon.
-   */
-  hidePalette?: boolean;
 }
 
 /** The header's Back control (the kit BackButton at its leading edge). */
@@ -45,10 +41,7 @@ export interface HeaderBack {
 
 export interface HeaderState {
   title: string;
-  /**
-   * The window and tab title, when it is not `title`: a movie's watch view names its section in
-   * the header, since the stage below shows the title, while the window keeps the title's name.
-   */
+  /** The window and tab title, when it is not `title`: a channel list's own name, where the page says "Channel lists". */
   documentTitle?: string;
   subtitle?: string;
   /**
@@ -60,20 +53,20 @@ export interface HeaderState {
   search?: HeaderSearch;
   /** A Back control before the title: detail pages, which the window has no browser chrome to leave. */
   back?: HeaderBack;
+  /** The page is a centred column (`<Page width="column">`), and its head keeps to that column. */
+  column?: boolean;
   /**
-   * What the header names while the page's own large title is on screen: the section the page
-   * belongs to ("Movies"), so a detail page does not show its title twice. Once that title has
-   * scrolled away (useHeaderTitleAnchor), `title` fades in instead. The window title is `title`
-   * (or `documentTitle`) throughout.
+   * The page draws its own top: a picture that starts at the window's edge, under the floating top
+   * bar, with its own title and tools (Home, Live TV, a movie's page). No page head is drawn; the
+   * title still names the window and is announced. The page pulls itself up under the bar with
+   * `-mt-(--top-bar)` (Hero in src/shell/Hero.tsx does).
    */
-  section?: string;
+  bare?: boolean;
   /**
-   * The page asks the header to step aside: the shell draws no header bar while it is set, and the
-   * page gets its height. For a page whose own toolbar already says where the user is and holds
-   * every action the header would carry (Multi-view's floating toolbar on a very short window,
-   * Live TV on a phone while a channel plays, whose title only repeats the tab bar). The page must
-   * keep `actions` reachable itself. Ignored while the rail is hidden: its Show button is in the
-   * header.
+   * The page asks the top bar to step aside too, and gets its height. For a page whose own toolbar
+   * already says where the user is and holds every action (Multi-view's floating toolbar on a very
+   * short window, Live TV on a phone while a channel plays). A round Menu button in the corner
+   * brings the bar back over the page (`navPeek`); a phone has its tab bar.
    */
   stepAside?: boolean;
 }
@@ -89,42 +82,21 @@ export interface ShellStore {
   panelOpen: boolean;
   paletteOpen: boolean;
   helpOpen: boolean;
-  railCollapsed: boolean;
   /**
-   * Below 1100 px, where the rail is always icons: the user hid it (header button brings it back).
-   * Wider windows ignore it, so the rail never goes missing on a desktop.
+   * The page took the whole window (header.stepAside): the top bar is open over it for a moment,
+   * until a link is followed, Escape or a press on the page.
    */
-  railHidden: boolean;
+  navPeek: boolean;
   /**
-   * Below 1100 px, where the rail is docked as icons: the full rail is open over the page for a
-   * moment (Expand sidebar), until a link is followed, Escape, a press outside or Collapse.
+   * The streaming service whose look has taken over the window, or null. While set, the shell
+   * draws no top bar, page head or phone tab bar, and the document is dark in that service's colours.
    */
-  railPeek: boolean;
+  takeover: ServiceId | null;
+  setTakeover(service: ServiceId | null): void;
   setPaletteOpen(open: boolean): void;
   setHelpOpen(open: boolean): void;
   setPanelOpen(open: boolean): void;
-  toggleRail(): void;
-  toggleRailHidden(): void;
-  setRailPeek(open: boolean): void;
-}
-
-const RAIL_KEY = 'tsrust.railCollapsed';
-const RAIL_HIDDEN_KEY = 'tsrust.railHidden';
-
-function storedFlag(key: string): boolean {
-  try {
-    return localStorage.getItem(key) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function storeFlag(key: string, on: boolean): void {
-  try {
-    localStorage.setItem(key, on ? '1' : '0');
-  } catch {
-    // storage blocked
-  }
+  setNavPeek(open: boolean): void;
 }
 
 export const useShellStore = create<ShellStore>((set, get) => ({
@@ -136,23 +108,15 @@ export const useShellStore = create<ShellStore>((set, get) => ({
   panelOpen: false,
   paletteOpen: false,
   helpOpen: false,
-  railCollapsed: storedFlag(RAIL_KEY),
-  railHidden: storedFlag(RAIL_HIDDEN_KEY),
-  railPeek: false,
+  navPeek: false,
+  takeover: null,
+  setTakeover: (service) => {
+    if (get().takeover !== service) set({ takeover: service, ...(service ? { navPeek: false } : {}) });
+  },
   setPaletteOpen: (open) => set({ paletteOpen: open, ...(open ? { helpOpen: false } : {}) }),
   setHelpOpen: (open) => set({ helpOpen: open, ...(open ? { paletteOpen: false } : {}) }),
   setPanelOpen: (open) => set({ panelOpen: open }),
-  toggleRail: () => {
-    const next = !get().railCollapsed;
-    storeFlag(RAIL_KEY, next);
-    set({ railCollapsed: next });
-  },
-  toggleRailHidden: () => {
-    const next = !get().railHidden;
-    storeFlag(RAIL_HIDDEN_KEY, next);
-    set({ railHidden: next, railPeek: false });
-  },
-  setRailPeek: (open) => set({ railPeek: open }),
+  setNavPeek: (open) => set({ navPeek: open }),
 }));
 
 export interface ShellApi {
@@ -193,9 +157,8 @@ function setTitleScrolledAway(away: boolean): void {
 }
 
 /**
- * Marks the page's own large title (a detail page's h1) for a header with a `section`: while the
- * element has scrolled out of view above, the header names the page by its `title`. Returns a
- * stable ref callback. Without IntersectionObserver the header keeps the section.
+ * Marks the page's own large title (the h1 over a picture) for a `bare` header: a phone's bar says
+ * the `title` while this has scrolled out of view above. Returns a stable ref callback.
  */
 export function useHeaderTitleAnchor(): RefCallback<HTMLElement> {
   return useCallback((el: HTMLElement | null) => {
@@ -215,11 +178,31 @@ export function useHeaderTitleAnchor(): RefCallback<HTMLElement> {
   }, []);
 }
 
-/** Convenience: sets the header while mounted and whenever `deps` change. */
+/**
+ * Convenience: sets the header while mounted and whenever `deps` change. A layout effect: the page
+ * head is part of the page, so its title has to be there in the page's first frame, not one later.
+ */
 export function useShellHeader(h: HeaderState, deps: readonly unknown[]): void {
   const shell = useShell();
-  useEffect(() => {
+  useLayoutEffect(() => {
     shell.setHeader(h);
     // h is rebuilt each render; deps decide when to push it.
   }, [shell, ...deps]);
+}
+
+/**
+ * Holds the takeover while mounted: sets it on mount and whenever `service` changes, and clears it
+ * on unmount if it still names this caller's service. A tab switch hands the window from one
+ * service to the next in one store write, so the bar never flickers back in between. A layout
+ * effect: the document's colours change before the new service's first frame is painted.
+ */
+export function useTakeover(service: ServiceId | null): void {
+  useLayoutEffect(() => {
+    if (service === null) return;
+    useShellStore.getState().setTakeover(service);
+    return () => {
+      const s = useShellStore.getState();
+      if (s.takeover === service) s.setTakeover(null);
+    };
+  }, [service]);
 }

@@ -52,13 +52,12 @@ describe('P2-POSTERS-2: My List rows', () => {
           addedTitle="Added on October 1"
           busy={false}
           onOpen={() => undefined}
-          onRemove={() => undefined}
-          onToggleWatched={() => undefined}
+          onMenu={() => undefined}
         />
       </I18nextProvider>,
     );
     const src = container.querySelector('img')?.getAttribute('src') ?? '';
-    // sm:w-14, 52.5 px at 100 % (no matchMedia here, so the wide layout): the 64 px copy.
+    // 45 px at 100 %: the 64 px copy.
     expect(new URL(src, 'http://app.test').searchParams.get('w')).toBe('64');
     expect(pictureReads).toEqual([]);
   });

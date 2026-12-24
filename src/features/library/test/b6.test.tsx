@@ -6,7 +6,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { RecentEntry, Source } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { moveInRail } from '../components/ContinueRail';
 import { DialProgress } from '../components/DownloadRow';
 import { reinsertFavorite } from '../lib/favorites';
 import { collectHistory, restoreHistory, RECENT_LIST_MAX, type RecentAddArgs } from '../lib/recent';
@@ -17,7 +16,7 @@ import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { stopTrackingDownloadPosition } from '../lib/positionSync';
 import { makeDownload, makeEpisode, makeFavorite, makePosition, makeRecent } from './fixtures';
-import { fakePlayer, i18n, installDomStubs, renderAt } from './harness';
+import { fakePlayer, favoritesAsLines, i18n, installDomStubs, openLineMenu, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 const queueSpy = vi.hoisted(() => ({ calls: [] as unknown[] }));
@@ -38,15 +37,7 @@ vi.mock('@/api/transport', () => {
   };
 });
 vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEvent: () => () => undefined }));
-const headerSpy = vi.hoisted(() => ({
-  last: null as null | { actions?: React.ReactNode; search?: { value: string; onChange: (v: string) => void } },
-}));
-vi.mock('@/shell', () => {
-  const setHeader = (h: typeof headerSpy.last) => {
-    headerSpy.last = h;
-  };
-  return { useShell: () => ({ setHeader }), useShortcut: () => undefined };
-});
+vi.mock('@/shell', async () => (await import('./harness')).shellModule);
 vi.mock('@/features/player', async () => (await import('./harness')).playerModule);
 vi.mock('@/features/vod/lib/episodeQueue', () => ({
   queueSeriesFrom: async (args: unknown) => {
@@ -76,7 +67,7 @@ beforeEach(() => {
   fakePlayer.usePlayerStore.setState({ source: undefined, positionSeconds: 0 });
   fakePlayer.items.length = 0;
   queueSpy.calls.length = 0;
-  headerSpy.last = null;
+  favoritesAsLines();
 });
 afterEach(() => {
   stopTrackingDownloadPosition();
@@ -96,8 +87,6 @@ describe('clear history can be undone with the original dates (D2)', () => {
     renderAt('/recent', recentRoute);
 
     await screen.findByTestId('recent-list');
-    await waitFor(() => expect(headerSpy.last?.actions).toBeTruthy());
-    render(<>{headerSpy.last?.actions}</>);
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear history' }));
     await waitFor(() => expect(lastToast()?.title).toBe('History cleared'));
@@ -186,8 +175,7 @@ describe('favorite undo puts it back in place (D3)', () => {
     const remove = await screen.findByRole('button', { name: 'Remove BBC Two (UK) from favorites' });
     const row = remove.closest<HTMLElement>('[role="listitem"]')!;
     expect(within(row).getByRole('button', { name: 'Play BBC Two (UK)' })).toBeTruthy();
-    expect(within(row).getByRole('button', { name: 'Move BBC Two (UK) down' })).toBeTruthy();
-    expect(within(row).getAllByRole('button', { name: 'Actions for BBC Two (UK)' }).length).toBeGreaterThan(0);
+    expect(within(row).getByRole('button', { name: 'Actions for BBC Two (UK)' })).toBeTruthy();
     fireEvent.click(remove);
     await waitFor(() => expect(lastToast()?.title).toBe('Removed BBC Two (UK) from favorites'));
   });
@@ -245,6 +233,41 @@ describe('removing the last row hands focus to the empty state (w-a11y-09)', () 
     fireEvent.click(remove);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('library-empty-browse')));
   });
+
+  /** Favorites that forget what is removed. */
+  const favorites = (...entries: ReturnType<typeof makeFavorite>[]) => {
+    let stored = entries;
+    rpc.handlers['favorites.list'] = () => stored;
+    rpc.handlers['favorites.remove'] = (a) => {
+      stored = stored.filter((e) => e.ref.itemId !== (a as { ref: { itemId: string } }).ref.itemId);
+    };
+  };
+
+  it('Favorites: the last of a search hands focus to Clear search', async () => {
+    favorites(makeFavorite('movie', 'm1', 0), makeFavorite('movie', 'x2', 1));
+    renderAt('/favorites?q=m1', favoritesRoute);
+    const remove = await screen.findByRole('button', { name: 'Remove movie m1 from favorites' });
+    act(() => remove.focus());
+    fireEvent.click(remove);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('library-clear-search')));
+  });
+
+  it('Favorites as tiles and posters: the last of a kind hands focus to the kind that takes its place', async () => {
+    localStorage.setItem('favorites.view', 'grid');
+    favorites(makeFavorite('live', 'c1', 0), makeFavorite('movie', 'm1', 0), makeFavorite('series', 's1', 0));
+    renderAt('/favorites', favoritesRoute);
+    const movies = await screen.findByTestId('favorites-movies');
+    /** Home first: what puts the cursor on the first poster in a browser is that the keyboard brought the focus. */
+    const removeFirst = () => ['Home', 'Delete'].forEach((key) => fireEvent.keyDown(document.activeElement!, { key }));
+    act(() => movies.focus());
+    removeFirst();
+    await waitFor(() => expect(screen.queryByTestId('favorites-movies')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('favorites-series')));
+    // The last one on the page: to the one before it.
+    removeFirst();
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByTestId('favorites-channels')).getByRole('listitem')));
+    expect(document.activeElement!.textContent).toContain('live c1');
+  });
 });
 
 describe("Shift+F10 opens a movie or series row's own menu (w-a11y-10)", () => {
@@ -259,19 +282,19 @@ describe("Shift+F10 opens a movie or series row's own menu (w-a11y-10)", () => {
     act(() => row.focus());
     fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
     const menu = await screen.findByRole('menu', { name: 'Actions for movie m1' });
-    expect(within(menu).getByRole('menuitem', { name: 'Open' })).toBe(document.activeElement);
+    expect(within(menu).getByRole('menuitem', { name: 'Open details' })).toBe(document.activeElement);
     fireEvent.click(within(menu).getByRole('menuitem', { name: /Remove/ }));
     await waitFor(() => expect(rpc.callsOf('favorites.remove')).toHaveLength(1));
   });
 
-  it("Recently watched: the Menu key opens a resumable row's menu, and the strip's menu button is out of the Tab order", async () => {
+  it("Recently watched: the Menu key opens a resumable row's menu, and the row's menu button is out of the Tab order", async () => {
     const movie = makePosition('m1', 300, 1800);
     rpc.handlers['recent.list'] = () => [{ ref: movie.ref, viewedAt: new Date().toISOString(), snapshot: movie.snapshot! }];
     rpc.handlers['positions.continueWatching'] = () => [movie];
     renderAt('/recent', recentRoute);
-    const strip = (await screen.findAllByRole('button', { name: 'Actions for Continue m1' }))[0]!;
-    expect(strip.tabIndex).toBe(-1);
-    const row = strip.closest<HTMLElement>('[role="listitem"]')!;
+    const button = await screen.findByRole('button', { name: 'Actions for Continue m1' });
+    expect(button.tabIndex).toBe(-1);
+    const row = button.closest<HTMLElement>('[role="listitem"]')!;
     act(() => row.focus());
     fireEvent.keyDown(row, { key: 'ContextMenu' });
     const menu = await screen.findByRole('menu', { name: 'Actions for Continue m1' });
@@ -315,13 +338,15 @@ describe('MyVideoDetailPage follows the series when its URL episode is removed (
     expect(lastToast()?.title).toBe('3 episodes of Dark are queued to download again');
   });
 
-  it('a series card names its missing files (D14)', async () => {
+  it("a show's line says how many of its files are missing (D14)", async () => {
     rpc.handlers['myvideos.list'] = () => [
       makeEpisode('s1', 'Severance', 'S01E01 Good News', { id: 5, fileAvailable: false }),
       makeEpisode('s1', 'Severance', 'S01E02 Half Loop', { id: 6 }),
     ];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    expect(await screen.findByRole('listitem', { name: 'Severance, 2 episodes, 1 episode file is missing' })).toBeTruthy();
+    const line = await screen.findByRole('link', { name: /^Severance/ });
+    expect(line.textContent).toContain('2 episodes');
+    expect(line.textContent).toContain('1 episode file is missing');
   });
 });
 
@@ -346,7 +371,7 @@ describe('search survives a reload (D17)', () => {
     rpc.handlers['positions.continueWatching'] = () => [];
     renderAt('/recent?q=alpha', recentRoute);
     await waitFor(() => expect(screen.getAllByTestId('entry-row')).toHaveLength(1));
-    expect(headerSpy.last?.search?.value).toBe('alpha');
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('alpha');
     cleanup();
 
     rpc.handlers['favorites.list'] = () => [makeFavorite('movie', 'one', 0), makeFavorite('movie', 'two', 1)];
@@ -357,10 +382,10 @@ describe('search survives a reload (D17)', () => {
 
 describe('continue watching (D18, series queue)', () => {
   // Recently watched lists a title stopped part way once, on its history row, which carries the
-  // saved spot: the row's Resume, its strip's "Continue … at …" button and its menu.
+  // saved spot: a press on the row, and the entries of its menu.
   const watchedNow = (p: ReturnType<typeof makePosition>): RecentEntry => ({ ref: p.ref, viewedAt: new Date().toISOString(), snapshot: p.snapshot! });
   const forget = async (title: string) => {
-    fireEvent.click((await screen.findAllByRole('button', { name: `Actions for ${title}` }))[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: `Actions for ${title}` }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear progress' }));
   };
   const series = {
@@ -458,36 +483,6 @@ describe('continue watching (D18, series queue)', () => {
     await waitFor(() => expect(rpc.callsOf('positions.remove')).toEqual([{ ref: movie.ref }]));
     expect(rpc.callsOf('positions.forSeries')).toEqual([]);
   });
-
-  it('arrow keys, Home and End move between cards in a row of them (My Videos recordings)', () => {
-    render(
-      <ul>
-        {['a', 'b', 'c'].map((id) => (
-          <li key={id}>
-            <button
-              type="button"
-              data-card=""
-              onKeyDown={(e) => {
-                if (moveInRail(e.currentTarget, e.key, '[data-card]')) e.preventDefault();
-              }}
-            >
-              {`Continue ${id}`}
-            </button>
-          </li>
-        ))}
-      </ul>,
-    );
-    const cards = screen.getAllByRole('button', { name: /^Continue / });
-    act(() => cards[0]!.focus());
-    fireEvent.keyDown(cards[0]!, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(cards[1]);
-    fireEvent.keyDown(cards[1]!, { key: 'End' });
-    expect(document.activeElement).toBe(cards[2]);
-    fireEvent.keyDown(cards[2]!, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(cards[2]);
-    fireEvent.keyDown(cards[2]!, { key: 'Home' });
-    expect(document.activeElement).toBe(cards[0]);
-  });
 });
 
 describe('downloads', () => {
@@ -497,7 +492,8 @@ describe('downloads', () => {
     rpc.handlers['downloads.cancel'] = () => new Promise<void>((r) => (release = r));
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel Big file' }));
+    await openLineMenu('Big file');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel download' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel download' }));
     await waitFor(() => expect(rpc.callsOf('downloads.cancel')).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -535,8 +531,7 @@ describe('downloads', () => {
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
     expect(await screen.findByTestId('downloads-dir-unavailable')).toBeTruthy();
     expect(screen.queryByTestId('downloads-dir-error')).toBeNull();
-    // Only the library namespace is loaded here, so the kit's retry shows its key.
-    const retries = screen.getAllByRole('button', { name: /^(Try again|retry)$/ });
+    const retries = screen.getAllByRole('button', { name: 'Try again' });
     expect(retries).toHaveLength(1);
     down = false;
     fireEvent.click(retries[0]!);

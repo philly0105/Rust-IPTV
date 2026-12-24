@@ -52,13 +52,13 @@ describe('MyListRail', () => {
       .map((a) => a.getAttribute('href'));
     expect(links).toContain('/my-list');
     expect(within(rail).getByRole('link', { name: 'See all' }).getAttribute('href')).toBe('/my-list');
-    expect(within(rail).getAllByTestId('mylist-watched-tag')).toHaveLength(1);
-    // Cards name the title, its kind (or subtitle) and the watched state (joinList isolates each part).
+    expect(within(rail).getAllByTestId('poster-watched')).toHaveLength(1);
+    // Cards name the title with its year, its kind and the watched state (joinList isolates each part).
     const names = within(rail)
       .getAllByRole('link')
       .map((a) => a.getAttribute('aria-label')?.replace(/[⁨⁩]/g, ''))
       .filter(Boolean);
-    expect(names).toEqual(['Arrival, Movie, Watched', 'Dark, Series', 'Heat, 1995']);
+    expect(names).toEqual(['Arrival, Movie, Watched', 'Dark, Show', 'Heat (1995), Movie']);
   });
 
   it('cleans provider tags from old movie and series snapshot titles (L2-visual-3)', async () => {
@@ -70,7 +70,7 @@ describe('MyListRail', () => {
       .getAllByRole('link')
       .map((a) => a.getAttribute('aria-label')?.replace(/[⁨⁩]/g, ''))
       .filter(Boolean);
-    expect(names).toEqual(['The Matrix, Movie', 'Le Bureau, Series']);
+    expect(names).toEqual(['The Matrix (1999), Movie', 'Le Bureau, Show']);
     expect(within(rail).queryByText(/EN - The Matrix/)).toBeNull();
   });
 

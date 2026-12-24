@@ -31,9 +31,9 @@ afterEach(cleanup);
 const classes = (fill: string) => fill.split(/\s+/).filter((c) => !c.startsWith('forced-colors:'));
 
 describe('the watch-time chart', () => {
-  it('draws live in the mark tone and movies and series in a neutral, never the text accent or a tint of it', () => {
+  it('draws live in the mark tone and movies and series in the room’s own, never the text accent or a tint of it', () => {
     expect(classes(LIVE_FILL)).toEqual(['bg-accent-mark']);
-    expect(classes(VOD_FILL)).toEqual(['bg-fg-muted']);
+    expect(classes(VOD_FILL)).toEqual(['bg-light']);
     for (const fill of [LIVE_FILL, VOD_FILL]) expect(fill).not.toMatch(/(^|\s)bg-accent(\/|\s|$)/);
     // Forced colours drop fills: the two series stay apart as solid and hatched.
     expect(LIVE_FILL).toContain('forced-colors:bg-[CanvasText]');
@@ -45,7 +45,7 @@ describe('the watch-time chart', () => {
     const split = await screen.findByTestId('stats-split');
     const dots = within(split).getAllByText((_, el) => el?.tagName === 'SPAN' && el.getAttribute('aria-hidden') === 'true' && el.className.includes('size-2.5'));
     expect(dots.map((d) => d.className.includes('bg-accent-mark'))).toEqual([true, false]);
-    expect(dots[1]!.className).toContain('bg-fg-muted');
+    expect(dots[1]!.className).toContain('bg-light');
   });
 
   it('puts the range control on its own line above a KPI row of four columns', async () => {

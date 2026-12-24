@@ -1,22 +1,28 @@
 /**
  * The page with real tiles: each tile runs its own `useTilePlayback` against a fake engine.
- * Covers sound (exactly one unmuted tile), failure isolation, keyboard, parental locks, the
- * connection-limit banner, and the empty and no-source states.
+ * Covers sound (exactly one unmuted tile), failure isolation, keyboard, parental locks, what the
+ * wall takes of an account's connections, its controls on every kind of window, and the empty and
+ * no-source states.
  */
 
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { I18nextProvider } from 'react-i18next';
+import { useLocation } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { DEFAULT_SETTINGS, itemKey, type ItemRef, type PlayerSource } from '@/api/types';
 
 import { invalidate, invalidationPrefixes, queryClient, rpcKey } from '@/api/query';
+import { PHONE_QUERY } from '@/shell/navigation';
+import type { HeaderState } from '@/shell/store';
+import { useToastStore } from '@/ui';
 
 import { addToWall } from '../addChannel';
-import { MultiviewPage } from '../components/MultiviewPage';
+import { MultiviewPage, SHORT_STAGE_QUERY } from '../components/MultiviewPage';
 import { useMultiviewAudio, useMultiviewStore } from '../store';
 import type { MultiviewChannelInput } from '../types';
 import { TILE_START_STAGGER_MS } from '../useTilePlayback';
-import { channel, input, installMediaStubs, renderWithApp, resetWall, source } from './harness';
+import { channel, i18n, input, installMediaStubs, matchOnly, renderWithApp, resetWall, source } from './harness';
 
 // ---------------------------------------------------------------------------
 // Module seams
@@ -43,6 +49,14 @@ const h = vi.hoisted(() => {
     ensureUnlocked: undefined as unknown,
     requestPin: undefined as unknown,
     played: [] as unknown[],
+    /** How many of the wall's streams were open as the main player asked for its own. */
+    openThen: [] as number[],
+    /** Whether the main player is held to the strip, now and as it was asked to start. */
+    inStrip: 0,
+    inStripThen: [] as number[],
+    /** What the main player plays because a reload brought it back. */
+    broughtBack: null as unknown,
+    header: null as HeaderState | null,
   };
 });
 
@@ -60,7 +74,7 @@ vi.mock('@/api/events', async (orig) => ({
 
 vi.mock('@/shell', async () => {
   const s = await import('@/shell/shortcuts');
-  return { useShortcut: s.useShortcut, useShellHeader: () => undefined };
+  return { useShortcut: s.useShortcut, useShellHeader: (header: HeaderState) => void (h.header = header) };
 });
 
 vi.mock('@/features/player', async () => {
@@ -70,8 +84,17 @@ vi.mock('@/features/player', async () => {
     mode: 'html5',
     stop: () => set({ source: null }),
   }));
-  const playItem = async (args: unknown) => void h.played.push(args);
-  return { usePlayerStore, playItem };
+  const playItem = async (args: unknown) => {
+    h.openThen.push(h.engines.filter((e) => e.destroy.mock.calls.length === 0).length);
+    h.inStripThen.push(h.inStrip);
+    h.played.push(args);
+  };
+  const keepInStrip = () => {
+    h.inStrip++;
+    return () => void h.inStrip--;
+  };
+  const isBroughtBack = (source: unknown) => !!source && source === h.broughtBack;
+  return { usePlayerStore, playItem, keepInStrip, isBroughtBack };
 });
 
 vi.mock('../parentalGate', () => ({
@@ -170,9 +193,15 @@ beforeEach(() => {
   h.ensureUnlocked = vi.fn(async () => true);
   h.requestPin = vi.fn(async () => true);
   h.played.length = 0;
+  h.openThen.length = 0;
+  h.inStripThen.length = 0;
+  h.broughtBack = null;
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 // ---------------------------------------------------------------------------
 // Sound
@@ -212,21 +241,41 @@ describe('sound: exactly one tile is unmuted', () => {
     expect(useMultiviewStore.getState().audioKey).toBe('k2');
   });
 
-  it('mutes the whole wall with M and the toolbar, and a click on a tile unmutes it', async () => {
+  it('mutes the whole wall with M and its key, and a click on a tile unmutes it', async () => {
     seed([1, 2]);
     renderPage();
     await playAll([1, 2]);
+    const pill = (i: number) => within(tileEl(i)).getByTestId('multiview-tile-listen');
+    expect([pill(1).textContent, pill(1).getAttribute('aria-pressed')]).toEqual(['Sound on', 'true']);
+    expect([pill(2).textContent, pill(2).getAttribute('aria-pressed')]).toEqual(['Listen', 'false']);
     fireEvent.keyDown(window, { key: 'm' });
     expect(unmuted()).toEqual([]);
     expect(screen.getByTestId('multiview-mute').getAttribute('aria-pressed')).toBe('true');
-    // The tile with sound says it is silent: a muted speaker on its plate, its tally dimmed.
-    expect(within(tileEl(1)).getByTestId('multiview-plate-muted')).toBeTruthy();
+    // The tile with the sound says it is silent, and its frame is faint.
+    expect([pill(1).textContent, pill(1).getAttribute('aria-pressed')]).toEqual(['Muted', 'false']);
     expect(within(tileEl(1)).getByTestId('multiview-tally').dataset['muted']).toBe('true');
     fireEvent.click(screen.getByTestId('multiview-mute'));
     expect(unmuted()).toEqual([videoOf(1)]);
+    expect(within(tileEl(1)).getByTestId('multiview-tally').dataset['muted']).toBeUndefined();
     fireEvent.keyDown(window, { key: 'm' });
     fireEvent.click(mainOf(2));
     expect(useMultiviewAudio.getState().muted).toBe(false);
+    expect(unmuted()).toEqual([videoOf(2)]);
+  });
+
+  it('"Listen" gives a tile the sound; "Sound on" turns it off, and on again', async () => {
+    seed([1, 2]);
+    renderPage();
+    await playAll([1, 2]);
+    const pill = () => within(tileEl(2)).getByTestId('multiview-tile-listen');
+    fireEvent.click(pill());
+    expect(unmuted()).toEqual([videoOf(2)]);
+    expect(pill().textContent).toBe('Sound on');
+    fireEvent.click(pill());
+    expect(unmuted()).toEqual([]);
+    expect(useMultiviewStore.getState().audioKey).toBe('k2');
+    expect(screen.getByTestId('multiview-announcer').textContent).toBe('Wall muted');
+    fireEvent.click(pill());
     expect(unmuted()).toEqual([videoOf(2)]);
   });
 
@@ -381,6 +430,17 @@ describe('keyboard', () => {
     expect(document.activeElement).toBe(mainOf(1));
   });
 
+  it('leaves an arrow that leads off the wall to the page, which goes on to the controls above and under it', async () => {
+    seed([1, 2, 3]);
+    renderPage();
+    await playAll([1, 2, 3]);
+    layOut();
+    // False when something on the way has claimed the key.
+    const passes = (i: number, key: string) => fireEvent.keyDown(mainOf(i), { key });
+    expect([passes(1, 'ArrowUp'), passes(1, 'ArrowLeft'), passes(3, 'ArrowDown')]).toEqual([true, true, true]);
+    expect([passes(1, 'ArrowRight'), passes(1, 'ArrowDown')]).toEqual([false, false]);
+  });
+
   it('Delete closes the focused tile, with undo', async () => {
     seed([1, 2, 3]);
     renderPage();
@@ -437,6 +497,21 @@ describe('keyboard', () => {
     await waitFor(() => expect(h.played).toHaveLength(1));
     expect(h.played[0]).toMatchObject({ ref: { sourceId: 'm3u1', itemId: 'c2' }, title: 'Channel 2', isLive: true, sourceKind: 'm3u' });
     expect(screen.getByTestId('location').textContent).toBe('/s/m3u1/live');
+  });
+
+  it("closes the wall's streams before the main player asks for its own", async () => {
+    function Wall() {
+      return useLocation().pathname === '/multiview' ? <MultiviewPage /> : null;
+    }
+    seed([1, 2]);
+    renderWithApp(<Wall />);
+    await playAll([1, 2]);
+    fireEvent.click(within(tileEl(2)).getByTestId('multiview-tile-watch'));
+    expect(screen.queryByTestId('multiview-tile-watch')).toBeNull();
+    await waitFor(() => expect(h.played).toHaveLength(1));
+    expect(h.openThen).toEqual([0]);
+    // The wall is gone, so nothing holds the player to the strip.
+    expect(h.inStripThen).toEqual([0]);
   });
 
   it('R opens the picker to replace the focused tile', async () => {
@@ -535,18 +610,47 @@ describe('connection limit', () => {
     expect(screen.queryByTestId('multiview-limit-banner')).toBeNull();
   });
 
-  it('lies over the wall under the toolbar instead of pushing the wall down when it arrives late (XB2-32)', async () => {
+  it('stands under the wall in a place kept for it, so one that arrives late never pushes the wall down (XB2-32)', async () => {
+    let answer!: (v: unknown) => void;
+    handlers['account.status'] = () => new Promise((r) => (answer = r));
     seed([1, 2, 3], 'src1');
     renderPage();
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    const foot = screen.getByTestId('multiview-foot');
+    const room = screen.getByTestId('multiview-wall-host');
+    // The line under the wall and the region the warning is announced from are there before it.
+    expect(foot.className.split(/\s+/)).toEqual(expect.arrayContaining(['min-h-18', 'shrink-0']));
+    const region = within(foot).getByTestId('multiview-banners');
+    expect(region.getAttribute('role')).toBe('status');
+    act(() => answer({ maxConnections: 2, activeCons: 0, checkedAt: '2026-10-13T00:00:00Z' }));
     const banner = await screen.findByTestId('multiview-limit-banner');
-    // Out of the flow: an absolute layer hanging under the toolbar, not a block above the wall.
-    const layer = screen.getByTestId('multiview-limit-layer');
-    expect(layer.contains(banner)).toBe(true);
-    expect(layer.className.split(/\s+/)).toEqual(expect.arrayContaining(['absolute', 'top-full']));
-    expect(layer.parentElement!.contains(screen.getByTestId('multiview-toolbar'))).toBe(true);
-    expect(screen.getByTestId('multiview-banners').contains(banner)).toBe(false);
-    // The toolbar stays usable while the warning shows.
-    expect(screen.getByTestId('multiview-toolbar').closest('[inert]')).toBeNull();
+    expect(region.contains(banner)).toBe(true);
+    expect(room.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(room.contains(banner)).toBe(false);
+  });
+
+  it("says how many of an account's connections the wall uses, and keeps saying it past the limit once the warning is dismissed", async () => {
+    seed([1, 2], 'src1');
+    renderPage();
+    const line = await screen.findByTestId('multiview-connections');
+    // Without the marks that keep the name's own reading order.
+    const said = () => screen.getByTestId('multiview-connections').textContent!.replace(/[\u2068\u2069]/g, '');
+    expect(said()).toBe('2 of 2 connections in use at Demo TV');
+    expect(line.className).not.toContain('text-warning');
+    act(() => void useMultiviewStore.setState((s) => ({ tiles: [...s.tiles, { ...input(3, 'src1'), key: 'k3' }] })));
+    const banner = await screen.findByTestId('multiview-limit-banner');
+    // The warning has the numbers already.
+    expect(screen.queryByTestId('multiview-connections')).toBeNull();
+    fireEvent.click(within(banner).getByRole('button', { name: 'Dismiss' }));
+    expect(said()).toBe('3 of 2 connections in use at Demo TV');
+    expect(screen.getByTestId('multiview-connections').className).toContain('text-warning');
+  });
+
+  it('with no account that names a limit, says how many places are taken', async () => {
+    seed([1, 2, 3]);
+    renderPage();
+    expect((await screen.findByTestId('multiview-foot')).textContent).toContain('3 of 4 on the wall');
+    expect(screen.queryByTestId('multiview-connections')).toBeNull();
   });
 
   it("offers to close the account's last tile, with Undo", async () => {
@@ -686,14 +790,26 @@ describe('full screen focus (L1-live-18)', () => {
     const button = () => screen.getByTestId('multiview-fullscreen');
     act(() => button().focus());
     fireEvent.click(button());
-    await waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(button().getAttribute('aria-label')).toBe('Exit full screen'));
     expect(document.activeElement).toBe(button());
     // The restored focus does not hold the overlay up: it still fades when idle.
     await waitFor(() => expect(screen.getByTestId('multiview-overlay').className).toContain('opacity-0'), { timeout: 4000 });
     expect(document.activeElement).toBe(button());
     fireEvent.click(button());
-    await waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+    await waitFor(() => expect(button().getAttribute('aria-label')).toBe('Full screen'));
     expect(document.activeElement).toBe(button());
+  });
+
+  it('has one of each control, over the pictures', async () => {
+    seed([1, 2]);
+    renderPage();
+    await playAll([1, 2]);
+    fireEvent.keyDown(window, { key: 'f' });
+    const overlay = await screen.findByTestId('multiview-overlay');
+    for (const id of ['multiview-layout-large', 'multiview-layout-same', 'multiview-add', 'multiview-mute', 'multiview-volume', 'multiview-fullscreen', 'multiview-banners']) {
+      expect([id, screen.getAllByTestId(id).map((el) => overlay.contains(el))]).toEqual([id, [true]]);
+    }
+    expect(within(overlay).getByRole('button', { name: 'More actions' })).toBeTruthy();
   });
 });
 
@@ -702,51 +818,19 @@ describe('full screen focus (L1-live-18)', () => {
 // ---------------------------------------------------------------------------
 
 describe('empty wall', () => {
-  it('explains multi-view, and has the one toolbar from the start', async () => {
+  it('says what Multi-view is for and has one way to the picker, and nothing for channels that are not there', async () => {
     renderPage();
-    const body = 'Pick two to four live channels. Every tile plays; the one you click has the sound.';
-    await screen.findByTestId('multiview-wall');
+    const wall = await screen.findByTestId('multiview-wall');
     await waitFor(() => expect(screen.queryByTestId('multiview-quick-picks-skeleton')).toBeNull());
-    // A fitted wall says how it works in the toolbar, where sound and clear go later, at any
-    // window size; it is the first slot's description for screen readers.
-    const touch = 'Pick two to four live channels. Every tile plays; the one you tap has the sound.';
-    // A touch screen says "tap" for "click": the line swaps with the pointer.
-    const said = (el: HTMLElement) => [...el.children].map((c) => [c.textContent, c.className]);
-    const line = screen.getByTestId('multiview-toolbar-hint');
-    expect(said(line)).toEqual([
-      [body, 'pointer-coarse:hidden'],
-      [touch, 'hidden pointer-coarse:inline'],
-    ]);
-    expect(line.getAttribute('aria-hidden')).toBe('true');
-    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(['hidden', '@[45rem]/stage:block']));
-    const hint = screen.getByTestId('multiview-empty-hint');
-    expect(said(hint)).toEqual(said(line));
-    expect(hint.className.split(/\s+/)).toContain('@[45rem]/stage:sr-only');
-    const slots = screen.getAllByTestId('multiview-empty-slot');
-    expect(slots[0]!.getAttribute('aria-describedby')).toBe(hint.id);
-    // Only the next slot is a button: a channel goes there whichever frame is clicked, so the
-    // frames after it are plain numbered frames that only show the layout's shape.
-    expect(slots).toHaveLength(1);
-    const frames = screen.getAllByTestId('multiview-free-frame');
-    expect(frames.map((f) => f.getAttribute('data-slot'))).toEqual(['2', '3', '4']);
-    for (const f of frames) expect(f.querySelector('button')).toBeNull();
-    // Nothing recent or favorite (a new user): stacked, the first slot is not a short row but
-    // says how the wall works above its plus, since the phone toolbar has no room for it.
-    const own = slots[0]!.className.split(/\s+/);
-    expect(own).toContain('@max-2xl:aspect-auto');
-    expect(own).not.toContain('@max-2xl:h-14');
-    expect(own).not.toContain('@max-2xl:flex-row');
-    expect(hint.compareDocumentPosition(within(slots[0]!).getByText('Add channel')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The same layout control as with tiles up, and only one of it.
-    expect(screen.getAllByRole('radiogroup', { name: 'Layout' })).toHaveLength(1);
-    fireEvent.click(within(screen.getByTestId('multiview-toolbar')).getByTestId('multiview-layout-1x2'));
-    expect(useMultiviewStore.getState().layout).toBe('1x2');
-    expect(screen.getAllByTestId('multiview-empty-slot')).toHaveLength(1);
-    expect(screen.getAllByTestId('multiview-free-frame')).toHaveLength(1);
-    // Sound, full screen and clear wait for tiles.
-    expect(screen.queryByTestId('multiview-mute')).toBeNull();
-    expect(screen.queryByTestId('multiview-clear')).toBeNull();
-    fireEvent.click(screen.getByTestId('multiview-add'));
+    expect(wall.textContent).toContain('Up to four channels at once');
+    expect(wall.textContent).toContain('One has the sound, and you choose which.');
+    // The layouts, the sound, full screen and Clear wall wait for channels.
+    for (const id of ['multiview-layout-large', 'multiview-foot', 'multiview-mute', 'multiview-volume', 'multiview-fullscreen']) expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+    // The wall's keys reach it as they reach a tile.
+    const add = screen.getByTestId('multiview-add');
+    expect(add.getAttribute('data-slot-focus')).toBe('0');
+    fireEvent.click(add);
     expect(await screen.findByRole('dialog', { name: 'Add channels' })).toBeTruthy();
   });
 
@@ -830,25 +914,19 @@ describe('empty wall', () => {
     const skeleton = await screen.findByTestId('multiview-quick-picks-skeleton');
     expect(skeleton.getAttribute('aria-hidden')).toBe('true');
     expect(skeleton.className).toContain('motion-safe:animate-pulse');
-    // Rows at the real rows' height, on the real rows' surface.
-    const rows = [...skeleton.querySelectorAll<HTMLElement>('.h-8')];
-    expect(rows.length).toBeGreaterThan(0);
-    for (const r of rows) expect(r.className).toContain('bg-surface-2');
+    const rows = skeleton.querySelectorAll('.h-9');
+    expect(rows).toHaveLength(3);
     // Favorites alone have answered: still the skeleton, not a partial list.
     expect(screen.queryByTestId('multiview-quick-picks')).toBeNull();
     // The picker is a click away while they load.
-    expect(screen.getByRole('button', { name: 'More channels for slot 1' })).toBeTruthy();
-    // The slot is described by how the wall works: shown when stacked, for screen readers when
-    // fitted, where the toolbar shows it.
-    const hint = screen.getByTestId('multiview-empty-hint');
-    expect(screen.getByRole('group', { name: 'Slot 1: add a channel' }).getAttribute('aria-describedby')).toBe(hint.id);
-    expect(hint.className.split(/\s+/)).toContain('@[45rem]/stage:sr-only');
+    expect(screen.getByTestId('multiview-add')).toBeTruthy();
 
     act(() => answer([{ ref: channel(1, 'm3u1').ref, viewedAt: '2026-10-13T00:00:00Z', snapshot: { title: 'Channel 1', contentType: 'live' } }]));
     const list = await screen.findByTestId('multiview-quick-picks');
     expect(screen.queryByTestId('multiview-quick-picks-skeleton')).toBeNull();
     expect(within(list).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Add Channel 1 to the wall', 'Add Channel 3 to the wall']);
-    for (const b of within(list).getAllByRole('button')) expect(b.className).toContain('h-8');
+    // The same height as what held their place.
+    for (const b of within(list).getAllByRole('button')) expect(b.className.split(/\s+/)).toContain('h-9');
   });
 
   it('names the quick picks as Live TV does, the place tag after the name', async () => {
@@ -877,7 +955,7 @@ describe('empty wall', () => {
     handlers['recent.list'] = () => [1, 2, 3, 4, 5].map(recent);
     seed([1, 2]);
     renderPage();
-    const slot = await screen.findByRole('group', { name: 'Slot 3: add a channel' });
+    const slot = await screen.findByRole('group', { name: 'Slot 3' });
     expect(slot.getAttribute('data-slot')).toBe('3');
     // Channels already on the wall are not offered again; three at most.
     const list = await within(slot).findByTestId('multiview-quick-picks');
@@ -886,22 +964,22 @@ describe('empty wall', () => {
       'Add Channel 4 to the wall',
       'Add Channel 5 to the wall',
     ]);
-    // Only the next slot offers them; the one after is a plain numbered frame.
-    expect(screen.queryByRole('button', { name: 'Slot 4: add a channel' })).toBeNull();
-    expect(screen.getByTestId('multiview-free-frame').getAttribute('data-slot')).toBe('4');
+    // A channel goes there whatever is pressed, so it is the only free slot drawn.
+    expect(screen.getAllByTestId('multiview-empty-slot')).toHaveLength(1);
+    expect([...document.querySelectorAll('[data-slot]')].map((el) => el.getAttribute('data-slot'))).toEqual(['1', '2', '3']);
 
     fireEvent.click(within(list).getByRole('button', { name: 'Add Channel 4 to the wall' }));
     await waitFor(() => expect(useMultiviewStore.getState().tiles.map((x) => x.title)).toEqual(['Channel 1', 'Channel 2', 'Channel 4']));
     expect(h.ensureUnlocked).toHaveBeenCalledTimes(1);
     // Focus lands on the new tile, and slot 4 now offers what is left.
     await waitFor(() => expect(document.activeElement?.getAttribute('data-slot-focus')).toBe('2'));
-    const next = await screen.findByRole('group', { name: 'Slot 4: add a channel' });
+    const next = await screen.findByRole('group', { name: 'Slot 4' });
     expect(within(next).getAllByRole('button', { name: /^Add Channel/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
       'Add Channel 3 to the wall',
       'Add Channel 5 to the wall',
     ]);
-    // "More channels" opens the picker.
-    fireEvent.click(within(next).getByRole('button', { name: 'More channels for slot 4' }));
+    // Anywhere else on the slot opens the picker.
+    fireEvent.click(within(next).getByRole('button', { name: 'Slot 4: add a channel' }));
     expect(await screen.findByRole('dialog', { name: 'Add channels' })).toBeTruthy();
   });
 
@@ -910,7 +988,7 @@ describe('empty wall', () => {
     handlers['recent.list'] = () => [recent(3, 'src1'), recent(4, 'm3u1')];
     seed([1, 2], 'src1');
     renderPage();
-    const slot = await screen.findByRole('group', { name: 'Slot 3: add a channel' });
+    const slot = await screen.findByRole('group', { name: 'Slot 3' });
     const list = await within(slot).findByTestId('multiview-quick-picks');
     await waitFor(() =>
       expect(within(list).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
@@ -921,42 +999,27 @@ describe('empty wall', () => {
     expect(within(list).getAllByTestId('multiview-quick-pick-limit')).toHaveLength(1);
   });
 
-  it('keeps a narrow next slot a plain frame, and gives the rows the width past the slot number', async () => {
+  it('leaves the picks out of a slot too small for their names, and gives each more room as the slot grows', async () => {
     const recent = (i: number) => ({ ref: channel(i, 'm3u1').ref, viewedAt: '2026-10-13T00:00:00Z', snapshot: { title: `Channel ${i}`, contentType: 'live' } });
     handlers['recent.list'] = () => [2, 3, 4].map(recent);
     seed([1]);
     renderPage();
-    const slot = await screen.findByRole('group', { name: 'Slot 2: add a channel' });
+    const slot = await screen.findByRole('group', { name: 'Slot 2' });
     const list = await within(slot).findByTestId('multiview-quick-picks');
-    // Under 16rem of slot width a row would show a few letters of a name: the slot is a plain
-    // "Add channel" frame there, and the picks show from 16rem.
-    const plain = within(slot).getByTestId('multiview-next-slot-add');
-    expect(plain.className.split(/\s+/)).toContain('@[16rem]/slot:hidden');
-    expect(plain.getAttribute('aria-label')).toBe('Slot 2: add a channel');
-    expect(plain.getAttribute('data-slot-focus')).toBe('1');
-    expect(plain.textContent).toBe('Add channel');
-    const picks = within(slot).getByTestId('multiview-next-slot-picks').className.split(/\s+/);
-    expect(picks).toEqual(expect.arrayContaining(['hidden', '@[16rem]/slot:flex']));
-    // The rows clear the slot number on its side only, and only where they would reach it.
-    expect(picks).toEqual(expect.arrayContaining(['ps-10', '@[23rem]/slot:ps-3']));
-    expect(list.parentElement!.className.split(/\s+/)).toContain('w-full');
+    // Under 15rem of slot width a row would show a few letters of a name: the slot says "Add a channel" there and no more.
+    expect(within(slot).getByTestId('multiview-next-slot-add').textContent).toBe('Add a channel');
+    expect(within(slot).getByTestId('multiview-next-slot-picks').className.split(/\s+/)).toEqual(expect.arrayContaining(['hidden', '@[15rem]/slot:block']));
     // A row waits for the height it needs: sooner with a mouse than with 44 px touch rows, and
     // always when stacked, where the slot grows with its rows.
     const items = within(list).getAllByRole('listitem');
-    expect(items[1]!.className.split(/\s+/)).toEqual(['hidden', '@[20rem]/slot:block', 'pointer-fine:@[16rem]/slot:block', '@max-2xl/wall:block']);
-    expect(items[2]!.className.split(/\s+/)).toEqual(['hidden', '@[26rem]/slot:block', 'pointer-fine:@[21rem]/slot:block', '@max-2xl/wall:block']);
-    // "More channels" keeps its icon whole in a tight slot.
-    expect(within(slot).getByRole('button', { name: 'More channels for slot 2' }).querySelector('svg')!.getAttribute('class')).toContain('shrink-0');
+    expect(items[0]!.className).not.toContain('hidden');
+    expect(items[1]!.className.split(/\s+/)).toEqual(expect.arrayContaining(['hidden', '@[20rem]/slot:block', 'pointer-fine:@[15rem]/slot:block', '@max-2xl/wall:block']));
+    expect(items[2]!.className.split(/\s+/)).toEqual(expect.arrayContaining(['hidden', '@[26rem]/slot:block', 'pointer-fine:@[19rem]/slot:block', '@max-2xl/wall:block']));
 
     // A row puts its channel up, and only that.
     fireEvent.click(within(list).getByRole('button', { name: 'Add Channel 2 to the wall' }));
     await waitFor(() => expect(useMultiviewStore.getState().tiles).toHaveLength(2));
     expect(screen.queryByRole('dialog', { name: 'Add channels' })).toBeNull();
-    // The frame around the rows lights up and opens the picker like the other free frames.
-    const next = await screen.findByRole('group', { name: 'Slot 3: add a channel' });
-    expect(next.className).toContain('hover:[&:not(:has(li:hover))]:border-accent');
-    fireEvent.click(next);
-    expect(await screen.findByRole('dialog', { name: 'Add channels' })).toBeTruthy();
   });
 
   it('shows a channel name once when two sources carry it, keeping the most recent (L3-visual-13)', async () => {
@@ -983,113 +1046,119 @@ describe('empty wall', () => {
     expect(screen.queryByTestId('multiview-quick-picks')).toBeNull();
   });
 
-  it('names the layouts for screen readers while they show only their glyphs', async () => {
+});
+
+// ---------------------------------------------------------------------------
+// Layouts
+// ---------------------------------------------------------------------------
+
+describe('layouts', () => {
+  const openMenu = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    return within(await screen.findByRole('menu'));
+  };
+
+  it('offers one large or all the same size once two channels are up; the same size is side by side, then the grid', async () => {
+    seed([1]);
     renderPage();
-    const toolbar = await screen.findByTestId('multiview-toolbar');
-    // The visible name is left out on narrow windows, never the accessible one.
-    for (const name of ['Side by side', 'Grid of four', 'One large, three small']) {
-      const radio = within(toolbar).getByRole('radio', { name });
-      // Hovering a glyph shows its name in the kit tooltip.
-      fireEvent.mouseEnter(radio);
-      expect((await screen.findByRole('tooltip')).textContent).toBe(name);
-      fireEvent.mouseLeave(radio);
-      // The names show only on a stage wide enough for the whole toolbar on one row.
-      expect(within(radio).getByTestId('multiview-layout-name').className.split(/\s+/)).toEqual(['hidden', '@[64rem]/stage:inline']);
-    }
+    await screen.findByTestId('multiview-foot');
+    expect(screen.queryByRole('radiogroup', { name: 'Layout' })).toBeNull();
+    act(() => seed([1, 2]));
+    const radio = (name: string) => within(screen.getByRole('radiogroup', { name: 'Layout' })).getByRole('radio', { name });
+    expect(radio('Same size').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(radio('One large'));
+    expect(useMultiviewStore.getState().layout).toBe('1+3');
+    expect(screen.getByTestId('multiview-announcer').textContent).toBe('Layout: One large, three small');
+    fireEvent.click(radio('Same size'));
+    expect(useMultiviewStore.getState().layout).toBe('1x2');
+    act(() => seed([1, 2, 3]));
+    fireEvent.click(radio('One large'));
+    fireEvent.click(radio('Same size'));
+    expect(useMultiviewStore.getState().layout).toBe('2x2');
+  });
+
+  it("names every layout in the wall's menu, and one that cannot hold the channels says why", async () => {
+    seed([1, 2, 3]);
+    renderPage();
+    const menu = await openMenu();
+    const [side, grid, large] = ['Side by side', 'Grid of four', 'One large, three small'].map((name) => menu.getByRole('menuitem', { name: new RegExp(`^${name}`) }));
+    expect(side!.getAttribute('aria-disabled')).toBe('true');
+    expect(side!.textContent).toContain('Holds two channels. Close a tile first.');
+    // The tick is beside the layout there is.
+    expect([side!, grid!, large!].map((i) => !i.querySelector('svg')!.getAttribute('class')!.includes('invisible'))).toEqual([false, true, false]);
+    fireEvent.click(side!);
+    expect(useMultiviewStore.getState().layout).toBe('2x2');
+    fireEvent.click(large!);
+    expect(useMultiviewStore.getState().layout).toBe('1+3');
+  });
+
+  it('clears the wall from its menu, and Undo puts everything back', async () => {
+    seed([1, 2]);
+    renderPage();
+    await playAll([1, 2]);
+    fireEvent.click((await openMenu()).getByRole('menuitem', { name: 'Clear wall' }));
+    expect(useMultiviewStore.getState().tiles).toEqual([]);
+    // The menu's own button went with the channels: focus is on what there is to do next.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('multiview-add')));
+    const undo = useToastStore.getState().toasts.find((x) => x.id === 'multiview-cleared')!.action!;
+    act(() => undo.onClick());
+    expect(useMultiviewStore.getState().tiles.map((x) => x.key)).toEqual(['k1', 'k2']);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Stacked wall geometry (classes; the e2e spec measures the boxes)
+// What wall.css places (layout.test.ts works the sizes out, the e2e spec measures the boxes)
 // ---------------------------------------------------------------------------
 
-describe('stacked wall', () => {
-  it('sizes the grid to its slots instead of stretching it to the host', async () => {
+describe('the places of the wall', () => {
+  it('hands wall.css the layout, the channels in order, and one free place after them', async () => {
+    seed([1, 2]);
     renderPage();
     const wall = await screen.findByTestId('multiview-wall');
-    const classes = wall.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(['self-start', 'content-start']));
-    // A fitted wall's slots fill their grid cells.
-    for (const slot of [...screen.getAllByTestId('multiview-empty-slot'), ...screen.getAllByTestId('multiview-free-frame')]) {
-      const own = slot.className.split(/\s+/);
-      expect(own).toContain('@2xl:min-h-0');
-      expect(own).toContain('@2xl:aspect-auto');
-    }
-  });
-
-  it('shows one short add row under the tiles instead of a 16:9 frame per free slot', async () => {
-    seed([1]);
-    renderPage();
-    await screen.findByTestId('multiview-wall');
-    // Nothing recent or favorite: the next slot is a plain frame once both lists answered.
-    await waitFor(() => expect(screen.queryByTestId('multiview-quick-picks-skeleton')).toBeNull());
-    const [next] = screen.getAllByTestId('multiview-empty-slot');
-    const rest = screen.getAllByTestId('multiview-free-frame');
-    expect(next!.getAttribute('data-slot')).toBe('2');
-    expect(next!.className.split(/\s+/)).toEqual(expect.arrayContaining(['@max-2xl:aspect-auto', '@max-2xl:h-14', '@max-2xl:flex-row']));
-    // The slots after it are drawn only on a fitted wall, where they show the layout's shape.
-    expect(rest).toHaveLength(2);
-    for (const slot of rest) expect(slot.className.split(/\s+/)).toEqual(expect.arrayContaining(['hidden', '@2xl:flex']));
-  });
-
-  it('keeps the quick picks to their own height when stacked', async () => {
-    handlers['recent.list'] = () => [{ ref: channel(2, 'm3u1').ref, viewedAt: '2026-10-13T00:00:00Z', snapshot: { title: 'Channel 2', contentType: 'live' } }];
-    seed([1]);
-    renderPage();
-    const slot = await screen.findByRole('group', { name: 'Slot 2: add a channel' });
-    expect(slot.className.split(/\s+/)).toContain('@max-2xl:aspect-auto');
-  });
-
-  it('leaves the layout choice to wider walls, where it changes something', async () => {
-    seed([1]);
-    renderPage();
-    const stage = await screen.findByTestId('multiview-stage');
-    expect(stage.className.split(/\s+/)).toContain('@container/stage');
-    const choice = within(screen.getByTestId('multiview-toolbar')).getByRole('radiogroup', { name: 'Layout' });
-    expect(choice.parentElement!.className.split(/\s+/)).toEqual(['hidden', '@[45rem]/stage:flex']);
-    // With a tile up, the toolbar's how-it-works line has made way for sound and clear.
-    expect(screen.queryByTestId('multiview-toolbar-hint')).toBeNull();
-    expect(screen.queryByTestId('multiview-empty-hint')).toBeNull();
+    const room = screen.getByTestId('multiview-wall-host');
+    expect(room.classList.contains('wall-room')).toBe(true);
+    expect(room.firstElementChild).toBe(wall);
+    expect(wall.classList.contains('wall')).toBe(true);
+    expect(wall.dataset['layout']).toBe('2x2');
+    const places = () => [...wall.children].filter((el) => el.hasAttribute('data-slot')).map((el) => `${el.getAttribute('data-slot')}${el.hasAttribute('data-next') ? ' free' : ''}`);
+    expect(places()).toEqual(['1', '2', '3 free']);
+    act(() => useMultiviewStore.getState().setLayout('1x2'));
+    expect(places()).toEqual(['1', '2']);
   });
 
   it('moves focus only between slots that are drawn', async () => {
-    seed([1]);
+    seed([1, 2]);
     renderPage();
-    await playAll([1]);
-    await waitFor(() => expect(screen.queryByTestId('multiview-quick-picks-skeleton')).toBeNull());
-    // jsdom draws everything: say the slots after the next one are not drawn, as on a stacked wall.
-    for (const el of document.querySelectorAll<HTMLElement>('[data-testid="multiview-empty-slot"]')) {
-      const drawn = el.getAttribute('data-slot') === '2';
-      el.checkVisibility = () => drawn;
-    }
+    await playAll([1, 2]);
+    // jsdom draws everything: say the free place is not drawn.
+    screen.getByTestId('multiview-empty-slot').checkVisibility = () => false;
     mainOf(1).focus();
     fireEvent.keyDown(mainOf(1), { key: 'End' });
-    expect(document.activeElement?.getAttribute('data-slot')).toBe('2');
+    expect(document.activeElement).toBe(mainOf(2));
   });
 });
 
 // ---------------------------------------------------------------------------
-// Error panels and the label strip
+// What stands on a tile
 // ---------------------------------------------------------------------------
 
-describe('tile panels', () => {
-  it('keeps an error panel above the label strip, and a status pill on the whole tile', async () => {
+describe('on a tile', () => {
+  it('keeps an error panel above the foot of the tile, and what a tile is doing at its top', async () => {
     h.failUrls.add('http://mock/c2.m3u8');
     seed([1, 2]);
     renderPage();
-    await waitFor(() => expect(within(tileEl(2)).getByTestId('multiview-tile-error')).toBeTruthy());
-    const centre = within(tileEl(2)).getByTestId('multiview-tile-centre').className.split(/\s+/);
-    // bottom-12 clears the bottom row (bottom-2 plus the tools' 2.4rem): neither covers Retry.
-    expect(centre).toContain('bottom-12');
-    // On touch the tools keep their 44 px as a see-through band around a 32 px button, so the row
-    // is as short as under a mouse and the panel keeps the same band.
-    expect(centre.some((c) => c.startsWith('pointer-coarse:bottom'))).toBe(false);
-    expect(centre).not.toContain('inset-0');
+    const panel = await waitFor(() => within(tileEl(2)).getByTestId('multiview-tile-error'));
+    // The band clears the foot at either of its heights: the names never cover Try again.
+    expect(within(tileEl(2)).getByTestId('multiview-tile-centre').className.split(/\s+/)).toEqual(expect.arrayContaining(['top-0', 'bottom-10', '@[24rem]/tile:bottom-16']));
     // The panel steps up with the tile: the help line only from 26rem.
-    const hint = within(tileEl(2)).getByTestId('multiview-tile-error').querySelector('p.text-xs')!;
+    const hint = within(panel).getByText(/provider|address|channel/i, { selector: 'p.hidden' });
     expect(hint.className).toContain('@[26rem]/tile:block');
-    // Tile 1 is still tuning: its pill is centred on the whole tile.
-    expect(within(tileEl(1)).getByTestId('multiview-tile-centre').className.split(/\s+/)).toContain('inset-0');
+    // It says why there is no sound to have, and gives the foot's room to the name.
+    expect(within(tileEl(2)).queryByTestId('multiview-tile-listen')).toBeNull();
+    // Tile 1 is still opening, and says so clear of its name.
+    const opening = within(tileEl(1)).getByTestId('multiview-tile-tuning');
+    expect(opening.textContent).toBe('Opening');
+    expect(opening.getAttribute('role')).toBe('status');
   });
 
   it("draws a failed tile's actions as the player draws its error screen's", async () => {
@@ -1097,35 +1166,40 @@ describe('tile panels', () => {
     seed([1, 2]);
     renderPage();
     const panel = await waitFor(() => within(tileEl(2)).getByTestId('multiview-tile-error'));
-    // Retry is the solid accent, Replace the see-through glass button (glassButton in the player).
+    // Try again is the one main action, Replace the dark pill (glassButton in the player).
     expect(within(panel).getByTestId('multiview-tile-retry').className).toContain('bg-accent-solid');
     const replace = within(panel).getByRole('button', { name: 'Replace' });
-    expect(replace.className).toContain('ring-white/20');
+    expect(replace.className).toContain('cine-ctl');
     expect(replace.className).not.toContain('bg-accent-solid');
   });
 
-  it("puts the tools on the label strip's row, folded into one menu where the tile is narrow or touched", async () => {
+  it('has its tools at the top, seen while the pointer or the focus is on the tile, and all of them in one menu', async () => {
     seed([1, 2]);
     renderPage();
-    const strip = await waitFor(() => within(tileEl(2)).getByTestId('multiview-tile-strip'));
-    const tools = within(tileEl(2)).getByTestId('multiview-tile-tools');
-    // One row along the bottom: the tools never sit over the centred panel.
-    expect(tools.parentElement).toBe(strip.parentElement);
-    expect(tools.parentElement!.className).toContain('bottom-2');
-    // Wide tiles under a mouse show Listen, Swap, Replace and Remove as buttons; elsewhere the menu does.
-    for (const id of ['multiview-tile-listen', 'multiview-tile-enlarge', 'multiview-tile-swap', 'multiview-tile-replace', 'multiview-tile-watch', 'multiview-tile-close']) {
-      expect(within(tools).getByTestId(id).className).toContain('[@media(hover:hover)]:@[24rem]/tile:inline-flex');
+    const tools = await waitFor(() => within(tileEl(2)).getByTestId('multiview-tile-tools'));
+    const cls = tools.className.split(/\s+/);
+    // Unseen at rest only where there is hover to bring them back; the open menu keeps them.
+    expect(cls).toEqual(expect.arrayContaining(['[@media(hover:hover)]:opacity-0', 'group-hover/tile:opacity-100', 'group-focus-within/tile:opacity-100', 'has-[[aria-expanded=true]]:opacity-100']));
+    expect(cls).not.toContain('opacity-0');
+    expect(cls).not.toContain('hidden');
+    // Keys of their own on a wide tile under a mouse; the menu is there everywhere.
+    for (const id of ['multiview-tile-enlarge', 'multiview-tile-watch']) expect(within(tools).getByTestId(id).className).toContain('[@media(hover:hover)]:@[20rem]/tile:inline-flex');
+    expect(within(tools).getByTestId('multiview-tile-close').className).toContain('[@media(hover:hover)]:@[14rem]/tile:inline-flex');
+    const more = within(tools).getByRole('button', { name: 'More actions for Channel 2' });
+    expect(more.className.split(/\s+/)).not.toContain('hidden');
+    // 36 px across, with a see-through band to the 44 px a finger needs.
+    for (const button of within(tools).getAllByRole('button')) {
+      expect(button.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-9', 'w-9', 'pointer-coarse:before:-inset-1']));
     }
-    expect(within(tools).getByTestId('multiview-tile-more').className).toContain('[@media(hover:hover)]:@[24rem]/tile:hidden');
 
-    fireEvent.click(within(tools).getByRole('button', { name: 'More actions for Channel 2' }));
+    fireEvent.click(more);
     const menu = await screen.findByRole('menu');
     // Each item carries its key as a cap after the label: the slot's number gives it the sound.
     expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
-      expect.stringMatching(/^Play sound.*2/),
+      expect.stringMatching(/^Listen.*2/),
       expect.stringMatching(/^Make large.*Z/),
-      expect.stringMatching(/^Move to another slot/),
-      expect.stringMatching(/^Replace/),
+      expect.stringMatching(/^Move to another slot.*S/),
+      expect.stringMatching(/^Replace.*R/),
       expect.stringMatching(/^Watch in the player/),
       expect.stringMatching(/^Close/),
     ]);
@@ -1133,7 +1207,28 @@ describe('tile panels', () => {
     expect(useMultiviewStore.getState().tiles.map((t) => t.key)).toEqual(['k1']);
   });
 
-  it('leads the label strip with a Sports matchup, the channel under it', async () => {
+  it('does not offer to make the large one large, except to put it back', async () => {
+    seed([1, 2]);
+    useMultiviewStore.setState({ layout: '1+3' });
+    renderPage();
+    await waitFor(() => expect(within(tileEl(2)).getByTestId('multiview-tile-enlarge')).toBeTruthy());
+    expect(within(tileEl(1)).queryByTestId('multiview-tile-enlarge')).toBeNull();
+    fireEvent.click(within(tileEl(2)).getByTestId('multiview-tile-enlarge'));
+    expect(useMultiviewStore.getState().tiles.map((t) => t.key)).toEqual(['k2', 'k1']);
+    expect(within(tileEl(2)).getByTestId('multiview-tile-enlarge').getAttribute('aria-label')).toBe('Put Channel 2 back in its slot');
+  });
+
+  it('says what is on under the name, or the channel number while the guide knows nothing', async () => {
+    handlers['epg.nowNext'] = (a) => ({ [itemKey((a['refs'] as ItemRef[])[0]!)]: { now: { title: 'Evening news', start: '', end: '' } } });
+    seed([1, 2]);
+    renderPage();
+    const names = (i: number) => [...within(tileEl(i)).getByTestId('multiview-tile-strip').children].map((c) => c.textContent);
+    await waitFor(() => expect(names(1)).toEqual(['Channel 1', 'Evening news']));
+    act(() => useMultiviewStore.setState((s) => ({ tiles: s.tiles.map((x) => (x.key === 'k2' ? { ...x, title: 'Civic 24' } : x)) })));
+    expect(names(2)).toEqual(['Civic 24', 'Channel 2']);
+  });
+
+  it('leads the foot of a tile with a Sports matchup, the channel under it', async () => {
     seed([1, 2]);
     useMultiviewStore.setState((s) => ({ tiles: s.tiles.map((t, i) => (i === 1 ? { ...t, caption: 'Chargers at Ravens' } : t)) }));
     renderPage();
@@ -1149,13 +1244,13 @@ describe('tile panels', () => {
     const tools = await waitFor(() => within(tileEl(2)).getByTestId('multiview-tile-tools'));
     expect(useMultiviewStore.getState().audioKey).toBe('k1');
     fireEvent.click(within(tools).getByRole('button', { name: 'More actions for Channel 2' }));
-    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Play sound/ }));
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Listen/ }));
     expect(useMultiviewStore.getState().audioKey).toBe('k2');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
     fireEvent.click(within(tools).getByRole('button', { name: 'More actions for Channel 2' }));
     const item = within(await screen.findByRole('menu')).getAllByRole('menuitem')[0]!;
-    expect(item.textContent).toMatch(/^Has the sound/);
+    expect(item.textContent).toMatch(/^Sound on/);
     expect(item.getAttribute('aria-disabled')).toBe('true');
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
@@ -1164,32 +1259,9 @@ describe('tile panels', () => {
     act(() => useMultiviewAudio.getState().setMuted(true));
     fireEvent.click(within(tools).getByRole('button', { name: 'More actions for Channel 2' }));
     const offer = within(await screen.findByRole('menu')).getAllByRole('menuitem')[0]!;
-    expect(offer.textContent).toMatch(/^Play sound/);
+    expect(offer.textContent).toMatch(/^Listen/);
     fireEvent.click(offer);
     expect(useMultiviewAudio.getState().muted).toBe(false);
-  });
-
-  it("keeps hidden tools out of the strip's row on a screen with hover, so the name shows in full", async () => {
-    seed([1, 2]);
-    renderPage();
-    const tools = await waitFor(() => within(tileEl(2)).getByTestId('multiview-tile-tools'));
-    const cls = tools.className.split(/\s+/);
-    // At rest under a mouse the tools are out of flow and unseen; hover, focus or the open menu
-    // brings them into the row. Without hover they never leave it.
-    expect(cls).toEqual(expect.arrayContaining(['[@media(hover:hover)]:absolute', '[@media(hover:hover)]:opacity-0']));
-    expect(cls).toEqual(expect.arrayContaining(['group-hover/tile:static', 'group-focus-within/tile:static', 'has-[[aria-expanded=true]]:static']));
-    expect(cls).toEqual(expect.arrayContaining(['group-hover/tile:opacity-100', 'group-focus-within/tile:opacity-100', 'has-[[aria-expanded=true]]:opacity-100']));
-    expect(cls).not.toContain('absolute');
-    expect(cls).not.toContain('opacity-0');
-    // The two pills share the row's height under a mouse; on touch each keeps its own (a one-line
-    // strip stays short on a phone's tile), and every tool gets the 44 px floor as a see-through
-    // band 6 px past each edge of its 32 px button.
-    expect(tools.parentElement!.className).toContain('items-stretch');
-    expect(tools.parentElement!.className).toContain('pointer-coarse:items-end');
-    for (const button of within(tools).getAllByRole('button')) {
-      expect(button.className).toContain('min-h-8');
-      expect(button.className).toContain('pointer-coarse:before:-inset-1.5');
-    }
   });
 
   it('starts a swap from the menu as S does', async () => {
@@ -1201,10 +1273,11 @@ describe('tile panels', () => {
     expect(within(tileEl(2)).getByTestId('multiview-tile-main').getAttribute('aria-label')).toBe('Swap with Channel 2 in slot 2');
   });
 
-  it("aligns the channel name to the strip's start edge in either direction (L2-visual-7)", async () => {
+  it("aligns the channel name to the start edge in either direction (L2-visual-7)", async () => {
     seed([1]);
     renderPage();
-    const name = await waitFor(() => within(tileEl(1)).getByText('Channel 1'));
+    const strip = await waitFor(() => within(tileEl(1)).getByTestId('multiview-tile-strip'));
+    const name = strip.firstElementChild!;
     // dir="auto": a Latin name in an RTL UI truncates at its own end; text-match-parent keeps it on the parent's start.
     expect(name.getAttribute('dir')).toBe('auto');
     expect(name.className.split(/\s+/)).toEqual(expect.arrayContaining(['truncate', 'text-match-parent']));
@@ -1234,8 +1307,38 @@ describe('main player', () => {
     const player = usePlayerStore as unknown as { setState(s: { source: unknown; mode: string }): void; getState(): { source: unknown } };
     player.setState({ source: { url: 'http://main' }, mode: 'html5' });
     renderPage();
-    await screen.findByTestId('multiview-toolbar');
+    await screen.findByTestId('multiview-wall');
     expect(player.getState().source).toBeNull();
+  });
+
+  it('stops what a reload brings back a moment later, and nothing that is asked for here', async () => {
+    const { usePlayerStore } = await import('@/features/player');
+    const player = usePlayerStore as unknown as { setState(s: { source: unknown; mode: string }): void; getState(): { source: unknown } };
+    seed([1, 2]);
+    renderPage();
+    await screen.findByTestId('multiview-wall');
+    h.broughtBack = { url: 'http://main' };
+    act(() => player.setState({ source: h.broughtBack, mode: 'inline' }));
+    expect(player.getState().source).toBeNull();
+    // From the command palette or the remote control, however soon after the page opened.
+    const asked = { url: 'http://asked' };
+    act(() => player.setState({ source: asked, mode: 'inline' }));
+    expect(player.getState().source).toBe(asked);
+    expect(screen.getByTestId('multiview-main-playing')).toBeTruthy();
+    act(() => player.setState({ source: null, mode: 'inline' }));
+  });
+
+  it('is held to the strip while the wall has pictures of its own, which it would hide', async () => {
+    seed([1, 2]);
+    const { unmount } = renderPage();
+    await screen.findByTestId('multiview-wall');
+    expect(h.inStrip).toBe(1);
+    act(() => useMultiviewStore.getState().clear());
+    expect(h.inStrip).toBe(0);
+    act(() => seed([1]));
+    expect(h.inStrip).toBe(1);
+    unmount();
+    expect(h.inStrip).toBe(0);
   });
 
   it('leaves an external player alone', async () => {
@@ -1243,9 +1346,77 @@ describe('main player', () => {
     const player = usePlayerStore as unknown as { setState(s: { source: unknown; mode: string }): void; getState(): { source: unknown } };
     player.setState({ source: { url: 'http://main' }, mode: 'external' });
     renderPage();
-    await screen.findByTestId('multiview-toolbar');
+    await screen.findByTestId('multiview-wall');
     expect(player.getState().source).not.toBeNull();
     player.setState({ source: null, mode: 'html5' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The top of the page, on every kind of window
+// ---------------------------------------------------------------------------
+
+describe('the top of the page', () => {
+  it('leads back: to Live TV of the last source when there is nothing before it', async () => {
+    localStorage.setItem('tsrust.lastSource', 'm3u1');
+    seed([1, 2]);
+    renderPage();
+    await screen.findByTestId('multiview-foot');
+    expect(h.header).toMatchObject({ title: 'Multi-view', bare: true, stepAside: false });
+    // The page names itself once, beside the layouts and Add a channel.
+    const head = screen.getByTestId('multiview-head');
+    expect(within(head).getByRole('heading', { level: 1 }).textContent).toBe('Multi-view');
+    expect(within(head).getByTestId('multiview-add').textContent).toBe('Add a channel');
+    act(() => h.header!.back!.onClick());
+    expect(screen.getByTestId('location').textContent).toBe('/s/m3u1/live');
+    localStorage.removeItem('tsrust.lastSource');
+  });
+
+  it('says the wall is full instead of offering a fifth channel', async () => {
+    seed([1, 2, 3, 4]);
+    renderPage();
+    const add = await screen.findByTestId('multiview-add');
+    expect([add.textContent, add.hasAttribute('disabled')]).toEqual(['Wall full', true]);
+    expect(screen.queryByTestId('multiview-empty-slot')).toBeNull();
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it("puts the menu and Add in a phone's bar, and the layouts over the wall", async () => {
+    matchOnly(PHONE_QUERY);
+    seed([1, 2]);
+    renderPage();
+    await screen.findByTestId('multiview-foot');
+    expect(h.header!.bare).toBe(false);
+    expect(screen.queryByTestId('multiview-head')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).className).toContain('sr-only');
+    expect(screen.getByRole('radiogroup', { name: 'Layout' })).toBeTruthy();
+    const { unmount, getByRole } = render(<I18nextProvider i18n={i18n}>{h.header!.actions}</I18nextProvider>);
+    expect(getByRole('button', { name: 'More actions' })).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: 'Add a channel' }));
+    unmount();
+    expect(await screen.findByRole('dialog', { name: 'Add channels' })).toBeTruthy();
+  });
+
+  it('gives a window too short for a title the whole height: the controls lie over the wall and fade', async () => {
+    matchOnly(SHORT_STAGE_QUERY);
+    seed([1, 2]);
+    renderPage();
+    const overlay = await screen.findByTestId('multiview-overlay');
+    const stage = screen.getByTestId('multiview-stage');
+    expect(h.header!.stepAside).toBe(true);
+    expect(screen.queryByTestId('multiview-head')).toBeNull();
+    expect(screen.queryByTestId('multiview-foot')).toBeNull();
+    expect(stage.dataset['floating']).toBe('');
+    expect(stage.dataset['idle']).toBeUndefined();
+    // Faded, neither the controls nor the keys of the tiles can be pressed by accident; the frame and the names stay.
+    await waitFor(() => expect(stage.dataset['idle']).toBe(''), { timeout: 4000 });
+    expect(overlay.className).not.toContain('*:pointer-events-auto');
+    expect(within(tileEl(1)).getByTestId('multiview-tile-listen').className).toContain('in-data-idle:pointer-events-none!');
+    expect(within(tileEl(1)).getByTestId('multiview-tile-tools').className).toContain('in-data-idle:pointer-events-none!');
+    fireEvent.pointerDown(stage);
+    expect(stage.dataset['idle']).toBeUndefined();
+    expect(overlay.className).toContain('*:pointer-events-auto');
   });
 });
 
@@ -1329,20 +1500,6 @@ describe('picker browsing (LG-19)', () => {
     expect(screen.queryByRole('option', { name: /SPORTS \(US\)/ })).toBeNull();
     expect(screen.getByRole('option', { name: /SPORTS \(UK\)/ })).toBeTruthy();
     localStorage.removeItem('tsrust.liveRegion:m3u1:live');
-  });
-});
-
-describe('layout reasons', () => {
-  it('a layout that cannot hold the tiles stays reachable and says why', async () => {
-    seed([1, 2, 3]);
-    renderPage();
-    const side = await screen.findByTestId('multiview-layout-1x2');
-    expect(side.getAttribute('aria-disabled')).toBe('true');
-    expect(side.hasAttribute('disabled')).toBe(false);
-    fireEvent.click(side);
-    expect(useMultiviewStore.getState().layout).toBe('2x2');
-    fireEvent.mouseEnter(side);
-    expect((await screen.findByRole('tooltip', {}, { timeout: 2000 })).textContent).toContain('Holds two channels');
   });
 });
 

@@ -1,7 +1,7 @@
 /**
- * Typing into Live TV's group filter on a 20,000-group playlist (the bench's names): prints how long
- * each keystroke's render of the group column takes (React Profiler) and how many times it renders,
- * with and without a region picked. Checks that the column lists what the filter keeps.
+ * Typing into the field of Live TV's Groups panel on a 20,000-group playlist (the bench's names):
+ * prints how long each keystroke's render of the panel takes (React Profiler) and how many times it
+ * renders, with and without a region picked. Checks that the panel lists what the filter keeps.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -14,8 +14,9 @@ import { queryClient } from '@/api/query';
 import type { Category } from '@/api/types';
 import { stripCountryPrefix } from '@/lib/channelName';
 
-import { CategorySidebar, foldForFilter } from '../components/CategorySidebar';
-import { groupRegion } from '../lib/groupRegion';
+import { foldForFilter } from '../lib/groupFilter';
+import { groupRegion, groupRegions } from '../lib/groupRegion';
+import { GroupsPanel } from '../page/GroupsPanel';
 import { groupNames } from './groupNames';
 import { i18n, installDomStubs, settings } from './harness';
 
@@ -39,6 +40,11 @@ const categories: Category[] = groupNames(GROUPS).map((name, i) => ({
   position: i,
 }));
 
+const regions = groupRegions(categories.map((c) => c.name));
+const anchor = { current: document.body };
+const no = () => false;
+const nothing = () => undefined;
+
 const log = (line: string) => console.log(`[group filter render] ${line}`);
 
 beforeAll(() => installDomStubs());
@@ -48,22 +54,34 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mount(onRender: (ms: number) => void) {
+function mount(region: string | null, onRender: (ms: number) => void) {
   return render(
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter>
           <Profiler id="groups" onRender={(_id, _phase, actual) => onRender(actual)}>
-            <CategorySidebar
-              categories={categories}
-              hiddenCount={0}
-              isLoading={false}
+            <GroupsPanel
+              open
+              onClose={nothing}
+              anchor={anchor}
+              id="groups"
+              sourceId="src1"
+              radio={false}
+              groups={categories}
               error={null}
-              onRetry={() => undefined}
+              onRetry={nothing}
+              activeId={undefined}
               hrefFor={(id) => `/s/src1/live${id ? `/${id}` : ''}`}
-              onManage={() => undefined}
-              totalLabel="All channels"
-              regionScope="src1:live"
+              isHidden={no}
+              onShow={nothing}
+              isLocked={no}
+              onMenu={nothing}
+              onManage={nothing}
+              regions={regions}
+              region={region}
+              onRegion={nothing}
+              onSearchChannels={nothing}
+              onMakeRoom={() => false}
             />
           </Profiler>
         </MemoryRouter>
@@ -77,11 +95,10 @@ const ROUNDS = 6;
 
 /** Types KEYS into the filter ROUNDS times; the first round warms up, the rest are measured. */
 async function typeFilter(region: string | null) {
-  if (region) localStorage.setItem('tsrust.liveRegion:src1:live', region);
   const renders: number[] = [];
-  mount((ms) => renders.push(ms));
-  const field = screen.getByRole('searchbox', { name: 'Filter groups' });
-  const column: number[] = [];
+  mount(region, (ms) => renders.push(ms));
+  const field = await screen.findByRole('searchbox', { name: 'Filter groups' });
+  const panel: number[] = [];
   const wall: number[] = [];
   let most = 0;
   for (let round = 0; round < ROUNDS; round++) {
@@ -93,21 +110,21 @@ async function typeFilter(region: string | null) {
       });
       if (round === 0) continue;
       wall.push(performance.now() - t);
-      column.push(renders.reduce((a, b) => a + b, 0));
+      panel.push(renders.reduce((a, b) => a + b, 0));
       most = Math.max(most, renders.length);
     }
     if (round === 0) {
       fireEvent.change(field, { target: { value: 'spor' } });
       const expected = categories.filter((c) => (!region || groupRegion(c.name) === region) && foldForFilter(c.name).includes('spor'));
-      const first = document.querySelector<HTMLElement>('[data-cat-index="0"]');
+      const first = document.querySelector<HTMLElement>('[data-group-row]');
       expect(first?.textContent).toContain(stripCountryPrefix(expected[0]!.name));
       fireEvent.change(field, { target: { value: '' } });
     }
   }
   const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
   log(
-    `${region ? `region ${region}` : 'no region'}, ${GROUPS.toLocaleString('en')} groups, ${column.length} keystrokes: ` +
-      `median ${median(column).toFixed(2)} ms rendering the column (max ${Math.max(...column).toFixed(2)}), ` +
+    `${region ? `region ${region}` : 'no region'}, ${GROUPS.toLocaleString('en')} groups, ${panel.length} keystrokes: ` +
+      `median ${median(panel).toFixed(2)} ms rendering the panel (max ${Math.max(...panel).toFixed(2)}), ` +
       `median ${median(wall).toFixed(2)} ms wall, at most ${most} render(s) per keystroke`,
   );
 }

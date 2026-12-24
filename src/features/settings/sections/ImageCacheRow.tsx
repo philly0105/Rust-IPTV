@@ -144,7 +144,7 @@ export function ImageCacheRow({ update: tracked }: { update?: (patch: SettingsPa
   const hint = t(isDesktop ? 'imageCacheHint' : 'imageCacheHintServer');
 
   return (
-    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-3 px-4 py-4" data-testid="image-cache-row">
+    <div id="image-cache" role="group" aria-labelledby={labelId} className="flex flex-col gap-3 px-5 py-4 @md:px-7" data-testid="image-cache-row">
       {/* The label column of every settings row (RowLabel): capped for reading, not by a percentage. */}
       <div className="flex min-w-0 flex-col gap-0.5">
         <p id={labelId} className="text-body font-medium text-fg">
@@ -163,17 +163,17 @@ export function ImageCacheRow({ update: tracked }: { update?: (patch: SettingsPa
               <Skeleton className="h-4 w-20" />
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <Skeleton className="h-10 w-40 rounded-md" />
-              <Skeleton className="h-10 w-32 rounded-md" />
+              <Skeleton className="h-11 w-40 rounded-control" />
+              <Skeleton className="h-11 w-32 rounded-control" />
             </div>
           </div>
         ) : unsupported ? (
-          <p className="flex items-start gap-2 text-sm text-fg-muted" data-testid="image-cache-unavailable">
-            <ImageOff aria-hidden className="mt-0.5 size-4 shrink-0 text-fg-subtle" />
+          <p className="flex items-start gap-2.5 text-body-sm text-fg-muted" data-testid="image-cache-unavailable">
+            <ImageOff aria-hidden size={16} className="mt-0.5 shrink-0 text-fg-subtle" />
             {t('imageCacheUnavailable')}
           </p>
         ) : stats.isError ? (
-          <div role="alert" className="flex w-full flex-wrap items-start gap-3 text-sm" data-testid="image-cache-error">
+          <div role="alert" className="flex w-full flex-wrap items-center gap-3 text-body-sm" data-testid="image-cache-error">
             {/* The translated failure, then the translated hint for the core's error (SS-18), as the downloads folder row says it. */}
             <span className="min-w-0 flex-1">
               <span className="block text-danger">{t('imageCacheLoadFailed')}</span>
@@ -263,7 +263,7 @@ function UsageAndControls({
         aria-valuenow={Math.min(stats.bytes, stats.maxBytes)}
         aria-valuetext={usage}
         data-testid="image-cache-meter"
-        className="relative h-2 w-full overflow-hidden rounded-full bg-surface-3"
+        className="relative h-2 w-full overflow-hidden rounded-full bg-active"
       >
         <div
           // A level, not progress: neutral, and the warning tone once the cache is nearly full.
@@ -273,7 +273,7 @@ function UsageAndControls({
           style={{ width: `${empty ? 0 : Math.max(pct, 1.5)}%` }}
         />
       </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-body-sm">
         <span className={cn('tabular text-fg', refreshing && 'text-fg-muted')} data-testid="image-cache-size" data-bytes={stats.bytes}>
           {usage}
         </span>
@@ -281,13 +281,14 @@ function UsageAndControls({
           {empty ? t('imageCacheEmpty') : t('imageCachePictures', { count: stats.files })}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <label htmlFor={capId} className="text-sm text-fg-muted">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <label htmlFor={capId} className="text-body-sm text-fg-muted">
             {t('imageCacheLimit')}
           </label>
           <Select
             id={capId}
+            className="w-auto"
             value={capMb !== undefined ? String(capMb) : ''}
             disabled={capMb === undefined}
             options={capOptions(capMb, locale)}
@@ -299,7 +300,7 @@ function UsageAndControls({
             button cannot take it (focus would fall to the page). */}
         <Button
           variant="secondary"
-          icon={<Trash2 aria-hidden className="size-4" />}
+          icon={<Trash2 aria-hidden size={18} />}
           aria-disabled={empty || undefined}
           onClick={() => {
             if (!empty) onClear();

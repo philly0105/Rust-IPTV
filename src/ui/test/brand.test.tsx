@@ -115,7 +115,7 @@ describe('BrandMark', () => {
     const [color, mono] = container.querySelectorAll('svg');
     expect(drawing(color!)).toEqual(drawing(master('mark.svg')));
     expect(drawing(mono!)).toEqual(drawing(master('mark-mono.svg')));
-    expect(mono!.getAttribute('stroke')).toBe('currentColor');
+    expect(mono!.getAttribute('fill')).toBe('currentColor');
   });
 
   it('gives each instance its own gradient ids, and every reference stays inside its own svg', () => {
@@ -183,19 +183,19 @@ describe('theme-boot.js and the two theme-color metas', () => {
 
   it('writes the theme the user chose into both, whatever the OS scheme', async () => {
     document.head.innerHTML =
-      '<meta name="theme-color" content="#0c1320" media="(prefers-color-scheme: dark)" />' +
-      '<meta name="theme-color" content="#edf0f5" media="(prefers-color-scheme: light)" />';
+      '<meta name="theme-color" content="#1b2a21" media="(prefers-color-scheme: dark)" />' +
+      '<meta name="theme-color" content="#324238" media="(prefers-color-scheme: light)" />';
     const html = document.documentElement;
     html.setAttribute('data-theme', 'dark');
     localStorage.setItem('tsrust.theme', 'light');
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q }));
     new Function(BOOT)();
     const contents = () => [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.getAttribute('content'));
-    expect(contents()).toEqual(['#edf0f5', '#edf0f5']);
+    expect(contents()).toEqual(['#324238', '#324238']);
 
     html.setAttribute('data-theme', 'dark');
     await new Promise((r) => setTimeout(r, 0));
-    expect(contents()).toEqual(['#0c1320', '#0c1320']);
+    expect(contents()).toEqual(['#1b2a21', '#1b2a21']);
     localStorage.clear();
   });
 });

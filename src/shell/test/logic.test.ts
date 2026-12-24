@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_SETTINGS, type RecentEntry, type SeriesItem, type Source, type VodItem } from '@/api/types';
 
-import { mergeRecentlyAdded, minutesLeft, rankSources, watchedFraction } from '../dashboard/DashboardPage';
+import { mergeRecentlyAdded, rankSources } from '../dashboard/DashboardPage';
+import { minutesLeft, watchedFraction } from '../dashboard/progress';
 import { deepLinkToPath, importToastPolicy, isRestorableRoute, isSourcesRoute } from '../effects';
-import { railFadeMask } from '../Rail';
+import { fadeMask } from '../fadeMask';
 import { railLinks } from '../railLinks';
 import { groupShortcuts } from '../ShortcutOverlay';
 import { matches, normalizeCombo, parseCombo } from '../shortcuts';
-import { titleEndsWithYear } from '../dashboard/heroSlides';
 import { routeSourceId, sourceHomePath } from '../railLinks';
 import { routeListId, startupTarget } from '../StartupRedirect';
 import { resolveTheme } from '../theme';
@@ -29,6 +29,12 @@ describe('shortcut matching', () => {
     const p = parseCombo('digit');
     expect(matches(p, ev('7'))).toBe(true);
     expect(matches(p, ev('a'))).toBe(false);
+  });
+  it('matches a range of digits and no other, with Shift too (AZERTY types them with it)', () => {
+    const p = parseCombo('1-4');
+    expect(['0', '1', '4', '5', '-'].filter((k) => matches(p, ev(k)))).toEqual(['1', '4']);
+    expect(matches(p, ev('2', { shiftKey: true }))).toBe(true);
+    expect(matches(p, ev('2', { ctrlKey: true }))).toBe(false);
   });
   it('normalizes modifier order and case', () => {
     expect(normalizeCombo('Shift+Mod+K')).toBe(normalizeCombo('mod+shift+k'));
@@ -102,25 +108,12 @@ describe('startup target', () => {
   });
 });
 
-describe('titleEndsWithYear', () => {
-  it('spots a year the title already carries', () => {
-    expect(titleEndsWithYear('Dune (2021)', 2021)).toBe(true);
-    expect(titleEndsWithYear('Dune [2021] ', '2021')).toBe(true);
-    expect(titleEndsWithYear('Dune - 2021', 2021)).toBe(true);
-    expect(titleEndsWithYear('Dune (2021)', 1984)).toBe(false);
-    expect(titleEndsWithYear('Blade Runner 2049', 2049)).toBe(false);
-    expect(titleEndsWithYear('Dune', 2021)).toBe(false);
-    expect(titleEndsWithYear(undefined, 2021)).toBe(false);
-    expect(titleEndsWithYear('Dune (2021)', undefined)).toBe(false);
-  });
-});
-
 describe('rail fade cues', () => {
   it('fades only the edges that have more links', () => {
-    expect(railFadeMask(false, false)).toBeUndefined();
-    expect(railFadeMask(false, true)?.maskImage).toBe('linear-gradient(to bottom, #000, #000 calc(100% - 24px), transparent)');
-    expect(railFadeMask(true, false)?.maskImage).toBe('linear-gradient(to bottom, transparent, #000 24px, #000)');
-    expect(railFadeMask(true, true)?.WebkitMaskImage).toContain('transparent, #000 24px, #000 calc(100% - 24px), transparent');
+    expect(fadeMask(false, false)).toBeUndefined();
+    expect(fadeMask(false, true)?.maskImage).toBe('linear-gradient(to bottom, #000, #000 calc(100% - 24px), transparent)');
+    expect(fadeMask(true, false)?.maskImage).toBe('linear-gradient(to bottom, transparent, #000 24px, #000)');
+    expect(fadeMask(true, true)?.WebkitMaskImage).toContain('transparent, #000 24px, #000 calc(100% - 24px), transparent');
   });
 });
 

@@ -9,7 +9,7 @@ import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { ScheduledPage } from '../pages/ScheduledPage';
 import { makeDownload, makeRecent } from './fixtures';
-import { fakePlayer, installDomStubs, renderAt } from './harness';
+import { atWidth, fakePlayer, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -53,20 +53,6 @@ const rec = (over: Partial<Recording>): Recording => ({
   bytes: 0,
   ...over,
 });
-
-/** A viewport the given media query matches (or not), for the phone layouts. */
-function setPhone(phone: boolean) {
-  window.matchMedia = ((query: string) => ({
-    matches: phone && query.includes('width < 40rem'),
-    media: query,
-    onchange: null,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-    addListener: () => undefined,
-    removeListener: () => undefined,
-    dispatchEvent: () => false,
-  })) as unknown as typeof window.matchMedia;
-}
 
 const originalMatchMedia = window.matchMedia;
 beforeAll(installDomStubs);
@@ -125,63 +111,80 @@ describe('empty Scheduled page has one empty state (L3-visual-11)', () => {
   });
 });
 
-describe('My Videos header subtitle (L3-visual-11)', () => {
-  it('says nothing for an empty library instead of "0 titles, 0 B"', async () => {
+describe('the tools of My videos (L3-visual-11)', () => {
+  it('has none for an empty library instead of chips of zeros', async () => {
     rpc.handlers['myvideos.list'] = () => [];
+    rpc.handlers['recordings.library'] = () => [];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    await waitFor(() => expect(rpc.callsOf('myvideos.list')).toHaveLength(1));
-    await screen.findByTestId('page-title');
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByTestId('page-subtitle')).toBeNull();
+    await screen.findByText('No offline videos yet');
+    expect(screen.queryAllByRole('tab')).toEqual([]);
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
   it('counts a library that has titles', async () => {
     rpc.handlers['myvideos.list'] = () => [makeDownload({ id: 1, status: 'completed', title: 'Heat', fileAvailable: true, completedAt: '2026-10-14T00:00:00Z' })];
+    rpc.handlers['recordings.library'] = () => [];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    expect((await screen.findByTestId('page-subtitle')).textContent).toMatch(/1 title/);
+    expect((await screen.findByRole('tab')).textContent).toBe('Movies1');
+    expect(screen.getByRole('searchbox', { name: 'Search My videos' })).toBeTruthy();
   });
 });
 
 describe('phone headers (L3-visual-6)', () => {
-  it('Downloads: on a phone the My videos link and the speed button keep short visible labels, the full ones named (v-phone-02)', async () => {
+  it('Downloads: the speed button keeps a short visible label in a narrow window, the full one named (v-phone-02)', async () => {
     rpc.handlers['downloads.list'] = () => [];
     rpc.handlers['myvideos.list'] = () => [];
     rpc.handlers['settings.get'] = () => ({ ...DEFAULT_SETTINGS, downloadRateLimitBps: 0 });
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    const link = await screen.findByRole('link', { name: 'Open My videos' });
-    expect(link.getAttribute('title')).toBe('Open My videos');
-    expect(within(link).getByText('Open My videos').className).toContain('max-sm:hidden');
-    expect(within(link).getByText('My videos').className).toContain('sm:hidden');
     const speed = await screen.findByTestId('downloads-speed');
     await waitFor(() => expect(speed.getAttribute('aria-label')).toBe('Default speed: Unlimited'));
-    expect(within(speed).getByText('Default: Unlimited').className).toContain('sm:hidden');
+    expect(within(speed).getByText('Default: Unlimited').className).toContain('xl:hidden');
+    expect(within(speed).getByText('Default speed: Unlimited').className).toContain('max-xl:hidden');
     // The path gets its own line under its label on a phone.
-    expect(screen.getByTestId('downloads-folder').className).toContain('max-sm:basis-full');
     expect((await screen.findByTestId('downloads-dir')).className).toContain('max-sm:basis-full');
   });
 
-  it('Recent: on a phone Clear history moves out of the header into a bar above the list', async () => {
-    setPhone(true);
+  it('Downloads: the folder stands in the row of tools, and on a phone in the page, under the speed', async () => {
+    rpc.handlers['downloads.list'] = () => [];
+    for (const phone of [true, false]) {
+      atWidth(phone ? 390 : 1280);
+      renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
+      const folder = await screen.findByTestId('downloads-folder');
+      expect(folder.closest('[data-page-tools]') === null).toBe(phone);
+      expect((await screen.findByTestId('downloads-speed')).closest('[data-page-tools]')).not.toBeNull();
+      cleanup();
+    }
+  });
+
+  it('Recent: on a phone the chips say how much there is, and Clear history stands beside them, named', async () => {
+    atWidth(390);
     rpc.handlers['recent.list'] = () => [makeRecent('a', new Date().toISOString()), makeRecent('b', '2025-01-01T00:00:00Z')];
     rpc.handlers['positions.continueWatching'] = () => [];
     rpc.handlers['recent.clear'] = () => undefined;
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
-    const bar = await screen.findByTestId('recent-phone-bar');
-    expect(bar.textContent).toContain('2 items');
+    await screen.findAllByTestId('entry-row');
+    expect(screen.getByRole('tab', { name: /Movies/ }).textContent).toContain('2');
     expect(within(screen.getByTestId('fake-header')).queryByRole('button', { name: 'Clear history' })).toBeNull();
-    fireEvent.click(within(bar).getByRole('button', { name: 'Clear history' }));
+    // The bin alone, with its words for a screen reader and in the tooltip.
+    const clear = screen.getByRole('button', { name: 'Clear history' });
+    expect(clear.getAttribute('title')).toBe('Clear history');
+    expect(within(clear).getByText('Clear history').className).toContain('hidden');
+    fireEvent.click(clear);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }));
     await waitFor(() => expect(rpc.callsOf('recent.clear')).toEqual([{}]));
   });
 
-  it('Recent: wider screens keep Clear history in the header', async () => {
-    setPhone(false);
+  it("Recent: the page's search is in the bar on a phone, and in the page's row of tools on a wider screen", async () => {
     rpc.handlers['recent.list'] = () => [makeRecent('a', new Date().toISOString())];
     rpc.handlers['positions.continueWatching'] = () => [];
-    renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
-    await screen.findAllByTestId('entry-row');
-    expect(within(screen.getByTestId('fake-header')).getByRole('button', { name: 'Clear history' })).toBeTruthy();
-    expect(screen.queryByTestId('recent-phone-bar')).toBeNull();
+    for (const phone of [true, false]) {
+      atWidth(phone ? 390 : 1280);
+      renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
+      await screen.findAllByTestId('entry-row');
+      expect(screen.queryAllByTestId('page-search')).toHaveLength(phone ? 1 : 0);
+      expect(screen.queryAllByRole('searchbox', { name: 'Search history' })).toHaveLength(phone ? 0 : 1);
+      cleanup();
+    }
   });
 });

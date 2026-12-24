@@ -6,7 +6,7 @@ import type { Settings } from '@/api/types';
 import { Select } from '@/ui';
 import { formatUnit } from '../../sources/lib/format';
 import { SettingsGroup, SettingsRow } from '../components';
-import type { SettingsPatch } from '../lib/patch';
+import { choicesWith, type SettingsPatch } from '../lib/patch';
 
 /** account: the choices offered; another stored value (a restored backup) is listed too. */
 export const REFRESH_INTERVAL_CHOICES: readonly number[] = [0, 6, 12, 24, 48];
@@ -14,11 +14,6 @@ export const EXPIRY_WARN_CHOICES: readonly number[] = [0, 3, 7, 14, 30];
 
 // The source dialogs' auto-refresh hint formats the interval the same way.
 export { formatUnit };
-
-/** The fixed choices plus `current` when it is not one of them, in order. */
-export function choicesWith(choices: readonly number[], current: number): number[] {
-  return choices.includes(current) ? [...choices] : [...choices, current].sort((a, b) => a - b);
-}
 
 /**
  * account: how often sources refresh in the background (`sourceRefreshIntervalHours`) and how
@@ -47,6 +42,7 @@ export function SourceRefreshGroup({ settings, update }: { settings: Settings; u
           <Select
             id={id}
             aria-describedby={describedBy}
+            className="w-auto"
             value={String(interval)}
             options={intervalOptions}
             onValueChange={(v) => void update({ sourceRefreshIntervalHours: Number(v) })}
@@ -59,6 +55,7 @@ export function SourceRefreshGroup({ settings, update }: { settings: Settings; u
           <Select
             id={id}
             aria-describedby={describedBy}
+            className="w-auto"
             value={String(warn)}
             options={warnOptions}
             onValueChange={(v) => void update({ accountExpiryWarnDays: Number(v) })}

@@ -1,8 +1,8 @@
 /**
  * Web mode: one surface for "the server is gone" (SH-offline-stack). Before, an outage at launch
- * showed three separate errors for one cause: Home's full-page error, the rail's red "Sources
- * didn't load" and a sticky toast. Now a strip under the header says the app is reconnecting
- * (with a way to try at once), the rail and Home wait quietly behind it, and once the event
+ * showed three separate errors for one cause: Home's full-page error, a red "Sources
+ * didn't load" and a sticky toast. Now a strip over the page says the app is reconnecting
+ * (with a way to try at once), the bar and Home wait quietly behind it, and once the event
  * socket reopens the strip says so for a moment and goes. The socket's reopen already refetches
  * every query (events.ts treats it like a lagged receiver).
  *
@@ -33,7 +33,7 @@ interface ConnectionStore {
 
 export const useConnectionStore = create<ConnectionStore>(() => ({ offline: false, backOnline: false }));
 
-/** True while the shell's offline strip is up: the rail and Home then wait quietly instead of showing errors. */
+/** True while the shell's offline strip is up: the bar and Home then wait quietly instead of showing errors. */
 export function useOffline(): boolean {
   return useConnectionStore((s) => s.offline);
 }
@@ -88,7 +88,7 @@ async function probeServer(): Promise<boolean> {
   }
 }
 
-/** The strip under the header. A status region: it is announced once, politely, as it appears. */
+/** The strip at the top of the window. A status region: it is announced once, politely, as it appears. */
 export function ConnectionBanner() {
   const { t } = useTranslation('shell');
   const offline = useConnectionStore((s) => s.offline);
@@ -105,8 +105,7 @@ export function ConnectionBanner() {
       data-testid="connection-banner"
       data-state={offline ? 'offline' : 'online'}
       className={cn(
-        'flex min-h-9 shrink-0 items-center gap-3 border-b px-(--page-gutter) py-1 text-body-sm motion-safe:animate-fade-in',
-        offline ? 'border-warning/40 bg-warning/10 text-fg' : 'border-success/40 bg-success/10 text-fg',
+        'flex min-h-11 shrink-0 items-center gap-3 bg-deep px-(--page-gutter) pt-[calc(env(safe-area-inset-top,0px)+0.25rem)] pb-1 text-ui text-fg motion-safe:animate-fade-in',
       )}
     >
       {offline ? (

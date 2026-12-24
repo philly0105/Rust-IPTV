@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CatalogSearchResult } from '@/api/rpc';
-import type { Channel, Source } from '@/api/types';
+import type { Channel, Source, VodItem } from '@/api/types';
 
 import { targetIndex } from '../lib/gridNav';
 import {
@@ -15,6 +15,7 @@ import {
   searchTerms,
   sourceFacets,
   splitStalkerResults,
+  tellApart,
   type SearchGroup,
 } from '../lib/search';
 
@@ -79,6 +80,36 @@ describe('groupSearchResults', () => {
 
   it('falls back to the source id when the source is unknown', () => {
     expect(groupSearchResults({ result, sources: [] })[0]!.hits[0]!.sourceName).toBe('a');
+  });
+});
+
+describe('tellApart', () => {
+  const apart = (movies: VodItem[]) => {
+    const hits = groupSearchResults({ result: { live: [], movies, series: [] }, sources })[0]!.hits;
+    const said = tellApart(hits);
+    return hits.map((h) => {
+      const a = said.get(h.key);
+      return a ? [a.language?.code, a.sourceName].filter(Boolean).join(' ') : null;
+    });
+  };
+  const copy = (i: number, sourceId: string, title: string, categoryName = 'Films'): VodItem => ({
+    ref: { sourceId, contentType: 'movie', itemId: `x${i}` },
+    title,
+    titleBase: 'Interstellar',
+    year: 2014,
+    categoryId: 'c',
+    categoryName,
+  });
+
+  it('names the language where every copy has another, else the source, else both', () => {
+    expect(apart([copy(1, 'a', 'EN - Interstellar'), copy(2, 'a', 'IT - Interstellar')])).toEqual(['EN', 'IT']);
+    expect(apart([copy(1, 'a', 'Interstellar'), copy(2, 'b', 'Interstellar')])).toEqual(['Alpha IPTV', 'Beta Portal']);
+    expect(apart([copy(1, 'a', 'EN - Interstellar'), copy(2, 'b', 'EN - Interstellar'), copy(3, 'b', 'IT - Interstellar')])).toEqual(['EN Alpha IPTV', 'EN Beta Portal', 'IT Beta Portal']);
+  });
+
+  it('says nothing of a title that is there once, or of copies with nothing to tell them apart', () => {
+    expect(apart([copy(1, 'a', 'Interstellar'), { ...copy(2, 'a', 'Heat'), titleBase: 'Heat' }])).toEqual([null, null]);
+    expect(apart([copy(1, 'a', 'Interstellar HD'), copy(2, 'a', 'Interstellar 4K')])).toEqual([null, null]);
   });
 });
 

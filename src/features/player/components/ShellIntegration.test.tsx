@@ -62,10 +62,11 @@ describe('ExternalPlaybackFooter', () => {
       usePlayerStore.setState({ source: vodSource, mode: 'external', status: 'loading' });
     });
     render(<ExternalPlaybackFooter />);
-    expect(screen.getByText('Playing in mpv')).toBeTruthy();
+    expect(screen.getByText('Opening in mpv')).toBeTruthy();
     expect(screen.getByText('Movie')).toBeTruthy();
 
     act(() => {
+      usePlayerStore.setState({ status: 'playing' });
       useMediaStore.setState({ externalRuns: [{ player: 'vlc', title: 'Movie (VLC)', pid: 7, startedAt: 1 }] });
     });
     expect(screen.getByText('Playing in VLC')).toBeTruthy();

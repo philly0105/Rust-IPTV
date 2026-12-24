@@ -255,6 +255,8 @@ pub fn build_router() -> RpcRouter {
     crate::imagecache::rpc::register(&mut r);
     // screenshot: player frames to Pictures\Tsrust IPTV (Run 3 C6).
     crate::screenshot::rpc::register(&mut r);
+    // streaming: service tabs.
+    crate::services::rpc::register(&mut r);
     r
 }
 
@@ -291,6 +293,8 @@ pub async fn init_all(state: Arc<AppState>) -> CoreResult<()> {
     // imagecache: loads the running byte total and reconciles rows and files
     // in the background.
     run_init("imagecache", crate::imagecache::init(state.clone())).await;
+    // streaming: the first service index refresh, in the background.
+    run_init("services", crate::services::init(state.clone())).await;
     run_init("player", crate::player::init(state)).await;
     tracing::info!("module init complete");
     Ok(())
@@ -408,7 +412,7 @@ mod tests {
             .collect();
 
         // Every module's own command list is registered.
-        let module_lists: [&[&str]; 14] = [
+        let module_lists: [&[&str]; 15] = [
             crate::downloads::rpc::COMMANDS,
             crate::player::rpc::COMMANDS,
             &crate::remote::rpc::COMMANDS,
@@ -428,6 +432,8 @@ mod tests {
             crate::screenshot::rpc::COMMANDS,
             // vod: preferred-source pins.
             crate::userstate::pins::COMMANDS,
+            // streaming:
+            crate::services::rpc::COMMANDS,
         ];
         for list in module_lists {
             for c in list {

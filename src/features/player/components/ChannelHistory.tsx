@@ -10,7 +10,7 @@ import { cn } from '../cn';
 import { safeImageUrl } from '../format';
 import { currentLiveKey, playHistoryEntry, setHistoryOpen, useHistoryStore, type HistoryEntry } from '../history';
 import { getSettings, usePlayerStore } from '../store';
-import { MENU_HEADER, menuFrameClass, menuFrameStyle, UNMEASURED, type MenuFit } from './menuFrame';
+import { MENU_CLOSE, MENU_HEADER, menuFrameClass, menuFrameStyle, UNMEASURED, type MenuFit } from './menuFrame';
 import { PlayerChannelName } from './ZapBanner';
 
 /** What airs now on each history channel, fetched once per opening. */
@@ -53,7 +53,7 @@ function Logo({ entry }: { entry: HistoryEntry }) {
   if (!logo.url) {
     const Icon = entry.isRadio ? Radio : Tv;
     return (
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-white/8 text-on-glass-muted ring-1 ring-white/10" aria-hidden>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-white/8 text-fg-muted ring-1 ring-white/10" aria-hidden>
         <Icon className="size-4" />
       </span>
     );
@@ -125,20 +125,20 @@ export function ChannelHistory({ fit = UNMEASURED }: { fit?: MenuFit }) {
     >
       {/* The options menu's header: the title, then Close. */}
       <div className={MENU_HEADER}>
-        <span className="flex-1 px-2 py-1.5 text-body-sm font-medium">{t('channelHistory')}</span>
+        <span className="flex-1 px-2 py-1.5 text-body-sm font-semibold">{t('channelHistory')}</span>
         <Tooltip content={tc('close')} tone="glass" describe={false}>
           <button
             type="button"
             aria-label={tc('close')}
             onClick={() => setHistoryOpen(false)}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-on-glass-muted hover:bg-white/10 hover:text-on-glass pointer-coarse:size-[calc(44rem/15)]"
+            className={MENU_CLOSE}
           >
             <X className="size-4" aria-hidden />
           </button>
         </Tooltip>
       </div>
       {entries.length === 0 ? (
-        <p className="px-3 py-3 text-body-sm text-on-glass-muted">{t('channelHistoryEmpty')}</p>
+        <p className="px-3 py-3 text-body-sm text-fg-muted">{t('channelHistoryEmpty')}</p>
       ) : (
         entries.map((entry) => {
           const playing = entry.key === current;
@@ -151,15 +151,14 @@ export function ChannelHistory({ fit = UNMEASURED }: { fit?: MenuFit }) {
               aria-current={playing ? 'true' : undefined}
               onClick={() => pick(entry)}
               className={cn(
-                'flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-start pointer-coarse:min-h-[calc(44rem/15)]',
-                // The channel on now: the rail's tick on a neutral fill, as in the channel list.
-                playing ? 'tuning-tick bg-white/12' : 'hover:bg-white/10 focus-visible:bg-white/10',
+                'flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-start outline-hidden hover:on-white focus-visible:on-white focus-visible:shadow-none pointer-coarse:min-h-[calc(44rem/15)]',
+                playing && 'on-pale',
               )}
             >
               <Logo entry={entry} />
               <span className="min-w-0 flex-1">
-                <PlayerChannelName title={entry.title} glass className={cn('text-body-sm', playing && 'font-medium')} />
-                <span dir="auto" className="block truncate text-caption text-on-glass-muted">
+                <PlayerChannelName title={entry.title} className="text-body-sm font-medium" />
+                <span dir="auto" className="block truncate text-caption text-fg-muted">
                   {playing ? t('channelHistoryWatching') : (airing ?? ' ')}
                 </span>
               </span>
@@ -167,7 +166,7 @@ export function ChannelHistory({ fit = UNMEASURED }: { fit?: MenuFit }) {
           );
         })
       )}
-      {entries.length === 1 && current === entries[0]?.key && <p className="px-3 pt-1 pb-2 text-caption text-on-glass-muted">{t('channelHistoryEmpty')}</p>}
+      {entries.length === 1 && current === entries[0]?.key && <p className="px-3 pt-1 pb-2 text-caption text-fg-muted">{t('channelHistoryEmpty')}</p>}
     </div>
   );
 }

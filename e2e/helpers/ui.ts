@@ -4,15 +4,11 @@ import type { EpgSourceStatus, Source } from '../../src/api/types';
 import { listSources, rpc } from './api';
 import { M3U_URL, STALKER, XTREAM } from './env';
 
-/** The add-source dialog, opened through the Sources page button (or the onboarding tile on a fresh install). */
+/** The add-source dialog with its form, opened from the Sources page ("Enter the details myself"). */
 export async function openAddSourceDialog(page: Page): Promise<Locator> {
   await page.goto('/sources');
   await expect(page.getByTestId('sources-page')).toBeVisible();
-  const add = page.getByTestId('sources-add');
-  const tile = page.getByTestId('onboard-m3u');
-  await expect(add.or(tile).first()).toBeVisible();
-  if (await add.isVisible()) await add.click();
-  else await tile.click();
+  await page.getByTestId('sources-add').click();
   const dialog = page.getByRole('dialog', { name: 'Add a source' });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -113,29 +109,62 @@ export async function addStalker(page: Page, name: string): Promise<Source> {
   return submitAndWaitForImport(page, dialog, name);
 }
 
-/** The live channel list of the current page. */
+/** The channels on Live: one list for an open group, one for each group where all channels show. */
 export function channelList(page: Page): Locator {
-  return page.getByRole('list', { name: 'Channels' });
+  return page.getByTestId('channel-list');
 }
 
-/** Accessible name of a channel row button: "<number>, <name>, now: ...". */
+/** Accessible name of a channel's button: "<number>, <name>, now: ...". */
 export function channelName(name: string): RegExp {
   return new RegExp(`^(\\d+, )?${escapeRe(name)}(,|$)`);
 }
 
-/** A channel row button in the live list. */
+/** A channel's button on Live, on a card or a line. */
 export function channelButton(page: Page, name: string | RegExp): Locator {
   return channelList(page).getByRole('button', { name: typeof name === 'string' ? channelName(name) : name });
 }
 
-/** The list item (row plus its favorite button) of a channel. */
-export function channelRow(page: Page, name: string): Locator {
-  return channelList(page).getByRole('listitem').filter({ has: page.getByRole('button', { name: channelName(name) }) });
+/** The player when it fills the window. */
+export function fullWindow(page: Page): Locator {
+  return page.locator('[data-player-window-layer]');
 }
 
-/** The "Player" region of the live view (stage + EPG ribbon). */
-export function playerRegion(page: Page): Locator {
-  return page.getByRole('region', { name: 'Player' });
+/** The full window's controls are up, or away: they leave by themselves, and any move brings them back. */
+export async function expectControls(page: Page, state: 'shown' | 'hidden'): Promise<void> {
+  await expect(fullWindow(page).locator('[data-cinema]')).toHaveAttribute('data-chrome', state, { timeout: 10_000 });
+}
+
+/** Moves the pointer over the picture of the full window, which brings its controls up. */
+export async function wakeControls(page: Page): Promise<void> {
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 2, height / 3);
+  await page.mouse.move(width / 2 + 8, height / 3 + 8);
+  await expectControls(page, 'shown');
+}
+
+export type PlayerPanel = 'Channels' | 'Up next' | 'Episodes' | 'More like this' | 'Subtitles and audio' | 'More';
+
+/** Opens the panel at the foot of the full window at one of its tabs, and returns what the tab shows. */
+export async function openPlayerPanel(page: Page, tab: PlayerPanel): Promise<Locator> {
+  const panel = fullWindow(page).getByTestId('player-panel');
+  if (!(await panel.isVisible())) {
+    await wakeControls(page);
+    await fullWindow(page).getByRole('button', { name: 'More', exact: true }).click();
+  }
+  const pick = panel.getByRole('tab', { name: tab, exact: true });
+  await pick.click();
+  await expect(pick).toHaveAttribute('aria-selected', 'true');
+  return panel;
+}
+
+/** The strip along the foot of the window: what plays, while a page is on show. */
+export function playerStrip(page: Page): Locator {
+  return page.getByRole('region', { name: 'Now playing' });
+}
+
+/** The window plays the channel `name`: it stands over its programme, or is the title where there is no guide. */
+export async function expectWatching(page: Page, name: string): Promise<void> {
+  await expect(fullWindow(page).getByTestId('now-playing').getByText(name, { exact: true }).first()).toBeVisible();
 }
 
 export async function gotoLive(page: Page, sourceId: string, categoryId?: string): Promise<void> {
@@ -144,24 +173,16 @@ export async function gotoLive(page: Page, sourceId: string, categoryId?: string
   await expect(channelList(page).getByRole('listitem').first()).toBeVisible();
 }
 
-/**
- * Live's Lists section, above the groups: in the groups column or the groups drawer (showGroups).
- */
+/** Live's chips: all channels, favorites, the groups, and the user's own lists, which open on Live too. */
 export async function liveListsSection(page: Page): Promise<Locator> {
-  await showGroups(page);
-  const section = page.getByTestId('lists-section');
-  await expect(section).toBeVisible();
-  return section;
+  const chips = page.getByTestId('live-chips');
+  await expect(chips).toBeVisible();
+  return chips;
 }
 
-/**
- * From a source's Movies or Series landing, opens the "All movies" (or "All series") grid. The
- * landing leads with rails; the full category index waits folded under them, and the chip row's
- * "All categories" opens it.
- */
+/** From a source's Movies or Shows page, opens all its titles: the first of the category chips. */
 export async function openAllTitlesGrid(page: Page, kind: 'movie' | 'series' = 'movie'): Promise<void> {
-  await page.getByRole('navigation', { name: 'Categories' }).getByRole('button', { name: /^All categories/ }).click();
-  await page.getByRole('list', { name: 'Categories' }).getByRole('link', { name: kind === 'movie' ? /^All movies/ : /^All series/ }).click();
+  await page.getByRole('group', { name: 'Categories' }).getByRole('link', { name: kind === 'movie' ? /^All movies/ : /^All shows/ }).click();
 }
 
 /** Moves focus off any control so global single-key shortcuts reach the shell registry. */
@@ -179,7 +200,7 @@ export function escapeRe(s: string): string {
 /** The named source card's visible stat whose label matches `label` (`channels`, `radio`) reads `value`. */
 export async function expectCardStat(page: Page, name: string, label: RegExp, value: number): Promise<void> {
   const stats = page.getByTestId('source-card').filter({ hasText: name }).locator('dl:visible');
-  const stat = stats.locator('div').filter({ has: page.locator('dt').filter({ hasText: label }) });
+  const stat = stats.locator('div').filter({ has: page.locator('dt').filter({ hasText: new RegExp(label.source, 'i') }) });
   await expect(stat.locator('dd')).toContainText(String(value));
 }
 
@@ -200,25 +221,26 @@ export async function addGlobalEpgUrl(page: Page, url: string): Promise<void> {
     .toBeGreaterThan(0);
 }
 
-/**
- * Shows Live's groups and returns their navigation. They are a column beside the channel list
- * only where the page has GROUPS_COLUMN_MIN_REM (79rem since d42bfe22: a 1440 px window beside
- * the expanded rail); at the suite's 1280x800 they, the Lists section and Hidden channels open as
- * a drawer from the toolbar's groups button. Opens the drawer when the column is not shown.
- */
+/** Opens Live's Groups panel, with every group, Hidden channels and the ways to manage them, and returns it. */
 export async function showGroups(page: Page): Promise<Locator> {
-  const groups = page.getByRole('navigation', { name: 'Groups' });
+  const panel = page.getByTestId('live-groups-panel');
   const toggle = page.getByTestId('live-groups-toggle');
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  await expect(groups).toBeVisible();
-  return groups;
+  await expect(panel).toBeVisible();
+  return panel;
 }
 
-/** Closes the groups drawer if it is open: its scrim covers the channel list. The column stays. */
+/** Closes the Groups panel if it is open. */
 export async function closeGroupsDrawer(page: Page): Promise<void> {
-  const drawer = page.getByTestId('groups-drawer');
-  if (!(await drawer.isVisible())) return;
-  await drawer.getByTestId('groups-drawer-close').click();
-  await expect(drawer).toBeHidden();
+  const panel = page.getByTestId('live-groups-panel');
+  if (!(await panel.isVisible())) return;
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+}
+
+/** Presses a button in a card that opened under the pointer, once the card has come to rest: it slides open from under its picture. */
+export async function pressInOpenCard(button: Locator): Promise<void> {
+  await expect.poll(() => button.evaluate((el) => el.closest('[data-open-cell]')?.getAnimations({ subtree: true }).length)).toBe(0);
+  await button.click();
 }

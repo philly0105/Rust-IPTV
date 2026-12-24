@@ -1,7 +1,7 @@
 /**
  * Subscription status as the UI reads it: the cached `account.status` turned
- * into one expiry state plus a connection count, the dashboard's expiry
- * alerts, and their remembered dismissals. Pure apart from localStorage.
+ * into one expiry state plus a connection count, Home's expiry alerts, and
+ * their remembered dismissals. Pure apart from localStorage.
  */
 
 import type { AccountStatus } from '@/api/rpc';
@@ -60,7 +60,7 @@ export function connectionsFull(c: Connections | null): boolean {
   return c !== null && c.active >= c.max;
 }
 
-/** One dashboard expiry alert. */
+/** One expiry alert on Home. */
 export interface ExpiryAlert {
   sourceId: string;
   state: Extract<ExpiryState, { kind: 'expired' | 'expiring' }>;
@@ -91,6 +91,27 @@ export function expiryAlerts(
   }
   const rank = (a: ExpiryAlert) => (a.state.kind === 'expired' ? -1 : a.state.days);
   return out.sort((a, b) => rank(a) - rank(b));
+}
+
+export const LAST_ALERTS_STORAGE_KEY = 'tsrust.accountAlerts.last';
+
+/** The subscriptions Home told about last time: it tells about them from the start, before it has asked again. */
+export function loadLastAlerts(): AccountStatus[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(LAST_ALERTS_STORAGE_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((s): s is AccountStatus => typeof (s as AccountStatus | null)?.sourceId === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLastAlerts(alerts: readonly ExpiryAlert[]): void {
+  try {
+    if (alerts.length === 0) localStorage.removeItem(LAST_ALERTS_STORAGE_KEY);
+    else localStorage.setItem(LAST_ALERTS_STORAGE_KEY, JSON.stringify(alerts.map(({ sourceId, state }) => ({ sourceId, expDate: state.expDate, ...(state.kind === 'expired' ? { status: 'Expired' } : {}) }))));
+  } catch {
+    // Storage full or blocked: the alerts come a moment later, as the first time.
+  }
 }
 
 export const DISMISSED_STORAGE_KEY = 'tsrust.accountAlerts.dismissed';

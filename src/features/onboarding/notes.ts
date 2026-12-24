@@ -18,6 +18,7 @@ import {
   Captions,
   ChartColumn,
   Clapperboard,
+  ClipboardPaste,
   Download,
   Gamepad2,
   Gauge,
@@ -28,8 +29,10 @@ import {
   ListPlus,
   Maximize,
   Maximize2,
+  MonitorPlay,
   MoonStar,
   Palette,
+  PanelBottom,
   RefreshCw,
   Scaling,
   ShieldCheck,
@@ -59,6 +62,18 @@ export interface ReleaseNotes {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNotes[] = [
+  {
+    // Ahead of its release: shown once the app reports this version (`releasesToShow`).
+    version: '0.4.0',
+    items: [
+      { key: 'noteRooms', icon: Palette },
+      { key: 'noteKeepWatching', icon: PanelBottom },
+      { key: 'noteGameDay', icon: Trophy },
+      { key: 'notePasteSource', icon: ClipboardPaste },
+      { key: 'noteStreaming', icon: MonitorPlay },
+      { key: 'noteFastDownloads', icon: Download },
+    ],
+  },
   {
     // The redesign, Sports, the quality filter, and the catch-up, guide and download work.
     version: '0.3.0',

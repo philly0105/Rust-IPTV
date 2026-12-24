@@ -4,7 +4,8 @@
  * The change shows at once (optimistic patch of the shared list) and rolls
  * back with an error toast the user can act on when the core refuses it.
  * Adding offers "Open My List"; removing offers Undo, which puts the title
- * back in its old place.
+ * back in its old place. Saved inside a Streaming tab, "Open My List" opens
+ * that tab's own My List, so the toast does not drop the user out of the tab.
  *
  * The core's toggle flips whatever it holds, so the UI must know the current
  * state before it sends one: until the shared list has loaded, nothing is sent
@@ -17,13 +18,21 @@ import { useNavigate } from 'react-router';
 
 import { rpc } from '@/api/transport';
 import { itemKey, sameRef, type ItemRef, type ItemSnapshot } from '@/api/types';
+import { servicePath } from '@/features/streaming/nav';
 import { snapshotTitle } from '@/lib/title';
+import { useShellStore } from '@/shell/store';
 
 import { useToast } from '../deps';
 import { useMyList } from './useMyList';
 import { errorText, patchList, readList, refreshMyList, restoreEntry, rollbackList } from '../lib/cache';
 import { canSave, draftEntry } from '../lib/list';
 import { MY_LIST_PATH } from '../paths';
+
+/** Where "Open My List" leads: the open Streaming tab's My List, else the app's. */
+export function myListTarget(): string {
+  const takeover = useShellStore.getState().takeover;
+  return takeover ? servicePath(takeover, 'my-list') : MY_LIST_PATH;
+}
 
 /**
  * Titles with a toggle in flight, app-wide: a poster button and the detail
@@ -63,10 +72,12 @@ export function useMyListToggle(): (itemRef: ItemRef, snapshot: ItemSnapshot) =>
       try {
         const { inList } = await rpc('watchlist.toggle', { ref: itemRef, snapshot });
         if (inList) {
+          // Read when the save lands: the place the title was saved from, whatever is on show later.
+          const target = myListTarget();
           toast({
             title: t('added', { title }),
             variant: 'success',
-            action: { label: t('openList'), onClick: () => void navigate(MY_LIST_PATH) },
+            action: { label: t('openList'), onClick: () => void navigate(target) },
           });
         } else {
           const entry = removed ?? draftEntry(itemRef, snapshot);

@@ -1,6 +1,8 @@
 import type { Channel, Page as RpcPage } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
+import { expectPlaying, mediaState } from './helpers/media';
+import { fullWindow } from './helpers/ui';
 
 // Catch-up archive browser: an Xtream channel with tv_archive (mock streams
 // 101..105) opens /live/archive/<source>/<channel> with a day picker and either a
@@ -42,4 +44,32 @@ test('archive view shows the day picker and the selected day', async ({ page }) 
   await tabs.nth(1).click();
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(programs.or(empty).first()).toBeVisible();
+});
+
+test('a programme that plays goes on when it is asked for again, without another stream', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (/\/api\/rpc\/xtream\.catchupUrl$/.test(r.url())) asked.push(r.url());
+  });
+  await page.goto(`/live/archive/${encodeURIComponent(sourceId)}/${encodeURIComponent(channel.ref.itemId)}`);
+  const programs = page.getByTestId('archive-programs');
+  const ended = programs.locator('[data-state="playable"]').first();
+  await ended.click();
+  await expect(fullWindow(page).locator('video')).toBeVisible();
+  await expectPlaying(page, { advance: 2 });
+  expect(asked).toHaveLength(1);
+
+  // The page again, with the programme marked as the one that plays.
+  await page.keyboard.press('Escape');
+  await expect(fullWindow(page).locator('video')).toHaveCount(0);
+  const playing = programs.locator('[data-playing]');
+  await expect(playing).toHaveCount(1);
+  const before = (await mediaState(page))!;
+  await playing.click();
+  await expect(fullWindow(page).locator('video')).toBeVisible();
+  await expectPlaying(page, { advance: 1 });
+  const after = (await mediaState(page))!;
+  expect(after.src).toBe(before.src);
+  expect(after.currentTime).toBeGreaterThan(before.currentTime);
+  expect(asked).toHaveLength(1);
 });

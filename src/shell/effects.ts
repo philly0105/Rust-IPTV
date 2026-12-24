@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 
 import { onAppEvent } from '@/api/events';
-import { bindEventInvalidation, invalidate, queryClient, rpcKey } from '@/api/query';
+import { bindEventInvalidation, invalidate, queryClient, rpcKey, withSettingsEdits } from '@/api/query';
 import { isDesktop, rpc } from '@/api/transport';
 import type { ImportProgressEvent, Settings, Source, SourceKind, WindowState } from '@/api/types';
 import { progressStore } from '@/features/library/lib/progress';
@@ -39,7 +39,10 @@ export const EVENT_INVALIDATION: Record<string, string[]> = {
     'watchlist.',
     'channels.',
     'stats.',
+    'services.',
   ],
+  // A lock set or lifted in Hide mode changes what every Streaming tab may show.
+  'parental.changed': ['services.'],
   // No epg.changed entry: the api default refetches 'epg.', and only 'epg.sources' for a
   // status-only change (a refresh starting or a 304), which an extra 'epg.' here would undo.
   // No downloads.update entry: the api default refetches only downloads.list and myvideos.;
@@ -54,6 +57,11 @@ export const EVENT_INVALIDATION: Record<string, string[]> = {
  * alternates are no query: the player looks them up again itself (bindLiveFailover).
  */
 const LIVE_QUALITY_PREFIXES = ['catalog.', 'favorites.', 'recent.', 'lists.', 'epg.search'] as const;
+
+/** The groups left out of Streaming tabs, as one comparable string (order kept: the core keeps it). */
+export function excludedGroupsKey(settings: Pick<Settings, 'streaming'>): string {
+  return (settings.streaming?.excludedGroups ?? []).join('|');
+}
 
 /**
  * Maps an `iptv://` URL to an in-app path, or null when unsupported. Add links
@@ -311,6 +319,8 @@ export function useShellEvents(): void {
     // after a cold start (lastRoute, 1.2 s in) does not refetch every catalog query.
     const cached = queryClient.getQueryData<Settings>(rpcKey('settings.get'));
     let englishOnly = cached?.englishOnly;
+    // The groups left out of Streaming tabs, as a key; `undefined` until settings are first seen.
+    let excluded = cached ? excludedGroupsKey(cached) : undefined;
     let refreshHours = cached?.sourceRefreshIntervalHours;
     // The live quality filter, as a key ('' = off); `undefined` until settings are first seen.
     // Not `??=` on the raw field: its off value is null, so an optimistic write of a new
@@ -323,6 +333,7 @@ export function useShellEvents(): void {
         englishOnly ??= data?.englishOnly;
         refreshHours ??= data?.sourceRefreshIntervalHours;
         if (quality === undefined && data) quality = liveQualityKey(data);
+        if (excluded === undefined && data) excluded = excludedGroupsKey(data);
       }),
     );
     offs.push(
@@ -334,6 +345,9 @@ export function useShellEvents(): void {
           for (const p of LIVE_QUALITY_PREFIXES) void invalidate(p);
         }
         quality = nextQuality;
+        const nextExcluded = excludedGroupsKey(s);
+        if (excluded !== undefined && nextExcluded !== excluded) void invalidate('services.');
+        excluded = nextExcluded;
         if (englishOnly === undefined) {
           englishOnly = s.englishOnly;
           return;
@@ -341,6 +355,7 @@ export function useShellEvents(): void {
         if (s.englishOnly !== englishOnly) {
           englishOnly = s.englishOnly;
           void invalidate('catalog.');
+          void invalidate('services.');
         }
       }),
     );
@@ -591,7 +606,7 @@ export function useLastRoutePersistence(enabled: boolean, initial: string | unde
       saved.current = path;
       rememberLastRoute(path);
       rpc('settings.update', { patch: { lastRoute: path } })
-        .then((s) => queryClient.setQueryData(rpcKey('settings.get'), s))
+        .then((s) => queryClient.setQueryData(rpcKey('settings.get'), withSettingsEdits(s)))
         .catch(() => {
           saved.current = undefined; // retry on the next navigation
         });

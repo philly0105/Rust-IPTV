@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
 import { onAppEvent } from '@/api/events';
+import { withSettingsEdits } from '@/api/query';
 import type { Settings } from '@/api/types';
 
 import { forgetKnownChannels, getSettings, peekSettings, refreshPlayingChannel, setSettingsCache, subscribeSettings } from './store';
@@ -15,7 +16,7 @@ let eventBound = false;
 export function bindSettingsEvents(): void {
   if (eventBound) return;
   eventBound = true;
-  onAppEvent('settings.changed', (s) => setSettingsCache(s));
+  onAppEvent('settings.changed', (s) => setSettingsCache(withSettingsEdits(s)));
   onAppEvent('channels.changed', (e) => {
     forgetKnownChannels(e.sourceId);
     forgetChannelInfo();

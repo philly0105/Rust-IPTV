@@ -51,8 +51,8 @@ describe('Settings save feedback', () => {
           resolve(current);
         };
       });
-    renderAt(settingsRoutes, '/settings/playback');
-    await screen.findByTestId('settings-playback');
+    renderAt(settingsRoutes, '/settings/subtitles');
+    await screen.findByTestId('settings-subtitles');
     const status = screen.getByTestId('settings-save-status');
     expect(status.getAttribute('role')).toBe('status');
     expect(status.dataset['state']).toBe('idle');
@@ -77,8 +77,8 @@ describe('Settings save feedback', () => {
     rpcMock.handlers['settings.update'] = () => {
       throw new RpcError('io', 'read-only');
     };
-    renderAt(settingsRoutes, '/settings/playback');
-    await screen.findByTestId('settings-playback');
+    renderAt(settingsRoutes, '/settings/subtitles');
+    await screen.findByTestId('settings-subtitles');
     fireEvent.click(screen.getByTestId('toggle-showCaptions'));
     await waitFor(() => expect(useToastStore.getState().toasts.some((t) => t.variant === 'error')).toBe(true));
     expect(screen.getByTestId('settings-save-status').dataset['state']).toBe('idle');
@@ -106,7 +106,7 @@ describe('Shortcuts section matches the ? overlay', () => {
     const headings = within(section)
       .getAllByRole('heading', { level: 3 })
       .map((h) => h.textContent);
-    expect(headings).toEqual(expect.arrayContaining(['Everywhere', 'Live TV', 'Movies and series', 'Playback', 'Lists and dialogs']));
+    expect(headings).toEqual(expect.arrayContaining(['Everywhere', 'Live TV', 'Movies and shows', 'Playback', 'Lists and dialogs']));
     expect(headings).not.toContain('Global');
     expect(headings).toContain('Seek bar (when focused)');
     // The My videos area is named through library:myVideosTitle, the header's own title.
@@ -116,13 +116,15 @@ describe('Shortcuts section matches the ? overlay', () => {
     // Bound only on other screens, yet still documented here.
     expect(within(section).getByText('Back 10 seconds')).toBeTruthy();
     expect(within(section).getByText('Exit picture in picture')).toBeTruthy();
-    expect(within(section).getByText('Go back (movie and series grids and detail pages)')).toBeTruthy();
+    expect(within(section).getByText('Go back (movie and show grids and detail pages)')).toBeTruthy();
     expect(within(section).getByText('In the search box: clear it, then return to the list')).toBeTruthy();
+    // Every row says what its keys do; none shows the name of its text.
+    for (const row of section.querySelectorAll('dt')) expect(row.textContent).toMatch(/\s|^[A-Z][a-z]+$/);
   });
 });
 
-describe('Dashboard rails', () => {
-  it('explains why the rail switches are disabled while the dashboard is off', async () => {
+describe('The rows of Home', () => {
+  it('say why they cannot be switched while Home is off', async () => {
     current = { ...current, showDashboard: false };
     renderAt(settingsRoutes, '/settings/appearance');
     await screen.findByTestId('settings-appearance');

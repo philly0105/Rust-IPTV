@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-const MAX_CODES = 1671;
+const MAX_CODES = 1489;
 
 const ROOT = join(__dirname, '..');
 const SCAN = ['src', 'crates', 'e2e', 'tools'];
@@ -73,5 +73,6 @@ describe('audit and run codes in comments', () => {
     const total = counts.reduce((n, [, c]) => n + c, 0);
     const top = counts.filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([f, c]) => `${f}: ${c}`);
     expect(total, `Comments carry ${total} audit or run codes (most in ${top.join(', ')}). Say the reason in plain words instead; if you removed some, lower MAX_CODES to ${total}.`).toBeLessThanOrEqual(MAX_CODES);
-  });
+    // It reads every file under src, crates, e2e and tools: seconds, more on a busy machine.
+  }, 30_000);
 });

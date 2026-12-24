@@ -6,7 +6,7 @@ import { cn } from './cn';
 import { useImageChain } from './image';
 import { gateImage, imageLoadedBefore, noteImageLoaded, resetImageGate } from './imageGate';
 import { pauseWhenOffscreen, releaseOffscreen } from './offscreen';
-import { TINT_DARK, TINT_THEME, tintVars } from './tint';
+import { TINT, tintVars } from './tint';
 
 export type PosterAspect = 'poster' | 'wide' | 'square';
 
@@ -49,12 +49,9 @@ export interface PosterProps {
    * directly (the TMDB poster behind a broken provider poster).
    */
   fallbackSrc?: string | null;
+  /** Drawn instead of the initials tile when there is no picture to show (a channel's own card). */
+  fallback?: ReactNode;
   rounded?: 'sm' | 'md' | 'lg';
-  /**
-   * The fallback tile's tint: `theme` (the default) is pale in the light theme, `dark` keeps the
-   * deep stops in every theme, for a tile on glass (Home's hero).
-   */
-  tint?: 'theme' | 'dark';
 }
 
 const ASPECTS: Record<PosterAspect, string> = {
@@ -211,9 +208,9 @@ export function Poster({
   priority,
   sourceId,
   fallbackSrc,
-  rounded = 'md',
+  fallback,
+  rounded = 'lg',
   width,
-  tint = 'theme',
 }: PosterProps) {
   const railWidth = useContext(PosterWidthContext);
   const cellWidth = useContext(PosterCellWidthContext);
@@ -252,7 +249,7 @@ export function Poster({
       className={cn(
         'relative w-full overflow-hidden bg-surface-2',
         // Inner hairline: keeps dark artwork from melting into OLED-black and ink surfaces.
-        'after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-fg/8',
+        "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_0_1px_var(--color-divider)] after:content-['']",
         ASPECTS[aspect],
         radius,
         className,
@@ -267,6 +264,8 @@ export function Poster({
           className="skeleton-surface absolute inset-0 motion-safe:animate-shimmer"
           ref={pauseWhenOffscreen}
         />
+      ) : fallback !== undefined ? (
+        fallback
       ) : (
         // A size container: the letters scale with the tile's shorter side, from a 36 px row
         // thumbnail (which still fits "WM") to a 135 px On now card, where fixed 22 px letters
@@ -276,7 +275,7 @@ export function Poster({
         <div
           aria-hidden
           data-poster-fallback=""
-          className={cn('absolute inset-0 flex items-center justify-center [container-type:size]', tint === 'dark' ? TINT_DARK : TINT_THEME)}
+          className={cn('absolute inset-0 flex items-center justify-center [container-type:size]', TINT)}
           style={tintVars(fallbackText)}
         >
           <span

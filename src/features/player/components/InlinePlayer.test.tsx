@@ -184,6 +184,25 @@ describe('stream error overlay', () => {
   });
 });
 
+describe('the poster', () => {
+  const posterOf = (over: object): string | null => {
+    const { container } = render(<InlinePlayer />);
+    act(() => usePlayerStore.setState({ source: { ...placeholder, posterUrl: 'https://img.test/a.png', ...over }, mode: 'inline', status: 'loading', error: undefined }));
+    return container.querySelector('video')!.getAttribute('poster');
+  };
+
+  it('a film opens over its own', () => {
+    expect(posterOf({ ref: { sourceId: 's1', contentType: 'movie', itemId: '7' } })).toContain('a.png');
+  });
+
+  it("a channel's logo is never one: not for a past programme, not for a finished download of it", () => {
+    const ref = { sourceId: 's1', contentType: 'live', itemId: '101' };
+    expect(posterOf({ ref, catchupProgramStart: '2026-01-02T10:00:00Z' })).toBeNull();
+    cleanup();
+    expect(posterOf({ ref, episodeId: 'catchup:2026-01-02T10:00:00Z', kind: 'file' })).toBeNull();
+  });
+});
+
 describe('step seeks (PL-4)', () => {
   it('seek the element at once inside what it holds, and once for a run of steps past it', async () => {
     vi.useFakeTimers();

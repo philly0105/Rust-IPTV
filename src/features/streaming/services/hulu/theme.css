@@ -1,0 +1,884 @@
+/*
+ * Hulu: a cool rich-black screen that deepens into teal toward its far corner (the brand's own
+ * black-to-slate gradient), Hulu green on every fill, mark and focus ring, and Albert Sans, the
+ * closest open grotesk we ship to the geometric sans the service sets its interface in.
+ *
+ * Character, in order of weight: the green; section links and row headings in small bold capitals
+ * with wide tracking; a tall billboard whose copy rises from a hard gradient at the start edge,
+ * under a green capital eyebrow; wide tiles with a 6px corner and the title always underneath;
+ * and quick, flat motion: 240ms on the standard curve, a 1.04 scale, a one-second cross-dissolve,
+ * no bounce and no drift.
+ */
+
+@font-face {
+  font-family: 'Albert Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/albert-sans/files/albert-sans-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Albert Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/albert-sans/files/albert-sans-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root[data-service='hulu'][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* A near-black with a cool cast; surfaces climb toward the slate teal of the brand gradient. */
+  --color-bg: #0b0e12;
+  --color-surface: #141a20;
+  --color-surface-2: #1b232a;
+  --color-surface-3: #243039;
+  --color-pressed: #2c3a45;
+  --color-raised: #202a33;
+  --color-selected: #26343f;
+  --color-border: #7d8c97;
+  --color-edge: #29343e;
+  --color-divider: #1b242c;
+
+  --color-fg: #ffffff;
+  --color-fg-muted: #c6ced4;
+  --color-fg-subtle: #9ba7b0;
+
+  /* Hulu green is bright enough to stand as text on every surface, so one green does both jobs. */
+  --color-accent: #1ce783;
+  --color-accent-hover: #5ff0a8;
+  --color-accent-pressed: #17c96f;
+  --color-accent-fg: #040405;
+  --color-accent-mark: #1ce783;
+  --color-accent-solid: #1ce783;
+  --color-accent-solid-hover: #3eee9c;
+  --color-accent-solid-pressed: #12c46d;
+  --color-accent-solid-fg: #040405;
+
+  --color-danger: #ff8077;
+  --color-danger-solid: #c42b33;
+  --color-danger-solid-hover: #ad242b;
+  --color-danger-solid-pressed: #941d24;
+  --color-success: #4ff0a0;
+  --color-warning: #ffc552;
+  --color-live: #ff746b;
+  --color-live-solid: #c8262f;
+
+  --color-focus: #1ce783;
+  --color-skeleton: #1a222a;
+  --color-skeleton-shine: #283640;
+  --color-logo-plate: #eef1f3;
+  --color-logo-plate-dark: #182029;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #d6dde2;
+  --color-glass-accent: #1ce783;
+  --color-glass-accent-fg: #040405;
+
+  --color-hover: rgb(255 255 255 / 0.07);
+  --color-active: rgb(255 255 255 / 0.12);
+  --color-scrim: rgb(4 4 5 / 0.78);
+  --color-glow: rgb(28 231 131 / 0.3);
+  --color-glass: rgb(11 14 18 / 0.72);
+  --color-glass-strong: rgb(11 14 18 / 0.9);
+  --color-glass-border: rgb(255 255 255 / 0.22);
+
+  --elevation-1: 0 1px 0 rgb(255 255 255 / 0.04), 0 2px 10px rgb(0 0 0 / 0.45);
+  --elevation-2: 0 4px 12px rgb(0 0 0 / 0.5), 0 12px 32px rgb(0 0 0 / 0.55);
+  --elevation-3: 0 8px 24px rgb(0 0 0 / 0.7);
+
+  --font-sans: 'Albert Sans Variable', 'Helvetica Neue', Helvetica, 'Segoe UI', system-ui, Arial, sans-serif;
+  --font-display: 'Albert Sans Variable', 'Helvetica Neue', Helvetica, 'Segoe UI', system-ui, Arial, sans-serif;
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --duration-fast: 120ms;
+  --duration-base: 240ms;
+  --duration-slow: 400ms;
+}
+
+/* ------------------------------------------------------------------ knobs */
+
+:root[data-service='hulu'] {
+  --svc-card-radius: 6px;
+  --svc-card-scale: 1.04;
+  --svc-hover-ms: 240ms;
+  --svc-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --svc-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --svc-hero-change-ms: 1000ms;
+  --svc-hero-height: clamp(26rem, 56vw, min(48rem, 86vh));
+  --svc-track-pad: 1rem;
+  --hulu-green: #1ce783;
+  --hulu-caps: 0.14em;
+}
+
+/* --------------------------------------------------------------- the frame */
+
+/* The brand gradient: rich black that turns slate teal toward the far bottom corner. It sits on the
+ * chrome, behind the scrolling page, so it stays put while rows pass over it. */
+:root[data-service='hulu'] [data-svc='chrome'] {
+  background:
+    radial-gradient(90% 70% at 100% 100%, rgb(24 57 73 / 0.5), rgb(24 57 73 / 0) 70%),
+    radial-gradient(60% 50% at 0% 100%, rgb(18 40 52 / 0.35), rgb(18 40 52 / 0) 70%),
+    var(--color-bg);
+}
+:root[data-service='hulu'][dir='rtl'] [data-svc='chrome'] {
+  background:
+    radial-gradient(90% 70% at 0% 100%, rgb(24 57 73 / 0.5), rgb(24 57 73 / 0) 70%),
+    radial-gradient(60% 50% at 100% 100%, rgb(18 40 52 / 0.35), rgb(18 40 52 / 0) 70%),
+    var(--color-bg);
+}
+:root[data-service='hulu'] [data-svc='page-skeleton'] {
+  background: transparent;
+}
+
+/* ----------------------------------------------------------------- top bar */
+
+:root[data-service='hulu'] [data-svc='top-bar'] {
+  height: calc(68rem / 15);
+}
+:root[data-service='hulu'] [data-svc='top-bar'][data-phone] {
+  height: calc(56rem / 15);
+}
+:root[data-service='hulu'] [data-svc='top-bar'][data-variant='overlay']::before {
+  inset: 0;
+  background: linear-gradient(to bottom, rgb(4 4 5 / 0.82), rgb(4 4 5 / 0.38) 55%, rgb(4 4 5 / 0));
+}
+/* Over a banner the shade runs on past the bar to soften the art's top edge. Elsewhere it stops at
+ * the bar, because a page's own heading starts right underneath and must keep its full contrast. */
+:root[data-service='hulu'] [data-svc='chrome'][data-has-hero] [data-svc='top-bar'][data-variant='overlay']::before {
+  inset: 0 0 -3rem;
+}
+/* Scrolled, the bar turns solid rich black with a hairline, like the service's own. */
+:root[data-service='hulu'] [data-svc='top-bar'][data-variant='overlay'][data-scrolled],
+:root[data-service='hulu'] [data-svc='top-bar'][data-variant='solid'] {
+  background-color: #090b0e;
+  box-shadow:
+    inset 0 -1px 0 rgb(255 255 255 / 0.08),
+    0 6px 18px rgb(0 0 0 / 0.45);
+}
+
+:root[data-service='hulu'] [data-svc='brand-link'] {
+  font-size: calc(27rem / 15);
+  color: var(--hulu-green);
+  padding-block: 0.25rem;
+}
+:root[data-service='hulu'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(23rem / 15);
+}
+:root[data-service='hulu'] [data-svc='brand-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+}
+
+:root[data-service='hulu'] [data-svc='nav-list'] {
+  gap: clamp(0.25rem, 1.6vw, 1.5rem);
+}
+:root[data-service='hulu'] [data-svc='nav-link'] {
+  padding-inline: 0.25rem;
+  border-radius: var(--radius-xs);
+  color: rgb(255 255 255 / 0.72);
+  font-size: calc(12.5rem / 15);
+  font-weight: 700;
+  letter-spacing: var(--hulu-caps);
+  text-transform: uppercase;
+}
+:root[data-service='hulu'] [data-svc='nav-link']:hover,
+:root[data-service='hulu'] [data-svc='nav-link'][data-current] {
+  color: #ffffff;
+  font-weight: 700;
+}
+:root[data-service='hulu'] [data-svc='nav-link']::after {
+  inset-inline: 0.25rem;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--hulu-green);
+  transform: scaleX(0);
+}
+:root[data-service='hulu'] [data-svc='nav-link']:hover::after {
+  opacity: 0.45;
+  transform: scaleX(1);
+}
+:root[data-service='hulu'] [data-svc='nav-link'][data-current]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+:root[data-service='hulu'] [data-svc='nav-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+:root[data-service='hulu'] [data-svc='page-title'] {
+  font-size: calc(13rem / 15);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+:root[data-service='hulu'] [data-svc='back'] {
+  font-size: calc(12.5rem / 15);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Search: a flat dark field with a squared 4px corner; green edge once it takes the caret. */
+:root[data-service='hulu'] [data-svc='search-input'] {
+  height: calc(38rem / 15);
+  border-radius: var(--radius-sm);
+  border-color: rgb(255 255 255 / 0.18);
+  background: rgb(255 255 255 / 0.06);
+  font-size: calc(14rem / 15);
+}
+:root[data-service='hulu'] [data-svc='search-input']:hover {
+  border-color: rgb(255 255 255 / 0.4);
+}
+:root[data-service='hulu'] [data-svc='search-input']:focus-visible {
+  border-color: var(--hulu-green);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+:root[data-service='hulu'] [data-svc='exit'] {
+  border-radius: var(--radius-sm);
+}
+:root[data-service='hulu'] [data-svc='exit']:focus-visible,
+:root[data-service='hulu'] [data-svc='back']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Phone bottom bar: rich black, green icon and a short green rule over the current item. */
+:root[data-service='hulu'] [data-svc='bottom-bar'] {
+  background: #090b0e;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+:root[data-service='hulu'] [data-svc='bottom-bar-item'] {
+  position: relative;
+  font-size: calc(11rem / 15);
+  font-weight: 700;
+}
+:root[data-service='hulu'] [data-svc='bottom-bar-item'][data-current] {
+  color: #ffffff;
+}
+:root[data-service='hulu'] [data-svc='bottom-bar-item']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline: 32%;
+  height: 3px;
+  border-radius: 0 0 2px 2px;
+  background: var(--hulu-green);
+  transform: scaleX(0);
+}
+:root[data-service='hulu'] [data-svc='bottom-bar-item'][data-current]::before {
+  transform: scaleX(1);
+}
+:root[data-service='hulu'] [data-svc='bottom-bar-item']:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+
+/* ------------------------------------------------------------------ banner */
+
+/*
+ * The banner's foot fades the art itself out rather than painting the page colour over it, so the
+ * brand gradient on the chrome shows through and the banner melts into the rows with no line.
+ * The art masks fade it; the knob holds the fade so the phone layout can make it taller.
+ */
+:root[data-service='hulu'] [data-svc='hero'] {
+  --hulu-hero-fade: linear-gradient(to top, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / 0.25) 18%, #000 48%);
+  background: transparent;
+}
+:root[data-service='hulu'] [data-svc='hero-art'] {
+  background: transparent;
+}
+:root[data-service='hulu'] [data-svc='hero-art'][data-kind='tint'],
+:root[data-service='hulu'] [data-svc='hero-image'],
+:root[data-service='hulu'] [data-svc='hero-trailer'] {
+  mask-image: var(--hulu-hero-fade);
+}
+/* The kit's copy shade is the service's billboard gradient: light falling off from the start edge
+ * as far as the copy reaches. The art itself fades into the page at the foot (--hulu-hero-fade),
+ * so the scrim adds nothing. */
+:root[data-service='hulu'] [data-svc='hero-scrim'] {
+  background: none;
+}
+:root[data-service='hulu'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+  padding-bottom: 5.5rem;
+}
+/*
+ * Narrow banners: the copy spans the whole width, so a side shade cannot reach it and the kit's
+ * copy shade carries it alone. The art fades out over the foot only, where the actions sit, and
+ * otherwise stays in view behind the words.
+ */
+@container (max-width: 40rem) {
+  :root[data-service='hulu'] [data-svc='hero-art'][data-kind='tint'],
+  :root[data-service='hulu'] [data-svc='hero-image'],
+  :root[data-service='hulu'] [data-svc='hero-trailer'] {
+    mask-image: linear-gradient(to top, rgb(0 0 0 / 0) 0, rgb(0 0 0 / 0.3) 5rem, #000 14rem);
+  }
+  /* The kit keeps the room above the copy clear for the picture (--svc-hero-art-room). */
+  :root[data-service='hulu'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+    padding-bottom: 5rem;
+  }
+}
+:root[data-service='hulu'] [data-svc='hero-copy'] {
+  gap: 0.875rem;
+  max-width: 34rem;
+}
+:root[data-service='hulu'] [data-svc='hero-kicker'] {
+  font-size: calc(12rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--hulu-green);
+}
+:root[data-service='hulu'] [data-svc='hero-title'] {
+  font-size: clamp(2.25rem, 5cqw, 4.25rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+:root[data-service='hulu'] [data-svc='hero-meta'] {
+  font-size: calc(13.5rem / 15);
+  font-weight: 600;
+  color: #dfe5e9;
+}
+:root[data-service='hulu'] [data-svc='hero-rating'] {
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid rgb(255 255 255 / 0.45);
+  border-radius: var(--radius-xs);
+  font-size: calc(12rem / 15);
+  font-weight: 700;
+}
+:root[data-service='hulu'] [data-svc='hero-plot'] {
+  font-size: calc(15.5rem / 15);
+  line-height: 1.5;
+  color: #dfe5e9;
+}
+/* Banner and title-page buttons: one family of one height and one label size, squared 4px corners
+ * and capital labels; Play, Resume and Episodes stay green and an icon-only one is a square of the
+ * same height. */
+:root[data-service='hulu'] [data-svc='hero-actions'] {
+  gap: 0.625rem;
+}
+:root[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
+  box-sizing: border-box;
+  block-size: calc(46rem / 15);
+  min-block-size: calc(46rem / 15);
+  padding-inline: 1.25rem;
+  gap: 0.5rem;
+  border-radius: var(--radius-sm);
+  font-size: calc(13.5rem / 15);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+:root[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
+  inline-size: calc(46rem / 15);
+  padding-inline: 0;
+  justify-content: center;
+  letter-spacing: 0;
+}
+/*
+ * Focus over artwork. The kit falls back to a white ring on the banner, because an accent ring can
+ * vanish on a picture. Hulu keeps its green ring there and on the title page's header, and makes it
+ * hold on any picture and around the green Play button with a rich-black line on each side of it:
+ * the 2px gap between button and ring is filled black, and a 2px black band runs outside the ring.
+ * Forced-colours mode drops the bands and still draws the ring itself, which is an outline.
+ */
+:root[data-service='hulu'] [data-svc='hero'] {
+  --color-focus: var(--hulu-green);
+}
+:root[data-service='hulu'] [data-svc='hero'] :is(a, button):focus-visible,
+:root[data-service='hulu'] [data-svc='title-actions'] [data-svc='action']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px rgb(4 4 5 / 0.92);
+}
+/* On a phone the three sit on one line: a hair less padding and tracking makes the room. */
+@container (max-width: 40rem) {
+  :root[data-service='hulu'] [data-svc='hero-actions'] {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+  }
+  :root[data-service='hulu'] [data-svc='hero-actions'] [data-svc='action'] {
+    padding-inline: 0.875rem;
+    letter-spacing: 0.07em;
+    white-space: nowrap;
+  }
+  :root[data-service='hulu'] [data-svc='hero-actions'] [data-svc='action'][data-icon-only] {
+    flex: none;
+    padding-inline: 0;
+  }
+}
+:root[data-service='hulu'] [data-svc='hero-controls'] {
+  border-radius: var(--radius-sm);
+  border-color: rgb(255 255 255 / 0.16);
+}
+:root[data-service='hulu'] [data-svc='hero-control'] {
+  border-radius: var(--radius-xs);
+}
+/* Slide ticks: short flat bars, the current one long and filling in green. */
+:root[data-service='hulu'] [data-svc='hero-tick-bar'] {
+  width: 0.875rem;
+  height: 0.1875rem;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.4);
+}
+:root[data-service='hulu'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: 2.25rem;
+  background: rgb(255 255 255 / 0.25);
+}
+:root[data-service='hulu'] [data-svc='hero-tick-fill'] {
+  background: var(--hulu-green);
+}
+
+/* --------------------------------------------------------------------- rows */
+
+:root[data-service='hulu'] [data-svc='row'] {
+  gap: 0.625rem;
+}
+:root[data-service='hulu'] [data-svc='row-title'] {
+  font-family: var(--font-sans);
+  font-size: calc(13.5rem / 15);
+  font-weight: 800;
+  letter-spacing: var(--hulu-caps);
+  text-transform: uppercase;
+  color: #ffffff;
+}
+:root[data-service='hulu'] [data-svc='row-count'] {
+  font-size: calc(12rem / 15);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+:root[data-service='hulu'] [data-svc='row-see-all'] {
+  font-size: calc(11.5rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-fg-muted);
+}
+:root[data-service='hulu'] [data-svc='row-see-all']:hover {
+  color: var(--hulu-green);
+  text-decoration: none;
+}
+/* Paging arrows: a squared dark chip that turns green under the pointer. */
+:root[data-service='hulu'] [data-svc='row-page'][data-dir] svg {
+  box-sizing: content-box;
+  padding: 0.375rem;
+  border-radius: var(--radius-sm);
+  background: rgb(4 4 5 / 0.72);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
+}
+:root[data-service='hulu'] [data-svc='row-page'][data-dir]:hover svg {
+  background: var(--hulu-green);
+  color: #040405;
+  box-shadow: none;
+}
+:root[data-service='hulu'] [data-svc='row-page'][data-dir]:focus-visible svg {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* -------------------------------------------------------------------- cards */
+
+:root[data-service='hulu'] [data-svc='card-frame'] {
+  border-radius: var(--svc-card-radius);
+}
+/* The green rule that slides along the foot of a card under the pointer or the keyboard. */
+:root[data-service='hulu'] [data-svc='card-sheen'] {
+  opacity: 1;
+  overflow: hidden;
+}
+:root[data-service='hulu'] [data-svc='card-sheen']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--hulu-green);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+:root[data-service='hulu'][dir='rtl'] [data-svc='card-sheen']::after {
+  transform-origin: right center;
+}
+:root[data-service='hulu'] [data-svc='card']:hover [data-svc='card-sheen']::after,
+:root[data-service='hulu'] [data-svc='card']:has(:focus-visible) [data-svc='card-sheen']::after,
+:root[data-service='hulu'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-sheen']::after {
+  transform: scaleX(1);
+}
+/* A continue card already carries its progress on that edge, so it keeps the rule off. */
+:root[data-service='hulu'] [data-svc='row'][data-variant='continue'] [data-svc='card-sheen']::after {
+  display: none;
+}
+:root[data-service='hulu'] [data-svc='card']:hover [data-svc='card-frame'] {
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.55);
+}
+/* One ring, on the art: the link itself would draw a second box around the caption. */
+:root[data-service='hulu'] [data-svc='card-link']:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+:root[data-service='hulu'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+:root[data-service='hulu'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+/* The caption stacks above the frame: a scaled frame and its shadow reach a few pixels past the
+ * art, and would otherwise paint over the title just as it brightens. */
+:root[data-service='hulu'] [data-svc='card-caption'] {
+  position: relative;
+  z-index: 1;
+  padding-top: 0.625rem;
+}
+/* A wide tile drawn from a poster: the poster flush at the end, the field under a rich-black
+ * shade from the start edge, and the title in the look's heavy face. */
+:root[data-service='hulu'] [data-svc='card-fallback'] {
+  --svc-fallback-field-opacity: 0.85;
+  --svc-fallback-poster-radius: 0;
+  --svc-fallback-poster-shadow: 0 0 1.5rem 0.25rem rgb(4 4 5 / 0.6);
+  --svc-fallback-scrim: linear-gradient(to right, rgb(4 4 5 / 0.82) 0%, rgb(4 4 5 / 0.6) 50%, rgb(4 4 5 / 0.25) 100%),
+    linear-gradient(to top, rgb(4 4 5 / 0.45), rgb(4 4 5 / 0) 60%);
+  --svc-fallback-title-font: var(--font-sans);
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-title-color: #ffffff;
+}
+:root[data-service='hulu'][dir='rtl'] [data-svc='card-fallback'] {
+  --svc-fallback-scrim: linear-gradient(to left, rgb(4 4 5 / 0.82) 0%, rgb(4 4 5 / 0.6) 50%, rgb(4 4 5 / 0.25) 100%),
+    linear-gradient(to top, rgb(4 4 5 / 0.45), rgb(4 4 5 / 0) 60%);
+}
+:root[data-service='hulu'] [data-svc='card-fallback-title'] {
+  letter-spacing: -0.02em;
+}
+:root[data-service='hulu'] [data-svc='card-title'] {
+  font-size: calc(14rem / 15);
+  font-weight: 700;
+}
+:root[data-service='hulu'] [data-svc='card']:hover [data-svc='card-title'],
+:root[data-service='hulu'] [data-svc='card']:has(:focus-visible) [data-svc='card-title'] {
+  color: #ffffff;
+}
+:root[data-service='hulu'] [data-svc='card-meta'] {
+  font-size: calc(12rem / 15);
+  font-weight: 600;
+}
+:root[data-service='hulu'] [data-svc='card-badge'],
+:root[data-service='hulu'] [data-svc='card-mark'],
+:root[data-service='hulu'] [data-svc='card-lock'] {
+  border-radius: var(--radius-xs);
+  font-size: calc(10rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+:root[data-service='hulu'] [data-svc='card-progress'] {
+  height: 0.25rem;
+  border-radius: 0;
+  background: rgb(255 255 255 / 0.28);
+}
+:root[data-service='hulu'] [data-svc='card-progress-fill'] {
+  background: var(--hulu-green);
+}
+
+/* Preview panel: the expanded card in a raised 12px panel. */
+:root[data-service='hulu'] [data-svc='preview'] {
+  border-radius: var(--radius-xl);
+  border-color: rgb(255 255 255 / 0.1);
+  background: #182129;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.7);
+}
+:root[data-service='hulu'] [data-svc='preview-title'] {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+/* Brand tiles: a dark panel that takes a green edge under the pointer. */
+:root[data-service='hulu'] [data-svc='brand-art'] {
+  border-color: rgb(255 255 255 / 0.1);
+  background: radial-gradient(120% 120% at 100% 100%, #183949, #10161c 70%);
+}
+:root[data-service='hulu'] [data-svc='brand-name'] {
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------- states */
+
+:root[data-service='hulu'] [data-svc='panel-title'] {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+/* The panel icon sits in a green-edged rounded frame, the brand's TV-shaped container. */
+:root[data-service='hulu'] [data-svc='panel-icon'] {
+  border-radius: var(--radius-xl);
+  background: rgb(28 231 131 / 0.08);
+  box-shadow: inset 0 0 0 2px var(--hulu-green);
+  color: var(--hulu-green);
+}
+:root[data-service='hulu'] [data-svc='error-panel'] [data-svc='panel-icon'] {
+  background: rgb(255 128 119 / 0.08);
+  box-shadow: inset 0 0 0 2px var(--color-danger);
+  color: var(--color-danger);
+}
+:root[data-service='hulu'] [data-svc='panel-actions'] [data-svc='action'] {
+  border-radius: var(--radius-sm);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* --------------------------------------------------------- the takeover's pages */
+
+/* One typographic voice on every page: a page's own heading on See all, Search and My List takes
+ * the row heading's bold capitals one size up. */
+:root[data-service='hulu'] [data-svc-page='grid-head'] h1 {
+  font-family: var(--font-sans);
+  font-size: calc(19rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffffff;
+}
+/* A title page: the title's name is set like the billboard's, and its section headings like the
+ * rows'. */
+:root[data-service='hulu'] [data-svc-page='title'] h1 {
+  font-family: var(--font-sans);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+:root[data-service='hulu'] [data-svc-page='title'] h2 {
+  font-family: var(--font-sans);
+  font-size: calc(13.5rem / 15);
+  font-weight: 800;
+  letter-spacing: var(--hulu-caps);
+  text-transform: uppercase;
+  color: #ffffff;
+}
+/* A section's own actions beside its heading (Download season and the like) match the row's See
+ * all link. */
+:root[data-service='hulu'] [data-svc-page='title'] h2 + div :is(button, a) {
+  font-size: calc(11.5rem / 15);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+:root[data-service='hulu'] [data-svc='skeleton-block'][data-shape='card'] {
+  border-radius: var(--svc-card-radius);
+}
+:root[data-service='hulu'] [data-svc='skeleton-block'][data-shape='button'] {
+  border-radius: var(--radius-sm);
+}
+:root[data-service='hulu'] [data-svc='skeleton-hero'] {
+  background: linear-gradient(to top, var(--color-bg), #121b22 55%, #183949);
+}
+
+/* --------------------------------------------------------- entrance (Ident) */
+
+/* A full-screen card. The wordmark sits on its own full-width layer whose clip follows the bar's
+ * trailing edge, so the mark appears exactly where the bar has passed. */
+:root[data-service='hulu'] .hulu-ident {
+  --hulu-bar: 22vw;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 100% at 100% 100%, #183949, #040405 65%);
+  opacity: 0;
+}
+:root[data-service='hulu'] .hulu-ident-reveal {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  clip-path: inset(0 100% 0 0);
+}
+:root[data-service='hulu'] .hulu-ident-mark {
+  position: relative;
+  font-size: clamp(4rem, 13vw, 9rem);
+  line-height: 1;
+  color: #1ce783;
+}
+:root[data-service='hulu'] .hulu-ident-mark .svc-wordmark {
+  height: 1em;
+}
+:root[data-service='hulu'] .hulu-ident-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: 0;
+  width: var(--hulu-bar);
+  background: #1ce783;
+  transform: translateX(-100%);
+}
+:root[data-service='hulu'] .hulu-ident-rule {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -0.3em;
+  height: 0.06em;
+  border-radius: 0.03em;
+  background: #ffffff;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+:root[data-service='hulu'][dir='rtl'] .hulu-ident-rule {
+  transform-origin: right center;
+}
+
+/* ------------------------------------------------------------------ motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='nav-link'] {
+    transition: color 120ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='nav-link']::after {
+    transition:
+      transform 240ms cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 240ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='bottom-bar-item']::before {
+    transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='top-bar'] {
+    transition:
+      background-color 240ms cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 240ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='card-sheen']::after {
+    transition: transform 240ms cubic-bezier(0, 0, 0.2, 1) 60ms;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='card-title'] {
+    transition: color 120ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='row-see-all'],
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='row-page'][data-dir] svg {
+    transition:
+      color 120ms cubic-bezier(0.4, 0, 0.2, 1),
+      background-color 120ms cubic-bezier(0.4, 0, 0.2, 1),
+      transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+    transition:
+      background-color 120ms cubic-bezier(0.4, 0, 0.2, 1),
+      color 120ms cubic-bezier(0.4, 0, 0.2, 1),
+      transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  /* Buttons dip a hair when pressed: flat feedback, no spring. */
+  html:not([data-reduced-motion='true'])[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='panel-actions']) [data-svc='action']:active {
+    transform: scale(0.97);
+  }
+  /* The banner copy comes up short and quick after the cross-dissolve starts. */
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
+    animation: hulu-copy-in 480ms cubic-bezier(0, 0, 0.2, 1) 260ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-kicker'] {
+    animation: hulu-kicker-in 420ms cubic-bezier(0, 0, 0.2, 1) 200ms both;
+  }
+
+  /* Entrance, 1100ms end to end: the card comes up (0 to 110), the bar sweeps across and leaves
+   * the wordmark behind it (80 to 540), a white rule draws under the mark (540 to 780), the mark
+   * holds, and the card lifts away (880 to 1100). */
+  html:not([data-reduced-motion='true'])[data-service='hulu'] .hulu-ident {
+    animation: hulu-ident-screen 1100ms linear both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] .hulu-ident-bar {
+    animation: hulu-ident-bar 460ms cubic-bezier(0.4, 0, 0.2, 1) 80ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] .hulu-ident-reveal {
+    animation: hulu-ident-reveal 460ms cubic-bezier(0.4, 0, 0.2, 1) 80ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'][dir='rtl'] .hulu-ident-bar {
+    animation-name: hulu-ident-bar-rtl;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'][dir='rtl'] .hulu-ident-reveal {
+    animation-name: hulu-ident-reveal-rtl;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hulu'] .hulu-ident-rule {
+    animation: hulu-ident-rule 240ms cubic-bezier(0, 0, 0.2, 1) 540ms both;
+  }
+}
+
+@keyframes hulu-copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hulu-kicker-in {
+  from {
+    opacity: 0;
+    letter-spacing: 0.32em;
+  }
+  to {
+    opacity: 1;
+    letter-spacing: 0.18em;
+  }
+}
+@keyframes hulu-ident-screen {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-2%);
+  }
+}
+/* The bar's start edge runs from one bar-width before the screen to the far edge; the reveal's
+ * clip follows that same edge over the same time and curve. */
+@keyframes hulu-ident-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100vw);
+  }
+}
+@keyframes hulu-ident-bar-rtl {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(-100vw);
+  }
+}
+@keyframes hulu-ident-reveal {
+  from {
+    clip-path: inset(0 calc(100% + 22vw) 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes hulu-ident-reveal-rtl {
+  from {
+    clip-path: inset(0 0 0 calc(100% + 22vw));
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes hulu-ident-rule {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}

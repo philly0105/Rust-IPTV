@@ -2,13 +2,13 @@
  * Year and decade filtering for the VOD poster grids (Run 2 C4).
  *
  * The URL carries the range as `yf` (from) and `yt` (to), both inclusive, so
- * a filtered grid can be linked, reloaded and restored by Back. A decade chip
- * is the range `1990..1999`; any other range is a custom one (the From/To
- * selects). SQLite-backed sources filter in the core (`yearFrom`/`yearTo` on
- * `catalog.movies` / `catalog.series`) and draw their chips from
- * `catalog.yearFacets`. Stalker portals page VOD live and cannot filter, so
- * they get fixed chips ({@link STALKER_DECADES}) and the grid filters the
- * pages it has loaded ({@link filterByYear}).
+ * a filtered grid can be linked, reloaded and restored by Back. A year is the
+ * range `2024..2024`, a decade `1990..1999`; any other range is a custom one.
+ * SQLite-backed sources filter in the core (`yearFrom`/`yearTo` on
+ * `catalog.movies` / `catalog.series`) and offer what `catalog.yearFacets`
+ * counts. Stalker portals page VOD live and cannot filter, so they get fixed
+ * decades ({@link STALKER_DECADES}) and the grid filters the pages it has
+ * loaded ({@link filterByYear}).
  */
 
 import type { YearFacet } from '@/api/types';
@@ -21,7 +21,7 @@ export const YEAR_TO_PARAM = 'yt';
 export const MIN_YEAR = 1900;
 export const MAX_YEAR = 2100;
 
-/** Fixed chips for Stalker portals, newest first: the 2020s back to the 1950s. */
+/** The fixed decades for Stalker portals, newest first: the 2020s back to the 1950s. */
 export const STALKER_DECADES: readonly number[] = [2020, 2010, 2000, 1990, 1980, 1970, 1960, 1950];
 
 export interface YearRange {
@@ -29,7 +29,7 @@ export interface YearRange {
   to?: number;
 }
 
-/** One decade chip: its first year and, when known, how many titles it holds. */
+/** One decade to choose: its first year and, when known, how many titles it holds. */
 export interface DecadeChip {
   decade: number;
   count?: number;
@@ -75,23 +75,15 @@ export function decadeOf(year: number): number {
 }
 
 /**
- * A decade chip's range. The last decade the core accepts is cut at
- * {@link MAX_YEAR} (the 2100s are `2100..2100`): a bound past it would be
- * dropped when the URL is read back, and the chip could never show as
- * pressed or be cleared by a second click.
+ * A decade's range. The last decade the core accepts is cut at {@link MAX_YEAR}
+ * (the 2100s are `2100..2100`): a bound past it would be dropped when the URL is
+ * read back, and the pick could never show it as the one that is on.
  */
 export function decadeRange(decade: number): Required<YearRange> {
   return { from: decade, to: Math.min(decade + 9, MAX_YEAR) };
 }
 
-/** The decade a range covers exactly (`1990..1999` -> 1990, `2100..2100` -> 2100), else undefined. */
-export function rangeDecade(range: YearRange): number | undefined {
-  const { from, to } = range;
-  if (from === undefined || to === undefined) return undefined;
-  return from % 10 === 0 && to === decadeRange(from).to ? from : undefined;
-}
-
-/** Decade chips from `catalog.yearFacets` (newest year first), newest decade first. */
+/** Decades from `catalog.yearFacets` (newest year first), newest decade first. */
 export function decadesFromFacets(facets: readonly YearFacet[]): DecadeChip[] {
   const counts = new Map<number, number>();
   for (const f of facets) {
@@ -102,10 +94,34 @@ export function decadesFromFacets(facets: readonly YearFacet[]): DecadeChip[] {
   return [...counts.entries()].sort((a, b) => b[0] - a[0]).map(([decade, count]) => ({ decade, count }));
 }
 
-/** The chips a grid shows: facet decades for SQLite-backed sources, the fixed set for Stalker. */
+/** The decades to offer: the ones the catalog has titles from, the fixed set for Stalker. */
 export function decadeChips(stalker: boolean, facets: readonly YearFacet[] | undefined): DecadeChip[] {
   if (stalker) return STALKER_DECADES.map((decade) => ({ decade }));
   return decadesFromFacets(facets ?? []);
+}
+
+/** A single year or a decade to choose, with its titles where they are counted. */
+export interface YearChoiceDef {
+  year?: number;
+  decade?: number;
+  count?: number;
+}
+
+/** So many of the newest years stand by themselves before the decades; more where there is only one decade. */
+const SINGLE_YEARS = 5;
+const SINGLE_YEARS_ALONE = 10;
+
+/**
+ * What a year pick offers: the newest years, then the decades, which hold those years too. One decade
+ * that holds every title is no choice, so then there are only its years; nor is the 2100s, one year long.
+ */
+export function yearChoices(stalker: boolean, facets: readonly YearFacet[] | undefined, now = new Date()): YearChoiceDef[] {
+  const decades = decadeChips(stalker, facets);
+  const counts = new Map(stalker ? [] : (facets ?? []).map((f) => [f.year, f.count] as const));
+  const single = (stalker || decades.length > 0 ? yearOptions(stalker, facets, now) : [])
+    .slice(0, decades.length > 1 ? SINGLE_YEARS : SINGLE_YEARS_ALONE)
+    .map((year) => ({ year, ...(counts.has(year) ? { count: counts.get(year)! } : {}) }));
+  return [...single, ...(decades.length > 1 ? decades.filter((d) => d.decade < MAX_YEAR) : [])];
 }
 
 /**

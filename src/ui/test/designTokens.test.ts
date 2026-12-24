@@ -266,41 +266,20 @@ function checkPins(counts: Record<string, number>, pins: Record<string, number>)
 
 /** Files that draw the 3:1 control border outside a state variant. */
 const CONTROL_BORDERS: Record<string, number> = {
-  'src/ui/Field.tsx': 4, // the kit input, the off switch track, the checkbox and the radio
-  'src/features/parental/PinField.tsx': 2, // the empty PIN cell and the keypad keys
-  'src/features/lists/components/NewListForm.tsx': 1, // the new list name input
-  'src/features/lists/dialogs/ManageListsDialog.tsx': 1, // the rename input
-  'src/shell/Header.tsx': 2, // the search slot, drawn as a search field
+  'src/ui/Field.tsx': 3, // the kit input, the checkbox and the radio
+  'src/features/parental/PinField.tsx': 1, // the empty PIN cell
   'src/features/stats/components/DayChart.tsx': 1, // the chart baseline, a rule rather than a container edge
-  'src/ui/Segmented.tsx': 1, // the ring on the selected segment
 };
 
 /** Files that still paint an indicator in the text tone; each moves to bg-accent-mark when next touched. */
 const BARE_ACCENT_FILLS: Record<string, number> = {
-  'src/features/parental/PinField.tsx': 2, // the PIN dot and caret
-  'src/features/player/components/Controls.tsx': 1, // the pressed underline on a player button
-  'src/features/player/components/PlayerSurface.tsx': 1, // the up-next countdown bar
-  'src/features/player/components/RadioPlayer.tsx': 1, // the radio level bars
-  'src/features/player/components/SeekBar.tsx': 2, // the seek fill and thumb
-  'src/features/player/components/ZapBanner.tsx': 2, // the programme progress bars
-  'src/features/sources/components/SourceCard.tsx': 1, // the drop-target line while reordering
 };
 
 /**
  * Focus drawn in a colour other than the focus token, each for a reason. A new glass control takes
  * GLASS_FOCUS (src/ui/focus.ts), which points the token at the glass accent, instead of a pin here.
  */
-const OFF_TOKEN_FOCUS: Record<string, number> = {
-  // The wall's own buttons over video ring in the glass accent, the colour GLASS_FOCUS gives the kit's
-  // glass controls beside them (the layout picker, the panels' buttons). Glass stays dark in every
-  // theme, and the theme's focus colour is a deep shade in light that does not read on it.
-  'src/features/multiview/styles.ts: focus-visible:ring-glass-accent': 1, // GLASS_BUTTON: the tile tools and the floating toolbar
-  'src/features/multiview/components/WallToolbar.tsx: focus-visible:ring-glass-accent': 1, // the volume slider over the wall
-  'src/features/multiview/components/Tile.tsx: focus-visible:ring-[color:var(--color-glass-accent,#f5b544)]': 1, // the sound-blocked pill
-  // The tile itself: a white ring inside a dark band, so its focus never reads as the amber tally of
-  // the tile with sound, and a tile with both shows both.
-  'src/features/multiview/components/Tile.tsx: focus-visible:outline-[color:var(--color-on-glass,#f4f6fa)]': 1,
-};
+const OFF_TOKEN_FOCUS: Record<string, number> = {};
 
 const KIT_ONLY: Record<string, readonly string[]> = { type: ['checkbox', 'radio'], role: ['switch', 'checkbox', 'radio'] };
 

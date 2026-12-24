@@ -35,12 +35,16 @@ import { clearCatchupResume, syncCatchupResume } from './catchupResume';
 import { preloadEngineFor } from './enginePreload';
 import { enterVideoFullscreen } from './fullscreen';
 import { rpcErrorCode } from './errors';
+import { __forgetFollowUpsForTests, dropFollowUps } from './followUp';
 import { resetMedia, showOsd, UP_NEXT_SECONDS, useMediaStore } from './media';
 import { __resetNowNextForTests, fetchNowNext, holdNowNext, passNowNext, peekNowNext } from './nowNext';
 import { ensurePlaybackAllowed, type PlaybackGateItem } from './parentalHook';
 import { hideModeNow, lockedNow, onPlaybackHidden } from './parentalLocks';
 import { reportAnswered } from './playbackReport';
+import { isPastEnd, isWatchedReplay, MIN_RESUME_SECONDS } from './resumeRules';
 import { traceTimeshift } from './timeshiftDiagnostics';
+
+export { isWatchedReplay, MIN_RESUME_SECONDS } from './resumeRules';
 
 export type PlayerMode = 'inline' | 'embedded-mpv' | 'external' | 'radio';
 
@@ -82,6 +86,8 @@ export interface PlayerState {
   pendingSeek?: number;
   queue: PlayerSource[];
   zapContext?: ZapContext;
+  /** With `mode: 'external'`, the app the item was handed to. */
+  externalPlayer?: 'mpv' | 'vlc';
   /**
    * Counts the plays `play` committed. The surfaces load their media again when it changes, even
    * for the same URL (a Start over of the item playing, a recovery that resolved the same link).
@@ -95,7 +101,7 @@ export interface PlayerActions {
   /**
    * `externalPlayer`: with `mode: 'external'`, the player to open it in (a menu's Play in MPV or
    * VLC) instead of the one in the settings. A later play of the same item in external mode
-   * without one (the stage's Reopen) opens it in the same player again.
+   * without one (the footer's Reopen) opens it in the same player again.
    */
   play(source: PlayerSource, opts?: { queue?: PlayerSource[]; mode?: PlayerMode; externalPlayer?: 'mpv' | 'vlc' }): Promise<void>;
   stop(): void;
@@ -146,6 +152,8 @@ let saveTimer: ReturnType<typeof setInterval> | null = null;
 let playToken = 0;
 /** Incremented by every user-level request (playItem, playSource, play, stop); pending resolutions compare it. */
 let requestSeq = 0;
+/** The request that put what plays on screen. Still the newest: nothing else is on its way. */
+let shownRequest = 0;
 /** Preserve selection order when rapid VOD switches close an old mpv file. */
 let pendingMpvUnload: Promise<void> = Promise.resolve();
 let settingsCache: Settings | null = null;
@@ -171,8 +179,6 @@ let allowedRefKey: string | null = null;
  * (`replayFromRef`) would otherwise resume from that old row and undo the user's choice.
  */
 let startOverKey: string | null = null;
-/** Saved positions this close to the start are not worth a resume (and no "Resumed at 0:03"). */
-export const MIN_RESUME_SECONDS = 5;
 /** Whether a resume point lies inside a file of `durationSeconds` (one that does not is not applied). */
 export function resumeFits(resumeSeconds: number, durationSeconds: number): boolean {
   return resumeSeconds < durationSeconds - 2;
@@ -465,7 +471,8 @@ export function readResume(): ResumeRecord | null {
 function writeResume(): void {
   const state = usePlayerStore.getState();
   const { source, positionSeconds, mode } = state;
-  if (!isPendingZap(source)) syncCatchupResume(source, positionSeconds, mode === 'external' || isEndedState(state));
+  // Nothing has played yet without a url: the position is still the last item's, and so is the record.
+  if (source?.url && !isPendingZap(source)) syncCatchupResume(source, positionSeconds, mode === 'external' || isEndedState(state));
   try {
     // A zap's placeholder names a channel it has not tuned yet: the record keeps what played.
     if (isPendingZap(source)) return;
@@ -631,7 +638,7 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
 
   async play(source, opts) {
     const token = ++playToken;
-    requestSeq++;
+    const request = ++requestSeq;
     failedResolve = null;
     // A pending Up next must not fire while this request resolves and replace it.
     cancelUpNext();
@@ -669,6 +676,7 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
 
     resetMedia();
     dropPendingSeek();
+    shownRequest = request;
     set({
       source,
       mode,
@@ -678,7 +686,8 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
       positionSeconds: source.resumeSeconds ?? 0,
       durationSeconds: source.durationSeconds,
       dock: mode === 'external' ? 'hidden' : stageCount > 0 ? 'stage' : 'mini',
-      isWindowFilled: mode === 'external' ? false : get().isWindowFilled,
+      // Only a picture fills the window: another app has a window of its own, and a station plays in the strip.
+      isWindowFilled: mode !== 'external' && mode !== 'radio' && get().isWindowFilled,
       playGeneration: get().playGeneration + 1,
     });
 
@@ -695,6 +704,7 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
       const chosen = opts?.externalPlayer ?? (externalChoice && sameSource(externalChoice.source, source) ? externalChoice.player : undefined);
       externalChoice = chosen ? { source, player: chosen } : null;
       const player = chosen ?? (selectedPlayer === 'vlc' ? 'vlc' : 'mpv');
+      set({ externalPlayer: player });
       // downloads: the player connects to the provider itself, so a download holding the
       // connection it needs lets go first.
       const room = reportAnswered(source);
@@ -825,16 +835,17 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
     if (!get().source) return;
     // iPhone Safari: no element fullscreen, so the video goes to the system player and the flag
     // stays off (PL-IOS-FULLSCREEN). Everywhere else the dock follows the flag (PlayerDock).
-    if (!get().isFullscreen && enterVideoFullscreen()) {
-      set({ isWindowFilled: false });
-      return;
-    }
-    set({ isFullscreen: !get().isFullscreen, isWindowFilled: false });
+    if (!get().isFullscreen && enterVideoFullscreen()) return;
+    // A full window stays under full screen: leaving full screen (Escape, F, the system) comes back to it.
+    set({ isFullscreen: !get().isFullscreen });
   },
 
   toggleWindowFill() {
-    if (!get().source || get().mode === 'external') return;
-    set({ isWindowFilled: !get().isWindowFilled, isFullscreen: false });
+    const { source, mode, isFullscreen, isWindowFilled } = get();
+    if (!source || mode === 'external') return;
+    // From full screen it is the way down to the full window, whichever size full screen came from. A
+    // station goes to the strip.
+    set({ isWindowFilled: mode !== 'radio' && (isFullscreen || !isWindowFilled), isFullscreen: false });
   },
 
   setDock(d) {
@@ -1304,6 +1315,77 @@ export interface PlayItemArgs {
    * this playback overwrites the position (VL-start-over-unwatches).
    */
   fromStart?: boolean;
+  /**
+   * The picture takes the whole window as it starts: a press on Watch or Play. A station has no
+   * picture, and an external player has a window of its own: those start where they are.
+   */
+  fill?: boolean;
+}
+
+let stripPages = 0;
+
+/**
+ * For a page with streams of its own (Multi-view), while it is up: what is started over it, from the
+ * command palette say, plays in the strip. Over the whole window it would hide them while they stream
+ * on, and the page's offer to stop one of the two. Returns the release.
+ */
+export function keepInStrip(): () => void {
+  stripPages++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    stripPages--;
+  };
+}
+
+/** Whether a start asked for with `fill` can have the whole window. Fullscreen is more than that already. */
+function fillsWindow(fill: boolean | undefined, source: Pick<PlayerSource, 'isLive' | 'isRadio' | 'catchupProgramStart' | 'drm'>): boolean {
+  if (!fill || source.isRadio || stripPages > 0 || usePlayerStore.getState().isFullscreen) return false;
+  return modeForSettings(playerForSource(peekSettings(), source), source) !== 'external';
+}
+
+/**
+ * The picture takes the window as part of a start, so it comes up under the pointer that pressed
+ * the card: the rest of that press is not for the player (`followUp.ts`).
+ */
+function fillWindow(): void {
+  if (usePlayerStore.getState().isWindowFilled) return;
+  dropFollowUps(DOUBLE_CLICK_MS);
+  usePlayerStore.setState({ isWindowFilled: true });
+}
+
+/** The same moment, however each of the two is written. */
+const sameTime = (a: string | undefined, b: string | undefined): boolean => a === b || (!!a && !!b && Date.parse(a) === Date.parse(b));
+
+/**
+ * `item` is what plays now, live, an archive or neither, with nothing newer on its way. A start of it
+ * that asks for the window gets the window alone: starting it again would open one more stream at the
+ * provider and cost a black second. Ended, failed, or asked for from the beginning, it starts as usual.
+ */
+function playsNow(item: Pick<PlayerSource, 'ref' | 'episodeId' | 'isLive' | 'catchupProgramStart'> & Pick<PlayItemArgs, 'fromStart'>): boolean {
+  const s = usePlayerStore.getState();
+  const { source, status, mode } = s;
+  if (!item.ref || !source?.ref || !source.url || mode === 'external' || item.fromStart || isPendingZap(source) || isEndedState(s)) return false;
+  if (status !== 'playing' && status !== 'paused' && !(status === 'loading' && shownRequest === requestSeq)) return false;
+  return (
+    source.isLive === item.isLive &&
+    sameTime(source.catchupProgramStart, item.catchupProgramStart) &&
+    playKey(source.ref, source.episodeId) === playKey(item.ref, item.episodeId)
+  );
+}
+
+/** The answer to a start of what plays already: on from a pause, and into the window. */
+function goOnPlaying(seq: number, fills: boolean): void {
+  shownRequest = seq;
+  if (usePlayerStore.getState().status === 'paused') setPaused(false);
+  if (fills) fillWindow();
+}
+
+/** Where the player shows what begins. */
+function dockForStart(): PlayerState['dock'] {
+  const { dock } = usePlayerStore.getState();
+  return stageCount > 0 ? 'stage' : dock === 'hidden' ? 'mini' : dock;
 }
 
 /** True when `ref` is the item playing now or the one the parental gate last let through. */
@@ -1493,31 +1575,6 @@ function savedPosition(source: PlayerSource & { ref: ItemRef }): Promise<Playbac
   return rpc('positions.get', source.episodeId ? { ref: source.ref, episodeId: source.episodeId } : { ref: source.ref });
 }
 
-/** Share of the duration from which an item counts as finished (the core marks it watched there). */
-const FINISHED_RATIO = 0.95;
-
-function isPastEnd(seconds: number, duration: number | undefined): boolean {
-  return !!duration && seconds >= duration * FINISHED_RATIO;
-}
-
-/** Share of the duration a watched movie's replay must reach before it is a resume point again. */
-const REPLAY_RESUME_RATIO = 0.05;
-
-/**
- * A watched movie replayed part-way (Run 2): the core keeps its watched flag on a partial save of
- * an item-level row and stores the replay position. That position is a resume point when the
- * duration is known and it lies between 5 % and 95 % of it. The player clears the flag once a
- * replay gets there (`unwatchReplay`); a row saved before that, or whose clearing failed, still
- * resumes. Episodes lose the flag on a partial save instead, so a watched episode row is always finished.
- */
-export function isWatchedReplay(
-  pos: Pick<PlaybackPosition, 'positionSeconds' | 'durationSeconds'> & Partial<Pick<PlaybackPosition, 'watched' | 'episodeId' | 'ref'>>,
-): boolean {
-  if (pos.watched !== true || pos.episodeId || pos.ref?.contentType === 'series') return false;
-  const d = pos.durationSeconds;
-  return !!d && d > 0 && pos.positionSeconds >= d * REPLAY_RESUME_RATIO && !isPastEnd(pos.positionSeconds, d);
-}
-
 /** A saved row for an item that was finished or marked watched: not a resume point (but see {@link isWatchedReplay}). */
 function isFinished(pos: PlaybackPosition): boolean {
   if (isWatchedReplay(pos)) return false;
@@ -1595,8 +1652,15 @@ export async function startItem(
     lookup?: Promise<PlayerSource | null>;
   },
 ): Promise<StartOutcome> {
+  const again = !!args.fill && playsNow(args);
   const seq = ++requestSeq;
   opts?.onRequest?.(seq);
+  if (again) {
+    if (opts?.queue) usePlayerStore.setState({ queue: opts.queue });
+    if (!opts?.keepList) leaveListZap(args.ref);
+    goOnPlaying(seq, fillsWindow(args.fill, { isLive: args.isLive, isRadio: !!args.isRadio }));
+    return 'started';
+  }
   // The engine downloads while the gate and the stream lookup run.
   preloadEngineFor(args.channel?.url);
   // The user picked something: a countdown firing during the lookup must not override it.
@@ -1623,12 +1687,13 @@ export async function startItem(
     status: 'loading',
     error: undefined,
     source: args.isLive ? (before.source ?? placeholder) : placeholder,
-    dock: stageCount > 0 ? 'stage' : before.dock === 'hidden' ? 'mini' : before.dock,
+    dock: dockForStart(),
   };
   // A zap's tune finds its placeholder loading already: no update for every subscriber to compare.
   if (before.status !== loading.status || before.error !== undefined || before.source !== loading.source || before.dock !== loading.dock) {
     usePlayerStore.setState(loading);
   }
+  if (fillsWindow(args.fill, { isLive: args.isLive, isRadio: !!args.isRadio })) fillWindow();
   let source: PlayerSource;
   try {
     const early = opts?.lookup ? await opts.lookup : null;
@@ -1639,7 +1704,8 @@ export async function startItem(
   } catch (err) {
     // A newer request won the race: do not clobber it.
     if (seq !== requestSeq) return 'superseded';
-    failResolve(err, placeholder, () => playItem(args, queueOpts));
+    // Retry keeps the size the player has by then.
+    failResolve(err, placeholder, () => playItem({ ...args, fill: false }, queueOpts));
     throw err;
   }
   if (opts?.subtitle && !source.subtitle) {
@@ -1656,7 +1722,8 @@ export async function startItem(
   return 'started';
 }
 
-export async function playSource(source: PlayerSource): Promise<void> {
+/** Plays a source the caller resolved itself (an archived programme, a file). `fill` as in {@link PlayItemArgs}. */
+export async function playSource(source: PlayerSource, opts?: { fill?: boolean }): Promise<void> {
   const seq = ++requestSeq;
   preloadEngineFor(source.url);
   cancelUpNext();
@@ -1666,11 +1733,79 @@ export async function playSource(source: PlayerSource): Promise<void> {
   if (!source.isLive) {
     usePlayerStore.setState({ status: 'loading', error: undefined, source: vodSwitchPlaceholder({ ...source, url: '' }) });
   }
+  if (fillsWindow(opts?.fill, source)) fillWindow();
   const withPos = await withResume(source);
   if (seq !== requestSeq) return;
   await previousUnloaded;
   if (seq !== requestSeq) return;
   await usePlayerStore.getState().play(withPos);
+}
+
+/** What a start is called and shown as while its address is still being asked for. */
+export type UnresolvedSource = Omit<PlayerSource, 'url' | 'kind'>;
+
+/** The start under way whose address is being asked for (`playOnceResolved`); of use while `seq` is the newest request. */
+let resolving: { key: string; seq: number; started: Promise<void> } | null = null;
+
+/**
+ * Plays `item` once `resolve` has its address: an archived programme, whose link can take a portal
+ * seconds. From the press on it is the newest request, as with {@link playItem}: the player says what
+ * is opening, a Stop or whatever is started meanwhile wins over an answer that comes later, and the
+ * same press again waits for the first one's link instead of asking for another.
+ *
+ * `goOn`: when it plays already it goes on where it is, and only gets the window.
+ */
+export function playOnceResolved(item: UnresolvedSource, resolve: () => Promise<PlayerSource>, opts: { fill?: boolean; goOn?: boolean } = {}): Promise<void> {
+  const fills = fillsWindow(opts.fill, item);
+  const key = [item.ref ? playKey(item.ref, item.episodeId) : item.title, item.catchupProgramStart, item.resumeSeconds].join('|');
+  if (resolving?.key === key && resolving.seq === requestSeq) {
+    // It is on screen since the gate let it through, and may have been sent to the strip meanwhile.
+    if (fills && usePlayerStore.getState().source === switchPlaceholder) fillWindow();
+    // The first press says so if it fails.
+    return resolving.started.catch(() => undefined);
+  }
+  const again = !!opts.goOn && playsNow(item);
+  const seq = ++requestSeq;
+  if (again) {
+    goOnPlaying(seq, fills);
+    return Promise.resolve();
+  }
+  const start = async (): Promise<void> => {
+    cancelUpNext();
+    if (item.ref && !(await passGate({ ref: item.ref, title: item.title }))) return;
+    if (seq !== requestSeq) return;
+    const previousUnloaded = unloadPreviousForVod(item.isLive);
+    const placeholder = vodSwitchPlaceholder({ ...item, url: '', kind: 'direct' });
+    usePlayerStore.setState({ status: 'loading', error: undefined, source: placeholder, dock: dockForStart() });
+    if (fills) fillWindow();
+    let source: PlayerSource;
+    try {
+      source = await resolve();
+    } catch (err) {
+      if (seq !== requestSeq) return;
+      failResolve(err, placeholder, () => playOnceResolved(item, resolve, { ...opts, fill: false }));
+      throw err;
+    }
+    if (seq !== requestSeq) return;
+    preloadEngineFor(source.url);
+    const withPos = await withResume(source);
+    await previousUnloaded;
+    if (seq !== requestSeq) return;
+    await usePlayerStore.getState().play(withPos);
+  };
+  const started = start().finally(() => {
+    if (resolving?.seq === seq) resolving = null;
+  });
+  resolving = { key, seq, started };
+  return started;
+}
+
+/** What the last {@link restorePlayback} started. */
+let broughtBack: PlayerSource | null = null;
+
+/** Whether `source` plays because a reload or a restart brought it back: nobody asked for it now. */
+export function isBroughtBack(source: PlayerSource | null | undefined): boolean {
+  return !!source && source === broughtBack;
 }
 
 /** Boot hook: replay `sessionStorage['player.resume']` (SC12). */
@@ -1682,6 +1817,7 @@ export async function restorePlayback(): Promise<boolean> {
   const source: PlayerSource = { ...rec.source };
   if (!source.isLive && rec.positionSeconds > 0) source.resumeSeconds = rec.positionSeconds;
   else delete source.resumeSeconds;
+  broughtBack = source;
   await usePlayerStore.getState().play(source, { mode: rec.mode });
   return true;
 }
@@ -2557,12 +2693,13 @@ export function zap(direction: 'up' | 'down', opts?: { held?: boolean }): Promis
   return step.then((b) => (b ? b.done : undefined));
 }
 
+/** The source a typed channel number belongs to: a list spans sources, so there it is the playing channel's own. */
+export function numberSource({ zapContext, source }: Pick<PlayerState, 'zapContext' | 'source'>): string | undefined {
+  return zapContext?.listId ? (source?.ref?.sourceId ?? zapContext.sourceId) : (zapContext?.sourceId ?? source?.ref?.sourceId);
+}
+
 export async function zapToNumber(n: number): Promise<Channel | undefined> {
-  const { zapContext, source } = usePlayerStore.getState();
-  // A list spans sources: digits follow the playing channel's own source, not the list's first.
-  const sourceId = zapContext?.listId
-    ? (source?.ref?.sourceId ?? zapContext.sourceId)
-    : (zapContext?.sourceId ?? source?.ref?.sourceId);
+  const sourceId = numberSource(usePlayerStore.getState());
   if (!sourceId || !Number.isFinite(n)) return undefined;
   const ch = await rpc('catalog.channelByNumber', { sourceId, number: n });
   if (ch) await playChannel(ch);
@@ -2571,8 +2708,10 @@ export async function zapToNumber(n: number): Promise<Channel | undefined> {
 
 /** Testing only: reset module state. */
 export function __resetPlayerForTests(): void {
+  __forgetFollowUpsForTests();
   playToken = 0;
   requestSeq = 0;
+  shownRequest = 0;
   pendingMpvUnload = Promise.resolve();
   switchPlaceholder = null;
   externalChoice = null;
@@ -2586,6 +2725,7 @@ export function __resetPlayerForTests(): void {
   replayCheckedFor = undefined;
   failedResolve = null;
   allowedRefKey = null;
+  resolving = null;
   startOverKey = null;
   sourceKindCache.clear();
   stopSaver();

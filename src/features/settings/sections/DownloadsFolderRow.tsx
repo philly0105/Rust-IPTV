@@ -1,4 +1,3 @@
-import { FolderOpen, FolderSearch, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,13 +7,7 @@ import { RpcError, isDesktop, rpc } from '@/api/transport';
 import { Button, Skeleton, useToast, errorDescription } from '@/ui';
 import { redactText } from '../../sources/lib/redact';
 import { SettingsRow } from '../components';
-
-/** Desktop only: native folder picker. Undefined when canceled. */
-export async function pickDirectoryDesktop(title: string, defaultPath?: string): Promise<string | undefined> {
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  const picked = await open({ title, directory: true, multiple: false, ...(defaultPath ? { defaultPath } : {}) });
-  return typeof picked === 'string' && picked.length > 0 ? picked : undefined;
-}
+import { FolderField, pickDirectoryDesktop } from './FolderField';
 
 /**
  * Downloads folder (`downloads.dir` / `downloads.setDir`). Desktop picks with
@@ -75,9 +68,9 @@ export function DownloadsFolderRow({ custom }: { custom: boolean }) {
     >
       {({ id, describedBy }) =>
         dir.isPending ? (
-          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-11 w-full rounded-lg" />
         ) : dir.isError ? (
-          <div role="alert" className="flex w-full flex-wrap items-start gap-3 text-body-sm" data-testid="downloads-dir-error">
+          <div role="alert" className="flex w-full flex-wrap items-center gap-3 text-body-sm" data-testid="downloads-dir-error">
             <span className="min-w-0 flex-1">
               <span className="block text-danger">{t('downloadsFolderLoadFailed')}</span>
               <span className="block text-fg-muted">{errorDescription(dir.error)}</span>
@@ -86,41 +79,17 @@ export function DownloadsFolderRow({ custom }: { custom: boolean }) {
               {t('retry')}
             </Button>
           </div>
-        ) : isDesktop ? (
-          <div className="flex w-full flex-wrap items-center gap-2">
-            <output
-              id={id}
-              aria-describedby={describedBy}
-              className="flex h-10 min-w-0 flex-1 items-center truncate rounded-md border border-edge bg-surface-2 px-3 font-mono text-sm text-fg"
-              title={path}
-              data-testid="downloads-dir-path"
-            >
-              {path || t('downloadsFolderUnknown')}
-            </output>
-            <Button icon={<FolderSearch aria-hidden className="size-4" />} loading={busy} onClick={() => void choose()} data-testid="downloads-dir-choose">
-              {t('chooseFolder')}
-            </Button>
-            <Button variant="ghost" icon={<FolderOpen aria-hidden className="size-4" />} disabled={!path} onClick={() => void openFolder()}>
-              {t('openFolder')}
-            </Button>
-            {custom ? (
-              <Button variant="ghost" icon={<RotateCcw aria-hidden className="size-4" />} disabled={busy} onClick={() => void apply('')}>
-                {t('useDefaultFolder')}
-              </Button>
-            ) : null}
-          </div>
         ) : (
-          <output
+          <FolderField
             id={id}
-            aria-describedby={describedBy}
-            // A value, not a field: it cannot be edited here, so no field frame, and it wraps
-            // rather than cut the path off on a phone (as About's paths do).
-            className="block w-full min-w-0 font-mono text-body-sm break-all text-fg"
-            dir="ltr"
-            data-testid="downloads-dir-path"
-          >
-            {path || t('downloadsFolderUnknown')}
-          </output>
+            describedBy={describedBy}
+            path={path}
+            busy={busy}
+            onChoose={() => void choose()}
+            onOpen={() => void openFolder()}
+            onReset={custom ? () => void apply('') : undefined}
+            testId="downloads-dir"
+          />
         )
       }
     </SettingsRow>

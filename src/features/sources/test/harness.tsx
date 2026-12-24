@@ -16,7 +16,6 @@ import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-rout
 
 import { queryClient } from '@/api/query';
 import { DEFAULT_SETTINGS, type Settings, type Source } from '@/api/types';
-import { useShellStore } from '@/shell/store';
 
 type Handler = (args: unknown) => unknown;
 
@@ -97,12 +96,16 @@ export async function eagerRoutes(routes: RouteObject[]): Promise<RouteObject[]>
   );
 }
 
-/**
- * Picks an action from a source card's More menu ("Remove", "Subscription details",
- * "Hidden and renamed channels"). The card's first card when none is given.
- */
-export function chooseCardAction(name: string | RegExp, card: HTMLElement = screen.getAllByTestId('source-card')[0]!): void {
-  fireEvent.click(within(card).getByRole('button', { name: /^More actions for/ }));
+const firstCard = (): HTMLElement => screen.getAllByTestId('source-card')[0]!;
+
+/** Presses Remove on the first source's card. */
+export function removeCard(): void {
+  fireEvent.click(within(firstCard()).getByTestId('source-remove'));
+}
+
+/** Picks an action from the first card's More menu ("Subscription details", "Hidden and renamed channels"). */
+export function chooseCardAction(name: string | RegExp): void {
+  fireEvent.click(within(firstCard()).getByRole('button', { name: /^More actions for/ }));
   fireEvent.click(screen.getByRole('menuitem', { name }));
 }
 
@@ -114,21 +117,13 @@ export function confirmDiscard(): void {
   fireEvent.click(screen.getByTestId('discard-confirm'));
 }
 
-/** The page's header actions, which the shell would draw; tests render pages without the shell. */
-function HeaderActions() {
-  const actions = useShellStore((s) => s.header?.actions);
-  return actions ? <div data-testid="test-header-actions">{actions}</div> : null;
-}
-
-/** `headerActions`: also draw the actions the page puts in the shell header (a phone's Sources page). */
-export function renderAt(routes: RouteObject[], path: string, opts: { headerActions?: boolean } = {}) {
+export function renderAt(routes: RouteObject[], path: string) {
   queryClient.clear();
   queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity } });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
-      {opts.headerActions ? <HeaderActions /> : null}
     </QueryClientProvider>,
   );
   return { ...view, router };

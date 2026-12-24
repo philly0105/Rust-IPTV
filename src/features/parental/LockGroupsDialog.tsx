@@ -14,16 +14,16 @@ import { PinDialog } from './PinDialog';
 import { trackLockChange } from './status';
 
 /** A group row's slot at 100 %. */
-const ROW = 40;
-/** The slot's breathing room around its text-sm line (20 px), which compact density tightens. */
-const ROW_SPACING = 20;
+const ROW = 44;
+/** The slot's breathing room around its line of text (20 px), which compact density tightens. */
+const ROW_SPACING = 24;
 const TYPES: readonly ContentType[] = ['live', 'radio', 'movie', 'series'];
 
 type Picks = Record<ContentType, Map<string, string>>;
 
 const emptyPicks = (): Picks => ({ live: new Map(), radio: new Map(), movie: new Map(), series: new Map() });
 
-/** Case- and accent-insensitive form for the group filter, as in the Live sidebar: "espana" finds "España". */
+/** Case- and accent-insensitive form for the group filter, as in Live's list of groups: "espana" finds "España". */
 const fold = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
 
 /** How many items of each content type a source has. */
@@ -321,9 +321,9 @@ function GroupList({
   if (cats.error) return <ErrorState size="inline" error={cats.error} onRetry={() => void cats.refetch()} />;
   if (!cats.data) {
     return (
-      <div className="flex flex-col gap-2" aria-busy="true" aria-label={t('loadingGroups')}>
+      <div className="flex flex-col gap-2" role="status" aria-busy="true" aria-label={t('loadingGroups')}>
         {Array.from({ length: 7 }, (_, i) => (
-          <Skeleton key={i} className="h-8" />
+          <Skeleton key={i} className="h-10" />
         ))}
       </div>
     );
@@ -333,14 +333,13 @@ function GroupList({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-1">
         <SearchInput
           value={filter}
           onChange={setFilter}
           placeholder={t('filterGroups')}
-          size="sm"
-          className="min-w-40 flex-1"
+          className="me-1 min-w-40 flex-1"
           data-testid="lock-groups-filter"
         />
         <Button size="sm" variant="ghost" onClick={() => onMany(shown, true)}>
@@ -350,13 +349,13 @@ function GroupList({
           {t('unlockAllShown')}
         </Button>
       </div>
-      <p className="text-xs text-fg-subtle tabular" aria-live="polite">
+      <p className="px-1 text-caption text-fg-muted tabular" aria-live="polite">
         {t('groupsLockedOf', { locked: fmt.format(lockedCount), total: fmt.format(rows.length) })}
       </p>
       {shown.length === 0 ? (
-        <p className="py-8 text-center text-sm text-fg-muted">{t('noGroupsMatch')}</p>
+        <p className="py-8 text-center text-body-sm text-fg-muted">{t('noGroupsMatch')}</p>
       ) : (
-        <div ref={scrollRef} className="h-[min(360px,45vh)] overflow-y-auto rounded-md border border-edge bg-surface">
+        <div ref={scrollRef} className="h-[min(22rem,45vh)] overflow-y-auto rounded-xl bg-field">
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
             {virtualizer.getVirtualItems().map((v) => {
               const r = shown[v.index]!;
@@ -366,8 +365,8 @@ function GroupList({
                   key={r.id}
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, height: rowHeight, transform: `translateY(${v.start}px)` }}
                   className={cn(
-                    'flex items-center gap-3 px-3 text-sm ring-inset',
-                    'has-[:focus-visible]:bg-surface-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',
+                    'flex items-center gap-3 rounded-xl px-4 text-ui ring-inset',
+                    'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',
                     r.auto ? 'cursor-default' : 'cursor-pointer hover:bg-hover',
                   )}
                   data-testid="lock-group-row"
@@ -388,7 +387,7 @@ function GroupList({
                       {t('adultBadge')}
                     </Badge>
                   ) : null}
-                  {r.count !== undefined ? <span className="text-xs text-fg-subtle tabular">{fmt.format(r.count)}</span> : null}
+                  {r.count !== undefined ? <span className="text-body-sm text-fg-subtle tabular">{fmt.format(r.count)}</span> : null}
                 </label>
               );
             })}
@@ -396,8 +395,8 @@ function GroupList({
         </div>
       )}
       {unnamedAdult > 0 ? (
-        <p className="flex items-center gap-2 text-xs text-fg-muted" data-testid="lock-groups-adult-hidden">
-          <ShieldAlert aria-hidden size={14} className="shrink-0 text-danger" />
+        <p className="flex items-center gap-2 px-1 text-caption text-fg-muted" data-testid="lock-groups-adult-hidden">
+          <ShieldAlert aria-hidden size={16} className="shrink-0 text-danger" />
           {t('adultHiddenCount', { count: unnamedAdult })}
         </p>
       ) : null}

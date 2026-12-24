@@ -1,0 +1,750 @@
+/*
+ * Crunchyroll: a black page, charcoal panels (#141519 and #23252b, the web app's header and tile
+ * greys), white type with #dadada and #a0a0a0 for the quieter lines, and the current orange
+ * #ff640a as the one fill colour: primary buttons, the wordmark, progress, slide bars, the play
+ * mark. Corners are square or nearly so. Lato carries everything, as it does on the service's web
+ * app; the heavy 900 weight sets banner titles and button labels in capitals.
+ */
+
+:root[data-service='crunchyroll'][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* True black floor, then the two charcoals of the service's panels and header. */
+  --color-bg: #000000;
+  --color-surface: #141519;
+  --color-surface-2: #23252b;
+  --color-surface-3: #2f3239;
+  --color-pressed: #3a3d45;
+  --color-raised: #2a2c33;
+  --color-selected: #33363e;
+  --color-border: #8a8d95;
+  --color-edge: #2e3037;
+  --color-divider: #1c1d22;
+
+  --color-fg: #ffffff;
+  --color-fg-muted: #dadada;
+  --color-fg-subtle: #a0a0a0;
+
+  /* Orange text is a lighter tone so it reads on every charcoal; fills keep the exact orange. */
+  --color-accent: #ff8a3d;
+  --color-accent-hover: #ffa366;
+  --color-accent-pressed: #f47521;
+  --color-accent-fg: #000000;
+  --color-accent-mark: #ff640a;
+  --color-accent-solid: #ff640a;
+  --color-accent-solid-hover: #ff7a2e;
+  --color-accent-solid-pressed: #e85a08;
+  --color-accent-solid-fg: #000000;
+
+  --color-danger: #ff8080;
+  --color-danger-solid: #d0232b;
+  --color-danger-solid-hover: #b81e25;
+  --color-danger-solid-pressed: #9e1920;
+  --color-success: #4fd18b;
+  --color-warning: #ffc107;
+  --color-live: #ff7a7a;
+  --color-live-solid: #c9252d;
+
+  /* A pale orange ring: it stays clear of the orange fills and shows on black and charcoal alike. */
+  --color-focus: #ffb27a;
+  --color-skeleton: #141519;
+  --color-skeleton-shine: #23252b;
+  --color-logo-plate: #eceef2;
+  --color-logo-plate-dark: #1a1c21;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #dadada;
+  --color-glass-accent: #ff640a;
+  --color-glass-accent-fg: #000000;
+
+  --color-hover: rgb(255 255 255 / 0.06);
+  --color-active: rgb(255 255 255 / 0.11);
+  --color-scrim: rgb(0 0 0 / 0.8);
+  --color-glow: rgb(255 100 10 / 0.35);
+  --color-glass: rgb(0 0 0 / 0.72);
+  --color-glass-strong: rgb(20 21 25 / 0.92);
+  --color-glass-border: rgb(255 255 255 / 0.16);
+
+  --elevation-1: 0 1px 0 rgb(0 0 0 / 0.6), 0 4px 12px rgb(0 0 0 / 0.45);
+  --elevation-2: 0 4px 10px rgb(0 0 0 / 0.5), 0 14px 34px rgb(0 0 0 / 0.6);
+  --elevation-3: 0 6px 16px rgb(0 0 0 / 0.55), 0 26px 60px rgb(0 0 0 / 0.7);
+
+  --font-sans: 'Lato', 'Helvetica Neue', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+  --font-display: 'Lato', 'Helvetica Neue', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+  --font-numeric: 'Lato', 'Helvetica Neue', 'Segoe UI', system-ui, Arial, sans-serif;
+
+  /* Boxy: the service's buttons, posters and panels have square or barely softened corners. */
+  --radius-xs: 0.125rem;
+  --radius-sm: 0.125rem;
+  --radius-md: 0.1875rem;
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.375rem;
+
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+}
+
+/* Lato 400, 700 and 900 from @fontsource/lato, Latin and Latin Extended. */
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('@fontsource/lato/files/lato-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('@fontsource/lato/files/lato-latin-400-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('@fontsource/lato/files/lato-latin-ext-700-normal.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('@fontsource/lato/files/lato-latin-700-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 900;
+  src: url('@fontsource/lato/files/lato-latin-ext-900-normal.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 900;
+  src: url('@fontsource/lato/files/lato-latin-900-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Knobs of the content parts. */
+:root[data-service='crunchyroll'] {
+  --svc-gutter: clamp(1rem, 4vw, 3.75rem);
+  --svc-card-radius: 0;
+  --svc-card-lift: 0px;
+  --svc-hover-ms: 200ms;
+  --svc-ease: cubic-bezier(0.25, 0.8, 0.25, 1);
+  --svc-hero-change-ms: 700ms;
+  --svc-hero-height: clamp(26rem, 50vw, min(42rem, 80vh));
+  --svc-drift-ms: 40s;
+  --svc-track-pad: 0.875rem;
+
+  /* A wide card from a poster: the whole poster squared off at the end, a dim field of the same
+     art running to black at the start, and the title in heavy Lato over the dark side. */
+  --svc-fallback-field-opacity: 0.75;
+  --svc-fallback-scrim:
+    linear-gradient(to right, rgb(0 0 0 / 0.86) 0%, rgb(0 0 0 / 0.62) 50%, rgb(0 0 0 / 0.25) 75%, rgb(0 0 0 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 0 0 / 0.45), transparent 60%);
+  --svc-fallback-poster-radius: 0;
+  --svc-fallback-poster-shadow: 0 0 1.5rem 0.25rem rgb(0 0 0 / 0.6);
+  --svc-fallback-title-font: var(--font-display);
+  --svc-fallback-title-weight: 900;
+  --svc-fallback-title-color: #ffffff;
+}
+/* The scrim runs from the start edge, so it flips with the reading direction. */
+:root[data-service='crunchyroll'] [dir='rtl'] [data-svc='card-fallback'],
+:root[data-service='crunchyroll'][dir='rtl'] [data-svc='card-fallback'] {
+  --svc-fallback-scrim:
+    linear-gradient(to left, rgb(0 0 0 / 0.86) 0%, rgb(0 0 0 / 0.62) 50%, rgb(0 0 0 / 0.25) 75%, rgb(0 0 0 / 0.1) 100%),
+    linear-gradient(to top, rgb(0 0 0 / 0.45), transparent 60%);
+}
+:root[data-service='crunchyroll'] [data-svc='card-fallback-title'] {
+  letter-spacing: 0;
+  line-height: 1.12;
+}
+
+/* ------------------------------------------------------------ top bar */
+
+/* The bar is the service's charcoal header, a step lighter than the black page. */
+:root[data-service='crunchyroll'] [data-svc='top-bar'] {
+  height: calc(60rem / 15);
+  box-shadow: none;
+}
+:root[data-service='crunchyroll'] [data-svc='top-bar']:is([data-variant='solid'], [data-scrolled]) {
+  background-color: var(--color-surface-2);
+}
+:root[data-service='crunchyroll'] [data-svc='top-bar'][data-scrolled] {
+  box-shadow: 0 0.5rem 1.25rem rgb(0 0 0 / 0.55);
+}
+:root[data-service='crunchyroll'] [data-svc='top-bar'][data-phone] {
+  height: calc(54rem / 15);
+}
+:root[data-service='crunchyroll'] [data-svc='top-bar-inner'] {
+  column-gap: clamp(0.75rem, 1.6vw, 1.75rem);
+}
+:root[data-service='crunchyroll'] [data-svc='brand-link'] {
+  font-size: calc(30rem / 15);
+  color: var(--color-accent-solid);
+  border-radius: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(24rem / 15);
+}
+
+/* Section links are full-height tiles that darken under the pointer and while current. */
+:root[data-service='crunchyroll'] [data-svc='nav-list'] {
+  gap: 0;
+  padding: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='nav-link'] {
+  height: calc(60rem / 15);
+  padding-inline: clamp(0.75rem, 1.2vw, 1.125rem);
+  border-radius: 0;
+  color: var(--color-fg-muted);
+  font-size: calc(14rem / 15);
+  font-weight: 700;
+  /* The ring sits inside the tall link and clear of the 3px current-page bar along its foot, so its
+     bottom edge never lands on the orange. */
+  outline-offset: -7px;
+}
+/* With the ring inside the link, the app's halo round the link's box would frame it a second time. */
+:root[data-service='crunchyroll'] [data-svc='nav-link']:focus-visible {
+  box-shadow: none;
+}
+:root[data-service='crunchyroll'] [data-svc='nav-link']:hover {
+  color: var(--color-fg);
+  background-color: var(--color-surface);
+}
+:root[data-service='crunchyroll'] [data-svc='nav-link'][data-current] {
+  color: var(--color-fg);
+  font-weight: 700;
+  background-color: var(--color-surface);
+}
+:root[data-service='crunchyroll'] [data-svc='nav-link']::after {
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 0;
+}
+
+:root[data-service='crunchyroll'] [data-svc='search-input'] {
+  height: calc(38rem / 15);
+  border-width: 0 0 2px;
+  border-radius: 0;
+  background: var(--color-surface);
+  font-size: calc(14rem / 15);
+}
+:root[data-service='crunchyroll'] [data-svc='search-input']:hover {
+  border-color: var(--color-fg-subtle);
+}
+/* The field has only a bottom line, so a recoloured border alone is too thin to find: the whole
+   field takes the focus ring, flush with its edge, and keeps the orange glow outside it. */
+:root[data-service='crunchyroll'] [data-svc='search-input']:focus-visible {
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
+}
+
+:root[data-service='crunchyroll'] [data-svc='exit'],
+:root[data-service='crunchyroll'] [data-svc='back'] {
+  border-radius: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='exit']:hover,
+:root[data-service='crunchyroll'] [data-svc='back']:hover {
+  background: var(--color-surface);
+}
+:root[data-service='crunchyroll'] [data-svc='page-title'] {
+  font-weight: 700;
+}
+
+:root[data-service='crunchyroll'] [data-svc='bottom-bar'] {
+  background: var(--color-surface-2);
+  box-shadow: none;
+}
+:root[data-service='crunchyroll'] [data-svc='bottom-bar-item'] {
+  font-weight: 700;
+}
+:root[data-service='crunchyroll'] [data-svc='bottom-bar-item'][data-current] {
+  background: var(--color-surface);
+  box-shadow: inset 0 3px 0 var(--color-accent-mark);
+}
+
+/* ------------------------------------------------------------- buttons */
+
+/*
+ * The service's buttons are square, in heavy capitals, and flat: the primary is a plain orange fill
+ * and every second action, wherever it sits, is the same orange outline.
+ */
+:root[data-service='crunchyroll'] [data-svc='action'] {
+  border-radius: 0;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: none;
+}
+/* A title page's Play, Resume or Episodes and its round buttons are the banner's buttons, at the
+   banner's size. */
+:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
+  height: calc(42rem / 15);
+  padding-inline: 1.25rem;
+  font-size: calc(14rem / 15);
+}
+/* The pale ring stands a step further off the buttons, so it never merges with the orange fill or
+   the orange outline of a second action. */
+:root[data-service='crunchyroll'] [data-svc='action']:focus-visible {
+  outline-offset: 3px;
+}
+:root[data-service='crunchyroll'] [data-svc='action'][data-variant='secondary'] {
+  border: 2px solid var(--color-accent-solid);
+  background-color: rgb(0 0 0 / 0);
+  color: var(--color-accent);
+}
+:root[data-service='crunchyroll'] [data-svc='action'][data-variant='secondary']:hover {
+  border-color: var(--color-accent-solid-hover);
+  background-color: var(--color-hover);
+  color: var(--color-accent-hover);
+}
+:root[data-service='crunchyroll'] [data-svc='action'][data-variant='secondary']:active {
+  background-color: var(--color-active);
+}
+/* An icon-only action (the banner's bookmark) is a square box the height of its row, icon centred. */
+:root[data-service='crunchyroll'] [data-svc='action'][data-icon-only] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding-inline: 0;
+  letter-spacing: 0;
+}
+:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
+  inline-size: calc(42rem / 15);
+  padding-inline: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='action'][data-icon-only] svg {
+  flex: none;
+}
+
+/* -------------------------------------------------------------- banner */
+
+:root[data-service='crunchyroll'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+  padding-bottom: 5.5rem;
+}
+:root[data-service='crunchyroll'] [data-svc='hero-copy'] {
+  max-width: 36rem;
+  gap: 0.875rem;
+}
+:root[data-service='crunchyroll'] [data-svc='hero-kicker'] {
+  font-size: calc(14rem / 15);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='hero-title'] {
+  font-size: clamp(2rem, 4.2cqw, 3.5rem);
+  font-weight: 900;
+  line-height: 1.04;
+  letter-spacing: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='hero-meta'] {
+  color: var(--color-fg-subtle);
+  font-size: calc(14rem / 15);
+}
+:root[data-service='crunchyroll'] [data-svc='hero-plot'] {
+  color: var(--color-fg-muted);
+  line-height: 1.55;
+}
+
+/* Slide bars sit at the start edge under the copy, as on the service, not in a floating pill. */
+:root[data-service='crunchyroll'] [data-svc='hero'][data-variant='billboard'] [data-svc='hero-controls'] {
+  inset-inline: var(--svc-gutter) auto;
+  bottom: 1.75rem;
+  margin-inline: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='hero-controls'] {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgb(0 0 0 / 0);
+  color: var(--color-fg);
+}
+:root[data-service='crunchyroll'] [data-svc='hero-control'] {
+  border-radius: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='hero-control']:hover {
+  background: var(--color-hover);
+}
+:root[data-service='crunchyroll'] [data-svc='hero-tick'] {
+  padding-inline: 0.1875rem;
+}
+:root[data-service='crunchyroll'] [data-svc='hero-tick-bar'],
+:root[data-service='crunchyroll'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: 2.25rem;
+  height: 0.25rem;
+  border-radius: 0;
+  background: rgb(255 255 255 / 0.3);
+}
+:root[data-service='crunchyroll'] [data-svc='hero-tick']:hover [data-svc='hero-tick-bar'] {
+  background: rgb(255 255 255 / 0.55);
+}
+
+/* ---------------------------------------------------------------- rows */
+
+:root[data-service='crunchyroll'] [data-svc='row'] {
+  gap: 0.625rem;
+}
+:root[data-service='crunchyroll'] [data-svc='row-title'] {
+  font-size: clamp(1.25rem, 1.8vw, 1.75rem);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='row-see-all'] {
+  font-size: calc(13rem / 15);
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-fg-subtle);
+}
+:root[data-service='crunchyroll'] [data-svc='row-see-all']:hover {
+  color: var(--color-fg);
+  text-decoration: none;
+}
+/* Arrows only: the page marks share the hook name, and the service shows no marks, so they stay hidden. */
+:root[data-service='crunchyroll'] [data-svc='row-page'][data-dir] {
+  width: max(var(--svc-gutter), 3rem);
+}
+:root[data-service='crunchyroll'] [data-svc='row-page'][data-dir]:hover {
+  color: var(--color-accent);
+}
+
+/* --------------------------------------------------------------- cards */
+
+:root[data-service='crunchyroll'] [data-svc='card-frame'] {
+  background: var(--color-surface);
+}
+/* No shadow and no rise under the pointer: the sheet below is the whole response. */
+:root[data-service='crunchyroll'] [data-svc='card'][data-hover]:hover [data-svc='card-frame'] {
+  box-shadow: none;
+}
+:root[data-service='crunchyroll'] [data-svc='card-caption'] {
+  gap: 0.1875rem;
+  padding-top: 0.625rem;
+}
+:root[data-service='crunchyroll'] [data-svc='card-title'] {
+  font-size: calc(15rem / 15);
+  font-weight: 700;
+}
+:root[data-service='crunchyroll'] [data-svc='card-meta'] {
+  font-size: calc(13rem / 15);
+  color: var(--color-fg-subtle);
+}
+:root[data-service='crunchyroll'] :is([data-svc='card-badge'], [data-svc='card-mark'], [data-svc='card-lock']) {
+  border-radius: 0;
+  font-weight: 900;
+  font-size: calc(10.5rem / 15);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+:root[data-service='crunchyroll'] [data-svc='card-progress'] {
+  inset-inline: 0;
+  bottom: 0;
+  height: 0.25rem;
+  border-radius: 0;
+  background: rgb(255 255 255 / 0.25);
+}
+:root[data-service='crunchyroll'] [data-svc='row'][data-variant='continue'] [data-svc='card-progress'] {
+  border-radius: 0;
+}
+
+/* The information sheet that covers poster and caption in place. */
+:root[data-service='crunchyroll'] [data-svc='card-cover'] {
+  position: absolute;
+  z-index: 1;
+  inset: -0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.875rem 0.875rem 0.75rem;
+  overflow: hidden;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  text-align: start;
+  opacity: 0;
+  pointer-events: none;
+}
+:root[data-service='crunchyroll'] [data-svc='card-cover-title'] {
+  flex: none;
+  font-size: calc(15rem / 15);
+  font-weight: 700;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+:root[data-service='crunchyroll'] [data-svc='card-cover-rating'] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: calc(13rem / 15);
+  font-weight: 700;
+  color: var(--color-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-service='crunchyroll'] [data-svc='card-cover-meta'] {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.625rem;
+  font-size: calc(13rem / 15);
+  color: var(--color-fg-subtle);
+}
+:root[data-service='crunchyroll'] [data-svc='card-cover-plot'] {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  font-size: calc(13rem / 15);
+  line-height: 1.45;
+  color: var(--color-fg-muted);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+}
+:root[data-service='crunchyroll'] [data-svc='card-cover-play'] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 0.25rem;
+  color: var(--color-accent-solid);
+}
+/* Titles and time left sit under the card, so the words over the art stay hidden; a card drawn
+   without its caption names itself over the art instead. */
+:root[data-service='crunchyroll'] [data-svc='card'][data-caption='none'] :is([data-svc='card-art-title'], [data-svc='card-time-left']) {
+  display: block;
+}
+:root[data-service='crunchyroll'] [data-svc='card-art-title'] {
+  font-weight: 900;
+  letter-spacing: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='card-time-left'] {
+  font-weight: 700;
+}
+
+/* Landscape cards are short: the title, rating and play mark carry them. */
+:root[data-service='crunchyroll'] [data-svc='card'][data-art='landscape'] [data-svc='card-cover-plot'] {
+  display: none;
+}
+
+@media (hover: hover) {
+  :root[data-service='crunchyroll'] [data-svc='card']:hover [data-svc='card-cover'] {
+    opacity: 1;
+  }
+}
+:root[data-service='crunchyroll'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-cover'],
+:root[data-service='crunchyroll'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-cover'] {
+  opacity: 1;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+/* A grid's scroller has no side padding, so the first column's sheet and a ring outside it would
+   be cut off at the start edge. In a grid the sheet keeps to the card's width and the ring is drawn
+   just inside its edge; the frame's own ring, which would peek out at the sides, gives way to it. */
+:root[data-service='crunchyroll'] [data-svc='grid'] [data-svc='card-cover'] {
+  inset-inline: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='grid'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-cover'],
+:root[data-service='crunchyroll'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-cover'] {
+  outline-offset: -2px;
+}
+:root[data-service='crunchyroll'] [data-svc='grid'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-frame'],
+:root[data-service='crunchyroll'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline-color: transparent;
+}
+
+/* ------------------------------------------------ preview, tiles, grid */
+
+:root[data-service='crunchyroll'] [data-svc='preview'] {
+  border-radius: 0;
+  border-color: var(--color-edge);
+  background: var(--color-surface);
+}
+:root[data-service='crunchyroll'] [data-svc='preview-title'] {
+  font-weight: 900;
+}
+:root[data-service='crunchyroll'] [data-svc='brand-art'] {
+  border-radius: 0;
+  background: linear-gradient(160deg, var(--color-surface-3), var(--color-surface) 70%);
+}
+:root[data-service='crunchyroll'] [data-svc='brand-name'] {
+  font-weight: 900;
+}
+
+/* -------------------------------------------------------------- states */
+
+:root[data-service='crunchyroll'] [data-svc='skeleton-block'],
+:root[data-service='crunchyroll'] [data-svc='skeleton-line'] {
+  border-radius: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='skeleton-hero'] {
+  background: linear-gradient(to top, var(--color-bg), var(--color-surface) 80%);
+}
+:root[data-service='crunchyroll'] [data-svc='skeleton-cards'] [data-shape='card'],
+:root[data-service='crunchyroll'] [data-svc='skeleton-grid'] [data-shape='card'] {
+  border-radius: 0;
+}
+:root[data-service='crunchyroll'] [data-svc='panel-icon'] {
+  border-radius: 0;
+  background: var(--color-surface-2);
+  box-shadow: inset 0 -3px 0 var(--color-accent-mark);
+}
+:root[data-service='crunchyroll'] [data-svc='panel-title'] {
+  font-weight: 900;
+}
+:root[data-service='crunchyroll'] :is([data-svc='empty-panel'], [data-svc='error-panel'])[data-size='inline'] {
+  border-radius: 0;
+}
+
+/* ------------------------------------------------------- entrance band */
+
+:root[data-service='crunchyroll'] [data-cr-ident] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+:root[data-service='crunchyroll'] [data-cr-ident-band] {
+  position: absolute;
+  inset: 0 -30%;
+  display: grid;
+  place-items: center;
+  background: var(--color-accent-solid);
+  transform: translateX(calc(-140% * var(--svc-dir, 1))) skewX(-14deg);
+}
+:root[data-service='crunchyroll'] [data-cr-ident-mark] {
+  display: block;
+  font-size: min(13vw, 6.5rem);
+  line-height: 1;
+  color: var(--color-accent-solid-fg);
+  transform: skewX(14deg);
+  clip-path: inset(0 100% 0 0);
+}
+:root[data-service='crunchyroll'] [data-cr-ident-sliver] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 14vw;
+  background: var(--color-focus);
+  transform: translateX(calc(-120% * var(--svc-dir, 1))) skewX(-14deg);
+}
+
+/* ---------------------------------------------------------------- motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='nav-link'],
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='bottom-bar-item'],
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='exit'],
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='back'] {
+    transition:
+      color 150ms ease,
+      background-color 150ms ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='top-bar'] {
+    transition: box-shadow 300ms ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='row-see-all'],
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='row-page'][data-dir] {
+    transition:
+      color 150ms ease,
+      opacity 200ms ease;
+  }
+
+  /* The sheet fades over the poster and its lines settle upward a few pixels behind it. */
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='card-cover'] {
+    transition: opacity 200ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='card-cover'] > * {
+    transform: translateY(0.5rem);
+    transition: transform 260ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='card']:hover [data-svc='card-cover'] > *,
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='card']:has(> [data-svc='card-link']:focus-visible) [data-svc='card-cover'] > *,
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-cover'] > * {
+    transform: none;
+  }
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='card-cover-play'] svg {
+    transition: transform 200ms var(--svc-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='card']:hover [data-svc='card-cover-play'] svg {
+    transform: scale(1.15);
+  }
+
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-svc='action'] {
+    transition:
+      color 150ms ease,
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+
+  /* Entrance: the band cuts in, the mark is struck out of it, and the band runs on off screen. */
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-cr-ident-band] {
+    animation: cr-ident-band 960ms cubic-bezier(0.76, 0, 0.24, 1) forwards;
+  }
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-cr-ident-mark] {
+    animation: cr-ident-mark 960ms linear forwards;
+  }
+  html:not([data-reduced-motion='true'])[data-service='crunchyroll'] [data-cr-ident-sliver] {
+    animation: cr-ident-sliver 520ms cubic-bezier(0.5, 0, 0.2, 1) forwards;
+  }
+}
+
+@keyframes cr-ident-band {
+  0% {
+    transform: translateX(calc(-140% * var(--svc-dir, 1))) skewX(-14deg);
+  }
+  32%,
+  70% {
+    transform: translateX(0) skewX(-14deg);
+  }
+  100% {
+    transform: translateX(calc(140% * var(--svc-dir, 1))) skewX(-14deg);
+  }
+}
+@keyframes cr-ident-mark {
+  0%,
+  24% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  46%,
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+@keyframes cr-ident-sliver {
+  0% {
+    transform: translateX(calc(-120% * var(--svc-dir, 1))) skewX(-14deg);
+  }
+  100% {
+    transform: translateX(calc(820% * var(--svc-dir, 1))) skewX(-14deg);
+  }
+}

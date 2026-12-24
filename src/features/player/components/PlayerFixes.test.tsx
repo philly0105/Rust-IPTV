@@ -122,6 +122,14 @@ describe('PL-MENU-OUTSIDE-CLICK: a click on the picture with a menu open', () =>
     expect(ctl.pause).toHaveBeenCalledTimes(1);
   });
 
+  it('a double click that began on something else, gone by its second click, is not one on the picture', () => {
+    render(<PlayerSurface compact={false} channelPanelAvailable={false} />);
+    fireEvent.click(surface(), { detail: 2 });
+    fireEvent.doubleClick(surface(), { detail: 2 });
+    expect(ctl.pause).not.toHaveBeenCalled();
+    expect(usePlayerStore.getState().isFullscreen).toBe(false);
+  });
+
   it('a press outside the player closes it too, and does not swallow a later click on the picture', () => {
     render(
       <>
@@ -392,12 +400,12 @@ describe('PL-BAR-HIERARCHY: the redesigned bar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Playback options' }));
     expect(screen.getByRole('menuitem', { name: 'Take screenshot' }).getAttribute('aria-keyshortcuts')).toBe('S');
     expect(screen.getByRole('menuitem', { name: 'Channel history' }).getAttribute('aria-keyshortcuts')).toBe('Shift+B');
-    // The keys are glass key caps, one per key, so a lone letter does not read as a divider.
+    // The keys are key caps, one per key, so a lone letter does not read as a divider.
     const caps = (name: string) =>
       Array.from(screen.getByRole('menuitem', { name }).querySelectorAll('[data-menu-hint] kbd')).map((k) => k.textContent);
     expect(caps('Take screenshot')).toEqual(['S']);
     expect(caps('Channel history')).toEqual(['Shift', 'B']);
-    expect(screen.getByRole('menuitem', { name: 'Take screenshot' }).querySelector('kbd')!.className).toContain('bg-white/10');
+    expect(screen.getByRole('menuitem', { name: 'Take screenshot' }).querySelector('kbd')!.className).toMatch(/\bborder-edge\b.*\bbg-active\b/);
     // A toggle's tick comes before its key, so every row with a key ends on its cap and the caps
     // share the menu's end edge with each other and with the submenu chevrons.
     const streamInfo = screen.getByRole('menuitemcheckbox', { name: 'Stream info' });
@@ -407,13 +415,6 @@ describe('PL-BAR-HIERARCHY: the redesigned bar', () => {
     }
     fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }));
     expect(usePlayerStore.getState().source).toBeUndefined();
-  });
-
-  it('grows its controls in fullscreen', () => {
-    act(() => usePlayerStore.setState({ isFullscreen: true }));
-    render(<Controls variant="overlay" visible />);
-    expect(document.querySelector('[data-player-controls]')!.hasAttribute('data-big')).toBe(true);
-    expect(screen.getByRole('button', { name: 'Pause' }).className).toContain('size-16');
   });
 });
 

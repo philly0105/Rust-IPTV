@@ -1,0 +1,840 @@
+/*
+ * HBO Max. Since the 2025 return to the HBO Max name the service is black and white: a true black
+ * page, white type, white buttons with black text, greys with a faint cool cast, and a pale
+ * violet-to-blue wash that shows up only as light. This look keeps that wash for three places (the
+ * glow at the banner's foot, the top ten numerals, the entrance) and lets everything else stay
+ * monochrome.
+ *
+ * Type is Outfit, a geometric sans with soft round bowls, close in spirit to the service's own
+ * rounded geometric face. Row headings are medium weight in sentence case; banner titles are bold
+ * and tightly set.
+ *
+ * Motion is fast and exact: a poster grows by five per cent and takes a crisp white outline in
+ * 200 ms, the banner dissolves over 1.2 s, the scrolled top bar fills with black.
+ */
+
+:root[data-service='hbo-max'][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* True black, then neutral greys with a faint cool cast. */
+  --color-bg: #000000;
+  --color-surface: #111114;
+  --color-surface-2: #1a1a1f;
+  --color-surface-3: #24242a;
+  --color-pressed: #2e2e35;
+  --color-raised: #202026;
+  --color-selected: #2b2b33;
+  --color-border: #85858f;
+  --color-edge: #2a2a31;
+  --color-divider: #1b1b20;
+
+  --color-fg: #ffffff;
+  --color-fg-muted: #c4c4cc;
+  --color-fg-subtle: #a0a0aa;
+
+  /* Accent text is the pale lilac of the brand wash; fills and marks are plain white. */
+  --color-accent: #c8c3ff;
+  --color-accent-hover: #dedbff;
+  --color-accent-pressed: #b0aaf5;
+  --color-accent-fg: #0b0a1a;
+  --color-accent-mark: #ffffff;
+  --color-accent-solid: #ffffff;
+  --color-accent-solid-hover: #e4e4ea;
+  --color-accent-solid-pressed: #c9c9d1;
+  --color-accent-solid-fg: #000000;
+
+  --color-danger: #ff8f8f;
+  --color-danger-solid: #c62f3b;
+  --color-danger-solid-hover: #b02834;
+  --color-danger-solid-pressed: #96212b;
+  --color-success: #62d9a0;
+  --color-warning: #f2c65e;
+  --color-live: #ff8080;
+  --color-live-solid: #c62f3b;
+
+  --color-focus: #ffffff;
+  --color-skeleton: #131317;
+  --color-skeleton-shine: #202027;
+  --color-logo-plate: #ececf0;
+  --color-logo-plate-dark: #16161a;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #d8d8de;
+  --color-glass-accent: #ffffff;
+  --color-glass-accent-fg: #000000;
+
+  --color-hover: rgb(255 255 255 / 0.08);
+  --color-active: rgb(255 255 255 / 0.14);
+  --color-scrim: rgb(0 0 0 / 0.8);
+  --color-glow: rgb(176 168 255 / 0.3);
+  --color-glass: rgb(0 0 0 / 0.7);
+  --color-glass-strong: rgb(0 0 0 / 0.88);
+  --color-glass-border: rgb(255 255 255 / 0.2);
+
+  --elevation-1: 0 1px 0 rgb(255 255 255 / 0.04), 0 2px 10px rgb(0 0 0 / 0.5);
+  --elevation-2: 0 0 0 1px rgb(255 255 255 / 0.05), 0 12px 32px rgb(0 0 0 / 0.7);
+  --elevation-3: 0 0 0 1px rgb(255 255 255 / 0.06), 0 24px 64px rgb(0 0 0 / 0.85);
+
+  --font-sans: 'Outfit Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Outfit Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-numeric: 'Outfit Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+
+  /* Small, exact corners: buttons and fields at 4px, posters at 6px. */
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 240ms;
+}
+
+@font-face {
+  font-family: 'Outfit Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Outfit Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/outfit/files/outfit-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* ---------------------------------------------------------------- knobs */
+
+:root[data-service='hbo-max'] {
+  --svc-card-radius: 6px;
+  --svc-card-scale: 1.05;
+  --svc-hover-ms: 200ms;
+  --svc-ease: cubic-bezier(0.2, 0, 0, 1);
+  --svc-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --svc-hero-change-ms: 1200ms;
+  /* Short enough on a laptop screen that the first row's posters show under the banner. */
+  --svc-hero-height: clamp(26rem, 56vw, min(46rem, 78vh));
+  --svc-drift-ms: 40s;
+  --svc-track-pad: 1.125rem;
+  --hbo-chrome: linear-gradient(to bottom, #f4f3fa 0%, #b9b5d8 38%, #5d5a7a 78%, #2a2938 100%);
+}
+
+/* ----------------------------------------------------------- the frame */
+
+/* A faint violet light at the top of the black, seen on pages without a banner. */
+:root[data-service='hbo-max'] [data-svc='chrome'] {
+  background:
+    radial-gradient(90% 38rem at 18% -14rem, rgb(92 76 200 / 0.2), rgb(0 0 0 / 0) 70%),
+    #000000;
+  font-feature-settings: 'ss01';
+}
+
+/* Top bar: quiet over the art, plain black once the page moves. */
+:root[data-service='hbo-max'] [data-svc='top-bar'] {
+  height: calc(68rem / 15);
+  box-shadow: none;
+}
+:root[data-service='hbo-max'] [data-svc='top-bar'][data-phone] {
+  height: calc(56rem / 15);
+}
+:root[data-service='hbo-max'] [data-svc='top-bar'][data-variant='overlay']::before {
+  inset: 0 0 -2.5rem;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.66), rgb(0 0 0 / 0.22) 60%, rgb(0 0 0 / 0));
+}
+:root[data-service='hbo-max'] [data-svc='top-bar'][data-variant='overlay'][data-scrolled],
+:root[data-service='hbo-max'] [data-svc='top-bar'][data-variant='solid'] {
+  background-color: #000000;
+  box-shadow: inset 0 -1px 0 var(--color-divider);
+}
+:root[data-service='hbo-max'] [data-svc='brand-link'] {
+  font-size: calc(21rem / 15);
+  color: #ffffff;
+}
+:root[data-service='hbo-max'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(18rem / 15);
+}
+:root[data-service='hbo-max'] [data-svc='nav-list'] {
+  gap: clamp(0.25rem, 1.4vw, 1.25rem);
+}
+:root[data-service='hbo-max'] [data-svc='nav-link'] {
+  padding-inline: 0.5rem;
+  border-radius: var(--radius-md);
+  font-size: calc(15rem / 15);
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  color: var(--color-fg-muted);
+}
+:root[data-service='hbo-max'] [data-svc='nav-link']:hover,
+:root[data-service='hbo-max'] [data-svc='nav-link'][data-current] {
+  color: #ffffff;
+  font-weight: 500;
+}
+/* The current link: a short white bar under the word, not a full underline. */
+:root[data-service='hbo-max'] [data-svc='nav-link']::after {
+  inset-inline: 50% auto;
+  width: 1.25rem;
+  margin-inline-start: -0.625rem;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: #ffffff;
+  transform: scaleX(0);
+}
+:root[data-service='hbo-max'] [data-svc='nav-link'][data-current]::after {
+  transform: none;
+}
+:root[data-service='hbo-max'] [data-svc='nav-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Search: a slim rounded field, glass over the art, a dark well once scrolled. */
+:root[data-service='hbo-max'] [data-svc='search-input'] {
+  height: calc(36rem / 15);
+  border-radius: 999px;
+  border-color: rgb(255 255 255 / 0.22);
+  font-size: calc(14rem / 15);
+}
+:root[data-service='hbo-max'] [data-svc='top-bar']:is([data-scrolled], [data-variant='solid']) [data-svc='search-input'] {
+  background: var(--color-surface-2);
+}
+:root[data-service='hbo-max'] [data-svc='search-input']:hover {
+  border-color: rgb(255 255 255 / 0.5);
+}
+:root[data-service='hbo-max'] [data-svc='search-input']:focus-visible {
+  border-color: #ffffff;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+:root[data-service='hbo-max'] [data-svc='search-icon'] {
+  color: var(--color-fg-muted);
+}
+:root[data-service='hbo-max'] [data-svc='exit'] {
+  border: 1px solid rgb(255 255 255 / 0.22);
+}
+:root[data-service='hbo-max'] [data-svc='exit']:hover {
+  border-color: rgb(255 255 255 / 0.5);
+  background: var(--color-hover);
+}
+:root[data-service='hbo-max'] [data-svc='exit']:focus-visible,
+:root[data-service='hbo-max'] [data-svc='back']:focus-visible,
+:root[data-service='hbo-max'] [data-svc='brand-link']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+/*
+ * The focus ring. The brand colour is white, so the ring is white, and a white ring alone would
+ * melt into the white Play button or a bright poster behind it. Every ring in the look therefore
+ * has two lines: a black band fills the gap between the part and the white outline (3px, wide
+ * enough for every offset the look and the kit use), and the brand's violet light glows faintly
+ * outside it. The outline carries the meaning, so forced colours, which drop shadows, still draw
+ * it in the system colour. Cards, brand tiles and a grid's current card draw the ring on their
+ * frame rather than on the focused element, so they take the two lines there (see below). Only
+ * the kit's own parts (the ones with a data-svc hook) take the band: the app's shared controls on a
+ * title page draw their ring as a box-shadow, and a band set here would replace that ring.
+ */
+:root[data-service='hbo-max'] {
+  --hbo-ring-halo: 0 0 0 3px #000000, 0 0 0 7px var(--color-glow);
+}
+:root[data-service='hbo-max'] [data-svc='chrome'] [data-svc]:focus-visible:not([data-svc='card-link'], [data-svc='brand-tile'], [data-svc='preview'], [role='listbox']) {
+  box-shadow: var(--hbo-ring-halo);
+}
+:root[data-service='hbo-max'] [data-svc='page-title'] {
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+/* Phone bottom bar: black, a hairline, the current item lit white. */
+:root[data-service='hbo-max'] [data-svc='bottom-bar'] {
+  background: #000000;
+  box-shadow: inset 0 1px 0 var(--color-edge);
+}
+:root[data-service='hbo-max'] [data-svc='bottom-bar-item'] {
+  color: var(--color-fg-subtle);
+  font-size: calc(11rem / 15);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+:root[data-service='hbo-max'] [data-svc='bottom-bar-item'][data-current] {
+  color: #ffffff;
+  font-weight: 600;
+}
+:root[data-service='hbo-max'] [data-svc='bottom-bar-item']:focus-visible {
+  outline: 2px solid var(--color-focus);
+}
+
+/* ----------------------------------------------------------- the banner */
+
+/*
+ * The brand's violet light pooling low behind the copy, and solid black at the foot. The foot layer
+ * is on top so the glow dies out before the edge and the banner dissolves into the page with no
+ * seam. The kit's copy shade lights the art from the start corner as far as the words reach, so
+ * the look adds no side shade and the picture shows across most of the banner.
+ */
+:root[data-service='hbo-max'] [data-svc='hero'] {
+  --hbo-hero-foot: linear-gradient(to top, #000000 0%, #000000 5%, rgb(0 0 0 / 0.8) 12%, rgb(0 0 0 / 0.38) 24%, rgb(0 0 0 / 0) 42%);
+  --hbo-hero-glow: rgb(96 78 214 / 0.38);
+}
+:root[data-service='hbo-max'] [data-svc='hero-scrim'] {
+  background:
+    var(--hbo-hero-foot),
+    radial-gradient(64% 46% at 14% 76%, var(--hbo-hero-glow), rgb(0 0 0 / 0) 72%);
+}
+:root[dir='rtl'][data-service='hbo-max'] [data-svc='hero-scrim'] {
+  background:
+    var(--hbo-hero-foot),
+    radial-gradient(64% 46% at 86% 76%, var(--hbo-hero-glow), rgb(0 0 0 / 0) 72%);
+}
+/* Room before the first row, so its heading starts on the page's black and not on the banner's foot. */
+:root[data-service='hbo-max'] [data-svc='hero'] {
+  margin-block-end: var(--svc-row-space);
+}
+:root[data-service='hbo-max'] [data-svc='hero-copy'] {
+  gap: 0.875rem;
+  max-width: 34rem;
+}
+:root[data-service='hbo-max'] [data-svc='hero-kicker'] {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--color-fg-muted);
+}
+:root[data-service='hbo-max'] [data-svc='hero-title'] {
+  font-size: clamp(2.25rem, 5cqw, 4.5rem);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+:root[data-service='hbo-max'] [data-svc='hero-meta'] {
+  gap: 0.375rem 1rem;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--color-fg-muted);
+}
+:root[data-service='hbo-max'] [data-svc='hero-plot'] {
+  font-size: 1rem;
+  line-height: 1.5;
+  -webkit-line-clamp: 2;
+  color: var(--color-fg-muted);
+}
+:root[data-service='hbo-max'] [data-svc='hero-actions'] {
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+/*
+ * Actions: one height and one type for every button in the banner, the preview and a title page. Play is the
+ * white button with black text; More info and My List are smoked glass with white text, as on the
+ * service, so the pair reads as one primary choice and its quieter companions.
+ */
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action'] {
+  height: calc(44rem / 15);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: calc(15rem / 15);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
+  gap: 0.5rem;
+  padding-inline: 1.25rem 1.375rem;
+}
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
+  width: calc(44rem / 15);
+  padding: 0;
+}
+:root[data-service='hbo-max'] [data-svc='action'][data-variant='primary'] {
+  background: var(--color-accent-solid);
+  color: var(--color-accent-solid-fg);
+}
+:root[data-service='hbo-max'] [data-svc='action'][data-variant='primary']:hover {
+  background: var(--color-accent-solid-hover);
+}
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary'] {
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.12);
+  color: #ffffff;
+}
+:root[data-service='hbo-max'] :is([data-svc='hero-actions'], [data-svc='preview-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:hover {
+  border-color: rgb(255 255 255 / 0.32);
+  background: rgb(255 255 255 / 0.2);
+}
+:root[data-service='hbo-max'] [data-svc='action']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+:root[data-service='hbo-max'] [data-svc='hero-poster'] {
+  border-radius: 6px;
+  outline-color: rgb(255 255 255 / 0.14);
+}
+
+/* Controls: no pill, just thin white dashes for the slides and bare arrows. */
+:root[data-service='hbo-max'] [data-svc='hero-controls'] {
+  bottom: 1.5rem;
+  gap: 0.25rem;
+  background: transparent;
+  border-color: transparent;
+  color: #ffffff;
+}
+:root[data-service='hbo-max'] [data-svc='hero-control'] {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid rgb(255 255 255 / 0.3);
+  background: rgb(0 0 0 / 0.45);
+}
+:root[data-service='hbo-max'] [data-svc='hero-control']:hover {
+  border-color: #ffffff;
+  background: rgb(0 0 0 / 0.6);
+}
+:root[data-service='hbo-max'] [data-svc='hero-tick'] {
+  padding-inline: 0.1875rem;
+}
+:root[data-service='hbo-max'] [data-svc='hero-tick-bar'] {
+  width: 1.125rem;
+  height: 3px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.34);
+}
+:root[data-service='hbo-max'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: 2.5rem;
+  background: rgb(255 255 255 / 0.28);
+}
+:root[data-service='hbo-max'] [data-svc='hero-tick-fill'] {
+  background: #ffffff;
+}
+
+@media (max-width: 639px) {
+  :root[data-service='hbo-max'] [data-svc='hero-title'] {
+    font-size: clamp(2rem, 9.5cqw, 2.75rem);
+  }
+  /* The pause button and the dashes sit in their own band under the buttons, not against them. */
+  :root[data-service='hbo-max'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+    padding-block-end: 5rem;
+  }
+  :root[data-service='hbo-max'] [data-svc='hero-controls'] {
+    bottom: 1rem;
+  }
+}
+
+/* --------------------------------------------------------- rows, cards */
+
+:root[data-service='hbo-max'] [data-svc='row'] {
+  gap: 0.5rem;
+}
+:root[data-service='hbo-max'] [data-svc='row-title'] {
+  font-size: clamp(1.125rem, 1.45vw, 1.375rem);
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  color: #ffffff;
+}
+:root[data-service='hbo-max'] [data-svc='row-count'] {
+  font-size: 0.8125rem;
+  color: var(--color-fg-subtle);
+}
+:root[data-service='hbo-max'] [data-svc='row-see-all'] {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-fg-muted);
+}
+:root[data-service='hbo-max'] [data-svc='row-see-all']:hover {
+  color: #ffffff;
+  text-decoration: none;
+}
+/* The paging arrows. HBO Max shows no page marks, so the kit's marks stay hidden. */
+:root[data-service='hbo-max'] [data-svc='row-page'][data-dir] svg {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+/* Posters: dark backing, no shadow at rest. */
+:root[data-service='hbo-max'] [data-svc='card-frame'] {
+  background: var(--color-surface);
+}
+/* The sheen: a soft light from the top edge while the card is under the pointer or focus. */
+:root[data-service='hbo-max'] [data-svc='card-sheen'] {
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0) 42%);
+}
+@media (hover: hover) {
+  :root[data-service='hbo-max'] [data-svc='card']:hover [data-svc='card-frame'] {
+    box-shadow:
+      0 0 0 2px #ffffff,
+      0 14px 30px rgb(0 0 0 / 0.75);
+  }
+  :root[data-service='hbo-max'] [data-svc='card']:hover [data-svc='card-sheen'] {
+    opacity: 1;
+  }
+}
+/* Keyboard: the same white outline, drawn as the focus ring with the look's black band and halo. */
+:root[data-service='hbo-max'] [data-svc='card-link']:focus-visible [data-svc='card-frame'],
+:root[data-service='hbo-max'] [data-svc='grid'] [role='listbox']:focus-visible [data-svc='card'][data-current] [data-svc='card-frame'] {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow:
+    var(--hbo-ring-halo),
+    0 14px 30px rgb(0 0 0 / 0.75);
+}
+:root[data-service='hbo-max'] [data-svc='card-link']:focus-visible [data-svc='card-sheen'] {
+  opacity: 1;
+}
+
+/* Badges: white tag with black text for the important one, dark glass for the rest. */
+:root[data-service='hbo-max'] [data-svc='card-badge'],
+:root[data-service='hbo-max'] [data-svc='card-mark'],
+:root[data-service='hbo-max'] [data-svc='card-lock'] {
+  border-radius: 2px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+:root[data-service='hbo-max'] [data-svc='card-badge']:first-child {
+  background: #ffffff;
+  color: #000000;
+}
+
+/* Progress: a thin white line on a grey rail along the foot of the still. */
+:root[data-service='hbo-max'] [data-svc='card-progress'] {
+  height: 3px;
+  background: rgb(255 255 255 / 0.26);
+}
+:root[data-service='hbo-max'] [data-svc='card-progress-fill'] {
+  background: #ffffff;
+}
+:root[data-service='hbo-max'] [data-svc='row'][data-variant='continue'] [data-svc='card-progress'] {
+  height: 3px;
+}
+:root[data-service='hbo-max'] [data-svc='card-title'] {
+  font-weight: 500;
+}
+
+/*
+ * A wide card with only a poster: the picture dimmed into a dark field, black rising from the start
+ * edge with a trace of the banner's violet, the poster standing inside the frame with a small
+ * corner, and the title in the banner's bold, tight type.
+ */
+:root[data-service='hbo-max'] [data-svc='card-fallback'] {
+  background-color: #0b0b0e;
+  --svc-fallback-field-opacity: 0.55;
+  --svc-fallback-inset: 6cqw;
+  --svc-fallback-poster-radius: 3px;
+  --svc-fallback-poster-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 0.75rem 1.75rem rgb(0 0 0 / 0.7);
+  --svc-fallback-title-weight: 700;
+  --svc-fallback-title-size: clamp(0.8125rem, 6.6cqw, 1.375rem);
+  --svc-fallback-title-color: #ffffff;
+  --svc-fallback-title-lines: 3;
+  --svc-fallback-scrim:
+    linear-gradient(to right, rgb(0 0 0 / 0.88) 0%, rgb(0 0 0 / 0.62) 48%, rgb(0 0 0 / 0.3) 100%),
+    radial-gradient(70% 90% at 0% 100%, rgb(96 78 214 / 0.26), rgb(0 0 0 / 0) 70%);
+}
+:root[dir='rtl'][data-service='hbo-max'] [data-svc='card-fallback'] {
+  --svc-fallback-scrim:
+    linear-gradient(to left, rgb(0 0 0 / 0.88) 0%, rgb(0 0 0 / 0.62) 48%, rgb(0 0 0 / 0.3) 100%),
+    radial-gradient(70% 90% at 100% 100%, rgb(96 78 214 / 0.26), rgb(0 0 0 / 0) 70%);
+}
+:root[data-service='hbo-max'] [data-svc='card-fallback-title'] {
+  letter-spacing: -0.02em;
+  line-height: 1.04;
+}
+
+/* The top ten: big numerals in brushed chrome with a lilac cast, the poster overlapping their edge. */
+:root[data-service='hbo-max'] [data-svc='rank-numeral'] {
+  font-weight: 800;
+  letter-spacing: -0.07em;
+  color: rgb(0 0 0 / 0);
+  background: var(--hbo-chrome);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0;
+  opacity: 0.88;
+}
+/* Loading: the box stays clear so the kit's numeral shape and the poster placeholder read as two parts. */
+:root[data-service='hbo-max'] [data-svc='rank-numeral'][data-skeleton] {
+  background: none;
+  opacity: 1;
+}
+:root[data-service='hbo-max'] [data-svc='rank-numeral'][data-skeleton] [data-svc='skeleton-block'][data-shape='numeral'] {
+  border-radius: calc(var(--svc-card-width) * 0.18) calc(var(--svc-card-width) * 0.18) 4px 4px;
+}
+
+/* Preview panel and brand tiles, should a page show them. */
+:root[data-service='hbo-max'] [data-svc='preview'] {
+  border-radius: 8px;
+  border-color: rgb(255 255 255 / 0.1);
+  background: var(--color-surface);
+}
+:root[data-service='hbo-max'] [data-svc='preview']:focus-visible {
+  box-shadow:
+    var(--hbo-ring-halo),
+    var(--elevation-3);
+}
+:root[data-service='hbo-max'] [data-svc='brand-art'] {
+  border-color: var(--color-edge);
+  background: radial-gradient(130% 120% at 50% 0%, #26233f, #0d0d12 72%);
+}
+@media (hover: hover) {
+  :root[data-service='hbo-max'] [data-svc='brand']:hover [data-svc='brand-art'] {
+    border-color: #ffffff;
+    box-shadow: 0 0 0 1px #ffffff, 0 14px 30px rgb(0 0 0 / 0.7);
+  }
+}
+:root[data-service='hbo-max'] [data-svc='brand-tile']:focus-visible [data-svc='brand-art'] {
+  outline-offset: 2px;
+  box-shadow:
+    var(--hbo-ring-halo),
+    0 14px 30px rgb(0 0 0 / 0.7);
+}
+:root[data-service='hbo-max'] [data-svc='brand-name'] {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* ------------------------------------------------------- loading, empty */
+
+:root[data-service='hbo-max'] [data-svc='skeleton-block'][data-shape='card'],
+:root[data-service='hbo-max'] [data-svc='skeleton-grid'] [data-shape='card'] {
+  border-radius: 6px;
+}
+:root[data-service='hbo-max'] [data-svc='skeleton-block'][data-shape='button'] {
+  border-radius: 4px;
+}
+:root[data-service='hbo-max'] [data-svc='skeleton-hero'] {
+  background:
+    linear-gradient(to top, #000000 0%, #000000 5%, rgb(0 0 0 / 0) 40%),
+    radial-gradient(64% 50% at 14% 76%, rgb(96 78 214 / 0.18), rgb(0 0 0 / 0) 72%),
+    linear-gradient(to top, #000000, #0e0e12 75%);
+}
+:root[data-service='hbo-max'] [data-svc='hero'][data-skeleton] [data-svc='skeleton-block'][data-shape='fill'] {
+  background-color: #0e0e12;
+}
+:root[data-service='hbo-max'] [data-svc='panel-icon'] {
+  background: rgb(0 0 0 / 0);
+  color: #ffffff;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.3),
+    0 0 2.5rem rgb(140 124 255 / 0.28);
+}
+:root[data-service='hbo-max'] [data-svc='error-panel'] [data-svc='panel-icon'] {
+  color: var(--color-danger);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 143 143 / 0.4),
+    0 0 2.5rem rgb(255 100 100 / 0.16);
+}
+:root[data-service='hbo-max'] [data-svc='panel-title'] {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+:root[data-service='hbo-max'] [data-svc='empty-panel'][data-size='inline'],
+:root[data-service='hbo-max'] [data-svc='error-panel'][data-size='inline'] {
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+/* ----------------------------------------------------- the entrance */
+
+:root[data-service='hbo-max'] .hbo-ident {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000000;
+  opacity: 0;
+}
+:root[data-service='hbo-max'] .hbo-ident-bloom {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(60% 46% at 50% 104%, rgb(110 92 236 / 0.55), rgb(0 0 0 / 0) 70%),
+    radial-gradient(40% 30% at 64% 100%, rgb(96 150 255 / 0.3), rgb(0 0 0 / 0) 70%);
+  opacity: 0;
+}
+:root[data-service='hbo-max'] .hbo-ident-mark {
+  position: relative;
+  display: grid;
+  font-size: clamp(3.5rem, 11vw, 8rem);
+  line-height: 1;
+}
+:root[data-service='hbo-max'] .hbo-ident-mark > svg {
+  grid-area: 1 / 1;
+  display: block;
+  height: 1em;
+  width: auto;
+}
+:root[data-service='hbo-max'] .hbo-ident-base {
+  color: #3a3a44;
+}
+:root[data-service='hbo-max'] .hbo-ident-sweep {
+  color: #ffffff;
+  -webkit-mask-image: linear-gradient(100deg, rgb(0 0 0 / 0) 40%, #000000 50%, rgb(0 0 0 / 0) 60%);
+  mask-image: linear-gradient(100deg, rgb(0 0 0 / 0) 40%, #000000 50%, rgb(0 0 0 / 0) 60%);
+  -webkit-mask-size: 300% 100%;
+  mask-size: 300% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: 100% 0;
+  mask-position: 100% 0;
+}
+:root[data-service='hbo-max'] .hbo-ident-lit {
+  color: #ffffff;
+  opacity: 0;
+}
+
+/* ------------------------------------------------------------ motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='top-bar'] {
+    transition:
+      background-color 240ms cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 240ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='top-bar']::before {
+    transition: opacity 240ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='nav-link'] {
+    transition: color 120ms ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='nav-link']::after {
+    transition: transform 240ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='search-input'],
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='exit'],
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='hero-control'] {
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease,
+      transform 120ms ease;
+  }
+
+  /* Cards: the white outline and the shadow come in with the scale, all in 200 ms. */
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='card-frame'] {
+    transition:
+      transform 200ms cubic-bezier(0.2, 0, 0, 1),
+      box-shadow 200ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 200ms ease;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='card-sheen'] {
+    transition: opacity 200ms ease;
+  }
+
+  /* Presses: buttons and the bars give a little under the finger. */
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='action'] {
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease,
+      transform 120ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='action']:active,
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='hero-control']:active,
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='exit']:active {
+    transform: scale(0.96);
+  }
+
+  /* The banner's copy rises a little later than the art, as the dissolve settles. */
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
+    animation: hbo-copy-in 900ms cubic-bezier(0.2, 0, 0, 1) 420ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='hero-tick-bar'] {
+    transition:
+      width 240ms cubic-bezier(0.2, 0, 0, 1),
+      background-color 240ms ease;
+  }
+
+  /* The entrance, timed to 1000 ms in Ident.tsx, well inside the host's 1200 ms limit. */
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] .hbo-ident {
+    animation: hbo-ident-screen 1000ms linear both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] .hbo-ident-bloom {
+    animation: hbo-ident-bloom 1000ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] .hbo-ident-mark {
+    animation: hbo-ident-mark 1000ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] .hbo-ident-sweep {
+    animation: hbo-ident-sweep 560ms cubic-bezier(0.45, 0, 0.25, 1) 140ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] .hbo-ident-lit {
+    animation: hbo-ident-lit 1000ms ease both;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  html:not([data-reduced-motion='true'])[data-service='hbo-max'] [data-svc='row-page'][data-dir] svg {
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+@keyframes hbo-copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes hbo-ident-screen {
+  0% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes hbo-ident-bloom {
+  0% {
+    opacity: 0;
+    transform: translateY(12%);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0.6;
+    transform: translateY(0);
+  }
+}
+@keyframes hbo-ident-mark {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+}
+@keyframes hbo-ident-sweep {
+  from {
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  to {
+    -webkit-mask-position: 0% 0;
+    mask-position: 0% 0;
+  }
+}
+@keyframes hbo-ident-lit {
+  0% {
+    opacity: 0;
+  }
+  58% {
+    opacity: 0;
+  }
+  74% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+  }
+}

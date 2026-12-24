@@ -2,8 +2,10 @@
  * Shell hooks and the layout route component.
  */
 
-export { useHeaderTitleAnchor, useShell, useShellHeader, useShellStore } from './store';
-export type { HeaderBack, HeaderSearch, HeaderState, ShellApi } from './store';
+export { useHeaderTitleAnchor, useShell, useShellHeader, useShellStore, useTakeover } from './store';
+export type { HeaderBack, HeaderSearch, HeaderState, ShellApi, ShellStore } from './store';
+export { focusRoom, pictureSeed, useRoom } from './ambient';
+export type { RoomArt } from './ambient';
 export { registerCommands, useCommandList, commandRegistry } from './commands';
 export type { Command } from './commands';
 export { useShortcut, useShortcutList, shortcutRegistry, parseCombo, normalizeCombo, matches as comboMatches } from './shortcuts';

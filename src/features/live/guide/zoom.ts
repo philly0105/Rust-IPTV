@@ -1,10 +1,10 @@
 /**
- * The guide's time scale (IPTVnator parity): steps of px per 30-minute slot, picked with the
- * toolbar's zoom buttons or Ctrl+scroll over the grid, and kept in localStorage.
+ * The guide's time scale (IPTVnator parity): steps of px per 30-minute slot, picked in the tools'
+ * menu or with Ctrl+scroll over the grid, and kept in localStorage.
  */
 
-/** Px per 30-minute slot at each step; the middle one is the guide's default (GRID_SLOT_PX). */
-export const GUIDE_ZOOM_SLOT_PX = [75, 110, 150, 225, 300] as const;
+/** Width of a 30-minute slot at each step, in px at the 15 px root; the middle one (12rem) is where the guide starts. */
+export const GUIDE_ZOOM_SLOT_PX = [90, 130, 180, 270, 360] as const;
 export const GUIDE_ZOOM_DEFAULT = 2;
 
 const ZOOM_KEY = 'tsrust.guideZoom';

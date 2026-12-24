@@ -18,7 +18,7 @@
 pub mod rpc;
 
 use crate::error::{CoreError, CoreResult};
-use crate::model::{Settings, WindowState};
+use crate::model::{Settings, StreamingSettings, WindowState};
 use crate::player::DetectedPlayers;
 use crate::state::AppState;
 use rusqlite::{Connection, OptionalExtension};
@@ -74,6 +74,12 @@ pub const IMAGE_CACHE_MAX_MB_RANGE: std::ops::RangeInclusive<u32> = 50..=5000;
 pub const DOWNLOAD_MAX_CONNECTIONS_RANGE: std::ops::RangeInclusive<u8> = 0..=8;
 /// Longest accepted `lastSeenVersion` (characters of `[0-9A-Za-z.+-]`).
 pub const LAST_SEEN_VERSION_MAX_LEN: usize = 32;
+/// Most groups `streaming.excludedGroups` may hold: far above any real
+/// library, low enough that a runaway client cannot bloat the document.
+pub const MAX_EXCLUDED_GROUPS: usize = 5000;
+/// Longest `streaming.excludedGroups` entry: a source id, a content type and
+/// a provider category id with their separators.
+pub const MAX_EXCLUDED_GROUP_LEN: usize = 700;
 
 /// Fields only the desktop app may change: they name executables, their
 /// arguments, and folders on the machine running the core. In server (PWA)
@@ -387,7 +393,31 @@ pub fn normalize(mut s: Settings) -> Settings {
         .map(|u| u.trim().to_string())
         .filter(|u| !u.is_empty() && seen.insert(u.clone()))
         .collect();
+    s.streaming = normalize_streaming(s.streaming);
     s
+}
+
+/// `streaming`: `hidden` and `order` keep only the twelve service ids, each
+/// once, so a stale or hand-edited list never names a tab that cannot exist;
+/// group keys are trimmed, and empty or repeated ones dropped.
+fn normalize_streaming(mut st: StreamingSettings) -> StreamingSettings {
+    fn known_once(ids: Vec<String>) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        ids.into_iter()
+            .map(|id| id.trim().to_string())
+            .filter(|id| crate::services::ServiceId::parse(id).is_some() && seen.insert(id.clone()))
+            .collect()
+    }
+    st.hidden = known_once(st.hidden);
+    st.order = known_once(st.order);
+    let mut seen = std::collections::HashSet::new();
+    st.excluded_groups = st
+        .excluded_groups
+        .into_iter()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty() && seen.insert(k.clone()))
+        .collect();
+    st
 }
 
 /// Validates `next`. Paths are only checked when they changed relative to
@@ -488,6 +518,23 @@ pub fn validate(current: &Settings, next: Settings) -> CoreResult<Settings> {
     if !is_valid_version_marker(&next.last_seen_version) {
         return Err(CoreError::invalid(format!(
             "lastSeenVersion must be empty or 1 to {LAST_SEEN_VERSION_MAX_LEN} letters, digits, '.', '+' or '-'"
+        )));
+    }
+    // streaming:
+    if next.streaming.excluded_groups.len() > MAX_EXCLUDED_GROUPS {
+        return Err(CoreError::invalid(format!(
+            "streaming.excludedGroups holds {} groups; at most {MAX_EXCLUDED_GROUPS} can be left out",
+            next.streaming.excluded_groups.len()
+        )));
+    }
+    if next
+        .streaming
+        .excluded_groups
+        .iter()
+        .any(|k| k.chars().count() > MAX_EXCLUDED_GROUP_LEN)
+    {
+        return Err(CoreError::invalid(format!(
+            "each streaming.excludedGroups entry must be at most {MAX_EXCLUDED_GROUP_LEN} characters"
         )));
     }
     let changed = |a: &Option<String>, b: &Option<String>| a != b;
@@ -1139,7 +1186,10 @@ mod tests {
                 // only approximate; such a value fails `validate` anyway.
                 if v.abs() < 1e10 {
                     proptest::prop_assert_eq!(round_ui_scale(r).to_bits(), r.to_bits());
-                    proptest::prop_assert!((r - v).abs() <= 0.5e-4 + 1e-12);
+                    // Half a step, and what the multiplication and the division
+                    // lose: up to half the spacing of doubles this large each.
+                    let lost = 2.0 * f64::EPSILON * v.abs();
+                    proptest::prop_assert!((r - v).abs() <= 0.5e-4 + 1e-12 + lost);
                 }
                 if (0.9..=1.25).contains(&v) {
                     proptest::prop_assert!(UI_SCALE_RANGE.contains(&r));

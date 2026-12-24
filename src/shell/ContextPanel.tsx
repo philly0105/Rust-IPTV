@@ -6,9 +6,9 @@ import { useShellStore } from './store';
 
 /**
  * Inline-end context panel (right in LTR, left in RTL). Inline column on wide windows; on narrower ones a
- * modal drawer toggled from the header. The drawer is the shared Dialog
+ * modal drawer toggled from the page head. The drawer is the shared Dialog
  * primitive (`placement="end"`), so it traps focus, closes on Escape or the
- * scrim, and hands focus back to the header toggle when it closes.
+ * scrim, and hands focus back to the page head's toggle when it closes.
  */
 export function ContextPanel({ inline }: { inline: boolean }) {
   const { t } = useTranslation('shell');
@@ -24,7 +24,7 @@ export function ContextPanel({ inline }: { inline: boolean }) {
         aria-label={t('contextPanel')}
         data-testid="context-panel"
         // overscroll-contain: scrolling the panel to its end does not start scrolling the page behind it.
-        className="w-(--panel-width) shrink-0 overflow-y-auto overscroll-contain border-s border-divider bg-surface"
+        className="w-(--panel-width) shrink-0 overflow-y-auto overscroll-contain border-s border-divider bg-surface pt-(--top-bar)"
       >
         {node}
       </aside>

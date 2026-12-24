@@ -4,12 +4,14 @@
  * menus, and a list row lacked catch-up, the external players, multi-view and guide matching.
  *
  * Sections, separated by rules (empty ones fold away):
- * - Watch: Play, Browse catch-up, Play in MPV / VLC (desktop app only), Open in TV guide (the caller's).
- * - Organize: Favorite, Add to multi-view, Add to list…, and the caller's own (Remove from list).
+ * - Watch: Play, Programmes on this channel (the caller's), Browse catch-up, Play in MPV / VLC
+ *   (desktop app only), Open in TV guide (the caller's).
+ * - Organize: Favorite, Record (the caller's), Add to multi-view, Add to list…, and the caller's own
+ *   (Remove from list).
  * - Channel: Copy link, Rename / Reset name / Hide, Match guide channel, Lock.
  */
 
-import { Copy, Download, ExternalLink, Heart, History, Link2, Play } from 'lucide-react';
+import { Copy, Download, ExternalLink, Heart, History, Link2, List, Play } from 'lucide-react';
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
@@ -44,6 +46,10 @@ export interface ChannelMenuOptions {
   onToggleFavorite(channel: Channel, wasFavorite: boolean): void;
   /** "Match guide channel"; left out without it. */
   onMapGuide?(channel: Channel): void;
+  /** "Programmes on this channel", where the page can show them. */
+  onPrograms?(channel: Channel): void;
+  /** Recording it, or stopping that, after Favorite. */
+  record?: readonly MenuItem[];
   /** Entries the caller adds at the end of Organize (a list's "Remove from list"). */
   organize?: readonly MenuItem[];
   /** "Open in TV guide" after the Watch entries, where the menu is not on the guide (Home, Search). */
@@ -89,7 +95,7 @@ export function useChannelMenuItems(channel: Channel | null, opts: ChannelMenuOp
     channel ? { sourceId: channel.ref.sourceId, contentType: channel.ref.contentType, kind: 'item', targetId: channel.ref.itemId, name } : null,
     { categoryId: channel?.categoryId },
   );
-  const { source, favorite, onPlay, onToggleFavorite, onMapGuide, organize, guide, editHints = false, programme, now = Date.now(), onProgrammeLink } = opts;
+  const { source, favorite, onPlay, onToggleFavorite, onMapGuide, onPrograms, record, organize, guide, editHints = false, programme, now = Date.now(), onProgrammeLink } = opts;
   const programmeActions = useProgrammeActions(channel, source, programme, now, onProgrammeLink);
 
   return useMemo((): MenuEntry[] => {
@@ -108,13 +114,12 @@ export function useChannelMenuItems(channel: Channel | null, opts: ChannelMenuOp
           ? await openCatchupSource(ch, src.kind, programme, now, name)
           : await openChannelSource(ch, src, name);
         if (!s) return;
-        // The stage says what plays where, with Stop and Reopen (the player's ExternalStage), instead
-        // of "Nothing playing"; the in-app player gives way to it (L2-desktop-9). The store opens it and
-        // remembers the player chosen here, so Reopen uses it too (L3-live-ch-x4); a failed open shows
-        // on the stage with Retry.
+        // The footer says what plays where, with Stop and Reopen (the player's ExternalPlaybackFooter);
+        // the in-app player gives way to it (L2-desktop-9). The store opens it and remembers the player
+        // chosen here, so Reopen uses it too (L3-live-ch-x4); a failed open shows there, with Try again.
         const store = usePlayerStore.getState();
         if (store.source && store.mode !== 'external') store.stop();
-        // The ref marks the row and the ribbon as playing, as an inline play does.
+        // The ref marks the channel as playing in every list, as an inline play does.
         await store.play({ ...s, ref: s.ref ?? ch.ref }, { mode: 'external', externalPlayer: player, queue: [] });
       } catch (err) {
         toast({ title: t('externalFailed', { player: player.toUpperCase() }), description: errorDescription(err), variant: 'error' });
@@ -145,6 +150,7 @@ export function useChannelMenuItems(channel: Channel | null, opts: ChannelMenuOp
       ...(programmeActions.download && programme
         ? [{ id: 'download-programme', label: t('downloadCatchup', { title: programme.title }), icon: <Download className="size-4" />, onSelect: programmeActions.download }]
         : []),
+      ...(onPrograms ? [{ id: 'programs', label: t('channelPrograms'), icon: <List className="size-4" />, onSelect: () => onPrograms(ch) }] : []),
       // guide: the channel's catch-up archive browser.
       ...(src && canBrowseArchive(ch, src.kind)
         ? [{ id: 'archive', label: t('browseArchive'), icon: <History className="size-4" />, onSelect: () => void navigate(archivePath(ch.ref), { state: { from: location.current.pathname + location.current.search } }) }]
@@ -166,6 +172,7 @@ export function useChannelMenuItems(channel: Channel | null, opts: ChannelMenuOp
         disabled: favorite === undefined,
         onSelect: () => onToggleFavorite(ch, !!favorite),
       },
+      ...(record ?? []),
       ...(live ? [plain(multiviewItem, false)] : []),
       ...(addToListItem ? [plain(addToListItem, false)] : []),
       ...(organize ?? []),
@@ -182,7 +189,7 @@ export function useChannelMenuItems(channel: Channel | null, opts: ChannelMenuOp
       ...lockItems.map((a) => plain(a, false)),
     ];
     return out;
-  }, [channel, source, favorite, name, live, t, navigate, onPlay, onToggleFavorite, onMapGuide, organize, guide, editHints, multiviewItem, addToListItem, editItems, lockItems, programme, now, programmeActions]);
+  }, [channel, source, favorite, name, live, t, navigate, onPlay, onToggleFavorite, onMapGuide, onPrograms, record, organize, guide, editHints, multiviewItem, addToListItem, editItems, lockItems, programme, now, programmeActions]);
 }
 
 /**

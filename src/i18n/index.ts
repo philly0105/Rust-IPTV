@@ -47,6 +47,8 @@ export const NAMESPACES = [
   'onboarding',
   // NFL, college football, NBA and MLB games with the channels that carry them.
   'sports',
+  // A tab per streaming service found in the playlists, each in that service's look.
+  'streaming',
 ] as const;
 
 export { LANGUAGES, type LanguageInfo } from './languages';

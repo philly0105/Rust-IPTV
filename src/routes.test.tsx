@@ -7,6 +7,7 @@ import { queryClient, rpcKey } from '@/api/query';
 
 import { DEFAULT_SETTINGS } from '@/api/types';
 import i18n from '@/i18n';
+import { streamingRoutes } from '@/features/streaming/routes';
 import { useShellStore } from '@/shell';
 import { startupTarget } from '@/shell/StartupRedirect';
 
@@ -51,6 +52,16 @@ const C7_PATHS = [
   '/s/x/series/1',
   '/s/x/actor/1',
   '/s/x/search',
+  // The Streaming page: its index, a tab's sections, See all and the title pages inside the takeover.
+  '/streaming',
+  '/streaming/netflix',
+  '/streaming/netflix/series',
+  '/streaming/netflix/movies',
+  '/streaming/netflix/my-list',
+  '/streaming/netflix/search',
+  '/streaming/netflix/browse/new',
+  '/streaming/netflix/movie/src1/42',
+  '/streaming/netflix/series/src1/42',
 ];
 
 function leafPath(pathname: string): string | undefined {
@@ -64,6 +75,11 @@ describe('route tree (C7)', () => {
     const leaf = leafPath(path);
     expect(leaf).toBeDefined();
     expect(leaf).not.toBe('*');
+  });
+
+  it('keeps the service and the title params of the Streaming routes', () => {
+    expect(matchRoutes(routes, '/streaming/hulu/browse/year-2021')?.at(-1)?.params).toMatchObject({ serviceId: 'hulu', rowId: 'year-2021' });
+    expect(matchRoutes(routes, '/streaming/disney-plus/movie/s1/7')?.at(-1)?.params).toMatchObject({ serviceId: 'disney-plus', sourceId: 's1', itemId: '7' });
   });
 
   it('keeps params for nested source routes', () => {
@@ -82,6 +98,18 @@ describe('route tree (C7)', () => {
     expect(isKnownPath('/live/archive/a/ch1')).toBe(true);
     expect(isKnownPath('/lists/l1')).toBe(true);
     expect(isKnownPath('/settings/general')).toBe(true);
+  });
+
+  it('counts a Streaming path as known only for one of the twelve services', () => {
+    expect(isKnownPath('/streaming')).toBe(true);
+    expect(isKnownPath('/streaming/netflix')).toBe(true);
+    expect(isKnownPath('/streaming/disney-plus/browse/new')).toBe(true);
+    expect(isKnownPath('/streaming/hulu/movie/s1/7')).toBe(true);
+    // The frame draws the not-found page for these, so startup must not restore them.
+    expect(isKnownPath('/streaming/videoland')).toBe(false);
+    expect(isKnownPath('/streaming/videoland/series')).toBe(false);
+    expect(isKnownPath('/streaming/Netflix')).toBe(false);
+    expect(isKnownPath('/streaming/netflix/no/such/page')).toBe(false);
   });
 });
 
@@ -157,10 +185,11 @@ describe('route error page', () => {
   });
 
   it("draws Home's blocks only on the way to Home: a cold link elsewhere gets one neutral line", () => {
-    const blocks = () => screen.getByTestId('app-loading').querySelectorAll('.h-40').length;
+    // The shelf of cards under the picture.
+    const blocks = () => screen.getByTestId('app-loading').querySelectorAll('.aspect-video').length;
     window.history.replaceState(null, '', '/dashboard');
     render(<AppLoading />);
-    expect(blocks()).toBe(1);
+    expect(blocks()).toBeGreaterThan(4);
     cleanup();
     window.history.replaceState(null, '', '/s/a/live');
     render(<AppLoading />);
@@ -193,6 +222,27 @@ describe('not-found page', () => {
     expect(i18n.t('common:pageNotFoundHint')).not.toMatch(/\brail\b|sidebar/i);
     expect(screen.getByRole('link', { name: i18n.t('shell:navDashboard') }).getAttribute('href')).toBe('/dashboard');
     expect(useShellStore.getState().header?.title).toBe(i18n.t('common:errorTitleNotFound'));
+  });
+});
+
+describe('a Streaming tab that is not one of the twelve', () => {
+  afterEach(() => {
+    cleanup();
+    queryClient.clear();
+    useShellStore.setState({ takeover: null });
+  });
+
+  it.each(['/streaming/not-a-service', '/streaming/not-a-service/series'])('%s shows the not-found page and takes nothing over', async (path) => {
+    const router = createMemoryRouter([...streamingRoutes, { path: '*', element: <p>fallback</p> }], { initialEntries: [path] });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    // The frame's chunk loads first: on a busy machine that alone can pass the default second.
+    expect(await screen.findByRole('heading', { level: 1, name: i18n.t('common:pageNotFound') }, { timeout: 10_000 })).toBeTruthy();
+    expect(useShellStore.getState().takeover).toBeNull();
+    expect(document.querySelector('[data-streaming-frame]')).toBeNull();
   });
 });
 

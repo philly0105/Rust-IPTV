@@ -22,7 +22,7 @@ const OUTBOUND: readonly { host: string; why: string; browserOnly?: true }[] = [
   { host: 'image.tmdb.org', why: "TMDB's image server: posters and backdrops" },
   { host: 'www.themoviedb.org', why: "TMDB's website: the attribution link and the API key page, opened by a click" },
   { host: 'www.youtube-nocookie.com', why: "YouTube's privacy-enhanced player, only when a trailer plays" },
-  { host: 'site.api.espn.com', why: "ESPN's public scoreboard while the Sports page is open; the browser asks it, never the server", browserOnly: true },
+  { host: 'site.api.espn.com', why: "ESPN's public scoreboard while Game Day is open, and Home once its row of games is switched on; the browser asks it, never the server", browserOnly: true },
   { host: 'github.com', why: 'the project page, its releases page and docs, opened by a click' },
 ];
 
@@ -325,6 +325,9 @@ function repoLiterals(): Literal[] {
 
 const brief = (findings: readonly Finding[]) => findings.map((f) => `${f.file}:${f.line} ${f.host}`);
 
+/** The outbound scan reads every source file of the repository: seconds, more on a busy machine. */
+const SCAN_TIMEOUT_MS = 60_000;
+
 afterEach(cleanup);
 
 describe('outbound hosts', () => {
@@ -333,7 +336,7 @@ describe('outbound hosts', () => {
     expect(outboundViolations(literals)).toEqual([]);
     // Each one-file exception still matches, so a fixed file drops off the list.
     expect(NAMED_NOT_FETCHED.filter((n) => !literals.some((l) => l.file === n.file && hostsIn(l.text, l.whole).includes(n.host)))).toEqual([]);
-  });
+  }, SCAN_TIMEOUT_MS);
 
   it('skips only crates that no shipped crate depends on outside dev-dependencies', () => {
     const pulled = shippedCrates().flatMap((name) => shippedDependencies(readFileSync(join(CRATES, name, 'Cargo.toml'), 'utf8')).filter((d) => TEST_CRATES.includes(d)).map((d) => `${name} -> ${d}`));

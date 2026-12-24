@@ -31,7 +31,7 @@ const media = await import('./media');
 const nowNext = await import('./nowNext');
 const { queryClient, rpcKey } = await import('@/api/query');
 const { itemKey } = await import('@/api/types');
-const { usePlayerStore, playItem, playChannel, playSource, restorePlayback, zap, zapToNumber, handleEnded, registerStage, RESUME_KEY, SAVE_INTERVAL_MS } =
+const { usePlayerStore, playItem, playChannel, playOnceResolved, playSource, restorePlayback, isBroughtBack, zap, zapToNumber, handleEnded, registerStage, RESUME_KEY, SAVE_INTERVAL_MS } =
   store;
 
 const liveRef: ItemRef = { sourceId: 's1', contentType: 'live', itemId: '101' };
@@ -563,6 +563,10 @@ describe('resume persistence', () => {
     expect(s.source?.ref?.itemId).toBe('7');
     expect(s.source?.resumeSeconds).toBe(321);
     expect(s.positionSeconds).toBe(321);
+    // Multi-view tells it from what somebody starts there.
+    expect(isBroughtBack(s.source)).toBe(true);
+    await playSource(vod('201'));
+    expect(isBroughtBack(usePlayerStore.getState().source)).toBe(false);
   });
 
   it('restorePlayback ignores missing, corrupt and external records', async () => {
@@ -667,6 +671,392 @@ describe('playItem resolution by kind', () => {
     expect(store.kindFromUrl('http://a/b.m3u8?x=1')).toBe('hls');
     expect(store.kindFromUrl('http://a/b.mpd')).toBe('dash');
     expect(store.kindFromUrl('http://a/b.mp4')).toBe('direct');
+  });
+});
+
+describe('a start that takes the window (fill)', () => {
+  const movie = { title: 'Harbor Lights', isLive: false, ref: movieRef, sourceKind: 'xtream', fill: true } as const;
+  const news = { title: 'Harbor News', isLive: true, ref: liveRef, sourceKind: 'xtream', fill: true } as const;
+  const filled = (): boolean => usePlayerStore.getState().isWindowFilled;
+
+  beforeEach(() => {
+    handlers['xtream.streamUrl'] = (a) => {
+      const { ref } = a as { ref: ItemRef };
+      const live = ref.contentType === 'live';
+      return { url: `http://x/${ref.itemId}`, kind: live ? 'mpegts' : 'direct', title: 'srv', isLive: live, isRadio: false };
+    };
+  });
+
+  it('is not for a station: it plays in the strip, whatever had the window and whoever asks for it', async () => {
+    const station: ItemRef = { sourceId: 's1', contentType: 'radio', itemId: 'r1' };
+    const jazz = { title: 'Jazz FM', isLive: true, isRadio: true, ref: station, sourceKind: 'xtream', fill: true } as const;
+    await playItem(news);
+    expect(filled()).toBe(true);
+    // B, or Last channel, from a channel in the full window.
+    await playItem({ ...jazz, fill: false });
+    expect(usePlayerStore.getState()).toMatchObject({ mode: 'radio', isWindowFilled: false, dock: 'mini' });
+    await playItem(jazz);
+    expect(filled()).toBe(false);
+    usePlayerStore.getState().toggleWindowFill();
+    expect(filled()).toBe(false);
+    // Down from full screen is the strip as well.
+    usePlayerStore.getState().toggleFullscreen();
+    usePlayerStore.getState().toggleWindowFill();
+    expect(usePlayerStore.getState()).toMatchObject({ isFullscreen: false, isWindowFilled: false });
+  });
+
+  it('is in the strip over a page with streams of its own (Multi-view), until that has gone', async () => {
+    const release = store.keepInStrip();
+    await playItem(news);
+    expect(usePlayerStore.getState()).toMatchObject({ isWindowFilled: false, dock: 'mini' });
+    // Asked for again while it plays, it stays there too.
+    await playItem(news);
+    await playSource(vod('7'), { fill: true });
+    expect(filled()).toBe(false);
+    // The strip's own button is another matter: whoever presses it wants the picture large.
+    usePlayerStore.getState().toggleWindowFill();
+    expect(filled()).toBe(true);
+    usePlayerStore.getState().toggleWindowFill();
+    release();
+    release();
+    await playItem(news);
+    expect(filled()).toBe(true);
+  });
+
+  it('Retry after a failed one keeps the size the player has by then', async () => {
+    const answer = handlers['xtream.streamUrl']!;
+    handlers['xtream.streamUrl'] = () => {
+      throw new Error('offline');
+    };
+    await expect(playItem(movie)).rejects.toThrow('offline');
+    expect(filled()).toBe(true);
+    usePlayerStore.getState().toggleWindowFill();
+    handlers['xtream.streamUrl'] = answer;
+    expect(store.retryResolve()).toBe(true);
+    await vi.waitFor(() => expect(usePlayerStore.getState().source?.url).toBe('http://x/201'));
+    expect(filled()).toBe(false);
+  });
+
+  describe('the rest of the press on the card', () => {
+    let pressed: string[];
+    let button: HTMLButtonElement;
+    const send = (type: 'click' | 'dblclick', detail = 0): void => void button.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail }));
+    const enter = (type: 'keydown' | 'keyup', repeat = false): void =>
+      void button.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', bubbles: true, cancelable: true, repeat }));
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      pressed = [];
+      // Stands in for the player that comes up where the card was.
+      button = document.body.appendChild(document.createElement('button'));
+      for (const type of ['click', 'dblclick', 'keydown']) button.addEventListener(type, () => pressed.push(type));
+    });
+    afterEach(() => button.remove());
+
+    it('the second click of a double click does not reach the player that came up under it', async () => {
+      await playItem(movie);
+      expect(filled()).toBe(true);
+      vi.advanceTimersByTime(180);
+      send('click', 2);
+      send('dblclick', 2);
+      expect(pressed).toEqual([]);
+      // A press of its own, later, does.
+      vi.advanceTimersByTime(400);
+      send('click', 1);
+      expect(pressed).toEqual(['click']);
+    });
+
+    it('nor does one from a slow double click, which the system still counts as the second', async () => {
+      await playSource(vod('7'), { fill: true });
+      vi.advanceTimersByTime(800);
+      send('click', 2);
+      send('dblclick', 2);
+      expect(pressed).toEqual([]);
+      vi.advanceTimersByTime(300);
+      send('click', 2);
+      send('dblclick', 2);
+      expect(pressed).toEqual(['click', 'dblclick']);
+    });
+
+    it('a double click of its own soon after is whole', async () => {
+      await playItem(movie);
+      vi.advanceTimersByTime(600);
+      send('click', 1);
+      vi.advanceTimersByTime(100);
+      send('click', 2);
+      send('dblclick', 2);
+      expect(pressed).toEqual(['click', 'click', 'dblclick']);
+    });
+
+    it('the repeats of the held Enter that started it are dropped until the key comes up', async () => {
+      await playItem(movie);
+      enter('keydown', true);
+      vi.advanceTimersByTime(1500);
+      enter('keydown', true);
+      expect(pressed).toEqual([]);
+      enter('keyup');
+      enter('keydown');
+      enter('keydown', true);
+      expect(pressed).toEqual(['keydown', 'keydown']);
+    });
+
+    it('the Full window button and its key, and a start inside the full window, drop nothing', async () => {
+      await playItem({ ...movie, fill: false });
+      usePlayerStore.getState().toggleWindowFill();
+      send('click', 1);
+      expect(pressed).toEqual(['click']);
+      await playItem(news);
+      expect(usePlayerStore.getState().source?.ref).toEqual(liveRef);
+      send('click', 1);
+      send('dblclick', 2);
+      expect(pressed).toEqual(['click', 'click', 'dblclick']);
+    });
+  });
+
+  describe('of what plays already', () => {
+    const ctl = { play: vi.fn(), pause: vi.fn(), seekTo: vi.fn(), setVolume: vi.fn(), setMuted: vi.fn() };
+    const generation = (): number => usePlayerStore.getState().playGeneration;
+
+    beforeEach(() => {
+      for (const fn of Object.values(ctl)) fn.mockClear();
+      store.setController(ctl);
+    });
+
+    it('only opens the full window: no stream is asked for again and the picture goes on', async () => {
+      await playItem({ ...news, fill: false });
+      store.reportStatus('playing');
+      const source = usePlayerStore.getState().source;
+      const before = generation();
+      rpcMock.mockClear();
+      await playItem(news);
+      expect(filled()).toBe(true);
+      expect(usePlayerStore.getState()).toMatchObject({ source, status: 'playing' });
+      expect(generation()).toBe(before);
+      expect(rpcMock).not.toHaveBeenCalled();
+    });
+
+    it('goes on from a pause, and takes the queue it is given', async () => {
+      const ref: ItemRef = { sourceId: 's1', contentType: 'series', itemId: '9' };
+      const episode = { title: 'Show', isLive: false, ref, episodeId: 'e1', sourceKind: 'xtream', fill: true } as const;
+      await playItem({ ...episode, fill: false });
+      store.reportStatus('playing');
+      store.reportProgress(40, 1000);
+      usePlayerStore.getState().togglePlay();
+      store.reportStatus('paused');
+      const before = generation();
+      const queue = [vod('e1', { ref, episodeId: 'e1' }), vod('e2', { ref, episodeId: 'e2' })];
+      await playItem(episode, { queue });
+      expect(ctl.play).toHaveBeenCalledTimes(1);
+      expect(generation()).toBe(before);
+      expect(usePlayerStore.getState().positionSeconds).toBe(40);
+      expect(store.nextInQueue()?.episodeId).toBe('e2');
+    });
+
+    it('starts over when asked to, when it ended or failed, and for another episode or the channel instead of its archive', async () => {
+      await playItem(movie);
+      store.reportStatus('playing');
+      store.reportProgress(40, 1000);
+      const starts = async (args: Parameters<typeof playItem>[0]): Promise<number> => {
+        const before = generation();
+        await playItem(args);
+        store.reportStatus('playing');
+        return generation() - before;
+      };
+      expect(await starts(movie)).toBe(0);
+      expect(await starts({ ...movie, fromStart: true })).toBe(1);
+      expect(await starts({ ...movie, episodeId: 'e2' })).toBe(1);
+      expect(await starts(movie)).toBe(1);
+      // Without `fill` a start is a start, as the player's own lists ask for it.
+      expect(await starts({ ...movie, fill: false })).toBe(1);
+      store.reportProgress(1000, 1000);
+      handleEnded();
+      expect(await starts(movie)).toBe(1);
+      store.reportStatus('error', 'gone');
+      expect(await starts(movie)).toBe(1);
+      await playSource(vod('a', { ref: liveRef, catchupProgramStart: '2026-01-01T10:00:00Z' }));
+      store.reportStatus('playing');
+      expect(await starts(news)).toBe(1);
+    });
+
+    it('starts it again while something newer is on its way, and wins over that', async () => {
+      await playItem(news);
+      store.reportStatus('playing');
+      const before = generation();
+      let release!: () => void;
+      const answer = handlers['xtream.streamUrl']!;
+      handlers['xtream.streamUrl'] = (a) =>
+        (a as { ref: ItemRef }).ref.itemId === '102' ? new Promise((r) => (release = () => r(answer(a)))) : answer(a);
+      const other = playItem({ ...news, ref: { ...liveRef, itemId: '102' } });
+      await flush();
+      expect(usePlayerStore.getState().status).toBe('loading');
+      await playItem(news);
+      release();
+      await other;
+      expect(usePlayerStore.getState().source?.ref).toEqual(liveRef);
+      expect(generation()).toBe(before + 1);
+    });
+  });
+});
+
+describe('an archived programme, whose link is still to be asked for (playOnceResolved)', () => {
+  const DAY = '2026-01-01T';
+  /** The programme of `hour`, ten minutes long, as a page hands it over. */
+  const programme = (hour: number) => ({
+    title: 'Harbor News', subtitle: `Programme ${hour}`, isLive: false, isRadio: false, ref: liveRef,
+    catchupProgramStart: `${DAY}${hour}:00:00Z`, catchupProgramSeconds: 600,
+  });
+  const link = (hour: number): PlayerSource => ({ ...programme(hour), url: `http://x/archive/${hour}.ts`, kind: 'direct', durationSeconds: 600 });
+  /** A portal that answers when it is told to. */
+  function portal() {
+    const answers: { ok(): void; fail(message: string): void }[] = [];
+    const ask = vi.fn((hour: number) => new Promise<PlayerSource>((resolve, reject) => answers.push({ ok: () => resolve(link(hour)), fail: (m) => reject(new Error(m)) })));
+    const watch = (hour: number, opts: { goOn?: boolean } = {}) => playOnceResolved(programme(hour), () => ask(hour), { fill: true, goOn: true, ...opts });
+    return { answers, ask, watch };
+  }
+  const now = () => usePlayerStore.getState();
+  let before: number;
+  /** How many times something began to play in this test. */
+  const plays = (): number => now().playGeneration - before;
+  beforeEach(() => {
+    before = now().playGeneration;
+  });
+
+  it('is what the player opens from the press on, by its name in the full window', async () => {
+    const { answers, watch } = portal();
+    const started = watch(10);
+    await flush();
+    expect(now()).toMatchObject({ status: 'loading', dock: 'mini', isWindowFilled: true, source: { url: '', title: 'Harbor News', subtitle: 'Programme 10', catchupProgramStart: `${DAY}10:00:00Z` } });
+    answers[0]!.ok();
+    await started;
+    expect(now()).toMatchObject({ source: { url: 'http://x/archive/10.ts' }, durationSeconds: 600, isWindowFilled: true });
+  });
+
+  it('a link that comes late leaves alone what was started meanwhile, and does not start after a stop', async () => {
+    const { answers, watch } = portal();
+    const slow = watch(10);
+    await flush();
+    await playSource(vod('7'));
+    store.reportStatus('playing');
+    answers[0]!.ok();
+    await slow;
+    expect(now()).toMatchObject({ status: 'playing', source: { title: 'Movie 7' } });
+
+    const given = watch(11);
+    await flush();
+    now().stop();
+    answers[1]!.ok();
+    await given;
+    expect(now()).toMatchObject({ status: 'idle', source: undefined, isWindowFilled: false });
+
+    // One that fails late says nothing either.
+    const failed = watch(12);
+    await flush();
+    now().stop();
+    answers[2]!.fail('Portal timed out');
+    await failed;
+    expect(now().status).toBe('idle');
+  });
+
+  it('of two programmes the one pressed last plays, whichever link comes first', async () => {
+    const { answers, ask, watch } = portal();
+    const both = [watch(10), watch(11)];
+    await flush();
+    expect(ask).toHaveBeenCalledTimes(1);
+    answers[0]!.ok();
+    await Promise.all(both);
+    expect(now().source).toMatchObject({ subtitle: 'Programme 11', url: 'http://x/archive/11.ts' });
+  });
+
+  it('pressed again while it opens, it waits for the link asked for and takes the window back', async () => {
+    const { answers, ask, watch } = portal();
+    const first = watch(10);
+    await flush();
+    now().toggleWindowFill();
+    const second = watch(10);
+    expect(now().isWindowFilled).toBe(true);
+    // Start over of what has not begun is the same thing.
+    const third = watch(10, { goOn: false });
+    answers[0]!.ok();
+    await Promise.all([first, second, third]);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(plays()).toBe(1);
+  });
+
+  it('a link that fails says so in the player; Retry and another press ask again, Retry at the size the player has', async () => {
+    const { answers, ask, watch } = portal();
+    const first = watch(10);
+    const again = watch(10);
+    const told = first.then(() => 'played', (err: Error) => err.message);
+    await flush();
+    answers[0]!.fail('Nothing in the archive');
+    expect(await told).toBe('Nothing in the archive');
+    // Told once: the second press has nothing to add.
+    await again;
+    expect(now()).toMatchObject({ status: 'error', error: 'Nothing in the archive', source: { subtitle: 'Programme 10' } });
+    now().toggleWindowFill();
+    expect(store.retryResolve()).toBe(true);
+    await flush();
+    expect(now()).toMatchObject({ status: 'loading', isWindowFilled: false });
+    answers[1]!.fail('Nothing in the archive');
+    await flush();
+    const third = watch(10);
+    await flush();
+    answers[2]!.ok();
+    await third;
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(now()).toMatchObject({ status: 'loading', isWindowFilled: true, source: { url: 'http://x/archive/10.ts' } });
+  });
+
+  it('that plays already goes on from its pause and gets the window: no link; Start over asks for one', async () => {
+    const ctl = { play: vi.fn(), pause: vi.fn(), seekTo: vi.fn(), setVolume: vi.fn(), setMuted: vi.fn() };
+    store.setController(ctl);
+    const ask = vi.fn(async (hour: number) => link(hour));
+    const watch = (hour: number, goOn = true) => playOnceResolved(programme(hour), () => ask(hour), { fill: true, goOn });
+    await watch(10);
+    store.reportStatus('playing');
+    store.reportProgress(240, 600);
+    now().toggleWindowFill();
+    now().togglePlay();
+    store.reportStatus('paused');
+    ctl.play.mockClear();
+    await watch(10);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ctl.play).toHaveBeenCalledTimes(1);
+    expect(now()).toMatchObject({ positionSeconds: 240, isWindowFilled: true });
+    expect(plays()).toBe(1);
+    // However the start is written, it is the same programme.
+    await playOnceResolved({ ...programme(10), catchupProgramStart: '2026-01-01T10:00:00.000Z' }, () => ask(10), { fill: true, goOn: true });
+    expect(ask).toHaveBeenCalledTimes(1);
+
+    await watch(10, false);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(now().positionSeconds).toBe(0);
+    expect(plays()).toBe(2);
+    // Another one of the channel is another one, and so is the same one once it has ended.
+    store.reportStatus('playing');
+    await watch(11);
+    expect(now().source?.subtitle).toBe('Programme 11');
+    expect(plays()).toBe(3);
+    store.reportProgress(600, 600);
+    handleEnded();
+    await watch(11);
+    expect(plays()).toBe(4);
+  });
+
+  it('does not write down the place of the last programme as its own while it opens', async () => {
+    await playSource(link(10));
+    store.reportStatus('playing');
+    store.reportProgress(240, 600);
+    store.flushProgress();
+    expect(readCatchupResume()).toMatchObject({ program: { title: 'Programme 10' }, positionSeconds: 240 });
+    const { answers, watch } = portal();
+    const next = watch(11);
+    await flush();
+    store.flushProgress();
+    expect(readCatchupResume()).toMatchObject({ program: { title: 'Programme 10' }, positionSeconds: 240 });
+    answers[0]!.ok();
+    await next;
+    expect(readCatchupResume()).toBeNull();
   });
 });
 

@@ -8,6 +8,7 @@ import { FileUp, LoaderCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { holdSettingsEdit, withSettingsEdits } from '@/api/query';
 import { rpc } from '@/api/transport';
 import type { Settings } from '@/api/types';
 import { toast } from '@/ui/Toast';
@@ -21,25 +22,17 @@ import { usePlayerSettings } from '../useSettings';
 import { MENU_ITEM, MenuChoice, MenuRow, MenuSeparator } from './Controls';
 import { BackgroundChoice, ColorChoice, PositionSlider, SizeChoice } from './SubtitleStyleFields';
 
-/** Off, every track, then loading a file and the style view. `onDone` closes the menu. */
-export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle(): void }) {
+/** Loads a subtitle file of the viewer's own as one more track; `onAdded` once it is there. */
+export function useSubtitleFile(onAdded?: () => void): { loading: boolean; load(): void } {
   const { t } = useTranslation('player');
-  const tracks = useMediaStore((s) => s.tracks.text);
-  const commands = useMediaStore((s) => s.commands);
   const [loading, setLoading] = useState(false);
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
-
-  const pick = (id: string | null): void => {
-    commands?.setText(id);
-    onDone();
-  };
-
+    };
+  }, []);
   const load = (): void => {
     if (loading) return;
     setLoading(true);
@@ -48,13 +41,27 @@ export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle
       .then((added) => {
         if (!alive.current) return;
         setLoading(false);
-        // The new track is on screen: the menu has done its job.
-        if (added) onDone();
+        if (added) onAdded?.();
       })
       .catch((err: unknown) => {
         if (alive.current) setLoading(false);
         toast({ title: t('subtitleLoadFailedGeneric'), description: errorDescription(err), variant: 'error' });
       });
+  };
+  return { loading, load };
+}
+
+/** Off, every track, then loading a file and the style view. `onDone` closes the menu. */
+export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle(): void }) {
+  const { t } = useTranslation('player');
+  const tracks = useMediaStore((s) => s.tracks.text);
+  const commands = useMediaStore((s) => s.commands);
+  // The new track is on screen: the menu has done its job.
+  const { loading, load } = useSubtitleFile(onDone);
+
+  const pick = (id: string | null): void => {
+    commands?.setText(id);
+    onDone();
   };
 
   return (
@@ -64,7 +71,7 @@ export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle
         <MenuChoice key={a.id} label={a.label} selected={a.selected} onClick={() => pick(a.id)} />
       ))}
       {tracks.length === 0 && (
-        <p className="player-on-glass-muted px-3 pt-0.5 pb-1.5 ps-9 text-caption" data-testid="subtitle-menu-empty">
+        <p className="px-3 pt-0.5 pb-1.5 ps-9 text-caption text-fg-muted" data-testid="subtitle-menu-empty">
           {t('subtitleNoTracks')}
         </p>
       )}
@@ -76,7 +83,7 @@ export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle
         aria-busy={loading || undefined}
         onClick={load}
         data-testid="subtitle-load"
-        className={cn(MENU_ITEM, 'gap-2 aria-disabled:cursor-progress aria-disabled:text-on-glass-muted')}
+        className={cn(MENU_ITEM, 'gap-2 aria-disabled:cursor-progress aria-disabled:text-fg-muted')}
       >
         {loading ? <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden /> : <FileUp className="size-4 shrink-0" aria-hidden />}
         <span className="truncate">{loading ? t('subtitleLoading') : t('subtitleLoad')}</span>
@@ -90,9 +97,14 @@ export function SubtitleTrackMenu({ onDone, onStyle }: { onDone(): void; onStyle
 export function saveSubtitleSettings(patch: Partial<Settings>, failedTitle: string): void {
   const before = peekSettings();
   if (before) setSettingsCache({ ...before, ...patch });
+  const answered = holdSettingsEdit(patch, (s) => ({ ...s, ...patch }));
   rpc('settings.update', { patch })
-    .then((next) => setSettingsCache(next))
+    .then((next) => {
+      answered(next);
+      setSettingsCache(withSettingsEdits(next));
+    })
     .catch((err: unknown) => {
+      answered(null);
       // Put back only what this write changed, unless something newer replaced it meanwhile.
       const now = peekSettings();
       if (before && now) {
@@ -105,13 +117,13 @@ export function saveSubtitleSettings(patch: Partial<Settings>, failedTitle: stri
     });
 }
 
-/** The compact style controls inside the player menu; they change the same settings as the Playback page. */
-export function SubtitleStyleMenu() {
+/** The compact style controls inside the player's menu and its panel; they change the same settings as the Playback page. */
+export function SubtitleStyleMenu({ panel = false }: { panel?: boolean }) {
   const { t } = useTranslation('player');
   const settings = usePlayerSettings();
   if (!settings) {
     return (
-      <p role="status" className="player-on-glass-muted flex items-center gap-2 px-3 py-3 text-body-sm" data-testid="subtitle-style-loading">
+      <p role="status" className="flex items-center gap-2 px-3 py-3 text-body-sm text-fg-muted" data-testid="subtitle-style-loading">
         <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
         {t('subtitleStyle.loading')}
       </p>
@@ -119,9 +131,9 @@ export function SubtitleStyleMenu() {
   }
   const style = styleFromSettings(settings);
   const save = (patch: Partial<Settings>): void => saveSubtitleSettings(patch, t('subtitleStyle.saveFailed'));
-  const label = 'player-on-glass-muted px-1 text-caption';
+  const label = cn('text-caption text-fg-muted', !panel && 'px-1');
   return (
-    <div className="flex flex-col gap-2.5 px-2 pt-1 pb-2" data-testid="subtitle-style-menu">
+    <div className={panel ? 'flex flex-wrap gap-x-8 gap-y-3' : 'flex flex-col gap-2.5 px-2 pt-1 pb-2'} data-testid="subtitle-style-menu">
       <div className="flex flex-col gap-1">
         <span className={label}>{t('subtitleStyle.size')}</span>
         <SizeChoice tone="glass" value={style.size} onChange={(subtitleSize) => save({ subtitleSize })} />

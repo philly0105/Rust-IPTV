@@ -7,16 +7,15 @@
  * `useVirtualizer` or `useWindowVirtualizer` from `@tanstack/react-virtual`.
  * Scans every non-test `.ts` and `.tsx` file under src/.
  *
- * Row heights follow the UI scale. Most lists do not measure their rows (SearchPage's grid does),
- * so a row is as tall as estimateSize says, while the text, icons and padding inside it are
- * rem-sized and grow with the root font size. A raw px height stays put: at a larger UI scale the
- * rows clip or overlap, and compact density does not tighten them. So a row height comes from
- * useScaledPx or useRowHeight in `@/ui` (VirtualList and VirtualGrid scale the 100 % sizes they
- * are given), and so do the props that VirtualRows and VirtualCardGrid size their rows with
- * unscaled. The scan follows a value through consts, imported numeric consts, `+`, `-`, `??`,
- * conditionals, the function given to useCallback or useMemo, and what functions and hooks
- * declared in src return. It takes those two scale hooks, a parameter, a method call or a product
- * as scaled or measured.
+ * Row heights follow the UI scale. Lists do not measure their rows, so a row is as tall as
+ * estimateSize says, while the text, icons and padding inside it are rem-sized and grow with the
+ * root font size. A raw px height stays put: at a larger UI scale the rows clip or overlap, and
+ * compact density does not tighten them. So a row height comes from useScaledPx or useRowHeight in
+ * `@/ui` (VirtualList and VirtualGrid scale the 100 % sizes they are given), and so does the prop
+ * that VirtualRows sizes its rows with unscaled. The scan follows a value through consts, imported
+ * numeric consts, `+`, `-`, `??`, conditionals, the function given to useCallback or useMemo, and
+ * what functions and hooks declared in src return. It takes those two scale hooks, a parameter, a
+ * method call or a product as scaled or measured.
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -52,13 +51,9 @@ interface Source {
   code: string;
 }
 
-/**
- * Wrapper props that size the rows unscaled, so the caller scales them. VirtualCardGrid fits its
- * columns to minColumnWidth, and the card width sets the row height; VirtualGrid scales its own.
- */
+/** Wrapper props that size the rows unscaled, so the caller scales them; VirtualGrid scales its own. */
 const PASS_THROUGH: Readonly<Record<string, readonly string[]>> = {
   VirtualRows: ['rowHeight'],
-  VirtualCardGrid: ['captionHeight', 'gap', 'minColumnWidth'],
 };
 
 /**
@@ -67,9 +62,9 @@ const PASS_THROUGH: Readonly<Record<string, readonly string[]>> = {
  */
 const KNOWN_RAW_ROWS: Readonly<Record<string, string>> = {};
 
-/** A shared px constant, as EntryRow's `export const ENTRY_ROW_HEIGHT = 60;`. */
+/** A shared px constant, as SavedLine's `export const LINE_HEIGHT = 86;`. */
 const EXPORTED_NUMBER = /^export const ([A-Za-z_$][\w$]*)\s*=\s*\d[\d_.]*\s*;/gm;
-/** A shared helper or hook, as DownloadRow's `export function downloadRowHeight`. */
+/** A shared helper or hook, as `export function useLineHeights`. */
 const EXPORTED_FUNCTION = /^export function ([A-Za-z_$][\w$]*)/gm;
 /** Memo hooks: their value is what the function they are given makes. */
 const MEMO = new Set(['useCallback', 'useMemo']);
@@ -288,8 +283,7 @@ describe('virtualizer budget', () => {
         '  useListVirtualizer({ count: 1, estimateSize: () => dense });',
         '  return (',
         '    <>',
-        "      <VirtualRows rowHeight={(r) => (r.kind === 'header' ? ROW : ITEM_ROW)} />",
-        '      <VirtualCardGrid minColumnWidth={164} gap={gap} captionHeight={itemHeight(false)} />',
+        "      <VirtualRows rowHeight={(r) => (r.kind === 'header' ? ROW : itemHeight(false) + gap)} />",
         '    </>',
         '  );',
         '}',
@@ -308,17 +302,14 @@ describe('virtualizer budget', () => {
         '  return (',
         '    <>',
         '      <HitGrid rowHeight={() => ITEM_ROW} />',
-        '      <VirtualCardGrid minColumnWidth={column} gap={cardGap} captionHeight={scaledRow(scale)} />',
+        '      <VirtualRows rowHeight={(r) => (r.wide ? column : scaledRow(scale) + cardGap)} />',
         '    </>',
         '  );',
         '}',
       ),
     ];
     expect(rawRowHeights(files)).toEqual([
-      'src/a/Raw.tsx: VirtualCardGrid captionHeight takes raw ITEM_ROW, 96',
-      'src/a/Raw.tsx: VirtualCardGrid gap takes raw 12',
-      'src/a/Raw.tsx: VirtualCardGrid minColumnWidth takes raw 164',
-      'src/a/Raw.tsx: VirtualRows rowHeight takes raw ROW, ITEM_ROW',
+      'src/a/Raw.tsx: VirtualRows rowHeight takes raw ROW, ITEM_ROW, 96, 12',
       'src/a/Raw.tsx: estimateSize takes raw 28, 32',
       'src/a/Raw.tsx: estimateSize takes raw 36',
       'src/a/Raw.tsx: estimateSize takes raw 44',

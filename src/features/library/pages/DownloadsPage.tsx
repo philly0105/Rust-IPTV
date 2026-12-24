@@ -1,45 +1,40 @@
 /** /downloads: the transfer queue, then the latest finished downloads. My Videos keeps every finished one. */
 
-import { Download as DownloadIcon, Eraser, Gauge, Library, Pause } from 'lucide-react';
+import { Download as DownloadIcon, Eraser, Gauge, Pause } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 
 import { invalidate } from '@/api/query';
 import { isDesktop } from '@/api/transport';
 import type { Download } from '@/api/types';
-import { buttonClass } from '@/ui/Button';
+import { ContextMenu } from '@/features/live/components/ContextMenu';
+import { LibraryPage } from '@/shell/LibraryPage';
 import { errorDescription, toast } from '@/ui';
-import { formatList } from '@/lib/intl';
 
-import { Button, EmptyState, ErrorState, Page, SkeletonList, Toggle, useDensity, useMediaQuery, useSettings, useShortcut, useUiScale } from '../deps';
-import { BrowseMoviesAction, ConfirmDialog, PageTitle, SectionHeading, useHeadingRowHeight } from '../components/bits';
-import { DownloadRow, FinishedRow, SM_QUERY, downloadRowHeight, finishedRowHeight } from '../components/DownloadRow';
+import { Button, EmptyState, ErrorState, SectionHeader, Toggle, useMediaQuery, useSettings, useShortcut } from '../deps';
+import { BrowseMoviesAction, ConfirmDialog } from '../components/bits';
+import { DownloadRow, FinishedRow, SM_QUERY, downloadMenu, useDownloadHeights } from '../components/DownloadRow';
 import { DownloadDetailsPopover } from '../components/DownloadDetailsPopover';
 import { DownloadSpeedDialog } from '../components/DownloadSpeedDialog';
 import { FolderBar } from '../components/FolderBar';
+import { LinesSkeleton } from '../components/LinesSkeleton';
+import { LINE_COLUMN } from '../components/SavedLine';
 import { SpeedSparkline } from '../components/SpeedSparkline';
 import { VirtualRows, type RowRenderInfo } from '../components/VirtualRows';
 import { useDownloadActions } from '../hooks/useDownloadActions';
+import { useFocusWhenEmptied } from '../hooks/useFocusWhenEmptied';
 import { useDownloads, useSourcesById } from '../hooks/useLibraryData';
-import { usePageHeader } from '../hooks/usePageHeader';
+import { useLineHeights } from '../hooks/useLineHeights';
+import { useMenuKeys } from '../hooks/useMenuKeys';
+import { usePlayVideo } from '../hooks/usePlayVideo';
+import { entryAtFocus } from '../lib/entryFocus';
 import { formatSpeedLimit } from '../lib/format';
 import { statsStore } from '../lib/progress';
-import { actionsFor, buildQueueRows, downloadNames, queueCounts, type QueueAction, type QueueRow } from '../lib/queue';
-import { playActiveCatchupDownload, playDownload } from '../lib/playDownload';
+import { actionsFor, buildQueueRows, downloadNames, type QueueAction, type QueueRow } from '../lib/queue';
+import { playActiveCatchupDownload } from '../lib/playDownload';
 import type { NameOf } from '../lib/transferText';
 
-const HEADER_HEIGHT = 52;
-
 type Pending = { action: 'cancel' | 'remove' | 'clear'; download?: Download };
-
-/** Finds the download row that currently holds keyboard focus (the row itself or one of its buttons). */
-function focusedDownloadId(): number | undefined {
-  const active = document.activeElement;
-  const el = active?.closest('[data-row-index]')?.querySelector<HTMLElement>('[data-download-id]');
-  const raw = el?.dataset['downloadId'];
-  return raw ? Number(raw) : undefined;
-}
 
 export function DownloadsPage() {
   const { t, i18n } = useTranslation('library');
@@ -47,7 +42,6 @@ export function DownloadsPage() {
   const settings = useSettings();
   const globalLimit = settings.data?.downloadRateLimitBps ?? 0;
   const [speedTarget, setSpeedTarget] = useState<Download | 'global' | null>(null);
-  const editSpeed = useCallback((download: Download) => setSpeedTarget(download), []);
   const { byId: sources, isLoading: sourcesLoading } = useSourcesById();
   // The speed details dialog's row, by id: it reads the row as the list has it now.
   const [detailsId, setDetailsId] = useState<number | null>(null);
@@ -66,13 +60,10 @@ export function DownloadsPage() {
     if (query.data) statsStore.prune(query.data.filter((d) => d.status === 'downloading').map((d) => d.id));
   }, [query.data]);
   const wide = useMediaQuery(SM_QUERY);
-  // `wide`: a new array when the breakpoint flips, so the list measures its rows again (downloadRowHeight).
+  // `wide`: a new array when the breakpoint flips, so the list measures its rows again (useDownloadHeights).
   const rows = useMemo(() => buildQueueRows(all), [all, wide]);
-  // The rows' heights at the current UI scale and density: their text grows with the scale, and compact tightens the room around it.
-  const headerHeight = useHeadingRowHeight(HEADER_HEIGHT);
-  const uiScale = useUiScale();
-  const density = useDensity();
-  const counts = useMemo(() => queueCounts(all), [all]);
+  const height = useLineHeights();
+  const downloadHeight = useDownloadHeights();
   const completedCount = useMemo(() => all.filter((d) => d.status === 'completed').length, [all]);
   const attention = useMemo(() => all.filter((d) => d.status === 'failed' || d.status === 'canceled'), [all]);
   // Pause all while anything moves or waits its turn, else Resume all while anything is paused.
@@ -85,14 +76,11 @@ export function DownloadsPage() {
   // Every row from one source: naming it on each row says nothing.
   const mixedSources = useMemo(() => new Set(all.map((d) => d.ref.sourceId)).size > 1, [all]);
 
-  const summary = useMemo(() => {
-    const parts: string[] = [];
-    if (counts.downloading) parts.push(t('summaryDownloading', { count: counts.downloading }));
-    if (counts.queued) parts.push(t('summaryQueued', { count: counts.queued }));
-    if (counts.paused) parts.push(t('summaryPaused', { count: counts.paused }));
-    if (counts.attention) parts.push(t('summaryAttention', { count: counts.attention }));
-    return formatList(parts, i18n.language);
-  }, [counts, t, i18n.language]);
+  useFocusWhenEmptied(query.isSuccess ? all.length : undefined);
+
+  // The line whose menu is open, by id: the menu offers what fits the download as it is now.
+  const [menu, setMenu] = useState<{ id: number; pos: { x: number; y: number } } | null>(null);
+  const openMenu = useCallback((d: Download, pos: { x: number; y: number }) => setMenu({ id: d.id, pos }), []);
 
   const onAction = useCallback(
     (action: QueueAction, d: Download) => {
@@ -116,18 +104,15 @@ export function DownloadsPage() {
     );
   }, [t]);
 
-  const onPlayFinished = useCallback((d: Download) => {
-    void playDownload(d).catch((err: unknown) =>
-      toast({ title: t('playFailed', { title: downloadNames(d).title }), description: errorDescription(err), variant: 'error' }),
-    );
-  }, [t]);
+  const play = usePlayVideo();
+  const onPlayFinished = useCallback((d: Download) => void play(d), [play]);
   const onRedownload = useCallback((d: Download) => void perform('redownload', d), [perform]);
 
+  /** The unfinished download of a line. A finished one's button is all it has here; removing it belongs to My videos. */
+  const lineOf = (key: string | undefined) => all.find((d) => `d-${d.id}` === key && d.status !== 'completed');
   const runFocused = (pick: (d: Download, actions: readonly QueueAction[]) => QueueAction | undefined) => {
-    const id = focusedDownloadId();
-    const d = id !== undefined ? all.find((x) => x.id === id) : undefined;
-    // A finished row's own buttons are its actions; removing one belongs to My Videos.
-    if (!d || d.status === 'completed') return;
+    const d = lineOf(entryAtFocus());
+    if (!d) return;
     const actions = actionsFor(d.status, { canReveal: isDesktop, hasFile: !!d.filePath });
     const action = pick(d, actions);
     if (action && actions.includes(action)) onAction(action, d);
@@ -140,35 +125,17 @@ export function DownloadsPage() {
   useShortcut('delete', () => runFocused(() => 'remove'), { description: t('shortcutRemove'), area });
   useShortcut('o', () => runFocused(() => 'reveal'), { description: t('shortcutReveal'), area, enabled: isDesktop });
 
-  // In the page's own toolbar line, beside the folder (as My Videos keeps its queue link beside its
-  // tabs), so the header search keeps its place from page to page.
-  const myVideosLabel = completedCount > 0 ? t('openMyVideosCount', { count: completedCount }) : t('openMyVideos');
-  const myVideosLink = (
-    // On a phone the folder takes its own line and the two actions the next, with short labels so
-    // they share it, their icons under the folder's: as bare glyphs they squeezed the path to
-    // "/ho… downloads" and said nothing on touch.
-    <Link
-      to="/my-videos"
-      className={buttonClass('ghost', 'sm', 'shrink-0 max-sm:-ms-3 sm:ms-auto')}
-      title={myVideosLabel}
-      aria-label={myVideosLabel}
-      data-testid="downloads-my-videos"
-    >
-      <Library size={16} aria-hidden />
-      <span className="sm:hidden">{completedCount > 0 ? myVideosLabel : t('myVideosTitle')}</span>
-      <span className="max-sm:hidden">{myVideosLabel}</span>
-    </Link>
-  );
+  useMenuKeys({ area, has: (key) => !!lineOf(key), open: (key, pos) => openMenu(lineOf(key)!, pos) });
+
   const title = t('title');
-  // The total speed and its last minute, in the header beside the summary; it hides itself while nothing moves.
-  const headerActions = useMemo(() => <SpeedSparkline />, []);
-  usePageHeader(title, summary || undefined, headerActions);
   const speedText = settings.data ? (globalLimit === 0 ? t('speedUnlimited') : formatSpeedLimit(globalLimit, i18n.language)) : '…';
   const speedButtonLabel = t('speedGlobalButton', { speed: speedText });
 
   // The download the dialog is about as the list shows it now: it may have
   // finished since the dialog opened.
   const detailsRow = detailsId !== null ? all.find((x) => x.id === detailsId) : undefined;
+
+  const menuRow = menu ? all.find((x) => x.id === menu.id) : undefined;
 
   const opened = confirm?.download;
   const confirmTarget = opened ? (all.find((x) => x.id === opened.id) ?? opened) : undefined;
@@ -195,72 +162,73 @@ export function DownloadsPage() {
     setConfirm(null);
   };
 
-  const renderRow = useCallback(
-    (row: QueueRow, info: RowRenderInfo) => {
-      if (row.kind === 'header') {
-        return (
-          <SectionHeading
-            title={t(row.section === 'active' ? 'sectionActive' : row.section === 'attention' ? 'sectionAttention' : 'sectionFinished')}
-            count={row.count}
-            {...(row.section === 'finished'
-              ? {}
-              : row.section === 'attention'
-              ? {
-                  hint: t('sectionAttentionHint'),
-                  // VL-clear-finished-copy: beside the rows it removes.
-                  action: (
-                    <Button size="sm" variant="ghost" icon={<Eraser size={16} aria-hidden />} onClick={() => setConfirm({ action: 'clear' })}>
-                      {t('clearFailedDownloads')}
-                    </Button>
-                  ),
-                }
-              : bulk
-                ? {
-                    // Both undo themselves, so neither asks first.
-                    action: (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={bulk.action === 'pause' ? <Pause size={16} aria-hidden /> : <DownloadIcon size={16} aria-hidden />}
-                        onClick={() => void Promise.all(bulk.rows.map((d) => perform(bulk.action, d)))}
-                        data-testid="downloads-bulk"
-                      >
-                        {t(bulk.action === 'pause' ? 'pauseAll' : 'resumeAll')}
-                      </Button>
-                    ),
-                  }
-                : {})}
-          />
-        );
-      }
-      const d = row.download;
-      if (row.section === 'finished') {
-        return <FinishedRow download={d} busy={pending.has(d.id)} tabbable={info.tabStop} onPlay={onPlayFinished} onRedownload={onRedownload} />;
-      }
+  const heading = (section: Extract<QueueRow, { kind: 'header' }>['section'], count: number) => {
+    if (section === 'finished') {
+      // My videos has all of them.
+      return <SectionHeader title={t('sectionFinished')} seeAll={{ to: '/my-videos', label: t('openMyVideosCount', { count: completedCount }) }} />;
+    }
+    if (section === 'attention') {
       return (
-        <DownloadRow
-          download={d}
-          source={sources.get(d.ref.sourceId)}
-          showSource={mixedSources}
-          actions={actionsFor(d.status, { canReveal: isDesktop, hasFile: !!d.filePath })}
-          busy={pending.has(d.id)}
-          tabbable={info.tabStop}
-          onAction={onAction}
-          onPlayCatchup={onPlayCatchup}
-          onSpeedLimit={editSpeed}
-          onDetails={openDetails}
-          nameOf={nameOf}
-          globalRateLimitBps={globalLimit}
+        <SectionHeader
+          title={t('sectionAttention')}
+          count={count}
+          meta={<span className="min-w-0 truncate text-ui text-fg-subtle max-sm:hidden">{t('sectionAttentionHint')}</span>}
+          action={
+            <Button size="sm" variant="ghost" icon={<Eraser size={16} aria-hidden />} onClick={() => setConfirm({ action: 'clear' })}>
+              {t('clearFailedDownloads')}
+            </Button>
+          }
         />
       );
-    },
-    // Each row subscribes to its own live sample (VD-4): a progress event re-renders that row only.
-    [mixedSources, onAction, onPlayCatchup, onPlayFinished, onRedownload, pending, sources, t, editSpeed, openDetails, nameOf, globalLimit, bulk, perform],
-  );
+    }
+    return (
+      <SectionHeader
+        title={t('sectionActive')}
+        count={count}
+        action={
+          // Both undo themselves, so neither asks first.
+          bulk && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={bulk.action === 'pause' ? <Pause size={16} aria-hidden /> : <DownloadIcon size={16} aria-hidden />}
+              onClick={() => void Promise.all(bulk.rows.map((d) => perform(bulk.action, d)))}
+              data-testid="downloads-bulk"
+            >
+              {t(bulk.action === 'pause' ? 'pauseAll' : 'resumeAll')}
+            </Button>
+          )
+        }
+      />
+    );
+  };
+
+  const renderRow = (row: QueueRow, info: RowRenderInfo) => {
+    if (row.kind === 'header') return <div className="flex h-full flex-col justify-end px-2">{heading(row.section, row.count)}</div>;
+    const d = row.download;
+    const source = sources.get(d.ref.sourceId);
+    if (row.section === 'finished') {
+      return <FinishedRow download={d} source={mixedSources ? source : undefined} busy={pending.has(d.id)} tabbable={info.tabStop} onPlay={onPlayFinished} onRedownload={onRedownload} />;
+    }
+    // Each line subscribes to its own live sample: a progress event renders that line only.
+    return (
+      <DownloadRow
+        download={d}
+        source={source}
+        showSource={mixedSources}
+        actions={actionsFor(d.status, { canReveal: isDesktop, hasFile: !!d.filePath })}
+        busy={pending.has(d.id)}
+        tabbable={info.tabStop}
+        onAction={onAction}
+        onMenu={openMenu}
+        nameOf={nameOf}
+      />
+    );
+  };
 
   let body;
   if (query.isLoading) {
-    body = <SkeletonList rows={6} className="pt-4" />;
+    body = <LinesSkeleton rows={6} label={t('common:loading')} />;
   } else if (query.isError) {
     // One error state for the page: its retry also re-reads the folder bar.
     body = (
@@ -288,13 +256,8 @@ export function DownloadsPage() {
       <VirtualRows
         rows={rows}
         label={t('queueListLabel')}
-        rowHeight={(r) =>
-          r.kind === 'header'
-            ? headerHeight
-            : r.section === 'finished'
-              ? finishedRowHeight(r.download, wide, uiScale, density)
-              : downloadRowHeight(r.download, wide, uiScale, density)
-        }
+        rowHeight={(r) => (r.kind !== 'header' ? downloadHeight(r.download) : height(r === rows[0] ? 'first' : 'heading'))}
+        columnWidth={LINE_COLUMN}
         isFocusable={(r) => r.kind === 'item'}
         renderRow={renderRow}
         onRowKeyDown={(r, e) => {
@@ -310,46 +273,58 @@ export function DownloadsPage() {
           if (primary) onAction(primary, d);
         }}
         testId="downloads-list"
-        className="-mx-2"
-        listClassName="max-w-5xl"
+        // The rows' padding hangs over the page's edge, so the words line up with it.
+        className="-mx-2 w-auto"
       />
     );
   }
 
+  const folder = <FolderBar pageError={query.isError} />;
+  // The default speed, a rarely changed setting (also in Settings > General). A page that failed to load
+  // has one Retry, its error state's.
+  const speed =
+    !query.isError &&
+    (settings.isError ? (
+      <Button className="shrink-0" onClick={() => void settings.refetch()}>
+        {t('speedLoadRetry')}
+      </Button>
+    ) : (
+      <Button
+        className="shrink-0"
+        icon={<Gauge size={18} aria-hidden />}
+        disabled={!settings.data}
+        title={speedButtonLabel}
+        aria-label={speedButtonLabel}
+        onClick={() => setSpeedTarget('global')}
+        data-testid="downloads-speed"
+      >
+        <span className="xl:hidden">{t('speedInherited', { speed: speedText })}</span>
+        <span className="max-xl:hidden">{speedButtonLabel}</span>
+      </Button>
+    ));
   return (
-    <Page width="default" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 pb-4">
-      <PageTitle>{title}</PageTitle>
-      {/* The list's own box (-mx-2, max-w-5xl, rows padded px-2), so the folder line, the section
-          headings and the rows end on one line. */}
-      <div className="-mx-2 flex min-w-0 max-w-5xl items-center gap-3 px-2 max-sm:flex-wrap max-sm:gap-y-1">
-        <FolderBar pageError={query.isError} />
-        {myVideosLink}
-        {/* The default speed, a rarely changed setting (also in Settings > General), as one quiet
-            button at the end of the folder line. A page that failed to load has one Retry, its
-            error state's. */}
-        {!query.isError &&
-          (settings.isError ? (
-            <Button size="sm" variant="ghost" className="shrink-0" onClick={() => void settings.refetch()}>
-              {t('speedLoadRetry')}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="shrink-0"
-              icon={<Gauge size={16} aria-hidden />}
-              disabled={!settings.data}
-              title={speedButtonLabel}
-              aria-label={speedButtonLabel}
-              onClick={() => setSpeedTarget('global')}
-              data-testid="downloads-speed"
-            >
-              <span className="sm:hidden">{t('speedInherited', { speed: speedText })}</span>
-              <span className="max-sm:hidden">{speedButtonLabel}</span>
-            </Button>
-          ))}
-      </div>
+    <LibraryPage
+      title={title}
+      data-testid="downloads-page"
+      tools={wide ? folder : speed}
+      end={
+        <>
+          {/* The total speed and its last minute; it hides itself while nothing moves. */}
+          <SpeedSparkline />
+          {wide && speed}
+        </>
+      }
+    >
+      {/* A phone's row of tools has no room for a path. */}
+      {!wide && folder}
       {body}
+      <ContextMenu
+        pos={menuRow ? menu!.pos : null}
+        items={menuRow ? downloadMenu(menuRow, { actions: actionsFor(menuRow.status, { canReveal: isDesktop, hasFile: !!menuRow.filePath }), busy: pending.has(menuRow.id), globalRateLimitBps: globalLimit, t, lang: i18n.language, onAction, onPlayCatchup, onSpeedLimit: setSpeedTarget, onDetails: openDetails }) : []}
+        label={menuRow ? t('entryMenu', { title: downloadNames(menuRow).title }) : ''}
+        {...(menuRow ? { header: downloadNames(menuRow) } : {})}
+        onClose={() => setMenu(null)}
+      />
       {speedTarget !== null && (
         <DownloadSpeedDialog
           download={speedTarget === 'global' ? undefined : speedTarget}
@@ -385,6 +360,6 @@ export function DownloadsPage() {
           <Toggle checked={deletePartial} onChange={setDeletePartial} label={t('deletePartial')} description={t('deletePartialHint')} />
         )}
       </ConfirmDialog>
-    </Page>
+    </LibraryPage>
   );
 }

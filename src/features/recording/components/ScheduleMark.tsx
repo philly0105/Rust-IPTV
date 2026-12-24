@@ -9,12 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { EpgProgram, ItemRef, Recording, Reminder } from '@/api/types';
 
-import { useScheduleIndex } from '../hooks';
 import { markFor, type ScheduleIndex } from '../lib/schedule';
-
-export function ScheduleMark({ channelRef, program }: { channelRef: ItemRef | undefined; program: Pick<EpgProgram, 'start'> }) {
-  return <ScheduleMarkView index={useScheduleIndex()} channelRef={channelRef} program={program} />;
-}
 
 /**
  * The markers for an index the caller holds (L2-perf-ui-1): a guide cell subscribes to nothing,

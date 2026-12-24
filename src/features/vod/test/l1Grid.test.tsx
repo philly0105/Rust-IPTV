@@ -1,5 +1,5 @@
 /**
- * L1 grid fixes: the search empty state wins over filter states (L1-vod-7), Escape steps back
+ * L1 grid fixes: an empty grid says what left nothing (L1-vod-7), Escape steps back
  * instead of stacking grid/landing pairs (L1-vod-10), Shift+W keeps focus in the grid
  * (L1-vod-15), and a removed source or category gets its own page body (L1-vod-13).
  */
@@ -11,11 +11,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { RpcError } from '@/api/transport';
 import type { Category, ItemRef, Page, PageQuery, Settings, VodItem } from '@/api/types';
+import { useShellStore } from '@/shell/store';
 
 import { forgetSpots, rememberSpot } from '../hooks/useScrollMemory';
 import { CategoryGridPage } from '../pages/CategoryGridPage';
-import { CATEGORY_INDEX_KEY, VodLandingPage } from '../pages/VodLandingPage';
-import { currentLocation, findIndexLink, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
+import { VodLandingPage } from '../pages/VodLandingPage';
+import { currentLocation, findListLink, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -131,17 +132,26 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('L1-vod-7: empty states name the search first', () => {
-  it('a query with no match inside a year range shows the search state, and clearing it shows the year state', async () => {
-    renderAt('/s/src1/movies/c/c1?q=zzz&yf=1990&yt=1991', gridRoute);
-    await screen.findByText(i18n.t('vod:noSearchMatchTitle', { query: 'zzz' }));
+describe('L1-vod-7: an empty grid says what left nothing', () => {
+  it('a query with no match inside a year range names neither alone: one press clears them both', async () => {
+    renderAt('/s/src1/movies/c/c1?q=zzz&yf=1990&yt=1991&sort=name&dir=asc', gridRoute);
+    await screen.findByText('Nothing here matches all of these');
     // Not in this category: the search of everything is one press away.
     expect(screen.getByTestId('search-everything-for').getAttribute('href')).toBe('/search?q=zzz');
     expect(screen.queryByText(i18n.t('vod:yearEmptyTitle'))).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await screen.findByText('Film 0');
+    // The order is not a filter, and stays.
+    expect(currentLocation).toBe('/s/src1/movies/c/c1?sort=name&dir=asc');
+  });
+
+  it('a query alone is named, and clearing it brings the titles back', async () => {
+    renderAt('/s/src1/movies/c/c1?q=zzz', gridRoute);
+    await screen.findByText(i18n.t('vod:noSearchMatchTitle', { query: 'zzz' }));
+    expect(screen.getByTestId('search-everything-for').getAttribute('href')).toBe('/search?q=zzz');
     // The empty state's button (the search box has its own, icon-only clear button).
     const clear = screen.getAllByRole('button', { name: i18n.t('vod:clearSearch') }).find((b) => !b.hasAttribute('aria-label'));
     fireEvent.click(clear!);
-    // The range 1990..1991 still holds titles, so the grid comes back.
     await screen.findByText('Film 0');
     expect(currentLocation).not.toContain('q=');
   });
@@ -170,9 +180,8 @@ describe('L1-vod-7: empty states name the search first', () => {
 
 describe('L1-vod-10: Escape on a grid', () => {
   it('opened from the landing, Escape steps back through history (POP)', async () => {
-    localStorage.setItem(CATEGORY_INDEX_KEY, '1');
     renderWithHistory(['/s/src1/movies']);
-    fireEvent.click(await findIndexLink(/Action/));
+    fireEvent.click(await findListLink(/Action/));
     await screen.findByText('Film 0');
     expect(locState).toEqual({ fromLanding: true });
     fireEvent.keyDown(screen.getByTestId('vod-grid'), { key: 'Escape' });
@@ -235,11 +244,12 @@ describe('L1-vod-13: removed source or category', () => {
     expect(screen.getByRole('link', { name: i18n.t('vod:openSources') }).getAttribute('href')).toBe('/sources');
   });
 
-  it('a category the source does not have says so, with a link back to the categories', async () => {
+  it('a category the source does not have says so, with a link back to the categories and no field to search it', async () => {
     renderAt('/s/src1/movies/c/gone', gridRoute);
     await screen.findByText(i18n.t('vod:categoryMissingTitle'));
     expect(screen.queryByText(i18n.t('vod:emptyCategoryTitle'))).toBeNull();
     expect(screen.getByRole('link', { name: i18n.t('vod:backToCategories') }).getAttribute('href')).toBe('/s/src1/movies');
+    expect(useShellStore.getState().header?.search).toBeUndefined();
   });
 
   it('does not flash the missing state while the categories load', async () => {
@@ -266,9 +276,8 @@ describe('L1-vod-9: the grid comes back to its spot only on a return', () => {
 
   it('opened from a link (PUSH), the grid starts fresh: no remembered cursor', async () => {
     rememberSpot('/s/src1/movies/c/c1', { scrollTop: 0, index: 3 });
-    localStorage.setItem(CATEGORY_INDEX_KEY, '1');
     renderWithHistory(['/s/src1/movies']);
-    fireEvent.click(await findIndexLink(/Action/));
+    fireEvent.click(await findListLink(/Action/));
     await screen.findByText('Film 3');
     expect(navType).toBe('PUSH');
     expect(optionAt(3)?.getAttribute('data-active')).not.toBe('true');

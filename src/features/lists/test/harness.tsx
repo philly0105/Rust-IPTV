@@ -20,9 +20,12 @@ import { RpcError } from '@/api/transport';
 import { DEFAULT_SETTINGS, itemKey, sameRef, type Channel, type CustomList, type CustomListEntry, type ItemRef, type Source } from '@/api/types';
 import type { RefWithSnapshot } from '@/api/rpc';
 import common from '@/i18n/en/common.json';
+import library from '@/i18n/en/library.json';
 import lists from '@/i18n/en/lists.json';
 import live from '@/i18n/en/live.json';
+import player from '@/i18n/en/player.json';
 import shell from '@/i18n/en/shell.json';
+import vod from '@/i18n/en/vod.json';
 import { hasLineBreak, isBlankName, trimName } from '@/lib/names';
 import { shortcutRegistry } from '@/shell/shortcuts';
 import { useShellStore } from '@/shell/store';
@@ -35,9 +38,9 @@ export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['lists', 'common', 'live', 'shell'],
+  ns: ['lists', 'common', 'library', 'live', 'player', 'shell', 'vod'],
   defaultNS: 'lists',
-  resources: { en: { lists, common, live, shell } },
+  resources: { en: { lists, common, library, live, player, shell, vod } },
   interpolation: { escapeValue: false },
   initAsync: false,
 });

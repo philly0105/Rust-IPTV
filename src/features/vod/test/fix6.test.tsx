@@ -10,9 +10,9 @@ import type { Category, Page, PageQuery, VodItem } from '@/api/types';
 
 import { CategoryGridPage } from '../pages/CategoryGridPage';
 import { SearchPage } from '../pages/SearchPage';
-import { CATEGORY_INDEX_KEY, VodLandingPage } from '../pages/VodLandingPage';
+import { VodLandingPage } from '../pages/VodLandingPage';
 import { forgetSpots } from '../hooks/useScrollMemory';
-import { currentLocation, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
+import { currentLocation, i18n, installDomStubs, makeSource, openCategoryList, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -107,13 +107,18 @@ describe('F5: cards show the title without the year suffix', () => {
     expect(caption.closest('[data-poster-card]')?.getAttribute('title')).toBeNull();
   });
 
-  it('search and recently-added rails use titleBase', async () => {
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(4)], series: [] });
+  it('search uses titleBase, and names a poster in full', async () => {
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(4), movie(5)], series: [] });
+    rpcMock.handlers['epg.search'] = () => [];
     renderAt('/search?q=alpha', [{ path: '/search', element: <SearchPage /> }]);
-    const caption = await screen.findByText('Alpha Movie 4');
-    expect(caption.closest('a')?.getAttribute('title')).toBe('Alpha Movie 4 (2021)');
-    cleanup();
+    // The best answer's year is among its facts.
+    const best = await screen.findByTestId('search-best');
+    expect(within(best).getByRole('heading', { name: 'Alpha Movie 4' })).toBeTruthy();
+    const name = await within(screen.getByTestId('vod-search-movies')).findByText('Alpha Movie 5');
+    expect(name.closest('[data-poster-card]')?.getAttribute('aria-label')).toMatch(/^Alpha Movie 5 \(2021\)/);
+  });
 
+  it('recently-added rails use titleBase', async () => {
     renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
     expect(await screen.findByText('Alpha Movie 1')).toBeTruthy();
     expect(screen.queryByText('Alpha Movie 1 (2021)')).toBeNull();
@@ -123,12 +128,13 @@ describe('F5: cards show the title without the year suffix', () => {
 describe('F4: counts follow the UI language', () => {
   it('groups category counts with the active locale', async () => {
     await i18n.changeLanguage('de');
-    localStorage.setItem(CATEGORY_INDEX_KEY, '1');
     try {
       renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
-      const index = await screen.findByRole('list', { name: 'Categories' });
-      expect(within(index).getAllByText('1.500').length).toBeGreaterThan(0);
-      expect(within(index).queryByText('1,500')).toBeNull();
+      const list = await openCategoryList();
+      expect((await within(list).findAllByText('1.500')).length).toBeGreaterThan(0);
+      expect(within(list).queryByText('1,500')).toBeNull();
+      // The first chip counts them all, and the button that has them all their number.
+      expect(screen.getByTestId('vod-chip-all').textContent).toMatch(/1\.500$/);
     } finally {
       await i18n.changeLanguage('en');
     }

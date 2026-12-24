@@ -30,14 +30,19 @@ export interface SectionProps {
   update: (patch: SettingsPatch) => Promise<boolean>;
 }
 
+/** In the order the page lists them. */
 export const SECTION_IDS = [
+  'everyday',
   'general',
+  'appearance',
   'playback',
+  'subtitles',
   'players',
   'epg',
   'recording',
+  'downloads',
   'metadata',
-  'appearance',
+  'streaming',
   'parental',
   'remote',
   'backup',

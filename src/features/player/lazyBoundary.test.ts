@@ -70,6 +70,13 @@ const COMPONENTS = `${PLAYER}/components`;
 const ZAP_BANNER = `${COMPONENTS}/ZapBanner`;
 const SLEEP_TIMER = `${COMPONENTS}/SleepTimer`;
 const VIDEO_MENU = `${COMPONENTS}/VideoContextMenu`;
+/** The full window's panels: one chunk, loaded when the first of them opens. */
+const PANELS = `${COMPONENTS}/cinema/PanelSheet`;
+const MORE_PANEL = `${COMPONENTS}/cinema/MorePanel`;
+const SOUND_PANEL = `${COMPONENTS}/cinema/SoundPanel`;
+
+/** What the shell mounts: the surfaces, the strip and every control come with the dock. */
+const DOCK = [`${COMPONENTS}/PlayerDock`, `${COMPONENTS}/PlayerSurface`, `${COMPONENTS}/Controls`];
 
 const SHORTCUT_PATH = [`${PLAYER}/usePlaybackShortcuts`, `${PLAYER}/sleepReadout`, `${PLAYER}/sleepTimer`, `${PLAYER}/zapBanner`];
 const SHORTCUT_FORBIDDEN = [SLEEP_TIMER, ZAP_BANNER];
@@ -107,7 +114,7 @@ interface Boundary {
 
 const BOUNDARIES: readonly Boundary[] = [
   { name: 'the zap banner', guarded: [ZAP_BANNER], importers: [`${COMPONENTS}/ChannelHistory`], lazyParts: [ZAP_BANNER, `${COMPONENTS}/ChannelHistory`] },
-  { name: "the sleep timer's chip, menu and prompt", guarded: [SLEEP_TIMER], importers: [VIDEO_MENU], lazyParts: [SLEEP_TIMER, VIDEO_MENU] },
+  { name: "the sleep timer's chip, menu and prompt", guarded: [SLEEP_TIMER], importers: [VIDEO_MENU, MORE_PANEL, PANELS], lazyParts: [SLEEP_TIMER, VIDEO_MENU, PANELS] },
   {
     name: 'the screenshot button and capture code',
     guarded: [`${PLAYER}/screenshot`, `${COMPONENTS}/ScreenshotButton`],
@@ -117,8 +124,8 @@ const BOUNDARIES: readonly Boundary[] = [
   {
     name: 'the subtitle menu, file loader and overlay',
     guarded: [`${COMPONENTS}/SubtitleMenu`, `${PLAYER}/subtitles/load`, `${PLAYER}/subtitles/inline`],
-    importers: [VIDEO_MENU],
-    lazyParts: [`${COMPONENTS}/SubtitleMenu`, VIDEO_MENU],
+    importers: [VIDEO_MENU, SOUND_PANEL, PANELS],
+    lazyParts: [`${COMPONENTS}/SubtitleMenu`, VIDEO_MENU, PANELS],
   },
 ];
 
@@ -173,5 +180,13 @@ describe('player parts that load on demand', () => {
 
   it.each(BOUNDARIES)('$name: only lazy parts import it statically', (boundary) => {
     expect(boundaryProblems(repoGraph(), boundary)).toEqual([]);
+  });
+
+  // A page imports the barrel for the store and the stage; the dock behind it is the shell's to mount.
+  it("the feature's barrel reaches neither the dock nor the controls", () => {
+    const barrel = graphOf({ 'src/features/player/index.ts': "export { PlayerDock } from './components/PlayerDock';" });
+    expect(staticChains(barrel, [PLAYER], DOCK)).toEqual([`${PLAYER} -> ${COMPONENTS}/PlayerDock`]);
+    expect(staticChains(repoGraph(), [PLAYER], DOCK)).toEqual([]);
+    expect(repoGraph().get(`${COMPONENTS}/lazyParts`)).toContainEqual({ target: `${COMPONENTS}/PlayerDock`, dynamic: true });
   });
 });

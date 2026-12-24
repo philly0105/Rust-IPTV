@@ -1,0 +1,868 @@
+/*
+ * Viaplay: a blue-violet night floor, white type, magenta fills and the brand's magenta-to-red
+ * gradient on the few things that mark where you are (the current link, the slide tick, progress,
+ * the i's dot in the wordmark). The neutral ramp, the magenta and the gradient's ends are the
+ * values on the service's public web stylesheet; the motion is its short 200 ms material-style
+ * ease. Buttons and controls are pills, cards have small 8 px corners, and the top bar rides over
+ * the banner until the page scrolls.
+ *
+ * Type: Figtree, a geometric sans close to the service's own geometric face (which a look may not
+ * use). One variable file per range covers every weight the look draws.
+ */
+
+:root[data-service='viaplay'][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* The service's neutral ramp: level 0 to level 3. */
+  --color-bg: #1b1b24;
+  --color-surface: #252433;
+  --color-surface-2: #302f3e;
+  --color-surface-3: #3b3a4a;
+  --color-pressed: #474659;
+  --color-raised: #343345;
+  --color-selected: #43304a;
+  --color-border: #918fa1;
+  --color-edge: #3b3a4a;
+  --color-divider: #2c2b3a;
+
+  --color-fg: #f1f0fa;
+  --color-fg-muted: #d4d3dd;
+  --color-fg-subtle: #b9b7c5;
+
+  /* Magenta at full strength fills; a pale rose of it reads as text. */
+  --color-accent: #fe9ca5;
+  --color-accent-hover: #ffc2c9;
+  --color-accent-pressed: #f47d8b;
+  --color-accent-fg: #1b1b24;
+  --color-accent-mark: #ff4d7a;
+  --color-accent-solid: #d80c50;
+  --color-accent-solid-hover: #c20b48;
+  --color-accent-solid-pressed: #a8103f;
+  --color-accent-solid-fg: #ffffff;
+
+  --color-danger: #faa090;
+  --color-danger-solid: #c8323a;
+  --color-danger-solid-hover: #b12a31;
+  --color-danger-solid-pressed: #982229;
+  --color-success: #84d989;
+  --color-warning: #ebbf69;
+  --color-live: #ff9aa6;
+  --color-live-solid: #c9302c;
+
+  /*
+   * Focus is the magenta lifted to a rose bright enough for 3:1 on every level of the floor (3.1:1
+   * on the pressed fill, 5.8:1 on the page); the halo carries the full-strength magenta. Over
+   * banner art the kit swaps the ring for the text colour, where a rose ring could vanish.
+   */
+  --color-focus: #ff5c86;
+  --color-skeleton: #252433;
+  --color-skeleton-shine: #322f42;
+  --color-logo-plate: #f1f0fa;
+  --color-logo-plate-dark: #252433;
+  --color-on-glass: #ffffff;
+  --color-on-glass-muted: #dcdbe5;
+  --color-glass-accent: #d80c50;
+  --color-glass-accent-fg: #ffffff;
+
+  --color-hover: rgb(255 255 255 / 0.09);
+  --color-active: rgb(255 255 255 / 0.14);
+  --color-scrim: rgb(14 14 20 / 0.72);
+  --color-glow: rgb(216 12 80 / 0.5);
+  --color-glass: rgb(27 27 36 / 0.76);
+  --color-glass-strong: rgb(27 27 36 / 0.9);
+  --color-glass-border: rgb(255 255 255 / 0.16);
+
+  --elevation-1: 0 1px 0 rgb(255 255 255 / 0.04), 0 2px 10px rgb(8 8 14 / 0.4);
+  --elevation-2: 0 2px 6px rgb(8 8 14 / 0.36), 0 14px 34px rgb(8 8 14 / 0.52);
+  --elevation-3: 0 6px 14px rgb(8 8 14 / 0.4), 0 22px 48px rgb(8 8 14 / 0.62);
+
+  --font-sans: 'Figtree Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Figtree Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-numeric: 'Figtree Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+}
+
+@font-face {
+  font-family: 'Figtree Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url('@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+    U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Figtree Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url('@fontsource-variable/figtree/files/figtree-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* ----------------------------------------------------------------- knobs */
+
+:root[data-service='viaplay'] {
+  --vp-gradient: linear-gradient(90deg, #cc0099 0%, #d70078 36%, #e40050 56%, #f70019 80%, #ff0000 100%);
+  --vp-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --vp-highlight: #ebbf69;
+
+  --svc-gutter: clamp(1rem, 3.6vw, 3.5rem);
+  --svc-card-radius: 0.5rem;
+  --svc-card-scale: 1.05;
+  --svc-card-lift: -0.25rem;
+  --svc-hover-ms: 200ms;
+  --svc-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --svc-ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
+  --svc-hero-change-ms: 800ms;
+  --svc-hero-height: clamp(26rem, 54vw, min(46rem, 84vh));
+  --svc-drift-ms: 24s;
+  --svc-track-pad: 1.125rem;
+}
+
+/* -------------------------------------------------------------- top bar */
+
+:root[data-service='viaplay'] [data-svc='top-bar'] {
+  height: calc(72rem / 15);
+  box-shadow: none;
+}
+:root[data-service='viaplay'] [data-svc='top-bar'][data-phone] {
+  height: calc(58rem / 15);
+}
+/* Over the banner the bar is only a soft dusk from the top edge, in the floor's own blue. */
+:root[data-service='viaplay'] [data-svc='top-bar'][data-variant='overlay']::before {
+  inset: 0 0 -2.5rem;
+  background: linear-gradient(to bottom, rgb(27 27 36 / 0.86), rgb(27 27 36 / 0.42) 58%, rgb(27 27 36 / 0));
+}
+:root[data-service='viaplay'] [data-svc='top-bar'][data-variant='overlay'][data-scrolled] {
+  background-color: var(--color-bg);
+  box-shadow: 0 1px 0 var(--color-divider), 0 8px 24px rgb(8 8 14 / 0.35);
+}
+:root[data-service='viaplay'] [data-svc='top-bar'][data-variant='solid'] {
+  box-shadow: inset 0 -1px 0 var(--color-divider);
+}
+
+:root[data-service='viaplay'] [data-svc='brand-link'] {
+  font-size: calc(31rem / 15);
+  color: #ffffff;
+  padding: 0.25rem;
+  margin-inline-start: -0.25rem;
+}
+:root[data-service='viaplay'] [data-svc='top-bar'][data-phone] [data-svc='brand-link'] {
+  font-size: calc(25rem / 15);
+}
+
+/* The nav scrolls sideways and clips what reaches past its box; a focused link's ring, band and
+   halo reach 11px, so the scroller gets 12px of room, given back with a negative margin. */
+:root[data-service='viaplay'] [data-svc='nav'] {
+  padding: calc(12rem / 15);
+  margin: calc(-12rem / 15);
+}
+:root[data-service='viaplay'] [data-svc='nav-list'] {
+  gap: clamp(0.25rem, 1.2vw, 1rem);
+}
+:root[data-service='viaplay'] [data-svc='nav-link'] {
+  height: calc(40rem / 15);
+  padding-inline: 0.5rem;
+  border-radius: 999px;
+  font-size: calc(15.5rem / 15);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--color-fg-muted);
+}
+:root[data-service='viaplay'] [data-svc='nav-link']:hover {
+  color: #ffffff;
+}
+:root[data-service='viaplay'] [data-svc='nav-link'][data-current] {
+  color: #ffffff;
+  font-weight: 700;
+}
+/* The current section is underlined with the brand gradient, a short rounded bar. */
+:root[data-service='viaplay'] [data-svc='nav-link']::after {
+  inset-inline: 0.5rem;
+  bottom: 0.1875rem;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--vp-gradient);
+  transform-origin: center;
+  transform: scaleX(0);
+}
+:root[data-service='viaplay'] [data-svc='nav-link']:hover::after {
+  opacity: 0.45;
+  transform: scaleX(0.5);
+}
+:root[data-service='viaplay'] [data-svc='nav-link'][data-current]::after {
+  opacity: 1;
+  transform: none;
+}
+
+:root[data-service='viaplay'] [data-svc='search-input'] {
+  height: calc(40rem / 15);
+  padding-inline: 2.5rem 1rem;
+  border-radius: 999px;
+  border-color: color-mix(in srgb, var(--color-border) 55%, transparent);
+  background: var(--color-surface);
+  font-size: calc(14.5rem / 15);
+}
+:root[data-service='viaplay'] [data-svc='search-input']:hover {
+  border-color: var(--color-border);
+}
+/*
+ * A focused field takes the rose border and a full ring just outside it, so the mark is more than a
+ * one-pixel colour change. The overlay bar's quieter border below steps aside while it has focus.
+ */
+:root[data-service='viaplay'] [data-svc='search-input']:focus-visible {
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--color-bg), 0 0 0 11px var(--color-glow);
+}
+/*
+ * The rose ring touches only the floor colour, on both sides: a floor band fills the gap inside it
+ * and runs 3px past it, and the magenta halo starts beyond that. Laid under the ring, the halo
+ * read 2.6:1 against it; the floor holds 5.8:1, over the banner as well.
+ */
+:root[data-service='viaplay'] :is([data-svc='top-bar'], [data-svc='bottom-bar']) :is(a, button):focus-visible,
+:root[data-service='viaplay'] [data-svc='row-see-all']:focus-visible {
+  box-shadow: 0 0 0 7px var(--color-bg), 0 0 0 11px var(--color-glow);
+}
+:root[data-service='viaplay'] [data-svc='search-icon'] {
+  inset-inline-start: 0.9375rem;
+}
+:root[data-service='viaplay'] [data-svc='top-bar'][data-variant='overlay']:not([data-scrolled]) [data-svc='search-input']:not(:focus-visible) {
+  background: rgb(27 27 36 / 0.55);
+  border-color: rgb(255 255 255 / 0.28);
+}
+
+:root[data-service='viaplay'] [data-svc='exit'],
+:root[data-service='viaplay'] [data-svc='back'] {
+  height: calc(40rem / 15);
+  border-radius: 999px;
+}
+:root[data-service='viaplay'] [data-svc='exit'] {
+  width: calc(40rem / 15);
+  background: var(--color-hover);
+}
+:root[data-service='viaplay'] [data-svc='exit']:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+:root[data-service='viaplay'] [data-svc='back'] {
+  font-size: calc(14.5rem / 15);
+  font-weight: 600;
+  padding-inline: 0.625rem 0.875rem;
+}
+:root[data-service='viaplay'] [data-svc='page-title'] {
+  font-size: calc(17rem / 15);
+  font-weight: 700;
+}
+
+/* Phone bottom bar: the floor colour, a gradient tick over the current item. */
+:root[data-service='viaplay'] [data-svc='bottom-bar'] {
+  background: var(--color-bg);
+  box-shadow: inset 0 1px 0 var(--color-divider);
+}
+:root[data-service='viaplay'] [data-svc='bottom-bar-item'] {
+  position: relative;
+  font-size: calc(11.5rem / 15);
+  font-weight: 600;
+}
+:root[data-service='viaplay'] [data-svc='bottom-bar-item'][data-current] {
+  color: #ffffff;
+  font-weight: 700;
+}
+:root[data-service='viaplay'] [data-svc='bottom-bar-item'][data-current] [data-svc='bottom-bar-icon'] {
+  color: #ffffff;
+}
+:root[data-service='viaplay'] [data-svc='bottom-bar-item']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline: 30%;
+  height: 3px;
+  border-radius: 0 0 999px 999px;
+  background: var(--vp-gradient);
+  opacity: 0;
+  transform: scaleX(0.3);
+}
+:root[data-service='viaplay'] [data-svc='bottom-bar-item'][data-current]::before {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------------------------------------------------------------- banner */
+
+/*
+ * The copy keeps its contrast from the kit's copy shade, set a little above the default so the
+ * yellow kicker clears 4.5:1 over a white picture with room to spare. The scrim then only blends
+ * the banner into the floor, and more of the picture shows.
+ */
+:root[data-service='viaplay'] {
+  --svc-copy-shade: 0.82;
+}
+:root[data-service='viaplay'] [data-svc='hero-scrim'] {
+  background:
+    linear-gradient(to top, var(--color-bg) 0%, rgb(27 27 36 / 0.78) 14%, rgb(27 27 36 / 0.22) 30%, rgb(27 27 36 / 0) 44%);
+}
+:root[data-service='viaplay'][dir='rtl'] [data-svc='hero-scrim'],
+:root[data-service='viaplay'] [dir='rtl'] [data-svc='hero-scrim'] {
+  background:
+    linear-gradient(to top, var(--color-bg) 0%, rgb(27 27 36 / 0.78) 14%, rgb(27 27 36 / 0.22) 30%, rgb(27 27 36 / 0) 44%);
+}
+:root[data-service='viaplay'] [data-svc='hero-slides'] > [data-svc='hero-slide'] {
+  padding-bottom: 5.25rem;
+}
+:root[data-service='viaplay'] [data-svc='hero-copy'] {
+  gap: 0.875rem;
+  max-width: 36rem;
+}
+/* The brand guide's warm highlight: a yellow, small and spaced, above the title. */
+:root[data-service='viaplay'] [data-svc='hero-kicker'] {
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--vp-highlight);
+}
+:root[data-service='viaplay'] [data-svc='hero-title'] {
+  font-size: clamp(2.125rem, 4.6cqw, 4rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+:root[data-service='viaplay'] [data-svc='hero-meta'] {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--color-fg-muted);
+}
+:root[data-service='viaplay'] [data-svc='hero-plot'] {
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--color-fg-muted);
+}
+:root[data-service='viaplay'] [data-svc='hero-actions'] {
+  gap: 0.75rem;
+  margin-top: 0.625rem;
+}
+
+/* Pills, as every button on the service is: the banner's, the preview's and the panels'. */
+:root[data-service='viaplay'] [data-svc='action'] {
+  border-radius: 999px;
+  font-weight: 700;
+}
+/* Secondary pills take the service's white state layer, so they read on art as well as on the floor. */
+:root[data-service='viaplay'] [data-svc='action'][data-variant='secondary'] {
+  background-color: rgb(255 255 255 / 0.14);
+  color: #ffffff;
+}
+:root[data-service='viaplay'] [data-svc='action'][data-variant='secondary']:hover {
+  background-color: rgb(255 255 255 / 0.23);
+}
+/* A title page's Play, Resume, Trailer and My List are the same pills as the banner's. */
+:root[data-service='viaplay'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:not([data-icon-only]) {
+  min-height: calc(46rem / 15);
+  padding-inline: 1.5rem;
+  font-size: calc(15.5rem / 15);
+}
+/* An icon alone is a round button of a fixed size, with no text padding to squeeze the icon out. */
+:root[data-service='viaplay'] [data-svc='action'][data-icon-only] {
+  justify-content: center;
+  padding: 0;
+  aspect-ratio: 1;
+}
+:root[data-service='viaplay'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
+  inline-size: calc(46rem / 15);
+  block-size: calc(46rem / 15);
+  min-height: 0;
+}
+:root[data-service='viaplay'] [data-svc='action'][data-icon-only] svg {
+  flex-shrink: 0;
+}
+/*
+ * The ring stands 2 px off the pill, and the floor colour fills that gap and 3px beyond the ring,
+ * so the ring never touches the magenta fill of a primary pill, bright art behind a secondary one or
+ * its own halo, which starts outside that band.
+ */
+:root[data-service='viaplay'] [data-svc='action']:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 7px var(--color-bg), 0 0 0 12px var(--color-glow);
+}
+
+:root[data-service='viaplay'] [data-svc='hero-controls'] {
+  bottom: 1.5rem;
+  padding: 0.25rem;
+  background: rgb(27 27 36 / 0.66);
+  border-color: rgb(255 255 255 / 0.12);
+}
+:root[data-service='viaplay'] [data-svc='hero-control'] {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+:root[data-service='viaplay'] [data-svc='hero-tick'] {
+  padding-inline: 0.25rem;
+}
+:root[data-service='viaplay'] [data-svc='hero-tick-bar'] {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: rgb(255 255 255 / 0.42);
+}
+:root[data-service='viaplay'] [data-svc='hero-tick'][data-current] [data-svc='hero-tick-bar'] {
+  width: 2.25rem;
+  background: rgb(255 255 255 / 0.22);
+}
+:root[data-service='viaplay'] [data-svc='hero-tick-fill'] {
+  background: var(--vp-gradient);
+}
+
+/* The carousel variant stays available to the look; give its card the service's corner. */
+:root[data-service='viaplay'] [data-svc='hero-card'] {
+  border-radius: 0.75rem;
+}
+
+/* ------------------------------------------------------------------ rows */
+
+:root[data-service='viaplay'] [data-svc='row'] {
+  gap: 0.5rem;
+}
+:root[data-service='viaplay'] [data-svc='row-title'] {
+  font-size: clamp(1.125rem, 1.45vw, 1.4375rem);
+  font-weight: 800;
+  letter-spacing: -0.012em;
+  color: #ffffff;
+}
+:root[data-service='viaplay'] [data-svc='row-count'] {
+  font-weight: 600;
+}
+:root[data-service='viaplay'] [data-svc='row-see-all'] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.875rem;
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--color-fg);
+}
+:root[data-service='viaplay'] [data-svc='row-see-all']:hover {
+  background: var(--color-surface-2);
+  text-decoration: none;
+}
+:root[data-service='viaplay'] [data-svc='row-see-all']:focus-visible {
+  border-radius: 999px;
+}
+
+/* Paging: round dark buttons on the row's edges, not a full-height shade. */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-service='viaplay'] [data-svc='row-page'][data-dir]:not([hidden]) {
+    width: max(var(--svc-gutter), 3.25rem);
+    color: #ffffff;
+  }
+  :root[data-service='viaplay'] [data-svc='row-page'][data-dir='previous'] {
+    background: linear-gradient(to right, rgb(27 27 36 / 0.72), rgb(27 27 36 / 0));
+  }
+  :root[data-service='viaplay'] [data-svc='row-page'][data-dir='next'] {
+    background: linear-gradient(to left, rgb(27 27 36 / 0.72), rgb(27 27 36 / 0));
+  }
+  :root[data-service='viaplay'][dir='rtl'] [data-svc='row-page'][data-dir='previous'],
+  :root[data-service='viaplay'] [dir='rtl'] [data-svc='row-page'][data-dir='previous'] {
+    background: linear-gradient(to left, rgb(27 27 36 / 0.72), rgb(27 27 36 / 0));
+  }
+  :root[data-service='viaplay'][dir='rtl'] [data-svc='row-page'][data-dir='next'],
+  :root[data-service='viaplay'] [dir='rtl'] [data-svc='row-page'][data-dir='next'] {
+    background: linear-gradient(to right, rgb(27 27 36 / 0.72), rgb(27 27 36 / 0));
+  }
+  :root[data-service='viaplay'] [data-svc='row-page'][data-dir] svg {
+    box-sizing: content-box;
+    padding: 0.5rem;
+    border-radius: 999px;
+    background: rgb(37 36 51 / 0.92);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 4px 14px rgb(8 8 14 / 0.5);
+  }
+  :root[data-service='viaplay'] [data-svc='row-page'][data-dir]:hover svg {
+    background: #ffffff;
+    color: #1b1b24;
+    transform: scale(1.08);
+  }
+  /* The mark belongs to the round button, not the full-height strip it sits in. */
+  :root[data-service='viaplay'] [data-svc='row-page'][data-dir]:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+  :root[data-service='viaplay'] [data-svc='row-page'][data-dir]:focus-visible svg {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 7px var(--color-bg), 0 4px 14px rgb(8 8 14 / 0.5);
+  }
+}
+
+/* ----------------------------------------------------------------- cards */
+
+:root[data-service='viaplay'] [data-svc='card-frame'] {
+  background: var(--color-surface);
+}
+/* A rim of light that only shows over bright art, so dark posters keep a defined edge. */
+:root[data-service='viaplay'] [data-svc='card-frame']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  pointer-events: none;
+}
+/* Under the pointer the foot of the art warms with the brand gradient. */
+:root[data-service='viaplay'] [data-svc='card-sheen'] {
+  background: linear-gradient(to top, rgb(204 0 153 / 0.34), rgb(255 0 0 / 0.08) 38%, rgb(255 0 0 / 0) 62%);
+}
+@media (hover: hover) {
+  :root[data-service='viaplay'] [data-svc='card']:hover [data-svc='card-sheen'] {
+    opacity: 1;
+  }
+  :root[data-service='viaplay'] [data-svc='card'][data-hover='scale']:hover [data-svc='card-frame'] {
+    box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9), var(--elevation-3);
+  }
+}
+:root[data-service='viaplay'] [data-svc='card-link']:focus-visible [data-svc='card-frame'] {
+  outline-offset: 3px;
+  box-shadow: 0 0 0 8px var(--color-bg), 0 0 0 12px var(--color-glow), var(--elevation-3);
+}
+:root[data-service='viaplay'] [data-svc='card-link']:focus-visible [data-svc='card-sheen'] {
+  opacity: 1;
+}
+:root[data-service='viaplay'] [data-svc='card-caption'] {
+  padding-top: 0.625rem;
+}
+:root[data-service='viaplay'] [data-svc='card-title'] {
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+:root[data-service='viaplay'] [data-svc='card-meta'] {
+  font-weight: 500;
+}
+:root[data-service='viaplay'] [data-svc='card-badge'],
+:root[data-service='viaplay'] [data-svc='card-mark'],
+:root[data-service='viaplay'] [data-svc='card-lock'] {
+  border-radius: 999px;
+  padding-inline: 0.5rem;
+  font-weight: 800;
+}
+:root[data-service='viaplay'] [data-svc='card-progress'] {
+  height: 0.25rem;
+  background: rgb(255 255 255 / 0.28);
+}
+:root[data-service='viaplay'] [data-svc='card-progress-fill'],
+:root[data-service='viaplay'] [data-svc='preview'] [data-svc='card-progress-fill'] {
+  background: var(--vp-gradient);
+}
+
+/*
+ * A wide card for a title that has only a poster: the poster stands at the end with the service's
+ * small corner, on a field of itself shaded in the floor's blue-violet rather than plain black, and
+ * the title sits beside it in the look's heavy display weight.
+ */
+:root[data-service='viaplay'] {
+  --svc-fallback-field-opacity: 0.85;
+  --svc-fallback-inset: 0.375rem;
+  --svc-fallback-poster-radius: 0.3125rem;
+  --svc-fallback-poster-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 6px 18px rgb(8 8 14 / 0.6);
+  --svc-fallback-title-weight: 800;
+  --svc-fallback-title-color: #ffffff;
+  --svc-fallback-scrim:
+    linear-gradient(to right, rgb(27 27 36 / 0.86) 0%, rgb(27 27 36 / 0.62) 48%, rgb(27 27 36 / 0.3) 72%, rgb(27 27 36 / 0.18) 100%),
+    linear-gradient(to top, rgb(27 27 36 / 0.5), rgb(27 27 36 / 0) 60%);
+}
+:root[data-service='viaplay'][dir='rtl'],
+:root[data-service='viaplay'] [dir='rtl'] {
+  --svc-fallback-scrim:
+    linear-gradient(to left, rgb(27 27 36 / 0.86) 0%, rgb(27 27 36 / 0.62) 48%, rgb(27 27 36 / 0.3) 72%, rgb(27 27 36 / 0.18) 100%),
+    linear-gradient(to top, rgb(27 27 36 / 0.5), rgb(27 27 36 / 0) 60%);
+}
+/*
+ * With no captions, a wide Continue tile names itself over its art and says how long is left,
+ * above the gradient progress bar, in the look's heavy display weight.
+ */
+:root[data-service='viaplay'] {
+  --svc-art-title-weight: 800;
+}
+:root[data-service='viaplay'] [data-svc='card-art-title'],
+:root[data-service='viaplay'] [data-svc='card-time-left'] {
+  display: block;
+}
+:root[data-service='viaplay'] [data-svc='card-art-title'] {
+  letter-spacing: -0.015em;
+}
+:root[data-service='viaplay'] [data-svc='card-time-left'] {
+  font-weight: 600;
+}
+:root[data-service='viaplay'] [data-svc='card-fallback-title'] {
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+/* --------------------------------------------------------- preview panel */
+
+:root[data-service='viaplay'] [data-svc='preview'] {
+  border-radius: 0.75rem;
+  border-color: rgb(255 255 255 / 0.08);
+  background: var(--color-surface);
+}
+:root[data-service='viaplay'] [data-svc='preview-title'] {
+  font-weight: 800;
+  color: #ffffff;
+}
+
+/* ----------------------------------------------------------- brand tiles */
+
+:root[data-service='viaplay'] [data-svc='brand-art'] {
+  border-color: rgb(255 255 255 / 0.08);
+  background: radial-gradient(120% 120% at 0% 100%, rgb(204 0 153 / 0.22), rgb(204 0 153 / 0) 55%), var(--color-surface);
+}
+:root[data-service='viaplay'] [data-svc='brand-name'] {
+  font-weight: 800;
+  color: #ffffff;
+}
+@media (hover: hover) {
+  :root[data-service='viaplay'] [data-svc='brand']:hover [data-svc='brand-art'] {
+    border-color: rgb(255 255 255 / 0.9);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 1.75rem var(--color-glow);
+  }
+}
+
+/* ---------------------------------------------------------------- states */
+
+:root[data-service='viaplay'] [data-svc='skeleton-hero'] {
+  background: linear-gradient(to top, var(--color-bg), var(--color-surface) 72%);
+}
+:root[data-service='viaplay'] [data-svc='skeleton-block'][data-shape='button'] {
+  border-radius: 999px;
+}
+:root[data-service='viaplay'] [data-svc='skeleton-block'][data-shape='card'],
+:root[data-service='viaplay'] [data-svc='skeleton-block'][data-shape='art'] {
+  border-radius: 0.5rem;
+}
+
+:root[data-service='viaplay'] [data-svc='panel-icon'] {
+  color: #ffffff;
+  background: var(--color-surface-2);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.06), 0 0 0 1px var(--color-surface-2), 0 10px 40px rgb(216 12 80 / 0.28);
+}
+:root[data-service='viaplay'] [data-svc='panel-title'] {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+:root[data-service='viaplay'] [data-svc='error-panel'] [data-svc='panel-icon'] {
+  color: var(--color-danger);
+}
+
+/* ------------------------------------------------------- entrance (ident) */
+
+:root[data-service='viaplay'] [data-vp-ident] {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(60% 55% at 50% 52%, #2a2236 0%, #1b1b24 70%);
+  color: #ffffff;
+}
+:root[data-service='viaplay'] [data-vp-ident-glow] {
+  /* Centred by equal inline insets rather than a start offset, so it stays centred right to left. */
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+  top: 50%;
+  width: min(70vw, 56rem);
+  aspect-ratio: 2.4;
+  border-radius: 50%;
+  translate: 0 -50%;
+  background: radial-gradient(closest-side, rgb(216 12 80 / 0.55), rgb(204 0 153 / 0.2) 55%, rgb(204 0 153 / 0));
+  filter: blur(12px);
+  opacity: 0;
+}
+:root[data-service='viaplay'] [data-vp-ident-mark] {
+  position: relative;
+  width: min(58vw, 30rem);
+  height: auto;
+  overflow: visible;
+}
+:root[data-service='viaplay'] [data-vp-ident-sweep],
+:root[data-service='viaplay'] [data-vp-ident-dot] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+:root[data-service='viaplay'] [data-vp-ident-line] {
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+  top: calc(50% + min(10vw, 5.25rem));
+  width: min(58vw, 30rem);
+  height: 3px;
+  border-radius: 999px;
+  background: var(--vp-gradient);
+  transform: scaleX(0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Bar, links and controls: the service's 200 ms standard ease. */
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='nav-link']::after {
+    transition:
+      opacity var(--duration-base) var(--vp-ease),
+      transform 260ms var(--vp-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='top-bar'] {
+    transition:
+      background-color 300ms var(--vp-ease),
+      box-shadow 300ms var(--vp-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='bottom-bar-item']::before {
+    transition:
+      opacity var(--duration-base) var(--vp-ease),
+      transform 260ms var(--vp-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='search-input'] {
+    transition:
+      border-color var(--duration-fast) var(--vp-ease),
+      background-color var(--duration-base) var(--vp-ease),
+      box-shadow var(--duration-base) var(--vp-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='row-see-all'] {
+    transition:
+      background-color var(--duration-base) var(--vp-ease),
+      color var(--duration-base) var(--vp-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='row-page'][data-dir] svg {
+    transition:
+      transform var(--duration-base) var(--vp-ease),
+      background-color var(--duration-base) var(--vp-ease),
+      color var(--duration-base) var(--vp-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='card-sheen'] {
+    transition: opacity 240ms var(--vp-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='action'] {
+    transition:
+      background-color var(--duration-fast) var(--vp-ease),
+      box-shadow var(--duration-base) var(--vp-ease),
+      transform var(--duration-fast) var(--vp-ease);
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='action']:active {
+    transform: scale(0.97);
+  }
+  /* The banner copy rises a little further and settles quicker than the kit's default. */
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
+    animation: vp-copy-in 620ms var(--vp-ease) 160ms both;
+  }
+
+  /* Entrance: the glow blooms, the wordmark rises, the gradient sweeps through it, all fades. */
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident] {
+    animation: vp-ident-out 200ms var(--vp-ease) 760ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-glow] {
+    animation: vp-glow 960ms var(--vp-ease) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-mark] {
+    animation: vp-mark-in 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-sweep] {
+    animation: vp-sweep 560ms cubic-bezier(0.55, 0, 0.25, 1) 200ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-dot] {
+    animation: vp-dot 400ms cubic-bezier(0.3, 1.5, 0.5, 1) 110ms both;
+  }
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-vp-ident-line] {
+    animation: vp-line 500ms var(--vp-ease) 260ms both;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  html:not([data-reduced-motion='true'])[data-service='viaplay'] [data-svc='card'][data-hover='scale']:hover [data-svc='card-frame'] {
+    transition:
+      transform 200ms var(--vp-ease),
+      box-shadow 200ms var(--vp-ease);
+  }
+}
+
+@keyframes vp-copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vp-ident-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vp-glow {
+  0% {
+    opacity: 0;
+    scale: 0.6;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.85;
+    scale: 1.1;
+  }
+}
+@keyframes vp-mark-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vp-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0%);
+  }
+}
+@keyframes vp-dot {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes vp-line {
+  from {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}

@@ -24,8 +24,8 @@ import {
 } from '../lib/episodeQueue';
 import { SearchPage } from '../pages/SearchPage';
 import { SeriesDetailPage } from '../pages/SeriesDetailPage';
-import { CATEGORY_INDEX_KEY, VodLandingPage } from '../pages/VodLandingPage';
-import { findIndexLink, installDomStubs, makeSource, played, renderAt, settings, usePlayerStore } from './harness';
+import { VodLandingPage } from '../pages/VodLandingPage';
+import { findListLink, installDomStubs, makeSource, pageScroller, played, renderAt, settings, usePlayerStore } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -261,13 +261,13 @@ describe('SeriesDetailPage (B4-vod-D1, D3, D4, D10)', () => {
 
   it('D1: playing an episode hands the player the rest of the season and the next one', async () => {
     renderAt('/s/src1/series/s1', route);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume season 1, episode 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume · 40m left' }));
     await waitFor(() => expect(queueIds()).toEqual(['e11', 'e12', 'e13', 'e21']));
   });
 
   it('D3: a resumable episode also offers "Start over", which plays from 0 and keeps the saved row', async () => {
     renderAt('/s/src1/series/s1', route);
-    await screen.findByRole('button', { name: 'Resume season 1, episode 2' });
+    await screen.findByRole('button', { name: 'Resume · 40m left' });
     // vod-detail-07: Start over sits beside Resume, one press away, named for the episode.
     fireEvent.click(screen.getByRole('button', { name: 'Start S01E02 over' }));
     await waitFor(() => expect(played).toHaveLength(1));
@@ -278,10 +278,10 @@ describe('SeriesDetailPage (B4-vod-D1, D3, D4, D10)', () => {
 
   it('D4: no second "next episode" countdown when the player queue already has the next episode', async () => {
     renderAt('/s/src1/series/s1', route);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume season 1, episode 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume · 40m left' }));
     await waitFor(() => expect(queueIds()).toContain('e13'));
     act(() => usePlayerStore.setState({ status: 'paused', positionSeconds: 3000, durationSeconds: 3000 }));
-    await screen.findByRole('button', { name: 'Close player' });
+    await screen.findByRole('button', { name: 'Full window' });
     expect(screen.queryAllByText(/Next episode in/)).toHaveLength(0);
     // Without a queue (it could not be built), the page's own card still offers the next episode.
     act(() => usePlayerStore.setState({ queue: [] }));
@@ -357,32 +357,37 @@ describe('SearchPage (B4-vod-D5, D6, D7, D9)', () => {
 
   it('D6 + D7: posters carry resume progress, and an unknown cover size falls back to medium', async () => {
     rpcMock.handlers['settings.get'] = () => settings({ coverSize: 'huge' as never });
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2)], series: [] });
-    rpcMock.handlers['positions.continueWatching'] = () => [
-      { ref: movie(1).ref, positionSeconds: 900, durationSeconds: 3600, updatedAt: '2026-10-10T00:00:00Z', watched: false },
-    ];
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1), movie(2), movie(3)], series: [] });
+    rpcMock.handlers['epg.search'] = () => [];
+    rpcMock.handlers['positions.continueWatching'] = () =>
+      [1, 2].map((i) => ({ ref: movie(i).ref, positionSeconds: 900, durationSeconds: 3600, updatedAt: '2026-10-10T00:00:00Z', watched: false }));
     renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
     const grid = await screen.findByTestId('vod-search-movies');
-    expect(await within(grid).findByRole('link', { name: 'Movie 1, 25% watched' })).toBeTruthy();
-    expect(within(grid).getByRole('link', { name: 'Movie 2' })).toBeTruthy();
+    // The first of those that were started is the best answer, over the grid.
+    expect(await within(grid).findByRole('group', { name: 'Movie 2, 25% watched' })).toBeTruthy();
+    expect(within(grid).getByRole('group', { name: 'Movie 3' })).toBeTruthy();
     expect(Number(grid.getAttribute('data-columns'))).toBeGreaterThan(0);
   });
 
-  it('L4-vod-3: posters show the rating chip, as the category grid does', async () => {
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [{ ...movie(1), rating: 8.2 }, movie(2)], series: [] });
+  it('L4-vod-3: the best answer shows its rating, and a poster is named with it, as in the category grid', async () => {
+    rpcMock.handlers['epg.search'] = () => [];
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [{ ...movie(1), rating: 7.5 }, { ...movie(2), rating: 8.2 }, movie(3)], series: [] });
     renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
     const grid = await screen.findByTestId('vod-search-movies');
-    expect(await within(grid).findByRole('link', { name: 'Movie 1, rated 8.2 of 10' })).toBeTruthy();
-    expect(within(grid).getByRole('link', { name: 'Movie 2' })).toBeTruthy();
+    expect(within(screen.getByTestId('search-best')).getByText('7.5')).toBeTruthy();
+    expect(await within(grid).findByRole('group', { name: 'Movie 2, rated 8.2 of 10' })).toBeTruthy();
+    expect(within(grid).getByRole('group', { name: 'Movie 3' })).toBeTruthy();
   });
 
   it('D5: back from a title, the results scroll to where they were', async () => {
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(1)], series: [] });
     rememberSpot('/search?q=movie', { scrollTop: 640 });
+    // The shell's main is what scrolls.
     renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage /> }]);
-    const root = await screen.findByTestId('vod-search');
-    await screen.findByTestId('vod-search-movies');
-    await waitFor(() => expect(root.scrollTop).toBe(640));
+    await screen.findByTestId('search-top');
+    await waitFor(() => expect(pageScroller().scrollTop).toBe(640));
+    // The shell leaves a return to the page, which knows the result that was opened.
+    expect(screen.getByTestId('vod-search').hasAttribute('data-own-scroll-memory')).toBe(true);
   });
 });
 
@@ -391,12 +396,11 @@ describe('VodLandingPage (B4-vod-D11)', () => {
     const cats: Category[] = [{ id: 'c1', sourceId: 'src1', contentType: 'movie', name: 'Action', hidden: false, itemCount: 3, position: 0 } as Category];
     rpcMock.handlers['catalog.categories'] = () => cats;
     rpcMock.handlers['catalog.recentlyAdded'] = () => [];
-    localStorage.setItem(CATEGORY_INDEX_KEY, '1');
     renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
-    await findIndexLink(/Action/);
+    await findListLink(/Action/);
     fireEvent.change(screen.getByPlaceholderText('Filter categories'), { target: { value: 'zzz' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Clear filter' }));
-    expect(await findIndexLink(/Action/)).toBeTruthy();
+    expect(await findListLink(/Action/)).toBeTruthy();
   });
 });
 
@@ -425,18 +429,5 @@ describe('B4-vod-D14: "Resume" uses the player\'s own resume threshold', () => {
     expect(isResumable(at(MIN_RESUME_SECONDS + 1))).toBe(true);
     expect(isResumable(at(MIN_RESUME_SECONDS))).toBe(false);
     expect(isResumable(at(2))).toBe(false);
-  });
-});
-
-describe('B4-vod-D15: the Up next rail follows the same specials rule', () => {
-  it('upcoming() stops before season 0 after a regular season', async () => {
-    const { upcoming } = await import('../components/detail/UpNext');
-    expect(upcoming(ORDER, 'e22').map((e) => e.id)).toEqual(['e31']);
-    expect(upcoming(ORDER, 'e31')).toEqual([]);
-    expect(upcoming(ORDER, 'e11', 2).map((e) => e.id)).toEqual(['e12', 'e13']);
-    // Inside the specials, and with nothing playing, the order is unchanged.
-    const withSpecials = [...ORDER, ep('e02', 0, 2)];
-    expect(upcoming(withSpecials, 'e01').map((e) => e.id)).toEqual(['e02']);
-    expect(upcoming(ORDER, undefined)).toHaveLength(ORDER.length);
   });
 });

@@ -1,0 +1,85 @@
+/*
+ * The reference look: a neutral graphite screening room with silver controls and a cool steel
+ * accent, drawn in the app's own Inter so it loads no font. It is what a tab shows when its look is
+ * missing or failed, so it has to stand on its own.
+ *
+ * A look author copies this file to services/<id>/theme.css and changes three things:
+ *
+ * 1. The selector. A service look writes :root[data-service='<id>'][data-theme='dark'] exactly,
+ *    with no nested braces in the block. This reference alone writes
+ *    html[data-service][data-theme='dark']: that matches any service, outranks the app's own
+ *    dark tokens and loses to every service look's block, so it only shows where no look exists.
+ * 2. The values. Every token below is required; the contrast test in streaming/test checks each
+ *    pair and names the one that fails. Opaque colours are six-digit hex; layers and glass are
+ *    rgb(r g b / a) with single spaces.
+ * 3. The rest of the look: @font-face rules for the look's @fontsource faces, then rules against
+ *    the kit's data-svc hooks, every one under :root[data-service='<id>'], with motion inside
+ *    the reduced-motion guard. THEMING.md in the kit folder lists the hooks.
+ *
+ * This reference has no rules after its token block: the kit's own structure is the look.
+ */
+
+html[data-service][data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces climb in small, even steps from a graphite floor. */
+  --color-bg: #0e0f12;
+  --color-surface: #16181c;
+  --color-surface-2: #1d2025;
+  --color-surface-3: #252930;
+  --color-pressed: #2e333b;
+  --color-raised: #22262c;
+  --color-selected: #2a303a;
+  --color-border: #7c8492;
+  --color-edge: #31353d;
+  --color-divider: #23262c;
+
+  --color-fg: #f1f2f4;
+  --color-fg-muted: #b6bbc4;
+  --color-fg-subtle: #959ca8;
+
+  /* Steel blue for links and marks; silver for primary fills, like a lit screen. */
+  --color-accent: #a9c2f5;
+  --color-accent-hover: #c3d5fa;
+  --color-accent-pressed: #8eaaea;
+  --color-accent-fg: #0c1424;
+  --color-accent-mark: #a9c2f5;
+  --color-accent-solid: #e8ebf0;
+  --color-accent-solid-hover: #ffffff;
+  --color-accent-solid-pressed: #cdd2da;
+  --color-accent-solid-fg: #131519;
+
+  --color-danger: #ff8a82;
+  --color-danger-solid: #c8323a;
+  --color-danger-solid-hover: #b12a31;
+  --color-danger-solid-pressed: #982229;
+  --color-success: #62d69a;
+  --color-warning: #eec75e;
+  --color-live: #ff7a74;
+  --color-live-solid: #c92f36;
+
+  --color-focus: #c3d5fa;
+  --color-skeleton: #1b1d22;
+  --color-skeleton-shine: #262a31;
+  --color-logo-plate: #eceef2;
+  --color-logo-plate-dark: #1a1c21;
+  --color-on-glass: #f6f7f9;
+  --color-on-glass-muted: #d2d6dd;
+  --color-glass-accent: #c3d5fa;
+  --color-glass-accent-fg: #0c1424;
+
+  --color-hover: rgb(240 242 246 / 0.06);
+  --color-active: rgb(240 242 246 / 0.11);
+  --color-scrim: rgb(5 6 8 / 0.74);
+  --color-glow: rgb(169 194 245 / 0.24);
+  --color-glass: rgb(14 15 18 / 0.76);
+  --color-glass-strong: rgb(14 15 18 / 0.9);
+  --color-glass-border: rgb(255 255 255 / 0.14);
+
+  --elevation-1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 8px rgb(0 0 0 / 0.26);
+  --elevation-2: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 2px 6px rgb(0 0 0 / 0.34), 0 12px 32px rgb(0 0 0 / 0.5);
+  --elevation-3: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 4px 12px rgb(0 0 0 / 0.36), 0 24px 64px rgb(0 0 0 / 0.6);
+
+  --font-sans: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Inter Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+}

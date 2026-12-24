@@ -136,9 +136,22 @@ describe('Add source flow sends the exact C4 args', () => {
     expect(rpcMock.callsOf('sources.add')).toHaveLength(0);
   });
 
-  it('opens an empty form for ?add=1 and non-web schemes, on Xtream, the first and most common kind', async () => {
-    await openAdd('/sources?add=1');
-    // The kinds in the order of the empty Sources page's tiles, Xtream first and chosen.
+  it('puts the cursor into the box for ?add=1 and non-web schemes, which name no source', async () => {
+    for (const add of ['1', '', 'file%3A%2F%2F%2Fetc%2Fpasswd']) {
+      const { router } = renderAt(routes(), `/sources?add=${add}`);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'What your provider sent you' })));
+      expect((document.activeElement as HTMLTextAreaElement).value).toBe('');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(router.state.location.search).toBe(''));
+      cleanup();
+    }
+  });
+
+  it('opens an empty form by hand, on Xtream, the first and most common kind', async () => {
+    renderAt(routes(), '/sources');
+    fireEvent.click(await screen.findByRole('button', { name: 'Enter the details myself' }));
+    await screen.findByRole('dialog');
+    // The kinds in the order of the empty Sources page's rows, Xtream first and chosen.
     expect(within(dialog()).getAllByRole('tab', { name: /Xtream Codes|M3U playlist|Stalker portal/ }).map((tab) => tab.textContent)).toEqual([
       'XtreamXtream Codes',
       'M3UM3U playlist',
@@ -147,10 +160,6 @@ describe('Add source flow sends the exact C4 args', () => {
     expect(within(dialog()).getByRole('tab', { name: 'Xtream Codes' }).getAttribute('aria-selected')).toBe('true');
     expect((within(dialog()).getByLabelText(/^Server URL/, { selector: 'input' }) as HTMLInputElement).value).toBe('');
     cleanup();
-    await openAdd('/sources?add=file%3A%2F%2F%2Fetc%2Fpasswd');
-    expect((within(dialog()).getByLabelText(/^Server URL/, { selector: 'input' }) as HTMLInputElement).value).toBe('');
-    cleanup();
-    // An address with no kind is a playlist address.
     await openAdd('/sources?add=1&kind=m3u');
     expect((within(dialog()).getByLabelText(/^Playlist URL/, { selector: 'input' }) as HTMLInputElement).value).toBe('');
   });
@@ -215,16 +224,16 @@ describe('Sources page states', () => {
     for (const id of ['onboard-m3u', 'onboard-xtream', 'onboard-stalker']) expect(screen.getByTestId(id)).toBeTruthy();
   });
 
-  it("opened from a tile, focuses that kind's address field and closes on Escape", async () => {
-    // The page keeps the dialog mounted on Xtream while closed: the M3U and Stalker tiles must
+  it("opened from a kind's row, focuses that kind's address field and closes on Escape", async () => {
+    // The page keeps the dialog mounted on Xtream while closed: the M3U and Stalker rows must
     // not leave focus on an Xtream field that unmounts (it fell to <body>, out of Escape's reach).
-    for (const [tile, field] of [
+    for (const [row, field] of [
       ['onboard-m3u', /^Playlist URL/],
       ['onboard-stalker', /^Portal URL/],
     ] as const) {
       rpcMock.handlers['sources.list'] = () => [];
       renderAt(routes(), '/sources');
-      fireEvent.click(await screen.findByTestId(tile));
+      fireEvent.click(await screen.findByTestId(row));
       const input = within(dialog()).getByLabelText(field, { selector: 'input' });
       expect(document.activeElement).toBe(input);
       fireEvent.keyDown(input, { key: 'Escape' });
@@ -234,17 +243,17 @@ describe('Sources page states', () => {
   });
 
   it('asks for the kind only when the dialog opens without one', async () => {
-    // A tile is the choice: its dialog goes straight to the form under the tabs.
-    const tile = await openAdd();
-    expect(within(tile).getByRole('tab', { name: 'M3U playlist', selected: true })).toBeTruthy();
-    expect(within(tile).queryByText('Choose the kind of login your provider gave you.')).toBeNull();
-    expect(tile.getAttribute('aria-describedby')).toBeNull();
+    // A row is the choice: its dialog goes straight to the form under the tabs.
+    const form = await openAdd();
+    expect(within(form).getByRole('tab', { name: 'M3U playlist', selected: true })).toBeTruthy();
+    expect(within(form).queryByText('Choose the kind of login your provider gave you.')).toBeNull();
+    expect(form.getAttribute('aria-describedby')).toBeNull();
     cleanup();
 
-    // A bare Add opens on Xtream and says what the tabs are for.
-    const bare = await openAdd('/sources?add=1');
-    expect(within(bare).getByRole('tab', { name: 'Xtream Codes', selected: true })).toBeTruthy();
-    expect(within(bare).getByText('Choose the kind of login your provider gave you.')).toBeTruthy();
+    // An address without a kind says what the tabs are for.
+    const linked = await openAdd('/sources?add=http%3A%2F%2Flists.example.com%2Fdeep.m3u');
+    expect(within(linked).getByRole('tab', { name: 'M3U playlist', selected: true })).toBeTruthy();
+    expect(within(linked).getByText('Choose the kind of login your provider gave you.')).toBeTruthy();
   });
 
   it('error offers a retry', async () => {

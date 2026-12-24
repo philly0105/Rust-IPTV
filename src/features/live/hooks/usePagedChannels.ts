@@ -1,16 +1,18 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { CHANNEL_PAGE_SIZE, channelPageArgs, favoritesContainsArgs, nowNextArgs } from '@/api/bootPrefetch';
-import { invalidate, rpcKey, useRpcQuery } from '@/api/query';
+import { CHANNEL_PAGE_SIZE, channelPageArgs } from '@/api/bootPrefetch';
+import { rpcKey } from '@/api/query';
 import { rpcRaw, type RpcArgs } from '@/api/transport';
-import { itemKey, sameRef, type Channel, type EpgNowNext, type ItemKey, type ItemRef, type Page } from '@/api/types';
+import { itemKey, sameRef, type Channel, type EpgNowNext, type ItemRef, type Page } from '@/api/types';
 
 import { nowNextFrom, preferNowNext, refsKeyHash } from '../lib/epgMerge';
 
 export { refsKeyHash };
 import { MINUTE, ms } from '../lib/epgTime';
 import { needsFallback } from '../lib/shortEpg';
+import { refreshNowNext } from './refreshNowNext';
+import { useChannelExtras } from './useChannelExtras';
 import { useShortEpgPreviews } from './useShortEpg';
 import { useStalkerPreviews } from './useStalkerPreviews';
 
@@ -42,6 +44,8 @@ export interface PagedChannelsArgs {
    * shifted clock (`epg.nowNext` `offsetMinutes`, and the portal previews at `now - offset`).
    */
   epgOffsetMinutes?: number;
+  /** Asks for nothing (a row the page is only scrolling past); what was read before still shows. */
+  paused?: boolean;
 }
 
 export interface PagedChannels {
@@ -63,6 +67,10 @@ export interface PagedChannels {
   /** Channels currently held in memory, in index order. */
   loaded: { index: number; channel: Channel }[];
   pageSize: number;
+  /** What is on is still being read for the rows on screen: too early to say the guide has nothing. */
+  guidePending?: boolean;
+  /** The same for one row, whose own page may have been answered while another's is not. */
+  guidePendingAt?(index: number): boolean;
   /** Stalker: the portal's guide is not answering (timeout / network); previews are backing off. */
   guideUnavailable: boolean;
   /** Stalker: ask the portal's guide again now. */
@@ -114,14 +122,8 @@ const NO_REFS: ItemRef[] = [];
 
 function usePageExtras(page: Page<Channel> | undefined, enabled: boolean, offsetMinutes: number) {
   const refs = useMemo(() => page?.items.map((c) => c.ref) ?? NO_REFS, [page]);
-  const has = enabled && refs.length > 0;
-  const nowNext = useRpcQuery('epg.nowNext', nowNextArgs(refs, offsetMinutes), { enabled: has, staleTime: NOW_NEXT_STALE_MS, queryKeyHashFn: refsKeyHash });
-  const favs = useRpcQuery('favorites.contains', favoritesContainsArgs(refs), { enabled: has, queryKeyHashFn: refsKeyHash });
-  const favSet = useMemo(() => new Set<ItemKey>((favs.data ?? []).map(itemKey)), [favs.data]);
-  return { nowNext: nowNext.data, favSet };
+  return useChannelExtras(refs, offsetMinutes, { enabled });
 }
-
-const NOW_NEXT_STALE_MS = 60_000;
 
 /** How long the visible range must hold still before the portal guide is asked for it. */
 export const STALKER_RANGE_SETTLE_MS = 150;
@@ -155,8 +157,9 @@ export function usePagedChannels(args: PagedChannelsArgs): PagedChannels {
     [args.sourceId, args.categoryId, args.radio, args.search, size],
   );
   // keepPrevious: a new search or group keeps the old rows up until its first page lands.
-  const qa = useQuery({ ...channelPageOptions(query(a)), enabled: !!args.sourceId, placeholderData: keepPreviousData });
-  const qb = useQuery({ ...channelPageOptions(query(b)), enabled: !!args.sourceId && b !== a });
+  const reading = !!args.sourceId && !args.paused;
+  const qa = useQuery({ ...channelPageOptions(query(a)), enabled: reading, placeholderData: keepPreviousData });
+  const qb = useQuery({ ...channelPageOptions(query(b)), enabled: reading && b !== a });
   const pageA = qa.data;
   const pageB = b !== a ? qb.data : undefined;
 
@@ -174,12 +177,12 @@ export function usePagedChannels(args: PagedChannelsArgs): PagedChannels {
 
   const extrasOn = args.withExtras ?? true;
   const offsetMs = (args.epgOffsetMinutes ?? 0) * MINUTE;
-  const exA = usePageExtras(pageA, extrasOn, args.epgOffsetMinutes ?? 0);
-  const exB = usePageExtras(pageB, extrasOn, args.epgOffsetMinutes ?? 0);
+  const exA = usePageExtras(pageA, extrasOn && !args.paused, args.epgOffsetMinutes ?? 0);
+  const exB = usePageExtras(pageB, extrasOn && !args.paused, args.epgOffsetMinutes ?? 0);
 
   // Stalker: the portal's guide for the visible rows (the XMLTV now/next above covers the rest).
-  const stalkerOn = extrasOn && !!args.stalkerEpg;
-  const shortOn = extrasOn && !!args.shortEpg && !stalkerOn;
+  const stalkerOn = extrasOn && !!args.stalkerEpg && !args.paused;
+  const shortOn = extrasOn && !!args.shortEpg && !stalkerOn && !args.paused;
   const previewOn = stalkerOn || shortOn;
   const visibleRefs = useMemo(() => {
     if (!previewOn || range.key !== listKey) return [] as ItemRef[];
@@ -190,13 +193,13 @@ export function usePagedChannels(args: PagedChannelsArgs): PagedChannels {
       if (!ch) continue;
       if (shortOn) {
         // Only rows whose XMLTV answer arrived without anything airing need the panel.
-        const map = fromA ? exA.nowNext : exB.nowNext;
-        if (!map || !needsFallback(map[itemKey(ch.ref)])) continue;
+        const extras = fromA ? exA : exB;
+        if (!extras.nowNext || extras.awaits(ch.ref) || !needsFallback(extras.nowNext[itemKey(ch.ref)])) continue;
       }
       out.push(ch.ref);
     }
     return out;
-  }, [previewOn, shortOn, range, listKey, pageA, pageB, exA.nowNext, exB.nowNext]);
+  }, [previewOn, shortOn, range, listKey, pageA, pageB, exA, exB]);
   const portalPrograms = useStalkerPreviews(args.sourceId, stalkerOn, visibleRefs, args.now ?? 0);
   const shortPrograms = useShortEpgPreviews(args.sourceId, shortOn, visibleRefs, args.now ?? 0);
 
@@ -369,31 +372,36 @@ export function usePagedChannels(args: PagedChannelsArgs): PagedChannels {
   const isFavorite = useCallback(
     (i: number) => {
       const fromA = inPage(pageA, i);
-      if (fromA) return exA.favSet.has(itemKey(fromA.ref));
+      if (fromA) return exA.favorites.has(itemKey(fromA.ref));
       const fromB = inPage(pageB, i);
-      return fromB ? exB.favSet.has(itemKey(fromB.ref)) : false;
+      return fromB ? exB.favorites.has(itemKey(fromB.ref)) : false;
     },
-    [pageA, pageB, exA.favSet, exB.favSet],
+    [pageA, pageB, exA.favorites, exB.favorites],
+  );
+
+  const guidePendingAt = useCallback(
+    (i: number) => {
+      if (!extrasOn) return false;
+      const fromA = inPage(pageA, i);
+      if (fromA) return exA.awaits(fromA.ref);
+      const fromB = inPage(pageB, i);
+      // A row of a page read ahead is asked about once that page is the one on screen.
+      return fromB ? exB.awaits(fromB.ref) : true;
+    },
+    [extrasOn, pageA, pageB, exA, exB],
   );
 
   // Refresh now/next once the airing programme of any loaded channel has ended, or once the
   // programme after a gap (nothing airing, only `next`) has started.
   const now = args.now;
-  const refreshedAt = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (now === undefined) return;
-    const maps = [exA.nowNext, exB.nowNext];
+    const maps = [exA.answer, exB.answer];
     const guideNow = now - offsetMs;
     const changed = (nn: EpgNowNext) =>
       nn.now ? ms(nn.now.end) > 0 && ms(nn.now.end) <= guideNow : !!nn.next && ms(nn.next.start) > 0 && ms(nn.next.start) <= guideNow;
-    const stale = maps.some((m) => m && Object.values(m).some(changed));
-    // Once per clock tick: a core whose clock lags ours keeps answering with the "stale" pair,
-    // and asking again on every answer would spin.
-    if (stale && refreshedAt.current !== now) {
-      refreshedAt.current = now;
-      void invalidate('epg.nowNext');
-    }
-  }, [now, offsetMs, exA.nowNext, exB.nowNext]);
+    if (maps.some((m) => m && Object.values(m).some(changed))) refreshNowNext(queryClient, now);
+  }, [queryClient, now, offsetMs, exA.answer, exB.answer]);
 
   const loaded = useMemo(() => {
     const out: { index: number; channel: Channel }[] = [];
@@ -417,6 +425,8 @@ export function usePagedChannels(args: PagedChannelsArgs): PagedChannels {
     },
     loaded,
     pageSize: size,
+    guidePending: extrasOn && (exA.pending || exB.pending),
+    guidePendingAt,
     guideUnavailable: portalPrograms.unavailable,
     retryGuide: portalPrograms.retry,
     locate,

@@ -4,13 +4,13 @@ import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent
 import { Badge, Button } from '@/ui';
 
 /**
- * The Sources toolbar's sort and filters behind one small button on wider windows (a phone opens
- * the same selects in a bottom sheet). Three bordered selects, each as wide as its longest option,
- * were the heaviest chrome on the page, above a list of a few cards.
+ * The sort and filters of the list of sources behind one small button on wider windows (a phone opens
+ * the same selects in a bottom sheet): three selects, each as wide as its longest option, would
+ * outweigh the few sources under them.
  *
  * The button names the current sort and counts the choices that differ from the default; it opens
  * a panel under it with the labelled selects. The panel is not modal and sits right after the
- * button in the DOM, so Tab goes on through it to the toolbar's other buttons. Escape closes it and
+ * button in the DOM, so Tab goes on through it to the buttons after it. Escape closes it and
  * gives focus back to the button; a press outside it, or focus moving elsewhere, closes it too.
  */
 export function ViewPopover({
@@ -73,8 +73,8 @@ export function ViewPopover({
         ref={triggerRef}
         variant="secondary"
         size="sm"
-        icon={<ListFilter aria-hidden className="size-4" />}
-        iconRight={<ChevronDown aria-hidden className="size-3.5 text-fg-muted" />}
+        icon={<ListFilter aria-hidden size={16} />}
+        iconRight={<ChevronDown aria-hidden size={16} className="text-fg-muted" />}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -92,7 +92,7 @@ export function ViewPopover({
           role="dialog"
           aria-label={label}
           tabIndex={-1}
-          className="absolute top-full start-0 z-30 mt-1.5 flex w-72 flex-col gap-4 rounded-lg border border-edge bg-surface p-4 shadow-2 outline-none motion-safe:animate-pop-in"
+          className="absolute end-0 top-full z-30 mt-1.5 flex w-72 flex-col gap-4 rounded-xl bg-deep p-5 shadow-2 outline-none motion-safe:animate-pop-in"
           data-testid="sources-view-panel"
         >
           {children}

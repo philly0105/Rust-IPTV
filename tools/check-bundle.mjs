@@ -4,10 +4,10 @@
 // (`dist/assets/index-*.js`, the module script index.html loads) is over BUDGET bytes, when
 // Home's route chunk statically loads player code (performance audit SH-2) or its card menus, when the Search,
 // Settings, category-grid or Sports route chunks statically load the player's UI, when a chunk other
-// than the entry is named index-*.js, when the entry or Home's route chunk statically loads cmdk,
-// when onboarding code lands in the entry or the boot vendor chunks, or when there is no build to
-// check. The Live and Guide route chunks are measured too and noted while they still load the
-// player's controls (see ROUTES). Plain Node, no dependencies.
+// than the entry is named index-*.js, when a page that draws the player's stage (Live, the Guide, a
+// title's page) statically loads the dock or its controls, when the entry or Home's route chunk
+// statically loads cmdk, when onboarding code lands in the entry or the boot vendor chunks, or when
+// there is no build to check. Plain Node, no dependencies.
 //
 //   node tools/check-bundle.mjs [distDir]    (default: dist)
 
@@ -36,17 +36,16 @@ const PLAYER = /^(?:store|playback|mpvExtras|player-index|PlayerStage|PlayerDock
 const PLAYER_UI = /^(?:player-index|PlayerStage|PlayerDock|Controls|hls|mpegts|shaka-player\.compiled)-[\w-]+\.js$/;
 /** The chunk Controls.tsx starts; the route checks fail when it is gone, so a rename cannot switch them off. */
 const CONTROLS = /^Controls-[\w-]+\.js$/;
+/** The dock with its surfaces, and the controls: the shell mounts them behind the `@/features/player` barrel's import(). */
+const DOCK = /^(?:PlayerDock|Controls)-[\w-]+\.js$/;
 /**
  * Lazy route chunks, named after their page module, and the player chunks each must not reach
  * through static imports. Home plays only through import() (SH-2); Search plays a channel, a
  * category grid's poster menu plays a movie and Sports plays a game's channel the same way.
  *
- * Live and the guide draw the stage (`PlayerStage`), but the controls come with the dock, which the
- * shell loads; they reach the controls chunk only because the `@/features/player` barrel exports
- * `PlayerDock`, so importing `PlayerStage` from it puts the dock's whole graph in their chunks'
- * reach (measured: about 37 kB gzipped each before their first render). `pending` routes print a
- * note instead of failing until that is fixed in the player feature; the check says when a pending
- * route is clean, so the note can become a guard.
+ * Live, the guide and the title pages draw the stage (`PlayerStage`) and call the store, but the
+ * controls come with the dock, which the shell mounts from its own chunk; a static way there costs
+ * about 37 kB gzipped before their first render.
  */
 const ROUTES = [
   { name: 'Home', chunk: /^DashboardPage-[\w-]+\.js$/, page: 'src/shell/dashboard/DashboardPage.tsx', forbid: PLAYER, what: 'player code' },
@@ -54,8 +53,10 @@ const ROUTES = [
   { name: 'Settings', chunk: /^SettingsPage-[\w-]+\.js$/, page: 'src/features/settings/SettingsPage.tsx', forbid: PLAYER, what: 'player code' },
   { name: 'Category grid', chunk: /^CategoryGridPage-[\w-]+\.js$/, page: 'src/features/vod/pages/CategoryGridPage.tsx', forbid: PLAYER_UI, what: "the player's UI" },
   { name: 'Sports', chunk: /^SportsPage-[\w-]+\.js$/, page: 'src/features/sports/pages/SportsPage.tsx', forbid: PLAYER_UI, what: "the player's UI" },
-  { name: 'Live', chunk: /^LivePage-[\w-]+\.js$/, page: 'src/features/live/components/LivePage.tsx', forbid: CONTROLS, what: "the player's controls", pending: true },
-  { name: 'Guide', chunk: /^EpgGridPage-[\w-]+\.js$/, page: 'src/features/live/components/EpgGridPage.tsx', forbid: CONTROLS, what: "the player's controls", pending: true },
+  { name: 'Live', chunk: /^LivePage-[\w-]+\.js$/, page: 'src/features/live/components/LivePage.tsx', forbid: DOCK, what: "the player's controls" },
+  { name: 'Guide', chunk: /^EpgGridPage-[\w-]+\.js$/, page: 'src/features/live/components/EpgGridPage.tsx', forbid: DOCK, what: "the player's controls" },
+  { name: 'Movie', chunk: /^MovieDetailPage-[\w-]+\.js$/, page: 'src/features/vod/pages/MovieDetailPage.tsx', forbid: DOCK, what: "the player's controls" },
+  { name: 'Series', chunk: /^SeriesDetailPage-[\w-]+\.js$/, page: 'src/features/vod/pages/SeriesDetailPage.tsx', forbid: DOCK, what: "the player's controls" },
 ];
 /** The chunk of Home's card menus (`src/shell/dashboard/ChannelMenuBody.tsx`), which Home loads with import(). */
 const MENU_BODY = /^ChannelMenuBody-[\w-]+\.js$/;
@@ -168,7 +169,6 @@ if (!chunks.some((c) => CONTROLS.test(c.file))) {
   fail(`no player controls chunk (Controls-*.js) in ${shown}; update CONTROLS and PLAYER_UI in tools/check-bundle.mjs if the module moved.`);
 }
 const leaks = [];
-const notes = [];
 for (const route of ROUTES) {
   const page = chunks.find((c) => route.chunk.test(c.file));
   if (!page) fail(`no ${route.name} route chunk (${route.page}) in ${shown}; update ROUTES in tools/check-bundle.mjs if the page moved.`);
@@ -178,13 +178,7 @@ for (const route of ROUTES) {
   const routeGzip = beyondBoot.reduce((sum, c) => sum + c.gzip, 0);
   console.log(`${route.name} ${page.file}: ${beyondBoot.length} chunks, ${bytes(routeBytes)} bytes (${kb(routeGzip)} gz) beyond the boot chunks before its first render.`);
   const player = [...closure].filter((f) => route.forbid.test(f)).sort();
-  if (player.length === 0) {
-    if (route.pending) notes.push(`${route.name} no longer loads ${route.what}: drop \`pending\` from its ROUTES entry so the check guards it.`);
-  } else if (route.pending) {
-    notes.push(`${route.name} still loads ${route.what} (${player.join(', ')}) before its first render; take PlayerDock out of the @/features/player barrel and have the shell load it from its own module.`);
-  } else {
-    leaks.push(`The ${route.name} route chunk statically loads ${route.what} (${player.join(', ')}).`);
-  }
+  if (player.length > 0) leaks.push(`The ${route.name} route chunk statically loads ${route.what} (${player.join(', ')}).`);
 }
 // Home's card menus (multi-view, lists, channel edits, parental items, Live's ContextMenu) load
 // with import() on the first menu request (ChannelCardMenu.tsx). In Home's static imports they were
@@ -195,11 +189,11 @@ const homePage = chunks.find((c) => ROUTES[0].chunk.test(c.file));
 if (staticClosure(homePage.file).has(menuBody.file)) {
   fail(`the Home route chunk statically loads its card menus (${menuBody.file}); load ChannelMenuBody with import() (ChannelCardMenu.tsx).`);
 }
-for (const note of notes) console.log(`size:check: note: ${note}`);
 if (leaks.length > 0) {
   fail(`${leaks.join(' ')} Load the player inside the click handler with import('@/features/player'), and import the store from '@/features/player/store' where a page reads it.`);
 }
 console.log("size:check: no player code in the Home or Settings route chunks' static imports, and none of the player's UI in Search's, the category grid's or Sports'.");
+console.log("size:check: the player's controls stay out of the static imports of Live, the Guide and the title pages.");
 console.log("size:check: Home's card menus stay out of its route chunk's static imports.");
 
 const sources = new Map(chunks.map((c) => [c.file, readFileSync(join(assets, c.file), 'utf8')]));

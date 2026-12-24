@@ -1,7 +1,12 @@
 import { LEAGUES, type League } from './lib/types';
 
-/** Where the sports page lives (a child of the shell layout route `/`). */
+/** Where Game Day lives (a child of the shell layout route `/`). */
 export const SPORTS_PATH = '/sports';
+
+/** Game Day with one game in the picture at its top: where a card on another page leads. */
+export function gamePath(key: string): string {
+  return `${SPORTS_PATH}?game=${encodeURIComponent(key)}`;
+}
 
 /** `?league=nba` in the URL; anything else (or nothing) is every league, read as null. */
 export function readLeague(value: string | null): League | null {
@@ -25,7 +30,7 @@ export function readDay(value: string | null, days: readonly string[], today: st
   return value !== null && days.includes(value) && pickedDays.has(value) ? value : today;
 }
 
-/** Whether "With streams" hides the games no channel was found for: a UI preference, kept in localStorage. */
+/** Whether "On my channels" hides the games no channel was found for: a UI preference, kept in localStorage. */
 const STREAMS_ONLY_KEY = 'tsrust.sportsStreamsOnly';
 
 export function readStreamsOnly(): boolean {
@@ -46,7 +51,7 @@ export function writeStreamsOnly(on: boolean): void {
 
 /**
  * Whether "1080p+" hides the streams whose channel name marks a lower quality: the page's own filter,
- * kept on this device like "With streams". Live TV's quality filter is a setting of its own.
+ * kept on this device like "On my channels". Live TV's quality filter is a setting of its own.
  */
 const HD_ONLY_KEY = 'tsrust.sportsHdOnly';
 

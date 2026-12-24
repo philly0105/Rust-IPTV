@@ -6,10 +6,10 @@
  * Combo syntax: `+`-joined, lowercase. Modifiers `mod` (Ctrl, or Cmd on macOS),
  * `ctrl`, `meta`, `alt`, `shift`. Keys are `KeyboardEvent.key` lowercased
  * (`k`, `?`, `/`, `arrowleft`, `escape`, `enter`, `f1`), plus `space` and
- * `digit` (any 0-9 without modifiers; read the digit from `e.key`).
+ * `digit` (any 0-9 without modifiers; read the digit from `e.key`) or a range of digits (`1-4`).
  */
 
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { isTypingTarget } from '@/ui/focus';
 
@@ -36,6 +36,8 @@ export interface ShortcutOptions {
    * use it to beat app-wide ones that may register after the page mounted.
    */
   priority?: number;
+  /** A key of the page, which rests while the player covers it ({@link pageCovered}). `useShortcut` sets it from {@link PageKeys}. */
+  page?: boolean;
 }
 
 export interface ShortcutInfo {
@@ -121,17 +123,21 @@ function eventKeys(e: KeyboardEvent): string[] {
 
 const isPrintableSymbol = (key: string) => key.length === 1 && !/[a-z0-9]/.test(key);
 
+/** The first and last digit a combo takes: `digit` takes them all, `1-4` those four. */
+const digitsOf = (key: string): readonly [string, string] | null => (key === 'digit' ? ['0', '9'] : /^\d-\d$/.test(key) ? [key[0]!, key[2]!] : null);
+
 /** True when the keyboard event matches the parsed combo. */
 export function matches(p: ParsedCombo, e: KeyboardEvent): boolean {
   const wantCtrl = p.ctrl || (p.mod && !IS_MAC);
   const wantMeta = p.meta || (p.mod && IS_MAC);
   if (e.ctrlKey !== wantCtrl || e.metaKey !== wantMeta || e.altKey !== p.alt) return false;
 
-  if (p.key === 'digit') {
+  const digits = digitsOf(p.key);
+  if (digits) {
     // Shift is not checked: AZERTY (French, Belgian) types digits on the top
     // row only with Shift held. Shift+digit on QWERTY yields "!", "@"... and
     // fails the test on e.key anyway.
-    return /^\d$/.test(e.key);
+    return /^\d$/.test(e.key) && e.key >= digits[0] && e.key <= digits[1];
   }
   const keys = eventKeys(e);
   if (!keys.includes(p.key)) return false;
@@ -165,6 +171,14 @@ export function modalOpen(): boolean {
   return typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]') !== null;
 }
 
+/** True for what the shell draws as the page (its `<main>`), whose keys are the page's. */
+export const PageKeys = /* @__PURE__ */ createContext(false);
+
+/** The page is out of sight and out of reach: the player has the whole window or the screen (PlayerDock makes it inert). */
+export function pageCovered(): boolean {
+  return typeof document !== 'undefined' && !!document.getElementById('main')?.closest('[inert]');
+}
+
 const ACTIVATABLE_ROLES = new Set([
   'button',
   'link',
@@ -190,7 +204,8 @@ export function isActivationTarget(target: EventTarget | null): boolean {
   const tag = target.tagName;
   if (tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'SELECT') return true;
   if (tag === 'A' && target.hasAttribute('href')) return true;
-  if (tag === 'INPUT') return true;
+  // A slider takes the arrow keys ({@link isArrowTarget}) and nothing else.
+  if (tag === 'INPUT') return (target as HTMLInputElement).type !== 'range';
   const role = target.getAttribute('role');
   return role !== null && ACTIVATABLE_ROLES.has(role);
 }
@@ -248,12 +263,15 @@ export function findShortcut(e: KeyboardEvent): ShortcutEntry | undefined {
   // Looked up once a shortcut matches that a modal would block, not on every keydown: a held
   // arrow key auto-repeats, and most keys match nothing (performance audit SH-7).
   let modal: boolean | undefined;
+  let covered: boolean | undefined;
   let best: ShortcutEntry | undefined;
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i]!;
     if (entry.enabled === false) continue;
     if (!matches(entry.parsed, e)) continue;
     if (best && (entry.priority ?? 0) <= (best.priority ?? 0)) continue;
+    // A digit over a film does not tune what the page under it lists, whatever the page's priority.
+    if (entry.page && (covered ??= pageCovered())) continue;
     if (!entry.global) {
       if (typing && !entry.allowInInput) continue;
       if (activation && isBareActivationKey(entry.parsed)) continue;
@@ -331,6 +349,7 @@ export function useShortcut(combo: string, handler: (e: KeyboardEvent) => void, 
   whenRef.current = opts.when;
   const { description, area, enabled = true, allowInInput = false, allowInModal, global, priority } = opts;
   const hasWhen = !!opts.when;
+  const page = useContext(PageKeys);
   useEffect(() => {
     if (!enabled) return;
     return shortcutRegistry.register(combo, (e) => handlerRef.current(e), {
@@ -341,9 +360,10 @@ export function useShortcut(combo: string, handler: (e: KeyboardEvent) => void, 
       allowInModal,
       global,
       priority,
+      page,
       when: hasWhen ? (e) => whenRef.current?.(e) ?? true : undefined,
     });
-  }, [combo, description, area, enabled, allowInInput, allowInModal, global, priority, hasWhen]);
+  }, [combo, description, area, enabled, allowInInput, allowInModal, global, priority, page, hasWhen]);
 }
 
 /** Live list of registered shortcuts. */

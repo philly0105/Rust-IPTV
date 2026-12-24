@@ -4,33 +4,28 @@
  * recently watched, custom lists); quality is read from the provider's channel name. Radio has no
  * picture and is never filtered, so the page leaves the button out there.
  *
- * QualityFilterButton is a quiet icon at the end of the list toolbar, like the groups toggle at its
- * start; while a minimum is set it is an inverted chip that names it ("1080p+"), so a filter set
- * weeks ago is never a mystery. It opens a small panel with the
- * lowest quality to list and a switch for channels whose name carries no quality tag. The panel is
- * not modal: it opens under the button (above it when there is more room there), kept on screen,
- * with the chosen quality focused. Escape closes it and gives focus back to the button, and so
- * does Tab past either end (the panel is portaled, so the browser's own Tab would leave the page);
- * a press outside it closes it too.
+ * QualityFilterButton is a round button among Live's tools; while a minimum is set it is pale and
+ * names it ("1080p+"), so a filter set weeks ago is never a mystery. It opens a small panel with the
+ * lowest quality to list and a switch for channels whose name carries no quality tag.
  *
  * No player imports here: the guide's route chunk reads QualityEmptyState from this file, and the
- * custom list, Favorites and Recently watched pages read QualityFilterNote. Live's list adds
- * QualityFilterBar under its toolbar while a minimum is set.
+ * custom list, Favorites and Recently watched pages read QualityFilterNote. Live adds
+ * QualityFilterBar over its channels while a minimum is set.
  */
 
 import { useQueryClient, type Query } from '@tanstack/react-query';
 import { Hd, SlidersHorizontal } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
 import type { ChannelQuality, Settings } from '@/api/types';
 import { useUpdateSettings } from '@/features/settings/lib/useUpdateSettings';
 import { useSettingsValue } from '@/shell/useSettings';
-import { Button, buttonClass, cn, EmptyState, filterChipClass, focusableIn, RadioGroup, TEXT_LINK, Toggle, Tooltip, TOUCH_TARGET, usePresence, useScaledPx } from '@/ui';
-import { GHOST_ICON } from '@/ui/Button';
-import { portalContainer } from '@/ui/portal';
+import { Button, buttonClass, cn, EmptyState, RadioGroup, Toggle, Tooltip, TOUCH_TARGET_SQUARE } from '@/ui';
+
+import { PageNote } from './PageNote';
+import { ToolPanel } from './ToolPanel';
 
 /** What the filter writes: `liveMinQuality: null` turns it off. */
 export type QualityPatch = Partial<Pick<Settings, 'liveMinQuality' | 'liveHideUntagged'>>;
@@ -104,11 +99,10 @@ export function useLiveQuality(): LiveQuality {
     [queryClient, route, update, updateSettings],
   );
   const clearing = clearingAt === route;
-  return { min, hideUntagged, update, loosen, clearing, filtering: min !== null || clearing };
+  // The same object while nothing about it changes: Live's lists draw again with it.
+  return useMemo(() => ({ min, hideUntagged, update, loosen, clearing, filtering: min !== null || clearing }), [min, hideUntagged, update, loosen, clearing]);
 }
 
-const GAP = 4;
-const MARGIN = 8;
 /** The panel's width at 100 % UI scale. */
 const PANEL_WIDTH = 288;
 
@@ -121,93 +115,12 @@ export interface QualityFilterButtonProps {
 export function QualityFilterButton({ min, hideUntagged, onChange }: QualityFilterButtonProps) {
   const { t } = useTranslation('live');
   const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number; above: boolean } | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popRef = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const { present, closing } = usePresence(open, popRef);
-  const panelWidth = useScaledPx(PANEL_WIDTH);
 
   const current = CHOICES.find((c) => c.value === (min ?? 'any'));
   const currentLabel = current ? t(current.key) : '';
   const name = t('qualityFilter');
-
-  const measure = () => {
-    const el = triggerRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const width = Math.min(panelWidth, window.innerWidth - 2 * MARGIN);
-    const rtl = getComputedStyle(el).direction === 'rtl';
-    // Its inline-end edge under the button's: the button ends the toolbar row.
-    const left = Math.max(MARGIN, Math.min(rtl ? r.left : r.right - width, window.innerWidth - width - MARGIN));
-    const below = window.innerHeight - r.bottom - GAP - MARGIN;
-    const above = r.top - GAP - MARGIN;
-    const up = below < 300 && above > below;
-    const maxHeight = Math.max(160, up ? above : below);
-    setPlace(up ? { bottom: window.innerHeight - r.top + GAP, left, width, maxHeight, above: true } : { top: r.bottom + GAP, left, width, maxHeight, above: false });
-  };
-
-  const show = () => {
-    measure();
-    setOpen(true);
-  };
-  const close = (refocus: boolean) => {
-    setOpen(false);
-    if (refocus) triggerRef.current?.focus({ preventScroll: true });
-  };
-
-  // Straight to the chosen quality, as a menu goes to its first item.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const radios = popRef.current?.querySelectorAll<HTMLInputElement>('[role="radiogroup"] input');
-    const checked = radios ? Array.from(radios).find((r) => r.checked) : undefined;
-    (checked ?? radios?.[0])?.focus({ preventScroll: true });
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (popRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onMove = (e: Event) => {
-      if (e.target instanceof Node && popRef.current?.contains(e.target)) return;
-      measure();
-    };
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('resize', onMove);
-    window.addEventListener('scroll', onMove, true);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('resize', onMove);
-      window.removeEventListener('scroll', onMove, true);
-    };
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const onPanelKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape') {
-      // Ours alone: the page's shortcuts and any dialog behind do not see it.
-      e.preventDefault();
-      e.stopPropagation();
-      close(true);
-      return;
-    }
-    if (e.key !== 'Tab' || !popRef.current) return;
-    // The stops Tab makes: a radio group is one stop, its checked radio.
-    const stops = focusableIn(popRef.current).filter((el) => !(el instanceof HTMLInputElement && el.type === 'radio' && !el.checked));
-    const edge = e.shiftKey ? stops[0] : stops.at(-1);
-    if (edge && document.activeElement !== edge) return;
-    e.preventDefault();
-    close(true);
-  };
-
-  // Focus that moves elsewhere by other means (a shortcut, a click on the page) closes it.
-  const onPanelBlur = (e: FocusEvent<HTMLDivElement>) => {
-    const next = e.relatedTarget;
-    if (open && next instanceof Node && !popRef.current?.contains(next) && !triggerRef.current?.contains(next)) setOpen(false);
-  };
-
   const options = CHOICES.map((c) => ({ value: c.value, label: t(c.key), testId: `live-quality-${c.value}` }));
   const tip = (
     <span className="flex flex-col">
@@ -220,74 +133,42 @@ export function QualityFilterButton({ min, hideUntagged, onChange }: QualityFilt
     <>
       <Tooltip content={open ? null : tip} describe={false}>
         <button
-          ref={triggerRef}
+          ref={trigger}
           type="button"
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           data-testid="live-quality-filter"
-          onClick={() => (open ? close(true) : show())}
-          className={
-            min && current?.short
-              ? filterChipClass(true, 'px-2.5')
-              : buttonClass('ghost', 'sm', cn('w-8 shrink-0 px-0', GHOST_ICON, 'pointer-coarse:min-w-[calc(44rem/15)]'))
-          }
+          onClick={() => setOpen((o) => !o)}
+          // An attribute, not a class of its own: pale has to win over the dark button's pointer and open states.
+          data-on={min ? '' : undefined}
+          className={buttonClass('secondary', 'md', cn('data-on:on-pale data-on:shadow-none data-on:hover:halo', min ? 'px-4' : ['w-11 px-0', TOUCH_TARGET_SQUARE]))}
         >
-          <Hd aria-hidden className="size-4 shrink-0" />
-          {min && current?.short ? (
-            <span aria-hidden className="tabular-nums">
-              {t(current.short)}
-            </span>
-          ) : null}
+          <Hd aria-hidden size={20} className="shrink-0" />
+          {min && current?.short ? <span aria-hidden>{t(current.short)}</span> : null}
           <span className="sr-only">{currentLabel ? `${name}, ${currentLabel}` : name}</span>
         </button>
       </Tooltip>
-      {present && place
-        ? createPortal(
-            <div
-              ref={popRef}
-              id={panelId}
-              role="dialog"
-              aria-label={name}
-              data-dialog-layer=""
-              data-testid="live-quality-panel"
-              inert={closing || undefined}
-              onKeyDown={onPanelKey}
-              onBlur={onPanelBlur}
-              style={
-                {
-                  top: place.top,
-                  bottom: place.bottom,
-                  left: place.left,
-                  width: place.width,
-                  maxHeight: place.maxHeight,
-                  '--pop-from': place.above ? '-6px' : '6px',
-                } as CSSProperties
-              }
-              className={cn(
-                'fixed z-[60] flex flex-col gap-1 overflow-y-auto rounded-lg border border-edge bg-surface p-1 shadow-2',
-                closing ? 'pointer-events-none motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in',
-              )}
-            >
-              <RadioGroup<Choice>
-                label={name}
-                value={min ?? 'any'}
-                options={options}
-                onValueChange={(v) => onChange({ liveMinQuality: v === 'any' ? null : v })}
-              />
-              <div className="border-t border-divider px-3 pt-3 pb-2">
-                <Toggle
-                  label={t('qualityHideUntagged')}
-                  checked={hideUntagged}
-                  disabled={min === null}
-                  onChange={(on) => onChange({ liveHideUntagged: on })}
-                />
-              </div>
-              <p className="px-3 pb-2 text-caption text-fg-muted">{t('qualityFilterHint')}</p>
-            </div>,
-            portalContainer(),
-          )
-        : null}
+      <ToolPanel
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={trigger}
+        title={name}
+        width={PANEL_WIDTH}
+        id={panelId}
+        testId="live-quality-panel"
+        // Straight to the chosen quality, as a menu goes to its first item.
+        focus={(panel) => {
+          const radios = [...panel.querySelectorAll<HTMLInputElement>('[role="radiogroup"] input')];
+          return radios.find((r) => r.checked) ?? radios[0];
+        }}
+      >
+        <RadioGroup<Choice> label={name} value={min ?? 'any'} options={options} onValueChange={(v) => onChange({ liveMinQuality: v === 'any' ? null : v })} />
+        <div className="mt-2 border-t border-divider px-3 pt-3 pb-2">
+          <Toggle label={t('qualityHideUntagged')} checked={hideUntagged} disabled={min === null} onChange={(on) => onChange({ liveHideUntagged: on })} />
+        </div>
+        <p className="px-3 pb-2 text-caption text-fg-muted">{t('qualityFilterHint')}</p>
+      </ToolPanel>
     </>
   );
 }
@@ -326,28 +207,19 @@ export function QualityEmptyState({ quality }: { quality: LiveQuality }) {
 }
 
 /**
- * The line under Live's toolbar while a minimum is set and the list still has channels
- * (walkthrough-02): the filter is a setting every page and device shares, and a press of a chip on
- * Sports could set it, so the list says it is filtered in words, with one press to show every
- * channel again. An emptied list says so in QualityEmptyState instead.
+ * The line over Live's channels while a minimum is set and some are left (walkthrough-02): the
+ * filter is a setting every page and device shares, and a press of a chip on Sports could set it, so
+ * the list says it is filtered in words, with one press to show every channel again. An emptied list
+ * says so in QualityEmptyState instead.
  */
 export function QualityFilterBar({ quality }: { quality: LiveQuality }) {
   const { t } = useTranslation('live');
   if (!quality.min) return null;
   const short = CHOICES.find((c) => c.value === quality.min)?.short;
   return (
-    <div className="flex items-center gap-2 border-b border-divider bg-surface-2 px-3 py-1.5 text-caption text-fg-muted" data-testid="live-quality-bar">
-      <SlidersHorizontal aria-hidden className="size-3.5 shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{t('qualityNote', { quality: short ? t(short) : quality.min.toUpperCase() })}</span>
-      <button
-        type="button"
-        className={cn(TEXT_LINK, TOUCH_TARGET, 'shrink-0')}
-        onClick={() => quality.loosen({ liveMinQuality: null })}
-        data-testid="live-quality-bar-show-all"
-      >
-        {t('qualityShowAll')}
-      </button>
-    </div>
+    <PageNote testId="live-quality-bar" action={t('qualityShowAll')} actionTestId="live-quality-bar-show-all" onAction={() => quality.loosen({ liveMinQuality: null })}>
+      {t('qualityNote', { quality: short ? t(short) : quality.min.toUpperCase() })}
+    </PageNote>
   );
 }
 

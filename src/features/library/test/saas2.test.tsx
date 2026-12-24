@@ -1,23 +1,22 @@
 /**
- * Product redesign, stage 2 (library): Favorites and Recently watched rows say what is on air
- * (EntryRow), Downloads names the source only when the queue mixes sources, Scheduled says the
- * recording padding once and has a labelled Stop, My Videos keeps the queue link in its toolbar
- * with the active count, and an offline title's page is the catalogue's detail hero with its
- * facts and a way back to the title in its source.
+ * Product redesign, stage 2 (library): Favorites and Recently watched say what is on air,
+ * Downloads names the source only when the queue mixes sources, Scheduled says the
+ * recording padding once and has a labelled Stop, and an offline title's page is the catalogue's
+ * detail hero with its facts and a way back to the title in its source.
  */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Recording } from '@/api/types';
+import { useShellStore } from '@/shell/store';
 
 import { DownloadsPage } from '../pages/DownloadsPage';
 import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
-import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { ScheduledPage, commonPadding } from '../pages/ScheduledPage';
 import { makeDownload, makeFavorite, makeRecent } from './fixtures';
-import { installDomStubs, renderAt } from './harness';
+import { atWidth, favoritesAsLines, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -58,86 +57,68 @@ beforeEach(() => {
   rpc.handlers['recordings.capabilities'] = () => ({ supported: true, mpv: true });
   rpc.handlers['downloads.dir'] = () => ({ path: '/data/downloads' });
   rpc.handlers['recordings.library'] = () => [];
+  localStorage.clear();
 });
 afterEach(cleanup);
 
-describe('Favorites rows say what is on air', () => {
-  it('shows the programme on now, with how far it is, for a live favorite; a movie keeps its type line', async () => {
+describe('Favorites and Recently watched say what is on air', () => {
+  const NOW = { 'src1|live|ch1': { now: { channelId: 'ch1', title: 'Evening Bulletin', start: minutes(-20), end: minutes(10) } } };
+
+  it("on a channel's tile, asked once for the page, titles only, and only for the channels", async () => {
     rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1)];
-    rpc.handlers['epg.nowNext'] = () => ({
-      'src1|live|ch1': { now: { channelId: 'ch1', title: 'Evening Bulletin', start: minutes(-20), end: minutes(10) } },
-    });
+    rpc.handlers['epg.nowNext'] = () => NOW;
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    const now = await screen.findByTestId('entry-now');
-    expect(now.textContent).toContain('Evening Bulletin');
-    // Live's compact form on screen, the full words in the tooltip and for a screen reader.
-    const left = within(now).getByTestId('entry-left');
-    expect(left.querySelector('[aria-hidden]')?.textContent).toBe('10m');
-    expect(left.querySelector('.sr-only')?.textContent).toBe('10 minutes left');
-    expect(left.getAttribute('title')).toBe('10 minutes left');
+    const tile = await screen.findByTestId('channel-tile');
+    expect(await within(tile).findByText('Evening Bulletin')).toBeTruthy();
+    expect(within(tile).getByText('10m left')).toBeTruthy();
     // 20 of 30 minutes in, as a percentage (a 0..1 scale would read "1").
-    expect(within(now).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('67');
-    // Asked once for the page, titles only, and only for the channels.
+    expect(tile.querySelector('[role="progressbar"]')!.getAttribute('aria-valuenow')).toBe('67');
     const asked = rpc.callsOf('epg.nowNext') as { refs: { itemId: string }[]; withDescription: boolean }[];
-    expect(asked.at(-1)!.refs.map((r) => r.itemId)).toEqual(['ch1']);
-    expect(asked.at(-1)!.withDescription).toBe(false);
-    const movie = screen.getAllByTestId('entry-row').find((r) => r.dataset['contentType'] === 'movie')!;
-    expect(within(movie).queryByTestId('entry-now')).toBeNull();
-    expect(within(movie).getByText('Movie')).toBeTruthy();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.refs.map((r) => r.itemId)).toEqual(['ch1']);
+    expect(asked[0]!.withDescription).toBe(false);
   });
 
-  it('keeps the plain type line when the guide has nothing on now', async () => {
+  it('and on its line, in both pages; a movie keeps what it is', async () => {
+    favoritesAsLines();
+    rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1)];
+    rpc.handlers['epg.nowNext'] = () => NOW;
+    renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
+    const now = await screen.findByText('Evening Bulletin');
+    const row = now.closest<HTMLElement>('[data-testid="entry-row"]')!;
+    expect(row.dataset['contentType']).toBe('live');
+    expect(within(row).getByText('10m left')).toBeTruthy();
+    const movie = screen.getAllByTestId('entry-row').find((r) => r.dataset['contentType'] === 'movie')!;
+    expect(within(movie).getByText('Movie')).toBeTruthy();
+    expect(within(movie).queryByText(/left$/)).toBeNull();
+    cleanup();
+
+    rpc.handlers['recent.list'] = () => [makeRecent('ch1', new Date().toISOString(), 'live')];
+    rpc.handlers['positions.continueWatching'] = () => [];
+    renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
+    expect(await screen.findByText('Evening Bulletin')).toBeTruthy();
+  });
+
+  it('says that the guide has nothing on a channel, without a bar', async () => {
     rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0)];
     rpc.handlers['epg.nowNext'] = () => ({});
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    await screen.findByTestId('entry-row');
-    await waitFor(() => expect(rpc.callsOf('epg.nowNext')).toHaveLength(1));
-    expect(screen.queryByTestId('entry-now')).toBeNull();
+    const tile = await screen.findByTestId('channel-tile');
+    expect(await within(tile).findByText('No guide data')).toBeTruthy();
+    expect(tile.querySelector('[role="progressbar"]')).toBeNull();
   });
+});
 
-  it('sets the subtitle off from the type with a quiet dot ("Movie · 2019", v-phone-11)', async () => {
-    const fav = makeFavorite('movie', 'm1', 0);
-    rpc.handlers['favorites.list'] = () => [{ ...fav, snapshot: { ...fav.snapshot, subtitle: '2019' } }];
-    rpc.handlers['epg.nowNext'] = () => ({});
-    renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    const row = await screen.findByTestId('entry-row');
-    const year = within(row).getByText('2019');
-    const dot = year.previousElementSibling!;
-    expect(dot.textContent).toBe('·');
-    expect(dot.getAttribute('aria-hidden')).toBe('true');
-    expect(dot.previousElementSibling!.textContent).toBe('Movie');
-  });
-
-  it('floats the row actions over the row end on a fine pointer, the grip last, and gives touch one menu with all of them', async () => {
+describe("the menus of Favorites' and Recently watched's lines", () => {
+  it("a channel's is Live TV's, with the page's moves among its entries", async () => {
+    favoritesAsLines();
     rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('live', 'ch2', 1)];
     rpc.handlers['epg.nowNext'] = () => ({});
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
     const row = (await screen.findAllByTestId('entry-row'))[0]!;
-    // The artwork leads the row, on the headings' line.
-    expect(row.firstElementChild?.getAttribute('data-testid')).toBe('entry-artwork');
-    // Hover strip: out of the layout (absolute, so the time keeps the row's end), shown on hover or
-    // keyboard focus, and only on a fine pointer; the drag handle comes last in it.
-    const strip = within(row).getByTestId('entry-actions');
-    expect(strip.className).toContain('absolute');
-    expect(strip.className).toContain('group-hover:opacity-100');
-    expect(strip.className).toContain('in-focus-visible:opacity-100');
-    expect(strip.className).toContain('not-pointer-coarse:flex');
-    expect(strip.querySelector('[data-action="open"]')).toBeTruthy();
-    expect(strip.lastElementChild?.getAttribute('draggable')).toBe('true');
-    // The time hides while the strip covers it (invisible, so the row keeps its layout), on the
-    // strip's own conditions; with the moves and the grip its column holds the whole strip.
-    const time = within(row).getByTestId('entry-time');
-    expect(time.className).toContain('not-pointer-coarse:group-hover:invisible');
-    expect(time.className).toContain('not-pointer-coarse:in-focus-visible:invisible');
-    expect(time.className).toContain('not-pointer-coarse:group-has-[[data-testid=entry-actions]:focus-within]:invisible');
-    expect(time.className).toMatch(/(^|\s)w-48(\s|$)/);
-    // Touch: one menu button, hidden on a fine pointer (the strip has its own ⋮ before it). A
-    // channel's menu is Live TV's (library-04), with the page's moves among its entries.
-    const trigger = within(row).getAllByRole('button', { name: /Actions for/ }).at(-1)!;
     // The menu's code is a lazy chunk: loaded ahead, so findByRole does not wait on its transform.
     await import('../components/EntryChannelMenu');
-    expect(trigger.className).toContain('not-pointer-coarse:hidden');
-    fireEvent.click(trigger);
+    fireEvent.click(within(row).getByRole('button', { name: /^Actions for/ }));
     const menu = await screen.findByRole('menu');
     const items = within(menu).getAllByRole('menuitem').map((i) => i.textContent);
     expect(items[0]).toBe('Play');
@@ -145,69 +126,85 @@ describe('Favorites rows say what is on air', () => {
     // The first row cannot move up.
     expect((within(menu).getByRole('menuitem', { name: 'Move up' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(menu).getByRole('menuitem', { name: 'Move down' }) as HTMLButtonElement).disabled).toBe(false);
-    // The hover strip's remove button keeps the titled name, for a screen reader on the button alone.
-    expect(within(strip).getByRole('button', { name: /^Remove .+ from favorites$/ })).toBeTruthy();
   });
 
-  it('gives a Recently watched row a menu whose remove item says "from history", without the title', async () => {
+  it('on a phone it opens as a sheet headed by the channel, its country, and what is on it', async () => {
+    const undo = atWidth(390);
+    try {
+      const fav = makeFavorite('live', 'ch1', 0);
+      rpc.handlers['favorites.list'] = () => [{ ...fav, snapshot: { ...fav.snapshot, title: 'US| ESPN HD' } }];
+      rpc.handlers['epg.nowNext'] = () => ({ 'src1|live|ch1': { now: { channelId: 'ch1', title: 'NFL Live', start: minutes(-20), end: minutes(10) } } });
+      renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
+      await screen.findByText('NFL Live');
+      await import('../components/EntryChannelMenu');
+      fireEvent.click(screen.getByRole('button', { name: /^Actions for/ }));
+      const menu = await screen.findByRole('menu');
+      expect(menu.hasAttribute('data-sheet')).toBe(true);
+      const header = within(menu).getByTestId('context-menu-header');
+      expect(within(header).getByTestId('channel-name-tag').textContent).toBe('US');
+      expect(header.textContent).toContain('ESPN HD');
+      expect(header.textContent).toContain('NFL Live');
+    } finally {
+      undo();
+    }
+  });
+
+  it('a movie in the history has one whose remove entry says "from history", without the title', async () => {
     rpc.handlers['recent.list'] = () => [makeRecent('m1', new Date().toISOString())];
-    rpc.handlers['epg.nowNext'] = () => ({});
+    rpc.handlers['positions.continueWatching'] = () => [];
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
     const row = await screen.findByTestId('entry-row');
-    // No reorder on this page: the time keeps the usual column.
-    expect(within(row).getByTestId('entry-time').className).toMatch(/(^|\s)w-36(\s|$)/);
     fireEvent.click(within(row).getByRole('button', { name: 'Actions for Watched m1' }));
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open', 'Remove from history']);
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open details', 'Remove from history']);
+    // The button on the line keeps the title in its name, for a screen reader on the button alone.
     expect(within(row).getByRole('button', { name: 'Remove Watched m1 from history' })).toBeTruthy();
-  });
-
-  it('draws a channel with its Live TV logo tile and no movie glyph', async () => {
-    rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1)];
-    rpc.handlers['epg.nowNext'] = () => ({});
-    renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    const rows = await screen.findAllByTestId('entry-row');
-    const live = rows.find((r) => r.dataset['contentType'] === 'live')!;
-    const movie = rows.find((r) => r.dataset['contentType'] === 'movie')!;
-    // Live's monogram tile (ChannelLogo), not the poster fallback with its clapperboard.
-    expect(within(live).getByTestId('entry-artwork').querySelector('[data-monogram]')).toBeTruthy();
-    expect(within(live).getByTestId('entry-artwork').querySelector('[data-poster-fallback]')).toBeNull();
-    // Both art boxes take the same 40 px column, so the titles start at one x.
-    expect(within(live).getByTestId('entry-artwork').className).toContain('w-10');
-    expect(within(movie).getByTestId('entry-artwork').className).toContain('w-10');
   });
 });
 
 describe('Favorites and Recently watched name a source only when there is more than one', () => {
-  it('leaves the source column out with one source set up, and shows it on each row with two', async () => {
+  const sourcesNamed = () => screen.getAllByTestId('entry-row').map((r) => /Northwind|Harbor Lights/.exec(r.textContent ?? '')?.[0] ?? null);
+
+  it('Favorites: on no line with one source set up, on each with two', async () => {
+    favoritesAsLines();
     rpc.handlers['sources.list'] = () => [sources[0]];
-    rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1)];
+    rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1, 'src2')];
     rpc.handlers['epg.nowNext'] = () => ({});
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
     await screen.findAllByTestId('entry-row');
     await waitFor(() => expect(rpc.callsOf('sources.list').length).toBeGreaterThan(0));
-    expect(screen.queryAllByTestId('source-badge')).toHaveLength(0);
+    expect(sourcesNamed()).toEqual([null, null]);
     cleanup();
 
     rpc.handlers['sources.list'] = () => sources;
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    await waitFor(() => expect(screen.getAllByTestId('source-badge')).toHaveLength(2));
+    await screen.findAllByTestId('entry-row');
+    await waitFor(() => expect(sourcesNamed()).toEqual(['Northwind', 'Harbor Lights']));
   });
 
   it('does the same on Recently watched', async () => {
     rpc.handlers['sources.list'] = () => [sources[0]];
     rpc.handlers['recent.list'] = () => [makeRecent('m1', new Date().toISOString()), makeRecent('m2', new Date().toISOString())];
     rpc.handlers['positions.continueWatching'] = () => [];
-    rpc.handlers['epg.nowNext'] = () => ({});
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
     await screen.findAllByTestId('entry-row');
     await waitFor(() => expect(rpc.callsOf('sources.list').length).toBeGreaterThan(0));
-    expect(screen.queryAllByTestId('source-badge')).toHaveLength(0);
+    expect(sourcesNamed()).toEqual([null, null]);
     cleanup();
 
     rpc.handlers['sources.list'] = () => sources;
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
-    await waitFor(() => expect(screen.getAllByTestId('source-badge')).toHaveLength(2));
+    await screen.findAllByTestId('entry-row');
+    await waitFor(() => expect(sourcesNamed()).toEqual(['Northwind', 'Northwind']));
+  });
+
+  it('the tiles and posters name it only on two that would look the same', async () => {
+    rpc.handlers['epg.nowNext'] = () => ({});
+    const twin = { ...makeFavorite('live', 'other', 1, 'src2'), snapshot: { title: 'live ch1', contentType: 'live' as const } };
+    rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), twin, makeFavorite('live', 'ch3', 2)];
+    renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
+    await screen.findAllByTestId('channel-tile');
+    await waitFor(() => expect(screen.getAllByTestId('channel-tile').map((c) => /Northwind|Harbor Lights/.exec(c.textContent ?? '')?.[0] ?? null)).toEqual(['Northwind', 'Harbor Lights', null]));
   });
 });
 
@@ -216,7 +213,7 @@ describe('Downloads names a source only when the queue mixes them', () => {
     rpc.handlers['downloads.list'] = () => [makeDownload({ id: 1, status: 'downloading', totalBytes: 100, bytesDownloaded: 10 }), makeDownload({ id: 2, status: 'queued' })];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
     await screen.findAllByTestId('download-row');
-    expect(screen.queryAllByTestId('source-badge')).toHaveLength(0);
+    expect(screen.queryAllByTestId('download-source')).toHaveLength(0);
     cleanup();
 
     rpc.handlers['downloads.list'] = () => [
@@ -225,11 +222,10 @@ describe('Downloads names a source only when the queue mixes them', () => {
     ];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
     await screen.findAllByTestId('download-row');
-    // The name beside the source's monogram (the monogram's initials are decorative).
-    await waitFor(() => expect(screen.getAllByTestId('source-badge').map((b) => b.querySelector('.truncate')?.textContent)).toEqual(['Northwind', 'Harbor Lights']));
+    await waitFor(() => expect(screen.getAllByTestId('download-source').map((b) => b.textContent)).toEqual(['Northwind', 'Harbor Lights']));
   });
 
-  it('draws a paused row neutral, with its glyph, and only the running row in the accent', async () => {
+  it('says a paused row is paused, and draws only the running row in the accent', async () => {
     rpc.handlers['downloads.list'] = () => [
       makeDownload({ id: 1, status: 'downloading', totalBytes: 100, bytesDownloaded: 10 }),
       makeDownload({ id: 2, status: 'paused', totalBytes: 100, bytesDownloaded: 40 }),
@@ -237,9 +233,9 @@ describe('Downloads names a source only when the queue mixes them', () => {
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
     const rows = await screen.findAllByTestId('download-row');
     const paused = rows.find((r) => r.dataset['status'] === 'paused')!;
-    const badge = paused.querySelector<HTMLElement>('[data-status="paused"]:not([data-testid])')!;
-    expect(badge.className).not.toContain('text-warning');
-    expect(badge.querySelector('svg')).not.toBeNull();
+    const said = within(paused).getByTestId('download-detail');
+    expect(said.textContent).toMatch(/^Paused/);
+    expect(said.className).not.toMatch(/warning|danger/);
     expect(within(paused).getByTestId('dial-fill').className).toContain('bg-fg-subtle/50');
     const running = rows.find((r) => r.dataset['status'] === 'downloading')!;
     expect(within(running).getByTestId('dial-fill').className).toContain('bg-accent');
@@ -282,7 +278,7 @@ describe('Scheduled says the padding once and stops with a labelled button', () 
     ).toEqual({ before: 1, after: 5 });
   });
 
-  it('puts the shared padding beside the Upcoming heading; a row that differs keeps its own note', async () => {
+  it('says the shared padding once, under the Upcoming heading; a line that differs keeps its own note', async () => {
     rpc.handlers['reminders.list'] = () => [];
     rpc.handlers['recordings.rules'] = () => [];
     rpc.handlers['recordings.list'] = () => [
@@ -298,17 +294,19 @@ describe('Scheduled says the padding once and stops with a labelled button', () 
     expect(rows.some((r) => r.textContent?.includes('Starts 1 min early'))).toBe(false);
   });
 
-  it('marks the kind once: a record dot or a bell, named for screen readers', async () => {
+  it('says the kind once, with a record dot or a bell for the eye alone', async () => {
     rpc.handlers['reminders.list'] = () => [{ id: 'm1', ref: rec({}).ref, channelName: 'Alpha', title: 'News', start: minutes(30), end: minutes(60), status: 'pending' }];
     rpc.handlers['recordings.rules'] = () => [];
     rpc.handlers['recordings.list'] = () => [rec({})];
     renderAt('/scheduled', [{ path: '/scheduled', element: <ScheduledPage /> }]);
     const rows = await screen.findAllByTestId('upcoming-row');
     const reminder = rows.find((r) => r.dataset['kind'] === 'reminder')!;
-    expect(within(reminder).getByTestId('upcoming-reminder-mark')).toBeTruthy();
-    expect(within(reminder).getByText('Reminder').className).toContain('sr-only');
+    expect(within(reminder).getByTestId('upcoming-reminder-mark').getAttribute('aria-hidden')).toBe('true');
+    expect(within(reminder).getAllByText('Reminder')).toHaveLength(1);
     const recording = rows.find((r) => r.dataset['kind'] === 'recording')!;
     expect(within(recording).getByTestId('upcoming-record-mark').className).toContain('bg-live');
+    expect(within(recording).getByTestId('upcoming-record-mark').getAttribute('aria-hidden')).toBe('true');
+    expect(within(recording).getAllByText('Will record')).toHaveLength(1);
   });
 
   it('heads each day with its word and date', async () => {
@@ -350,36 +348,7 @@ describe('Scheduled says the padding once and stops with a labelled button', () 
   });
 });
 
-describe('My Videos toolbar and the offline detail page', () => {
-  it('keeps the download queue link beside the tabs, counting what is active', async () => {
-    rpc.handlers['myvideos.list'] = () => [makeDownload({ id: 1, status: 'completed', fileAvailable: true, completedAt: '2026-10-14T00:00:00Z' })];
-    rpc.handlers['downloads.list'] = () => [makeDownload({ id: 2, status: 'downloading' }), makeDownload({ id: 3, status: 'queued' })];
-    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    const link = await screen.findByTestId('my-videos-queue');
-    expect(link.getAttribute('href')).toBe('/downloads');
-    await waitFor(() => expect(within(link).getByTestId('my-videos-queue-count').textContent).toContain('2'));
-    // Not in the shell header any more.
-    expect(within(screen.getByTestId('fake-header')).queryByRole('link', { name: /download queue/i })).toBeNull();
-  });
-
-  it('gives the tabs the whole row on a phone, and fades the edge that hides tabs', async () => {
-    rpc.handlers['myvideos.list'] = () => [makeDownload({ id: 1, status: 'completed', fileAvailable: true, completedAt: '2026-10-14T00:00:00Z' })];
-    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    const strip = await screen.findByTestId('my-videos-tabs');
-    // Below sm the strip spans the row, so the queue link wraps under it instead of squeezing it.
-    expect(strip.className).toContain('max-sm:w-full');
-    expect(strip.parentElement!.className).toContain('flex-wrap');
-    expect(screen.getByTestId('my-videos-queue').className).toContain('sm:ms-auto');
-    const tablist = within(strip).getByRole('tablist');
-    expect(within(tablist).getByRole('tab', { name: /Recordings/ })).toBeTruthy();
-    expect(strip.getAttribute('style') ?? '').not.toContain('mask');
-    // 376 px of tabs in a 286 px row (a phone): the end that hides Recordings fades.
-    Object.defineProperty(tablist, 'clientWidth', { configurable: true, value: 286 });
-    Object.defineProperty(tablist, 'scrollWidth', { configurable: true, value: 376 });
-    fireEvent.scroll(tablist);
-    await waitFor(() => expect(strip.getAttribute('style') ?? '').toMatch(/mask-image: linear-gradient\(to right, #000 0, #000 calc\(100% - 2rem\), transparent 100%\)/));
-  });
-
+describe('the offline detail page', () => {
   it('shows an offline movie in the detail hero, with its facts and the title in its source', async () => {
     rpc.handlers['myvideos.list'] = () => [
       makeDownload({
@@ -397,22 +366,21 @@ describe('My Videos toolbar and the offline detail page', () => {
     renderAt('/my-videos/7', [{ path: '/my-videos/:id', element: <MyVideoDetailPage /> }]);
     expect((await screen.findByTestId('play-offline')).textContent).toContain('10:00');
     expect(screen.getByRole('heading', { level: 1, name: 'Heat' })).toBeTruthy();
-    expect(screen.getByTestId('vod-detail-poster')).toBeTruthy();
-    // The catalogue's detail pattern: Back in the header, which names the section while the hero's
-    // title is on screen; no Back pill in the hero.
+    // It says that it is the copy on disk: the title's page in the catalogue looks the same.
+    expect(within(screen.getByTestId('vod-detail-meta')).getByText('Downloaded')).toBeTruthy();
+    // Back is in the bar, over the picture, and only there.
     expect(within(screen.getByTestId('fake-header')).getByRole('button', { name: 'Back' })).toBeTruthy();
-    expect(screen.getByTestId('page-section').textContent).toBe('My videos');
+    expect(useShellStore.getState().header?.bare).toBe(true);
     expect(screen.queryByRole('link', { name: 'Back to My videos' })).toBeNull();
     const about = screen.getByTestId('vod-about');
     expect(within(about).getByText('Heat (1995).mkv')).toBeTruthy();
     expect(within(about).getByText('Northwind')).toBeTruthy();
     expect(screen.getByTestId('myvideo-catalogue-link').getAttribute('href')).toBe('/s/src1/movie/m7');
-    // The header names the library while the hero's own title is on screen.
-    fireEvent.scroll(window);
-    expect(screen.getByTestId('page-title').textContent).toBeTruthy();
+    // The window is named after the title.
+    expect(screen.getByTestId('page-title').textContent).toBe('Heat');
   });
 
-  it("draws the hero's icon buttons in the rounded square of Play and of the catalogue's detail heroes", async () => {
+  it('has all that can be done with the file beside Play, in words and with its corners', async () => {
     rpc.handlers['myvideos.list'] = () => [
       makeDownload({ id: 7, title: 'Heat', status: 'completed', fileAvailable: true, fileName: 'Heat (1995).mkv', positionSeconds: 600 }),
     ];
@@ -422,9 +390,9 @@ describe('My Videos toolbar and the offline detail page', () => {
     // Play, then Start over (a saved spot), Show in folder (the desktop app) and Remove.
     expect(buttons[0]).toBe(play);
     expect(buttons).toHaveLength(4);
-    for (const b of buttons) {
-      expect(b.className, b.getAttribute('aria-label') ?? '').toContain('rounded-md');
-      expect(b.className, b.getAttribute('aria-label') ?? '').not.toContain('rounded-full');
-    }
+    const corners = (b: HTMLElement) => b.className.split(/\s+/).filter((c) => c.startsWith('rounded-'));
+    expect(corners(play)).toEqual(['rounded-control']);
+    for (const b of buttons) expect(corners(b), b.getAttribute('aria-label') ?? '').toEqual(corners(play));
+    expect(buttons.slice(1).map((b) => b.textContent)).toEqual(['Start over', 'Show in folder', 'Remove']);
   });
 });

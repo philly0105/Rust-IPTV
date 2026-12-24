@@ -3,12 +3,12 @@
  * pixels (physical left/top, as `getBoundingClientRect` reports them), so it
  * is unit-tested without layout.
  *
- * Preference order: beside the anchor on its inline-end side (the rail sits
- * on the start edge, so the card opens into the page), then below, above,
- * and on the inline-start side. The first side where the whole card fits
- * inside the margins wins; along the other axis the card is centred on the
- * anchor and clamped into the viewport. When no side fits (a phone held
- * sideways with the anchor mid-screen) the card is centred in the window.
+ * Preference order: under the anchor (the bar and Home's buttons), then over
+ * it (a phone's tabs), then beside it on the inline-end and the inline-start
+ * side (a low, wide window). The first side where the whole card fits inside
+ * the margins wins; along the other axis the card is centred on the anchor
+ * and clamped into the viewport. When no side fits, the card is centred in
+ * the window.
  */
 
 export interface Box {
@@ -18,39 +18,22 @@ export interface Box {
   height: number;
 }
 
-export type CardSide = 'end' | 'bottom' | 'top' | 'start' | 'center';
-
-/**
- * The card's pointer: which physical edge of the card it sits on (facing the anchor) and how far
- * along that edge its tip is, in px from the card's top (left and right edges) or left (top and
- * bottom edges). Kept clear of the rounded corners.
- */
-export interface CardArrow {
-  edge: 'left' | 'right' | 'top' | 'bottom';
-  offset: number;
-}
+export type CardSide = 'bottom' | 'top' | 'end' | 'start' | 'center';
 
 export interface CardPlacement {
   top: number;
   left: number;
   side: CardSide;
-  /** Absent for a centred card, which points at nothing. */
-  arrow?: CardArrow;
 }
 
-/** Space between the spotlight ring and the card. */
+/** Space between the spotlight and the card. */
 export const CARD_GAP = 16;
 /** Least distance between the card and the window edge. */
 export const VIEWPORT_MARGIN = 12;
-/**
- * Extra room the spotlight leaves around its anchor. Small, so the ring round a rail item stays
- * inside the rail rather than across its border.
- */
-export const SPOTLIGHT_PAD = 4;
-/** Least distance between the spotlight box and the window edge: the 2 px ring outside it never touches the edge. */
-export const SPOTLIGHT_EDGE = 6;
-/** Least distance between the arrow's tip and a corner of the card (its radius plus the arrow's half width). */
-export const ARROW_INSET = 24;
+/** Room the spotlight leaves around its anchor. */
+export const SPOTLIGHT_PAD = 5;
+/** Least distance between the spotlight and the window edge, which its 3 px ring never touches. */
+export const SPOTLIGHT_EDGE = 4;
 
 const clamp = (v: number, lo: number, hi: number) => (hi < lo ? lo : Math.min(Math.max(v, lo), hi));
 
@@ -82,40 +65,19 @@ export function placeCard(
 ): CardPlacement {
   const m = VIEWPORT_MARGIN;
   const right = anchor.left + anchor.width;
-  const bottom = anchor.top + anchor.height;
-  const midX = anchor.left + anchor.width / 2;
-  const midY = anchor.top + anchor.height / 2;
-  const alongY = clamp(Math.round(midY - card.height / 2), m, vh - card.height - m);
-  const alongX = clamp(Math.round(midX - card.width / 2), m, vw - card.width - m);
-
-  // The arrow points at the anchor's middle, wherever clamping left the card along that axis.
-  const arrowY = clamp(Math.round(midY - alongY), ARROW_INSET, card.height - ARROW_INSET);
-  const arrowX = clamp(Math.round(midX - alongX), ARROW_INSET, card.width - ARROW_INSET);
-
-  const beside = (toRight: boolean, side: 'end' | 'start'): CardPlacement | null => {
-    const left = toRight ? right + CARD_GAP : anchor.left - CARD_GAP - card.width;
-    const fits = toRight ? left + card.width <= vw - m : left >= m;
-    return fits && card.height <= vh - 2 * m
-      ? { left: Math.round(left), top: alongY, side, arrow: { edge: toRight ? 'left' : 'right', offset: arrowY } }
-      : null;
-  };
-  const below = (): CardPlacement | null => {
-    const top = bottom + CARD_GAP;
-    return top + card.height <= vh - m && card.width <= vw - 2 * m
-      ? { left: alongX, top: Math.round(top), side: 'bottom', arrow: { edge: 'top', offset: arrowX } }
-      : null;
-  };
-  const above = (): CardPlacement | null => {
-    const top = anchor.top - CARD_GAP - card.height;
-    return top >= m && card.width <= vw - 2 * m ? { left: alongX, top: Math.round(top), side: 'top', arrow: { edge: 'bottom', offset: arrowX } } : null;
-  };
+  const alongX = clamp(Math.round(anchor.left + anchor.width / 2 - card.width / 2), m, vw - card.width - m);
+  const alongY = clamp(Math.round(anchor.top + anchor.height / 2 - card.height / 2), m, vh - card.height - m);
+  const onRight = right + CARD_GAP;
+  const onLeft = anchor.left - CARD_GAP - card.width;
 
   // Inline-end is the right in LTR and the left in RTL.
-  const end = () => beside(!rtl, 'end');
-  const start = () => beside(rtl, 'start');
-  for (const attempt of [end, below, above, start]) {
-    const p = attempt();
-    if (p) return p;
-  }
-  return centred(card, vw, vh);
+  const sides: readonly CardPlacement[] = [
+    { side: 'bottom', left: alongX, top: anchor.top + anchor.height + CARD_GAP },
+    { side: 'top', left: alongX, top: anchor.top - CARD_GAP - card.height },
+    { side: 'end', left: rtl ? onLeft : onRight, top: alongY },
+    { side: 'start', left: rtl ? onRight : onLeft, top: alongY },
+  ];
+  const fits = (p: CardPlacement) => p.left >= m && p.top >= m && p.left + card.width <= vw - m && p.top + card.height <= vh - m;
+  const best = sides.find(fits);
+  return best ? { ...best, left: Math.round(best.left), top: Math.round(best.top) } : centred(card, vw, vh);
 }

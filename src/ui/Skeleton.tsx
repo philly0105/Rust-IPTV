@@ -26,7 +26,7 @@ export function SkeletonList({ rows = 8, className, withMedia = true }: Skeleton
     <div role="status" aria-busy="true" className={cn('flex flex-col gap-1', className)}>
       <span className="sr-only">{t('loading')}</span>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-14 items-center gap-3 rounded-md px-3">
+        <div key={i} className="flex h-14 items-center gap-3 rounded-lg px-3">
           {withMedia && <Skeleton className="h-9 w-9 shrink-0 rounded-sm" />}
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <Skeleton className="h-3.5" />
@@ -47,7 +47,8 @@ export interface SkeletonGridProps {
   /**
    * The VirtualGrid's `captionHeight` (px at 100 %, the gap under the art included): each card's
    * caption takes that height and the rows its 16 px gap, so the rows sit where the grid's will
-   * and do not move when the posters arrive. Without it the caption is as tall as its two lines.
+   * and do not move when the posters arrive. 0 is pictures alone. Without it the caption is as tall as
+   * its two lines.
    */
   captionHeight?: number;
 }
@@ -64,17 +65,19 @@ export function SkeletonGrid({ count = 12, className, aspect = 2 / 3, minColumnW
       role="status"
       aria-busy="true"
       className={cn('grid gap-4', className)}
-      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${column}px, 100%), 1fr))`, ...(captionHeight ? { gap } : {}) }}
+      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${column}px, 100%), 1fr))`, ...(captionHeight === undefined ? {} : { gap }) }}
     >
       <span className="sr-only">{t('loading')}</span>
       {Array.from({ length: count }, (_, i) =>
-        captionHeight ? (
+        captionHeight !== undefined ? (
           <div key={i} className="flex flex-col">
             <div aria-hidden className="skeleton-surface w-full rounded-lg motion-safe:animate-shimmer" style={{ aspectRatio: aspect }} />
-            <div className="flex flex-col gap-2 pt-2" style={{ height: caption }}>
-              <Skeleton className="h-3.5 w-4/5" />
-              <Skeleton className="h-3 w-2/5 opacity-70" />
-            </div>
+            {captionHeight > 0 && (
+              <div className="flex flex-col gap-2 pt-2" style={{ height: caption }}>
+                <Skeleton className="h-3.5 w-4/5" />
+                <Skeleton className="h-3 w-2/5 opacity-70" />
+              </div>
+            )}
           </div>
         ) : (
           <div key={i} className="flex flex-col gap-2">

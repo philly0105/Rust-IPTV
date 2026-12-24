@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 /** `1:02:03` / `4:05`. Non-finite or negative values render as `0:00`. */
 export function formatTime(seconds: number | undefined): string {
@@ -73,13 +73,35 @@ export function __resetInputModality(): void {
  * Fullscreen, then Space to resume, and the player left fullscreen; click Mute, and Space muted
  * again. Focus goes to the player itself instead (`[data-player-focus]`, no role), where Space is
  * play/pause and the player's other keys work, as on YouTube or Netflix. Keyboard focus (Tab,
- * then Enter or Space) is untouched. For buttons only: a range input needs its press.
+ * then Enter or Space) is untouched. For a range input see {@link pressReturnsFocus}.
  */
 export function pressKeepsFocus(e: ReactMouseEvent<HTMLElement>): void {
   if (e.button !== 0) return;
   e.preventDefault();
   const root = e.currentTarget.closest<HTMLElement>('[data-player-focus]');
   if (root && document.activeElement !== root) root.focus({ preventScroll: true });
+}
+
+/**
+ * The same for a range input (the volume), which needs its press and takes the focus with it: once the
+ * pointer lets go, wherever that is, the focus goes to the player itself, or outside it back to where
+ * it was. For its `onPointerDown`.
+ */
+export function pressReturnsFocus(e: ReactPointerEvent<HTMLInputElement>): void {
+  if (e.button !== 0) return;
+  const slider = e.currentTarget;
+  const back = slider.closest('[data-player-focus]') ?? document.activeElement;
+  const events = ['pointerup', 'pointercancel'] as const;
+  const letGo = (): void => {
+    for (const type of events) window.removeEventListener(type, letGo, true);
+    // Once the browser is through with the press: its mouseup and click come after this.
+    setTimeout(() => {
+      if (document.activeElement !== slider) return;
+      slider.blur();
+      if (back instanceof HTMLElement && back !== slider) back.focus({ preventScroll: true });
+    }, 0);
+  };
+  for (const type of events) window.addEventListener(type, letGo, true);
 }
 
 /** True when nothing useful holds keyboard focus (it fell back to the document). */
@@ -127,7 +149,8 @@ export function targetOwnsKey(e: Event, kind: KeyKind): boolean {
     if (tag === 'INPUT') {
       const type = (node as HTMLInputElement).type;
       if (type !== 'range' && type !== 'checkbox' && type !== 'radio' && type !== 'button') return true;
-      if (kind !== 'letter') return true;
+      // Space presses nothing on a slider.
+      if (kind === 'arrow' || (kind === 'space' && type !== 'range')) return true;
     }
     if (kind === 'space' && (tag === 'BUTTON' || tag === 'A' || role === 'button' || role === 'switch' || role === 'option' || role === 'menuitem' || role === 'menuitemradio')) return true;
     if (kind === 'arrow' && ARROW_ROLES.includes(role)) return true;

@@ -27,7 +27,11 @@ import { portalContainer } from './portal';
 export type TooltipSide = 'top' | 'bottom' | 'left' | 'right';
 /** A physical side, or a logical one that follows the anchor's direction (`inline-end` is the right in LTR). */
 export type TooltipPlacement = TooltipSide | 'inline-start' | 'inline-end';
-/** `default`: the raised surface of the app. `glass`: dark glass for chrome over video (the player, multi-view). */
+/**
+ * Where the trigger sits: on the app (`default`) or over video and artwork (`glass`: the player,
+ * multi-view, the hero). The name tag is white in both, so it reads on any picture; the tone is on
+ * the element for code that has to tell them apart.
+ */
 export type TooltipTone = 'default' | 'glass';
 
 export interface TooltipOptions {
@@ -372,11 +376,7 @@ export function useTooltip({
           onDoubleClick={inert}
           onContextMenu={inert}
           className={cn(
-            'fixed z-[70] flex max-w-64 items-center gap-2 rounded-sm px-2 py-1 text-caption font-medium shadow-2 motion-safe:animate-fade-in',
-            tone === 'glass'
-              ? // Over video the tooltip is glass like the chrome it labels; its key caps go glass too.
-                'border border-glass-border bg-glass-strong text-on-glass [&_kbd]:border-glass-border [&_kbd]:bg-white/10 [&_kbd]:text-on-glass-muted'
-              : 'border border-edge bg-surface-3 text-fg',
+            'fixed z-[70] flex max-w-72 items-center gap-2 rounded-[1rem] px-2.75 py-1.25 text-caption font-medium paper motion-safe:animate-fade-in',
             className,
           )}
         >

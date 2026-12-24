@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { defaultStart, slotLabels } from '../components/EpgGridPage';
+import { defaultStart, slotLabels } from '../guide/layout';
 import { nowNextFrom } from '../lib/epgMerge';
 import {
   HOUR,
@@ -120,7 +120,7 @@ describe('DST', () => {
     expect(t - f).toBe(10 * MINUTE);
   });
 
-  it('ribbon ticks are whole local hours through both changes, one per real hour', () => {
+  it("a day's ticks are whole local hours through both changes, one per real hour", () => {
     zone('Europe/London');
     const spring = localHourTicks(Date.UTC(2026, 2, 28, 22), Date.UTC(2026, 2, 29, 4));
     for (const t of spring) expect(new Date(t).getMinutes()).toBe(0);
@@ -151,7 +151,7 @@ describe('viewers in :30 and :45 time zones', () => {
     expect(formatClock(start, 'en-GB')).toBe('10:00');
   });
 
-  it('ribbon ticks fall on local hours in India (+5:30), and the day label sits on 00:00, not 00:30', () => {
+  it("a day's ticks fall on local hours in India (+5:30), and the day label sits on 00:00, not 00:30", () => {
     zone('Asia/Kolkata');
     const from = new Date(2026, 9, 12, 21, 10).getTime();
     const ticks = localHourTicks(from, from + 6 * HOUR);

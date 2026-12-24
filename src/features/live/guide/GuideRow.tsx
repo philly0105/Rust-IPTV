@@ -1,17 +1,17 @@
 /**
  * One channel row of the guide grid (L2-perf-ui-1): memoised, so a scroll frame, a cursor move or
- * the programme popover re-renders only the rows whose props changed. Cells are plain elements:
+ * a chosen programme re-renders only the rows whose props changed. Cells are plain elements:
  * the schedule index and every label come from the page, so a cell subscribes to nothing.
  *
  * Cells are laid out from the fixed origin of the native horizontal track. A horizontal gesture
  * scrolls the track itself, so the rows' props and cell positions stay still.
  */
 
-import { AudioLines, History } from 'lucide-react';
-import { memo, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { AudioLines, History, Play } from 'lucide-react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
 import type { Channel, EpgProgram, SourceKind } from '@/api/types';
-import { cn, Skeleton } from '@/ui';
+import { cn, gateImage, Skeleton, useImageChain } from '@/ui';
 import { markFor, ScheduleMarkView, type ScheduleIndex } from '@/features/recording';
 
 import { ChannelLogo, ChannelName } from '../components/ChannelLogo';
@@ -19,16 +19,17 @@ import { useLongPress } from '../hooks/useLongPress';
 import { displayChannelName, isSeparatorName, plainChannelName, separatorLabel, splitPlaceTag } from '../lib/channelName';
 import { CELL_TEXT_MIN_PX, MINUTE, canCatchUp, formatRange, hasUsableArchive, layoutBlocks, ms, programWhen } from '../lib/epgTime';
 import { inlineStart } from '../lib/rtl';
-import { genreColor, genreOf, type Genre } from './genre';
+import { genreOf, type Genre } from './genre';
 import type { GuideHydrator, HydrationTicket } from './hydration';
 import { programmeChunks, sameProgrammeChunk, type ProgrammeChunk } from './programmeChunks';
 import type { GuideRenderWindow } from './renderWindow';
 
-export { CELL_TEXT_MIN_PX, cellTextPadPx } from '../lib/epgTime';
+export { CELL_TEXT_MIN_PX } from '../lib/epgTime';
 
 /**
- * The CSS variable set only on an airing cell's two clock markers, in px from the rows' origin.
- * Keeping it off the canvas avoids invalidating inherited styles across every programme tile.
+ * Now, in px from the rows' origin: a CSS variable set only on an airing cell's aired part and on
+ * the box of its words. Keeping it off the canvas avoids invalidating inherited styles across every
+ * programme tile.
  */
 export const GRID_NOW_VAR = '--grid-now';
 
@@ -46,6 +47,11 @@ export function updateGuideClock(root: ParentNode, nowPosition: number): void {
  */
 export const GUIDE_MOVING_ATTR = 'data-guide-moving';
 
+/** Between a cell and the next one, in px (0.25rem). */
+export const CELL_GAP_PX = 4;
+/** Beside the words of a cell, both sides together, in px (0.75rem each). */
+export const CELL_PAD_PX = 24;
+
 /**
  * Keep the titles at and beside the viewport edge native-sticky. The next and previous
  * programmes are primed before they cross the edge, so one wheel step needs no JS position
@@ -62,7 +68,8 @@ export const GUIDE_MOVING_ATTR = 'data-guide-moving';
  * and drops back once the motion has settled; both placements put the cell at the same spot.
  */
 export function createStickyTitleManager() {
-  type Cell = { el: HTMLElement; left: number; width: number };
+  /** `pad`: what of the title's box is not text. `gap`: what of the cell is not drawn. */
+  type Cell = { el: HTMLElement; left: number; width: number; pad: number; gap: number };
   type Row = { cells: Cell[]; sticky: Cell[]; capped: Cell | null };
   const pins = new Set<HTMLElement>();
   let moving = false;
@@ -80,26 +87,32 @@ export function createStickyTitleManager() {
   // A sticky title cannot pass its cell's end, so with only a sliver of the cell left it slid
   // back under the channel column and lost its first letters ("nside the NBA"). At rest the
   // cut title is narrowed to the part of its cell that shows (its own truncation adds the
-  // ellipsis) and hidden when that is too narrow to read, which leaves a plain block. The cell
-  // sits at left + 1 with 8 px padding and its title sticks 8 px past the edge: 17 px of the
-  // cell are not text room. While moving, the title is left alone (no style write per frame).
-  // A ruler label carries the range of starts the now pill covers (data-cover-from/-to); stuck
+  // ellipsis) and hidden when that is too narrow to read, which leaves a plain block. Its picture
+  // goes first (data-tight). While moving, the title is left alone (no style write per frame).
+  // A ruler label carries the range of starts the time tag covers (data-cover-from/-to); stuck
   // at the edge it starts at the scroll position, so it is hidden there by that range, and
   // shown otherwise even where its slot line would be covered (its data-covered class).
-  const setCap = ({ el, left, width }: Cell, scroll: number) => {
-    const full = width - 18;
-    const room = Math.floor(Math.min(left + width - scroll - 17, full));
+  const setCap = (cell: Cell, scroll: number) => {
+    const { el, left, width, pad, gap } = cell;
+    const full = width - gap;
+    const room = Math.floor(left + full - Math.max(left, scroll));
     const max = `${Math.max(0, room)}px`;
-    const { coverFrom, coverTo } = el.dataset;
+    const { coverFrom, coverTo, thumb } = el.dataset;
     const ruler = coverTo !== undefined;
     const covered = ruler && scroll > Number(coverFrom) && scroll < Number(coverTo);
-    const visibility = covered || room < Math.min(CELL_TEXT_MIN_PX, full) ? 'hidden' : ruler && el.dataset.covered !== undefined ? 'visible' : '';
+    const visibility = covered || room - pad < Math.min(CELL_TEXT_MIN_PX, full - pad) ? 'hidden' : ruler && el.dataset.covered !== undefined ? 'visible' : '';
     if (el.style.maxWidth !== max) el.style.maxWidth = max;
     if (el.style.visibility !== visibility) el.style.visibility = visibility;
+    const tight = thumb !== undefined && room < Number(thumb);
+    if ((el.dataset.tight !== undefined) !== tight) {
+      if (tight) el.dataset.tight = '';
+      else delete el.dataset.tight;
+    }
   };
-  const clearCap = (cell: Cell) => {
-    if (cell.el.style.maxWidth) cell.el.style.maxWidth = '';
-    if (cell.el.style.visibility) cell.el.style.visibility = '';
+  const clearCap = ({ el }: Cell) => {
+    if (el.style.maxWidth) el.style.maxWidth = '';
+    if (el.style.visibility) el.style.visibility = '';
+    if (el.dataset.tight !== undefined) delete el.dataset.tight;
   };
   const updateRow = (row: Row, scroll: number) => {
     // Programme cells are in time order and do not overlap. Find the first one whose
@@ -113,14 +126,15 @@ export function createStickyTitleManager() {
       else hi = mid;
     }
     const covering = lo < row.cells.length && row.cells[lo]!.left <= scroll;
-    const cap = !moving && covering ? row.cells[lo]! : null;
+    const edge = covering ? row.cells[lo]! : null;
+    const cap = moving ? null : edge;
     if (row.capped && row.capped !== cap) clearCap(row.capped);
     if (cap) setCap(cap, scroll);
     row.capped = cap;
     // At rest only the title the edge cuts sticks: the page turns motion on (and with it the
     // neighbours) before a sideways move it can see coming, so a primed title would only be
     // one more composited layer for every frame of a vertical scroll.
-    const next = !moving ? (covering ? [row.cells[lo]!] : []) : row.cells
+    const next = !moving ? (edge ? [edge] : []) : row.cells
       .slice(Math.max(0, lo - 1), Math.min(row.cells.length, lo + 2))
       .filter((cell) => {
         // A neighbouring programme can live in another time group. Prime it as far
@@ -135,11 +149,16 @@ export function createStickyTitleManager() {
   };
   return {
     register(row: HTMLElement, scroll: number) {
-      const cells = Array.from(row.querySelectorAll<HTMLElement>('[data-pad-left]'), (el) => ({
-        el,
-        left: Number(el.dataset.padLeft),
-        width: Number(el.dataset.padWidth),
-      })).filter((cell) => cell.width >= minStickyWidth);
+      const cells = Array.from(row.querySelectorAll<HTMLElement>('[data-pad-left]'), (el): Cell => {
+        const ruler = el.dataset.coverTo !== undefined;
+        return {
+          el,
+          left: Number(el.dataset.padLeft),
+          width: Number(el.dataset.padWidth),
+          pad: ruler ? 2 : CELL_PAD_PX,
+          gap: ruler ? 0 : CELL_GAP_PX,
+        };
+      }).filter((cell) => cell.width >= minStickyWidth);
       if (cells.length === 0) return () => {};
       const entry: Row = { cells, sticky: [], capped: null };
       rows.set(row, entry);
@@ -185,7 +204,10 @@ export function createStickyTitleManager() {
 export interface GuideRowLabels {
   onNow: string;
   archive: string;
+  /** "playing", after a name in the text for screen readers. */
   playingNow: string;
+  /** "Playing", under the name of the channel that plays. */
+  playing: string;
   noGuideShort: string;
   playChannel(name: string): string;
 }
@@ -193,17 +215,22 @@ export interface GuideRowLabels {
 /** What a row does with its cells; one stable object for every row. */
 export interface GuideRowHandlers {
   play(channel: Channel): void;
-  open(row: number, channel: Channel, program: EpgProgram, el: HTMLElement): void;
-  focusCell(row: number, program: EpgProgram): void;
+  /**
+   * A press on a programme, or on the band of a channel with no guide (`program` undefined).
+   * `again`: it was the chosen one before this press.
+   */
+  press(row: number, channel: Channel, program: EpgProgram | undefined, again: boolean): void;
+  /** The keyboard came to a programme, or to the cell of a channel with none. */
+  focusCell(row: number, channel: Channel, program: EpgProgram | undefined): void;
   menu(channel: Channel, x: number, y: number, program?: EpgProgram): void;
   /** Tracks the few programme titles that should stick at the visible edge. */
   trackTitles(row: HTMLElement): () => void;
   /** Keeps the channel cell at the visible edge (see `createStickyTitleManager`). */
   pin?(cell: HTMLElement): () => void;
-  /** A press on a cell, before its click opens the detail: the detail's data can be fetched ahead. */
-  press(channel: Channel, program: EpgProgram): void;
-  /** The pointer is over a cell (undefined: it left the row): the preview band follows it. */
-  hover(row: number, channel: Channel, program: EpgProgram | undefined): void;
+  /** The pointer goes down on a cell, before its click: what the click shows can be fetched ahead. */
+  aim(channel: Channel, program: EpgProgram): void;
+  /** The pointer is over a cell (undefined: it left the row): the quick action follows it. */
+  hover(row: number, channel: Channel, program: EpgProgram | undefined, cell?: HTMLElement): void;
   /** Populates far-offscreen time groups without one large synchronous DOM insertion. */
   hydration?: GuideHydrator;
 }
@@ -225,11 +252,13 @@ export interface GuideRowProps {
   now: number;
   pxPerMin: number;
   channelCol: number;
+  /** The channel's logo, in px. */
+  logoSize: number;
   compact: boolean;
   rtl: boolean;
   kind: SourceKind | undefined;
   highlighted: boolean;
-  /** The channel playing in the app (LG-01): its channel cell carries the tick and a playing mark. */
+  /** The channel playing in the app (LG-01): its channel cell says so. */
   playing: boolean;
   /** Start of the programme playing on this channel, if it is in the guide. */
   playingProgramStart?: string;
@@ -243,6 +272,11 @@ export interface GuideRowProps {
    * it is on none (the channel cell takes it). null when the cursor is on another row.
    */
   cursorStart: string | null;
+  /**
+   * What the page's top is about, when it is on this row: the start of the programme, or '' for the
+   * channel itself. null when it is on another row.
+   */
+  chosenStart: string | null;
   lang: string;
   stripCountryPrefix: boolean;
   schedule: ScheduleIndex;
@@ -260,6 +294,7 @@ export const GuideRow = memo(function GuideRow({
   now,
   pxPerMin,
   channelCol,
+  logoSize,
   compact,
   rtl,
   kind,
@@ -270,6 +305,7 @@ export const GuideRow = memo(function GuideRow({
   genreNames,
   labels,
   cursorStart,
+  chosenStart,
   lang,
   stripCountryPrefix,
   schedule,
@@ -294,6 +330,7 @@ export const GuideRow = memo(function GuideRow({
   // Catch-up remains in the accessible name and tooltip.
   const archive = !!ch && hasUsableArchive(ch, kind);
   const channelKey = ch ? `${ch.ref.sourceId}|${ch.ref.contentType}|${ch.ref.itemId}` : null;
+  const bandChosen = useRef(false);
 
   // Cells sit at their true times, from the row's first programme (or the origin, if later): one
   // that began before the window is clipped by the track, and its text sticks at the visible edge.
@@ -314,6 +351,7 @@ export const GuideRow = memo(function GuideRow({
   const headerRef = useRef<HTMLDivElement>(null);
   const pin = handlers.pin;
   useLayoutEffect(() => (pin && headerRef.current ? pin(headerRef.current) : undefined), [pin]);
+  const noGuide = !!programs && programs.length === 0;
   return (
     <div
       role="row"
@@ -321,8 +359,8 @@ export const GuideRow = memo(function GuideRow({
       // A fixed-size clipped box keeps its layout to itself like layout containment did, without
       // being a stacking context: the rows' sticky titles and channel cells then paint after all
       // of the rows' cells, which the compositor keeps in one layer instead of one per row and
-      // title. The clip margin keeps the airing cell's shadow and focus ring as they were drawn.
-      className="absolute start-0 flex border-b border-divider"
+      // title. The clip margin keeps a cell's focus ring as it was drawn.
+      className="absolute start-0 flex"
       style={{ top, height, width: 'var(--grid-total-width)', contain: 'size style', overflow: 'clip', overflowClipMargin: '4px' }}
       // Right click anywhere on the row (its channel cell or a programme): the channel's menu.
       onContextMenu={(e: MouseEvent) => {
@@ -339,21 +377,15 @@ export const GuideRow = memo(function GuideRow({
       <div
         ref={headerRef}
         role="rowheader"
-        className={cn(
-          // Pinned at the visible edge: an offset box at rest, native sticky while moving.
-          'relative start-0 z-10 in-data-[guide-moving]:sticky select-none [-webkit-touch-callout:none] motion-safe:transition-colors motion-safe:duration-500',
-          // A heading's caption may run on past the column over its empty track.
-          !heading && 'border-e border-divider',
-          // Playing: the "you are here" of every list (LG-01, LG-15); a search hit's row flashes.
-          playing ? 'tuning-tick bg-selected' : highlighted ? 'bg-surface-3' : 'bg-surface',
-        )}
+        // Pinned at the visible edge: an offset box at rest, native sticky while moving. Solid, with
+        // the page's margin inside it, so the programmes pass under it.
+        className="relative start-0 z-10 bg-deep room-wash select-none [-webkit-touch-callout:none] in-data-[guide-moving]:sticky"
         style={{ width: channelCol }}
         {...longPress}
       >
-        {/* guide search: the row a hit moved to, marked for a moment. */}
-        {highlighted ? <span aria-hidden className="pointer-events-none absolute inset-y-0 start-0 w-[3px] bg-accent-mark" /> : null}
         {ch && heading ? (
-          <span data-testid="guide-separator" dir="auto" className="flex h-full items-end ps-3 pb-2 text-caption font-semibold tracking-wide whitespace-nowrap text-fg-subtle uppercase">
+          // A heading's caption may run on past the column over its empty track.
+          <span data-testid="guide-separator" dir="auto" className="flex h-full items-end ps-(--page-gutter) pb-2 text-ui font-semibold whitespace-nowrap text-fg-muted">
             {separatorLabel(ch.name)}
           </span>
         ) : ch ? (
@@ -361,42 +393,53 @@ export const GuideRow = memo(function GuideRow({
             type="button"
             data-channel-row={index}
             data-highlighted={highlighted ? '' : undefined}
-            tabIndex={cursorStart !== null && (!programs || programs.length === 0) ? 0 : -1}
+            tabIndex={cursorStart !== null && noGuide ? 0 : -1}
             onClick={() => handlers.play(ch)}
+            onFocus={() => {
+              if (noGuide) handlers.focusCell(index, ch, undefined);
+            }}
             title={archive ? `${labels.playChannel(chName)}\n${labels.archive}` : labels.playChannel(chName)}
             aria-current={playing ? 'true' : undefined}
             data-playing={playing ? '' : undefined}
             data-compact={compact ? '' : undefined}
             className={cn(
-              'relative flex h-full w-full outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset',
-              compact ? 'flex-col items-center justify-center gap-0.5 px-1' : 'items-center gap-2 px-2 text-start',
+              'group/channel relative flex size-full items-center gap-3 ps-(--page-gutter) text-start focus-visible:-outline-offset-4',
+              compact ? 'pe-2' : 'pe-3',
+              // The row a search hit or a typed number moved to, marked for a moment.
+              highlighted && 'bg-active',
             )}
           >
+            <span className="relative flex min-w-0 shrink-0">
+              <ChannelLogo
+                src={ch.logoUrl}
+                name={chName}
+                size={logoSize}
+                sourceId={ch.ref.sourceId}
+                {...(compact
+                  ? {
+                      // Phones show the logo alone; the name is the button's label and tooltip. A
+                      // channel with no logo shows its name instead: three "ES" monograms could not
+                      // tell ESPN HD, ESPNU HD and ESPNews apart.
+                      fallback: (
+                        <span aria-hidden dir="auto" data-testid="guide-compact-name" className="line-clamp-3 w-14 text-2xs leading-tight font-medium break-words text-fg">
+                          {splitPlaceTag(chName).name}
+                        </span>
+                      ),
+                    }
+                  : {})}
+              />
+              {/* What a press does, on the logo, once the pointer is on the cell. */}
+              <span
+                aria-hidden
+                className="absolute inset-0 grid place-items-center rounded-md on-white opacity-0 group-hover/channel:opacity-100 group-focus-visible/channel:opacity-100 motion-safe:transition-opacity motion-safe:duration-(--duration-fast)"
+              >
+                <Play size={18} className="fill-current" />
+              </span>
+            </span>
             {compact ? (
-              // Phones: the logo over the number; the name is the button's label and tooltip. A
-              // channel with no logo shows its name instead: three "ES" monograms could not tell
-              // ESPN HD, ESPNU HD and ESPNews apart.
-              <>
-                <ChannelLogo
-                  src={ch.logoUrl}
-                  name={chName}
-                  size={32}
-                  sourceId={ch.ref.sourceId}
-                  fallback={
-                    <span aria-hidden dir="auto" data-testid="guide-compact-name" className="line-clamp-2 max-w-full text-center text-caption leading-tight break-words text-fg">
-                      {splitPlaceTag(chName).name}
-                    </span>
-                  }
-                />
-                <span className={cn('max-w-full truncate font-numeric text-xs leading-none tabular-nums', playing ? 'text-fg' : 'text-fg-muted')}>{ch.number ?? ''}</span>
-                <span className="sr-only">{playing ? `${srName}, ${labels.playingNow}` : srName}</span>
-                {archive ? <span className="sr-only" data-testid="guide-archive-mark">, {labels.archive}</span> : null}
-              </>
+              <span className="sr-only">{playing ? `${srName}, ${labels.playingNow}` : srName}</span>
             ) : (
-              <>
-                {/* Playing: the tick and the playing mark are the amber; the number steps up to the text colour. */}
-                <span className={cn('w-7 shrink-0 text-end font-numeric text-sm tabular-nums', playing ? 'text-fg' : 'text-fg-muted')}>{ch.number ?? ''}</span>
-                <ChannelLogo src={ch.logoUrl} name={chName} size={32} sourceId={ch.ref.sourceId} />
+              <span className="min-w-0 flex-1">
                 {/* Named as Live TV's list names it: the country tag after the name, quiet, so a
                     narrow column cuts the tag, not what tells ESPN2 from ESPNU. Two lines: the row
                     has room for them, and an event channel's matchup comes after its number. */}
@@ -405,21 +448,23 @@ export const GuideRow = memo(function GuideRow({
                   strip={stripCountryPrefix}
                   twoLines
                   srName={srName}
-                  className={cn('min-w-0 flex-1 text-body-sm leading-tight text-match-parent text-fg', playing && 'font-semibold')}
+                  className="block text-ui leading-[1.1875rem] font-semibold text-match-parent text-fg underline-offset-[0.2em] group-hover/channel:underline"
                 />
-                {archive ? <span className="sr-only" data-testid="guide-archive-mark">, {labels.archive}</span> : null}
-                {playing ? (
-                  <span className="inline-flex shrink-0 text-accent-mark" data-testid="guide-playing-mark">
-                    <AudioLines size={14} aria-label={labels.playingNow} />
-                  </span>
-                ) : null}
-              </>
+                <span className="block truncate text-caption leading-5 text-fg-subtle tabular" data-testid={playing ? 'guide-playing-mark' : undefined}>
+                  {playing ? labels.playing : (ch.number ?? '')}
+                </span>
+              </span>
             )}
+            {archive ? (
+              <span className="sr-only" data-testid="guide-archive-mark">
+                , {labels.archive}
+              </span>
+            ) : null}
           </button>
         ) : (
-          <div className="flex h-full items-center gap-2 px-2">
-            <Skeleton className="size-7" />
-            <Skeleton className="h-3 flex-1" />
+          <div className="flex h-full items-center gap-3 ps-(--page-gutter) pe-3">
+            <Skeleton className="size-10 shrink-0 rounded-md" />
+            {compact ? null : <Skeleton className="h-3.5 flex-1" />}
           </div>
         )}
       </div>
@@ -429,21 +474,38 @@ export const GuideRow = memo(function GuideRow({
         {heading ? null : programs === undefined ? (
           // Guide data still on its way: a cell-shaped skeleton, like the channel column's, so a row
           // that waits after a fast fling does not read as an empty guide (L4-live-3).
-          <div data-testid="row-guide-pending" className="absolute inset-1.5 flex items-center rounded-md bg-surface-2/60" aria-hidden>
-            <span className="sticky flex w-44 max-w-[60%] flex-col gap-1.5 px-3" style={{ insetInlineStart: channelCol }}>
+          <div data-testid="row-guide-pending" className="absolute inset-x-0 inset-y-0.75 flex items-center rounded-md bg-fg/5" aria-hidden>
+            <span className="sticky flex w-44 max-w-[60%] flex-col gap-2 px-3" style={{ insetInlineStart: channelCol }}>
               <Skeleton className="h-3" />
               <Skeleton className="h-2.5 w-3/5 opacity-70" />
             </span>
           </div>
         ) : programs.length === 0 ? (
-          // A flat, quiet band: a wall of dashed boxes read as a broken guide (LG-10). Opaque, like
-          // the cells, so the now line (drawn before the rows) does not cross its label.
-          <div data-testid="no-guide-band" className="absolute inset-y-1 inset-x-0.5 flex items-center rounded-md bg-surface-2 text-xs text-fg-subtle dark:bg-surface">
-            {/* Sticks just past the channel column, so a grid scrolled to now still shows it. */}
-            <span data-testid="no-guide-label" className="sticky px-3" style={{ insetInlineStart: channelCol }}>
+          // One flat, quiet band: a wall of dashed boxes read as a broken guide (LG-10). A press
+          // chooses the channel; the keyboard has its channel cell for that.
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="no-guide-band"
+            data-chosen={chosenStart !== null ? '' : undefined}
+            onPointerDown={() => {
+              bandChosen.current = chosenStart !== null;
+            }}
+            onClick={(e) => {
+              if (ch) handlers.press(index, ch, undefined, e.detail === 0 ? chosenStart !== null : bandChosen.current);
+            }}
+            className={cn('absolute inset-x-0 inset-y-0.75 flex items-center overflow-clip rounded-md text-start', chosenStart !== null ? 'on-pale' : 'bg-fg/5 text-fg-muted hover:bg-fg/12')}
+          >
+            {/* Sticks just past the channel column, so a grid scrolled to now still shows it, and runs
+                across the now line as the words of a cell do. */}
+            <span
+              data-testid="no-guide-label"
+              className={cn('sticky z-[3] px-3 text-ui font-medium', chosenStart === null && cn(LINE_BREAK, '[--cell:color-mix(in_srgb,var(--color-fg)_5%,var(--color-deep))]'))}
+              style={{ insetInlineStart: channelCol }}
+            >
               {labels.noGuideShort}
             </span>
-          </div>
+          </button>
         ) : (
           <div
             data-testid="cell-layer"
@@ -464,6 +526,7 @@ export const GuideRow = memo(function GuideRow({
                 chunk={chunk}
                 base={base}
                 index={index}
+                height={height}
                 channelCol={channelCol}
                 channel={ch}
                 kind={kind}
@@ -472,9 +535,9 @@ export const GuideRow = memo(function GuideRow({
                 genreFilter={genreFilter}
                 genreNames={genreNames}
                 labels={labels}
-                playing={playing}
                 playingProgramStart={chunk.blocks.some((b) => b.program.start === playingProgramStart) ? playingProgramStart : undefined}
                 cursorStart={chunk.blocks.some((b) => b.program.start === cursorStart) ? cursorStart : null}
+                chosenStart={chunk.blocks.some((b) => b.program.start === chosenStart) ? chosenStart : null}
                 rtl={rtl}
                 schedule={schedule}
                 handlers={handlers}
@@ -506,16 +569,65 @@ function sameRow(prev: GuideRowProps, next: GuideRowProps): boolean {
 }
 
 type ProgrammeChunkProps = Pick<GuideRowProps,
-  'index' | 'channelCol' | 'channel' | 'kind' | 'now' | 'lang' | 'genreFilter' | 'genreNames' |
-  'labels' | 'playing' | 'playingProgramStart' | 'cursorStart' | 'rtl' | 'schedule' | 'handlers'> & {
+  'index' | 'height' | 'channelCol' | 'channel' | 'kind' | 'now' | 'lang' | 'genreFilter' | 'genreNames' |
+  'labels' | 'playingProgramStart' | 'cursorStart' | 'chosenStart' | 'rtl' | 'schedule' | 'handlers'> & {
   chunk: ProgrammeChunk;
   base: number;
 };
 
+/** A programme's picture shows in a cell with this much room, in rows; for one on now that is what is left of it. */
+export const THUMB_ROWS = 3.6;
+/** Letters with an edge in the colour of what they stand on (`--cell`), which hides the now line behind them. */
+const LINE_BREAK =
+  '[text-shadow:.125rem_0_.0625rem_var(--cell),-.125rem_0_.0625rem_var(--cell),0_.125rem_.125rem_var(--cell),0_-.125rem_.125rem_var(--cell),0_0_.25rem_var(--cell)]';
+/**
+ * A cell with the pointer on it, or on its quick action (`data-over`): lighter, and its quieter words
+ * as bright as its title, or they would not read there. The edges of the letters follow their ground.
+ */
+const LIT = cn(
+  'hover:bg-fg/26 hover:[--color-fg-muted:var(--color-fg)] hover:[--color-fg-subtle:var(--color-fg)] hover:[--cell:color-mix(in_srgb,var(--color-fg)_29%,var(--color-deep))]',
+  'data-over:bg-fg/26 data-over:[--color-fg-muted:var(--color-fg)] data-over:[--color-fg-subtle:var(--color-fg)] data-over:[--cell:color-mix(in_srgb,var(--color-fg)_29%,var(--color-deep))]',
+);
+/** Under this width, in px, no text fits: a clean narrow block rather than a lone ellipsis. */
+const TINY_PX = 40;
+
+/** A programme's picture before its title. Gone when it does not load, and where its cell gets short of room. */
+const CellThumb = memo(function CellThumb({ src, sourceId, until }: { src: string; sourceId: string | undefined; until: number | undefined }) {
+  const image = useImageChain([src], sourceId, 76);
+  const url = image.url;
+  const gate = useCallback((el: HTMLImageElement | null) => (el && url ? gateImage(el, url) : undefined), [url]);
+  const [loaded, setLoaded] = useState<string>();
+  if (!url) return null;
+  // On a programme on now the room gets less by the minute: the clock closes the picture's box.
+  const room = until === undefined ? undefined : `calc((${until}px - var(${GRID_NOW_VAR}, 0px)) * 1000)`;
+  return (
+    <span
+      aria-hidden
+      data-testid="cell-thumb"
+      className="me-3 block aspect-video w-19 shrink-0 overflow-hidden rounded-xs bg-hover in-data-tight:hidden"
+      style={room ? { width: `clamp(0px, ${room}, 4.75rem)`, marginInlineEnd: `clamp(0px, ${room}, 0.75rem)` } : undefined}
+    >
+      <img
+        key={url}
+        ref={gate}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        fetchPriority="low"
+        referrerPolicy="no-referrer"
+        draggable={false}
+        onError={image.onError}
+        onLoad={() => setLoaded(url)}
+        className={cn('size-full object-cover motion-safe:transition-opacity motion-safe:duration-(--duration-base)', loaded !== url && 'opacity-0')}
+      />
+    </span>
+  );
+});
+
 /** Buffer edges mount independently; the overlapping hours do not rebuild their cell trees. */
 const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
-  chunk, base, index, channelCol, channel: ch, kind, now, lang, genreFilter, genreNames, labels,
-  playing, playingProgramStart, cursorStart, rtl, schedule, handlers,
+  chunk, base, index, height, channelCol, channel: ch, kind, now, lang, genreFilter, genreNames, labels,
+  playingProgramStart, cursorStart, chosenStart, rtl, schedule, handlers,
 }: ProgrammeChunkProps) {
   const { onNow, playingNow } = labels;
   const ref = useRef<HTMLDivElement>(null);
@@ -550,6 +662,8 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
     granted.current = null;
     return unregister;
   });
+  /** The programme that was the chosen one as the press began: the press itself moves the focus, which chooses. */
+  const pressed = useRef<string | null>(null);
   return (
     <div
       ref={ref}
@@ -567,127 +681,136 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
         const catchupOk = ch ? canCatchUp(p, ch, kind, now) : false;
         const range = formatRange(p, lang);
         const genre = genreOf(p.category);
+        const chosen = p.start === chosenStart;
         // Filtered to a genre: the others step back to a faint box with quiet text.
-        const muted = !!genreFilter && genre !== genreFilter;
+        const muted = !!genreFilter && genre !== genreFilter && !chosen;
         const isPlaying = p.start === playingProgramStart;
-        // Under 40 px (a 5-minute show at the default scale) no text fits: a clean narrow block
-        // rather than a lone ellipsis. The tooltip, the preview band and its name still say it.
-        const tiny = b.width < 40;
+        const airing = b.when === 'now';
+        const past = b.when === 'past';
+        const start = base + b.left;
+        const end = start + b.width;
+        const rest = airing ? (b.width * (ms(p.end) - now)) / (ms(p.end) - ms(p.start)) : b.width;
+        const thumb = !past && !muted && p.icon && rest > THUMB_ROWS * height ? THUMB_ROWS * height : undefined;
+        const words = b.width < TINY_PX ? null : (
+          // Only titles near the visible edge receive the sticky class. The browser moves those
+          // titles with native scrolling, and the cell clips them at its end. A sticky title paints
+          // above every cell (z-index), so the cells between two titles do not need a composited
+          // layer of their own.
+          <span
+            data-testid="cell-text"
+            className="flex w-max max-w-full items-center px-3 [&.sticky]:z-[1]"
+            style={{ insetInlineStart: channelCol }}
+            data-pad-left={start}
+            data-pad-width={b.width}
+            data-thumb={thumb}
+          >
+            {thumb !== undefined ? <CellThumb src={p.icon!} sourceId={ch?.ref.sourceId} until={airing ? end - thumb : undefined} /> : null}
+            <span className="min-w-0">
+              <span className={cn('flex items-center gap-1.5 text-ui leading-5', past || muted ? 'font-medium' : 'font-semibold')}>
+                {/* What plays from the archive; the channel's own cell says so when it plays live. */}
+                {past && isPlaying ? <AudioLines aria-hidden size={14} className="shrink-0" /> : past && catchupOk ? <History aria-hidden size={14} className="shrink-0" /> : null}
+                {/* recording: */}
+                <ScheduleMarkView index={schedule} channelRef={ch?.ref} program={p} />
+                <span dir="auto" className="truncate text-match-parent">
+                  {p.title}
+                </span>
+              </span>
+              {/* The times, and the guide's own word for the kind of programme where it fits whole:
+                  what wraps is cut off with its line. */}
+              <span className={cn('flex h-5 flex-wrap gap-x-1.5 overflow-hidden text-caption leading-5 tabular', past || muted ? 'text-fg-subtle' : 'text-fg-muted')}>
+                <span className="max-w-full truncate">{range}</span>
+                {p.category ? (
+                  // The dot belongs to the line, the word reads its own way.
+                  <span className="flex max-w-full before:me-1.5 before:content-['·']">
+                    <span dir="auto" className="truncate">
+                      {p.category}
+                    </span>
+                  </span>
+                ) : null}
+              </span>
+            </span>
+          </span>
+        );
         return (
           <button
             key={p.start}
             type="button"
             data-cell-row={index}
             data-start={p.start}
+            data-when={b.when}
+            data-chosen={chosen ? '' : undefined}
             data-playing={isPlaying ? '' : undefined}
             aria-current={isPlaying ? 'true' : undefined}
             tabIndex={cursorStart === p.start ? 0 : -1}
             // The genre too: the filter dims cells, which a screen reader does not see.
-            aria-label={`${p.title}, ${range}${b.when === 'now' ? `, ${onNow}` : ''}${isPlaying ? `, ${playingNow}` : ''}${genre ? `, ${genreNames[genre]}` : ''}`}
+            aria-label={`${p.title}, ${range}${airing ? `, ${onNow}` : ''}${isPlaying ? `, ${playingNow}` : ''}${genre ? `, ${genreNames[genre]}` : ''}`}
             // The full title on hover: a narrow or clipped cell truncates it (L3-visual-12).
             title={p.title}
             onPointerDown={() => {
-              if (ch) handlers.press(ch, p);
+              pressed.current = chosenStart;
+              if (ch) handlers.aim(ch, p);
             }}
             onClick={(e) => {
-              if (ch) handlers.open(index, ch, p, e.currentTarget);
+              // The keyboard's press has no pointer before it (`detail` 0).
+              if (ch) handlers.press(index, ch, p, (e.detail === 0 ? chosenStart : pressed.current) === p.start);
             }}
-            onFocus={() => handlers.focusCell(index, p)}
-            onMouseEnter={() => {
-              if (ch) handlers.hover(index, ch, p);
+            onFocus={() => {
+              if (ch) handlers.focusCell(index, ch, p);
+            }}
+            onMouseEnter={(e) => {
+              if (ch) handlers.hover(index, ch, p, e.currentTarget);
             }}
             data-genre={genre ?? undefined}
-            // Clip shifted labels at the programme boundary without creating a scroll container.
-            // Flat fills with 2 px gutters, no outlines: a wall of boxed cells read as a spreadsheet.
             className={cn(
-              'absolute top-1 bottom-1 overflow-clip rounded-md py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-focus',
-              tiny ? 'px-0.5' : 'px-2',
-              // The cell whose detail is open (set by the page): a neutral edge, not the focus ring.
-              'data-selected:inset-ring-2 data-selected:inset-ring-fg-muted',
-              // Every cell a now line can cross is opaque: the line (drawn before the rows)
-              // shows only in the gutters, the ruler and the airing cell's foot, so it never
-              // strikes through a title or a time. A see-through airing cell let it through
-              // every glyph gap.
-              isPlaying
-                ? 'bg-selected font-medium text-fg ring-1 ring-accent-mark ring-inset hover:bg-selected'
-                : muted
-                ? // Filtered to another genre: quiet text in an outlined box of the page's own
-                  // colour (opaque, so the now line stays off it). Plain text with no edge turned a
-                  // guide without genre tags into loose words with no cells.
-                  // In light its edge is half strength: matching cells are white there.
-                  'bg-bg text-fg-subtle inset-ring inset-ring-edge/50 hover:bg-surface-2 dark:inset-ring-edge'
-                : // On now: the raised cell (white with a shadow in light, the next surface step
-                  // in dark), never a grey or amber wash. Light rows sit on the grey page:
-                  // there a cell is the white panel; dark keeps the lifted surface step. Later
-                  // and ended cells in light are 1.05:1 against the page, so an inset edge
-                  // draws them; dark's surface steps separate on their own.
-                  // With a genre chosen, a matching cell in light is the white panel too: on
-                  // surface-2 it was 1.04:1 from the page-coloured cells the filter dims.
-                  b.when === 'now'
-                  ? 'bg-surface text-fg shadow-2 hover:bg-surface-3 dark:bg-raised dark:shadow-1 dark:hover:bg-pressed'
-                  : b.when === 'past'
-                    ? cn(genreFilter ? 'bg-surface' : 'bg-surface-2', 'text-fg-subtle inset-ring inset-ring-edge hover:bg-surface-3 dark:bg-surface-2 dark:inset-ring-0 dark:hover:bg-surface-3')
-                    : cn(genreFilter ? 'bg-surface' : 'bg-surface-2', 'text-fg inset-ring inset-ring-edge hover:bg-surface-3 dark:bg-surface-2 dark:inset-ring-0 dark:hover:bg-surface-3'),
+              // Clip shifted labels at the programme boundary without creating a scroll container.
+              // The focus ring is drawn inside the cell: the row cuts what stands out of it.
+              'absolute inset-y-0.75 flex items-center overflow-clip rounded-md text-start focus-visible:shadow-none focus-visible:-outline-offset-3',
+              'motion-safe:transition-[background-color,scale] motion-safe:duration-(--duration-fast) motion-safe:active:scale-[0.985]',
+              // What is on now is the lightest and what is over the faintest; the one the page's top
+              // is about is the pale one. There the ring is as dark as the words, with a pale rim
+              // around it: at the very edge it would pass for the sheet. `--cell` is what the words
+              // of a programme on now stand on (LINE_BREAK).
+              chosen
+                ? 'on-pale [--color-focus:var(--color-fg)] focus-visible:-outline-offset-6'
+                : cn(
+                    LIT,
+                    muted
+                      ? 'bg-fg/4 text-fg-subtle [--cell:color-mix(in_srgb,var(--color-fg)_4%,var(--color-deep))]'
+                      : airing
+                        ? 'bg-fg/17 [--cell:color-mix(in_srgb,var(--color-fg)_23%,var(--color-deep))]'
+                        : past
+                          ? 'bg-fg/5 text-fg-muted'
+                          : 'bg-fg/9',
+                  ),
             )}
-            style={{ ...inlineStart(b.left - chunk.left + 1, rtl), width: Math.max(2, b.width - 2) }}
+            style={{ ...inlineStart(b.left - chunk.left, rtl), width: Math.max(2, b.width - CELL_GAP_PX) }}
           >
-            {/* CB-GUIDE-GENRE: the bucket's stripe on the inline start. */}
-            {genre && !muted && !isPlaying ? (
-              <span aria-hidden data-testid="cell-genre" className="absolute inset-y-1 start-0 w-[3px] rounded-e-full" style={{ background: genreColor(genre) }} />
-            ) : null}
-            {/* The aired part of the airing programme, faintly shaded, so the time left reads
-                without the ruler. Another clock marker: it moves with the foot's progress. */}
-            {b.when === 'now' && !muted ? (
+            {/* The aired part of the airing programme, a shade apart, so the time left reads
+                without the ruler. The clock moves it. */}
+            {airing && !muted ? (
               <span
                 aria-hidden
                 data-testid="cell-elapsed"
                 data-guide-clock=""
-                className="absolute inset-y-0 start-0 rounded-s-md bg-fg/[0.06]"
-                style={{ width: `max(0px, calc(var(${GRID_NOW_VAR}, 0px) - ${base + b.left + 1}px))` }}
+                className="absolute inset-y-0 start-0 bg-fg/8"
+                style={{ width: `max(0px, calc(var(${GRID_NOW_VAR}, 0px) - ${start}px))` }}
               />
             ) : null}
-            {/* The airing programme's progress along its foot (LG-18): the accent's mark tone, a mark of progress. */}
-            {b.when === 'now' && !muted ? (
+            {words && airing ? (
+              // After the now line where the whole of the words fits there. Where it does not, they wrap
+              // to the line under the spacer's, which has no height, and so start where the programme
+              // does (or at the visible edge), over the now line, which stops short of their letters.
               <span
-                aria-hidden
-                data-testid="cell-progress"
+                data-testid="cell-words"
                 data-guide-clock=""
-                className={cn('absolute start-0 bottom-0 h-0.5', playing ? 'bg-accent-mark' : 'bg-fg-subtle/55')}
-                style={{ width: `max(0px, calc(var(${GRID_NOW_VAR}, 0px) - ${base + b.left + 1}px))` }}
-              />
-            ) : null}
-            {/* The now line's stub at the cell's foot: the line runs on in the gutters
-                above and below, and the opaque cell keeps it off the title. */}
-            {b.when === 'now' ? (
-              <span
-                aria-hidden
-                data-testid="cell-now-tick"
-                data-guide-clock=""
-                className="absolute bottom-0 h-1.5 w-0.5 bg-live-solid"
-                style={{ insetInlineStart: `max(0px, calc(var(${GRID_NOW_VAR}, 0px) - ${base + b.left + 2}px))` }}
-              />
-            ) : null}
-            {/* Only titles near the visible edge receive the sticky class. The browser moves
-                those titles with native scrolling, and the cell clips them at its end. A
-                sticky title paints above every cell (z-index), so the cells between two
-                titles do not need a composited layer of their own. */}
-            {tiny ? null : <span
-              data-testid="cell-text"
-              className="z-[1] block w-max max-w-full"
-              style={{ insetInlineStart: channelCol + 8 }}
-              data-pad-left={b.left + base}
-              data-pad-width={b.width}
-            >
-              <span className={cn('flex items-center gap-1 truncate text-body-sm', b.when === 'now' && !muted ? 'font-semibold' : 'font-medium')}>
-                {b.when === 'past' && catchupOk ? <History className="size-3.5 shrink-0" aria-hidden /> : null}
-                <span dir="auto" className="truncate text-match-parent">
-                  {p.title}
-                </span>
-                {/* recording: */}
-                <ScheduleMarkView index={schedule} channelRef={ch?.ref} program={p} />
+                className={cn('absolute inset-0 z-[3] flex flex-wrap content-center', !chosen && LINE_BREAK)}
+              >
+                <span aria-hidden className="h-0 shrink-0" style={{ width: `calc(var(${GRID_NOW_VAR}, 0px) - ${start}px)` }} />
+                {words}
               </span>
-              <span className={cn('block truncate text-caption tabular-nums', !muted && b.when !== 'past' && 'text-fg-muted')}>{range}</span>
-            </span>}
+            ) : (
+              words
+            )}
           </button>
         );
       })}

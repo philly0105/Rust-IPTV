@@ -1,6 +1,6 @@
 /**
- * The mini player on a phone (below sm): a full-width bar docked above the tab bar instead of a
- * floating window, and the mini player's Expand opening the playing item's own page.
+ * The strip along the window's foot (on a phone above the tab bar), its Expand opening the playing
+ * item's own page, and the full window the same player host moves into.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createBrowserRouter, Outlet, RouterProvider } from 'react-router';
@@ -14,6 +14,8 @@ import { focusableIn } from '@/ui/focus';
 
 vi.mock('@/api/transport', () => ({
   rpc: vi.fn(() => Promise.reject(new Error('offline'))),
+  rpcRaw: vi.fn(() => Promise.reject(new Error('offline'))),
+  RpcError: class RpcError extends Error {},
   isDesktop: false,
   proxiedUrl: (s: { url: string }) => s.url,
 }));
@@ -25,9 +27,12 @@ vi.mock('./InlinePlayer', () => ({ InlinePlayer: () => null }));
 vi.mock('../reconnect', async (orig) => ({ ...(await orig<typeof import('../reconnect')>()), bindRecovery: () => () => undefined }));
 
 const { usePlayerStore, __resetPlayerForTests } = await import('../store');
-const { resetMedia } = await import('../media');
+const { resetMedia, useMediaStore } = await import('../media');
+const { __forgetFollowUpsForTests } = await import('../followUp');
 const { PlayerDock, PLAYER_BAR_HEIGHT, LANDSCAPE_PHONE_QUERY } = await import('./PlayerDock');
 const { PlayerStage } = await import('./PlayerStage');
+// Loaded apart from the player in the app; here at once.
+await import('./cinema/PanelSheet');
 
 const movie = (itemId: string): PlayerSource => ({
   url: `http://h/m${itemId}.mp4`,
@@ -74,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  __forgetFollowUpsForTests();
   if (realMatchMedia) window.matchMedia = realMatchMedia;
   else delete (window as { matchMedia?: unknown }).matchMedia;
   __resetPlayerForTests();
@@ -81,7 +87,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-describe('player window fill', () => {
+describe('the full window', () => {
   it('moves the same player host into the window and restores its stage on Escape', () => {
     phone(false);
     playing(live);
@@ -90,11 +96,11 @@ describe('player window fill', () => {
     const layer = document.querySelector('[data-player-window-layer]')!;
     const host = stage.querySelector('[data-player-host]')!;
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fill window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full window' }));
     expect(usePlayerStore.getState()).toMatchObject({ isWindowFilled: true, isFullscreen: false });
     expect(layer.contains(host)).toBe(true);
     expect(layer.hasAttribute('hidden')).toBe(false);
-    expect(screen.getByRole('button', { name: 'Exit window fill' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(usePlayerStore.getState().isWindowFilled).toBe(false);
@@ -102,13 +108,82 @@ describe('player window fill', () => {
     expect(layer.hasAttribute('hidden')).toBe(true);
   });
 
-  it('leaves window fill when entering native fullscreen or stopping playback', () => {
+  it('a double click on its button opens it, and presses nothing of what came up there', () => {
     phone(false);
     playing(live);
     render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
-    fireEvent.click(screen.getByRole('button', { name: 'Fill window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full window' }), { detail: 1 });
+    // The second click lands on what stands under the pointer now.
+    const under = screen.getByRole('button', { name: 'Pause' });
+    fireEvent.click(under, { detail: 2 });
+    fireEvent.doubleClick(under, { detail: 2 });
+    expect(usePlayerStore.getState()).toMatchObject({ status: 'playing', isWindowFilled: true, isFullscreen: false });
+    // A press of its own goes through, however soon.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }), { detail: 1 });
+    expect(usePlayerStore.getState().isWindowFilled).toBe(false);
+  });
+
+  it('nor do the second click and a held Enter on what opens a panel', async () => {
+    await import('./cinema/PanelSheet');
+    phone(false);
+    playing(live);
+    render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    // The time a second click may take starts on a clock that stands still: a busy machine can need longer to draw the panel.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.click(screen.getByRole('button', { name: 'More' }), { detail: 1 });
+    vi.useRealTimers();
+    const stop = await screen.findByRole('button', { name: 'Stop' });
+    fireEvent.click(stop, { detail: 2 });
+    fireEvent.keyDown(stop, { key: 'Enter', repeat: true });
+    expect(usePlayerStore.getState().source).toBe(live);
+    fireEvent.click(stop, { detail: 1 });
+    expect(usePlayerStore.getState().source).toBeUndefined();
+  });
+
+  it('Escape closes an open panel first, then full screen, then the full window, a step for each press however long it is held', () => {
+    phone(false);
+    playing(live);
+    render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
+    act(() => {
+      usePlayerStore.getState().toggleWindowFill();
+      usePlayerStore.getState().toggleFullscreen();
+    });
+    const open = () => {
+      const { isWindowFilled, isFullscreen } = usePlayerStore.getState();
+      return [useMediaStore.getState().panel, isFullscreen && 'screen', isWindowFilled && 'window'].filter(Boolean).join(', ');
+    };
+    fireEvent.keyDown(window, { key: 'c' });
+    const steps = [open()];
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(window, { key: 'Escape', repeat: true });
+      steps.push(open());
+    }
+    expect(steps).toEqual(['channels, screen, window', 'screen, window', 'window', '']);
+  });
+
+  it('stays under full screen, so Escape goes full screen, full window, page; stopping leaves both', () => {
+    phone(false);
+    playing(live);
+    render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
+    const size = () => {
+      const { isWindowFilled, isFullscreen } = usePlayerStore.getState();
+      return isFullscreen ? 'screen' : isWindowFilled ? 'window' : 'page';
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Full window' }));
     fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }));
-    expect(usePlayerStore.getState()).toMatchObject({ isWindowFilled: false, isFullscreen: true });
+    expect(size()).toBe('screen');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(size()).toBe('window');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(size()).toBe('page');
+    // Full screen from the page goes back to the page.
+    act(() => usePlayerStore.getState().toggleFullscreen());
+    act(() => usePlayerStore.getState().toggleFullscreen());
+    expect(size()).toBe('page');
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    act(() => usePlayerStore.getState().toggleFullscreen());
     act(() => usePlayerStore.getState().stop());
     expect(usePlayerStore.getState()).toMatchObject({ isWindowFilled: false, isFullscreen: false });
   });
@@ -135,6 +210,38 @@ describe('player window fill', () => {
     act(() => usePlayerStore.getState().toggleWindowFill());
     expect(row.inert).toBe(false);
     expect(document.activeElement).toBe(row);
+  });
+
+  it('when what opened it is gone, the focus goes to the main button of the page, else to the strip', () => {
+    phone(false);
+    playing(live);
+    const view = (channel: string) => (
+      <>
+        <main id="main">
+          <div data-hero="" key={channel}>
+            <div data-hero-actions="">
+              <button type="button">Watch {channel}</button>
+            </div>
+          </div>
+        </main>
+        <PlayerDock />
+      </>
+    );
+    const { rerender } = render(view('One'));
+    const toggle = () => act(() => usePlayerStore.getState().toggleWindowFill());
+    screen.getByRole('button', { name: 'Watch One' }).focus();
+    toggle();
+    // Another channel on Live: its top is another one now.
+    rerender(view('Two'));
+    const lead = screen.getByText('Watch Two');
+    vi.spyOn(lead, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 400, 120, 44));
+    toggle();
+    expect(document.activeElement).toBe(lead);
+    // Scrolled away (jsdom's boxes are empty, which says so), it stays where it is.
+    toggle();
+    rerender(view('Three'));
+    toggle();
+    expect(region().contains(document.activeElement)).toBe(true);
   });
 
   it('wraps Tab inside the filled player instead of letting it out to the browser (v-player-09)', () => {
@@ -192,7 +299,7 @@ describe('a phone turned sideways', () => {
     expect(usePlayerStore.getState().isWindowFilled).toBe(false);
   });
 
-  it('leaves the page alone when nothing plays, and after the user left Fill window by hand', () => {
+  it('leaves the page alone when nothing plays, and after the user left the full window by hand', () => {
     act(() => usePlayerStore.setState({ source: live, mode: 'inline', status: 'paused', dock: 'stage' }));
     render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
     turn(true);
@@ -207,20 +314,20 @@ describe('a phone turned sideways', () => {
   });
 });
 
-describe('the mini player on a phone', () => {
-  it('is a bar over the tab bar: a picture-only thumbnail, the name and what airs, play and close; no drag handle', () => {
+describe('the strip', () => {
+  it('on a phone sits over the tab bar: the bare picture, the name and what airs, play and close', () => {
     phone(true);
     playing(live);
     render(<PlayerDock />);
     const bar = region();
-    expect(bar.dataset['layout']).toBe('bar');
+    expect(bar.dataset['layout']).toBe('phone');
     expect(bar.style.bottom).toBe('var(--shell-bottom-inset, 0px)');
     expect(bar.textContent).toContain('Meridian News HD');
     expect(screen.getByTestId('mini-bar-status').textContent).toBe('Midday Briefing');
     expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Close player' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Expand player' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Drag to move the player' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Full window' })).toBeNull();
     // The thumbnail carries no player chrome of its own: the bar is its control set.
     const host = bar.querySelector('[data-player-host]');
     expect(host).toBeTruthy();
@@ -250,13 +357,84 @@ describe('the mini player on a phone', () => {
     expect(line.className).toContain('text-match-parent');
   });
 
-  it('keeps the floating window from sm up', () => {
+  it('from sm up holds the volume and the full window too, and its picture stays bare', () => {
     phone(false);
     playing(live);
     render(<PlayerDock />);
-    expect(region().dataset['layout']).toBe('frame');
-    expect(screen.getByRole('button', { name: 'Drag to move the player' })).toBeTruthy();
-    expect(region().querySelector('[data-testid="overlay-chrome"]')).toBeTruthy();
+    expect(region().dataset['layout']).toBe('strip');
+    for (const name of ['Pause', 'Mute', 'Full window', 'Close player']) expect(screen.getByRole('button', { name })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Volume' })).toBeTruthy();
+    expect(region().querySelector('[data-testid="overlay-chrome"]')).toBeNull();
+  });
+
+  it("its volume gives the focus back to the page after a press, and takes no key but the slider's own", async () => {
+    phone(false);
+    playing(live);
+    render(
+      <>
+        <button type="button">On the page</button>
+        <PlayerDock />
+      </>,
+    );
+    const from = screen.getByRole('button', { name: 'On the page' });
+    from.focus();
+    const volume = screen.getByRole('slider', { name: 'Volume' });
+    fireEvent.pointerDown(volume, { button: 0 });
+    // The browser's own part of the press.
+    volume.focus();
+    fireEvent.keyDown(volume, { key: 'm', code: 'KeyM' });
+    expect(usePlayerStore.getState().muted).toBe(true);
+    fireEvent.keyDown(volume, { key: ' ', code: 'Space' });
+    expect(usePlayerStore.getState().status).toBe('paused');
+    const level = usePlayerStore.getState().volume;
+    expect(fireEvent.keyDown(volume, { key: 'ArrowDown' })).toBe(true);
+    expect(usePlayerStore.getState().volume).toBe(level);
+    fireEvent.pointerUp(document.body, { button: 0 });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+    expect(document.activeElement).toBe(from);
+  });
+
+  it('says what a key did for as long as that is new: not again in the full window, nor in the strip after it', () => {
+    vi.useFakeTimers();
+    try {
+      phone(false);
+      playing(live);
+      render(<PlayerDock />);
+      const said = () => screen.queryByTestId('player-osd')?.textContent ?? null;
+      const resize = () => act(() => usePlayerStore.getState().toggleWindowFill());
+      fireEvent.keyDown(window, { key: 'm', code: 'KeyM' });
+      expect(said()).toBe('Muted');
+      // The press of a moment ago is still news in the full window.
+      act(() => void vi.advanceTimersByTime(1000));
+      resize();
+      expect(said()).toBe('Muted');
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(said()).toBeNull();
+      resize();
+      expect(said()).toBeNull();
+      resize();
+      expect(said()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows what the item is until its stream has a picture, and after it failed', () => {
+    phone(false);
+    render(<PlayerDock />);
+    const cover = () => screen.queryByTestId('strip-cover');
+    act(() => usePlayerStore.setState({ source: live, mode: 'inline', status: 'loading', dock: 'mini' }));
+    expect(cover()).toBeTruthy();
+    act(() => usePlayerStore.setState({ status: 'playing' }));
+    expect(cover()).toBeNull();
+    // A stall keeps the picture that is there; another channel's picture is not this one's.
+    act(() => usePlayerStore.setState({ status: 'loading' }));
+    expect(cover()).toBeNull();
+    act(() => usePlayerStore.setState({ source: { ...live, url: 'http://h/2.m3u8', title: 'Civic 24' } }));
+    expect(cover()).toBeTruthy();
+    act(() => usePlayerStore.setState({ status: 'playing' }));
+    act(() => usePlayerStore.setState({ status: 'error' }));
+    expect(cover()).toBeTruthy();
   });
 
   it('tells the page how much of its bottom it covers, only while it shows', () => {
@@ -325,7 +503,7 @@ describe('the mini player on a phone', () => {
   });
 });
 
-describe("the mini player's Expand opens the playing item's page", () => {
+describe("the strip's Expand opens the playing item's page", () => {
   function app(initial: string) {
     window.history.replaceState(null, '', initial);
     const Shell = () => (
@@ -356,7 +534,7 @@ describe("the mini player's Expand opens the playing item's page", () => {
     const router = app('/s/A/movie/20000');
     await act(() => router.navigate('/epg'));
     await act(() => router.navigate('/dashboard'));
-    // Harbor Nine resumed from Home's Continue watching: it plays in the mini player.
+    // Harbor Nine resumed from Home's Continue watching: it plays in the strip.
     playing(movie('31'));
     fireEvent.click(screen.getByRole('button', { name: 'Expand player' }));
     await act(async () => undefined);

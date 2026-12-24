@@ -1,6 +1,6 @@
 /**
- * A Sports stream row's buttons name the channel to screen readers as its toasts do, cleaned
- * ("ESPN HD (US)"). They used the provider's raw name, "US| ESPN HD".
+ * The buttons of a channel in "Where to watch" name it to screen readers as the page's messages do, cleaned
+ * ("ESPN HD (US)"), never by the provider's raw name, "US| ESPN HD".
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -43,11 +43,13 @@ const ctx = (strip: boolean): Ctx => ({
   remindersOn: false,
   qualityFiltered: false,
   streamsFailed: false,
-  playing: undefined,
+  playing: null,
+  started: null,
+  nameOf: (m) => plainChannelName(m.channel.name, strip),
   isRecording: () => false,
   reminderFor: () => undefined,
-  watch: async () => undefined,
-  replay: async () => undefined,
+  watch: async () => true,
+  replay: async () => true,
   record: async () => false,
   remind: async () => undefined,
 });
@@ -59,21 +61,21 @@ function show(raw: string, strip: boolean, final: boolean) {
     <QueryClientProvider client={new QueryClient()}>
       <I18nextProvider i18n={h.i18n}>
         <MemoryRouter>
-          <StreamList game={game} title="Boston Celtics at New York Knicks" streams={[h.match(ch)]} loading={false} ctx={ctx(strip)} />
+          <StreamList game={game} title="Boston Celtics at New York Knicks" streams={[h.match(ch)]} loading={false} ctx={ctx(strip)} playing={false} />
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>,
   );
 }
 
-describe('Sports stream rows (property)', () => {
-  it('name the channel the cleaned way in Watch and Replay', () => {
+describe('the channels of a game (property)', () => {
+  it('name the channel the cleaned way in Watch and Watch again', () => {
     fc.assert(
       fc.property(providerName, fc.boolean(), fc.boolean(), (raw, strip, final) => {
         show(raw, strip, final);
         const plain = plainChannelName(raw, strip);
         const label = screen.getByTestId(final ? 'sports-replay' : 'sports-watch').getAttribute('aria-label');
-        expect(label, `${raw}, strip ${strip}`).toBe(final ? `Replay Boston Celtics at New York Knicks from ${plain}` : `Watch Boston Celtics at New York Knicks on ${plain}`);
+        expect(label, `${raw}, strip ${strip}`).toBe(final ? `Watch again: Boston Celtics at New York Knicks on ${plain}` : `Watch Boston Celtics at New York Knicks on ${plain}`);
         cleanup();
       }),
       { examples: [['US| ESPN HD', false, false]] },

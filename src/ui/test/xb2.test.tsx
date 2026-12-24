@@ -84,13 +84,12 @@ describe('Badge text truncates (XB2-24)', () => {
     expect(kids[1]!.className).toBe('min-w-0 truncate leading-normal');
   });
 
-  it('LivePill keeps its pulse dot as a sized flex item', () => {
+  it('LivePill keeps its dot as a sized flex item, and neither shrinks', () => {
     const { container } = render(<LivePill />);
-    const kids = Array.from(container.firstElementChild!.children);
-    expect(kids).toHaveLength(2);
-    expect(kids[0]!.className).toContain('h-1.5 w-1.5');
-    expect(kids[1]!.className).toBe('min-w-0 truncate leading-normal');
-    expect(kids[1]!.textContent).toBe('Live');
+    const pill = container.firstElementChild!;
+    expect(pill.className.split(' ')).toEqual(expect.arrayContaining(['inline-flex', 'shrink-0', 'whitespace-nowrap']));
+    expect(pill.firstElementChild!.className.split(' ')).toEqual(expect.arrayContaining(['size-2', 'shrink-0']));
+    expect(pill.textContent).toBe('Live');
   });
 });
 
@@ -104,7 +103,8 @@ describe('Tabs that overflow (XB2-29)', () => {
   it('scroll sideways with a hidden scrollbar, and the tabs keep their whole label', () => {
     render(<Tabs items={items} value="m3u" onChange={() => {}} label="Kind" />);
     const list = screen.getByRole('tablist', { name: 'Kind' });
-    expect(list.className.split(/\s+/)).toEqual(expect.arrayContaining(['overflow-x-auto', 'scrollbar-none', 'max-w-full']));
+    expect(list.className.split(/\s+/)).toEqual(expect.arrayContaining(['overflow-x-auto', 'scrollbar-none']));
+    expect(list.parentElement!.className.split(/\s+/)).toEqual(expect.arrayContaining(['min-w-0', 'max-w-full']));
     for (const tab of screen.getAllByRole('tab')) {
       expect(tab.className.split(/\s+/)).toEqual(expect.arrayContaining(['shrink-0', 'whitespace-nowrap']));
     }
@@ -121,7 +121,7 @@ describe('Tabs that overflow (XB2-29)', () => {
     expect(hiddenTabEdges(box(-200, true))).toEqual({ left: false, right: true });
   });
 
-  it('fades the edge that hides tabs, only on the underline variant', () => {
+  it('fades the edge that hides tabs and puts an arrow for the mouse there, only for chips', () => {
     const sized = (el: HTMLElement) => {
       Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 500 });
       Object.defineProperty(el, 'clientWidth', { configurable: true, value: 300 });
@@ -130,8 +130,13 @@ describe('Tabs that overflow (XB2-29)', () => {
     const list = screen.getByRole('tablist');
     sized(list);
     fireEvent.scroll(list);
-    expect(list.style.maskImage).toContain('transparent 100%');
-    expect(list.style.maskImage).not.toContain('transparent 0');
+    expect(list.style.maskImage).toBe('linear-gradient(to right, #000 0, #000 calc(100% - var(--chip-arrow) - 1.75rem), transparent calc(100% - var(--chip-arrow)))');
+    // A second way to do what scrolling does: out of the Tab order and unseen by a screen reader.
+    const arrows = [...document.querySelectorAll<HTMLElement>('[data-chip-arrow]')];
+    expect(arrows.map((a) => a.dataset['chipArrow'])).toEqual(['right']);
+    expect(arrows[0]!.tabIndex).toBe(-1);
+    expect(arrows[0]!.getAttribute('aria-hidden')).toBe('true');
+    expect(arrows[0]!.className).toContain('pointer-coarse:hidden');
 
     cleanup();
     render(<Tabs items={items} value="m3u" onChange={() => {}} label="Kind" variant="pill" />);
@@ -139,6 +144,7 @@ describe('Tabs that overflow (XB2-29)', () => {
     sized(pill);
     fireEvent.scroll(pill);
     expect(pill.style.maskImage).toBe('');
+    expect(document.querySelector('[data-chip-arrow]')).toBeNull();
   });
 });
 

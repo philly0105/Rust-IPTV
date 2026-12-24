@@ -9,7 +9,7 @@
  */
 
 import { ChartColumn, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
@@ -31,7 +31,7 @@ export function StatsPage() {
   const { toast } = useToast();
   const { setHeader } = useShell();
   const title = t('title');
-  useEffect(() => {
+  useLayoutEffect(() => {
     setHeader({ title });
   }, [setHeader, title]);
 
@@ -75,6 +75,7 @@ export function StatsPage() {
       isLive: true,
       isRadio: item.ref.contentType === 'radio',
       sourceKind: source.kind,
+      fill: true,
     }).catch((err: unknown) => {
       toast({ variant: 'error', title: t('playFailed', { title: item.title }), description: errorDescription(err) });
     });

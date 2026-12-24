@@ -19,7 +19,8 @@ export interface DownloadStart {
 
 /**
  * Where an offline video starts, in seconds: `resumeSeconds` when the caller
- * names it, else its own saved position when that is a resume point, else 0.
+ * names it, else its own saved position when that is a resume point (one that
+ * was watched to its end starts again), else 0.
  * Never undefined: `myvideos.playSource` fills any stored position (even a few
  * seconds in), and the player looks up the stream's saved position when none
  * is given, so "Play" and "Start over" must name 0 to start at the beginning.
@@ -28,7 +29,7 @@ export interface DownloadStart {
 export function downloadStartSeconds(d: Download, opts?: DownloadStart): number {
   if (opts?.fromStart) return 0;
   if (opts?.resumeSeconds !== undefined) return Math.max(0, opts.resumeSeconds);
-  return resumePoint(d) ?? 0;
+  return resumePoint(d, d.durationSeconds) ?? 0;
 }
 
 /**
@@ -42,7 +43,7 @@ export async function playDownload(d: Download, opts?: DownloadStart): Promise<v
   if (!source.subtitle && d.subtitle) source.subtitle = d.subtitle;
   if (!source.posterUrl && d.posterUrl) source.posterUrl = d.posterUrl;
   source.resumeSeconds = downloadStartSeconds(d, opts);
-  await playSource(source);
+  await playSource(source, { fill: true });
   trackDownloadPosition(usePlayerStore, d.id, source.url);
 }
 
@@ -60,6 +61,6 @@ export async function playActiveCatchupDownload(d: Download): Promise<void> {
     isLive: false,
     isRadio: false,
   };
-  await playSource(source);
+  await playSource(source, { fill: true });
   trackDownloadPosition(usePlayerStore, d.id, source.url);
 }

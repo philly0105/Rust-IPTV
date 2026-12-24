@@ -2,7 +2,7 @@ import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { rpcKey, useRpcQuery } from '@/api/query';
+import { holdSettingsEdit, rpcKey, useRpcQuery } from '@/api/query';
 import { RpcError, rpc } from '@/api/transport';
 import type { Settings } from '@/api/types';
 
@@ -38,12 +38,15 @@ export function useUpdateSettings(): (patch: SettingsPatch) => Promise<boolean> 
       const seq = ++latestWrite;
       const before = qc.getQueryData<Settings>(KEY);
       if (before) qc.setQueryData<Settings>(KEY, applyPatch(before, patch));
+      const answered = holdSettingsEdit(patch, (s) => applyPatch(s, patch));
       try {
         // The frozen RPC type has no `null`; the core takes it to clear a field (merge patch).
         const next = await rpc('settings.update', { patch: patch as Partial<Settings> });
         if (seq === latestWrite) qc.setQueryData<Settings>(KEY, next);
+        answered(next);
         return true;
       } catch (e) {
+        answered(null);
         const err = RpcError.from(e);
         const current = qc.getQueryData<Settings>(KEY);
         if (before && current) qc.setQueryData<Settings>(KEY, revertPatch(current, before, patch));

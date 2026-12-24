@@ -30,7 +30,9 @@ const store = await import('../store');
 const media = await import('../media');
 const nowNext = await import('../nowNext');
 const zap = await import('../zapBanner');
-const { ZapAnnouncer, ZapBanner, ZapHeaderLine, airingPair } = await import('./ZapBanner');
+const { ZapAnnouncer, ZapBanner, airingPair } = await import('./ZapBanner');
+const { StripWords } = await import('./StripParts');
+const { useZapBannerShown } = await import('./zapHooks');
 const { useZapHover } = await import('./zapHooks');
 const { PlayerSurface } = await import('./PlayerSurface');
 const { usePlayerStore } = store;
@@ -224,7 +226,9 @@ describe('what the banner shows', () => {
     render(
       <>
         <ZapBanner />
-        <ZapHeaderLine title="US| CBS HD" />
+        <div data-testid="strip">
+          <StripWords zapping />
+        </div>
       </>,
     );
     await advance(0);
@@ -234,7 +238,7 @@ describe('what the banner shows', () => {
     expect(within(title).getByTestId('channel-name-tag').textContent).toBe('US');
     expect(title.querySelector(':scope > .sr-only')?.textContent).toBe('CBS HD (US)');
     expect(title.querySelector(':scope > [aria-hidden]')).toBeTruthy();
-    expect(within(screen.getByTestId('mini-zap-line')).getByTestId('channel-name-tag').textContent).toBe('US');
+    expect(within(screen.getByTestId('strip')).getByTestId('channel-name-tag').textContent).toBe('US');
   });
 
   it('lets the chip name take the line when no programme follows it (w-realdata-08)', async () => {
@@ -328,10 +332,17 @@ describe('in the player', () => {
     await advance(ZAP_BANNER_MS);
     expect(screen.queryByTestId('zap-banner')).toBeNull();
 
+    // The full window's own controls name the channel, and stay for as long as the banner would.
     act(() => usePlayerStore.setState({ isFullscreen: true }));
+    await advance(ZAP_BANNER_MS);
+    expect(screen.getByTestId('cine-foot').dataset['shown']).toBe('false');
     tune(sport, { isFullscreen: true });
     await advance(0);
-    expect(screen.getByTestId('zap-title').textContent).toBe('Sport 1');
+    expect(screen.queryByTestId('zap-banner')).toBeNull();
+    expect(screen.getByTestId('cine-foot').dataset['shown']).toBe('true');
+    expect(screen.getByTestId('now-playing').textContent).toContain('Sport 1');
+    await advance(ZAP_BANNER_MS);
+    expect(screen.getByTestId('cine-foot').dataset['shown']).toBe('false');
   });
 
   it('comes up on hover of the channel title', async () => {
@@ -710,18 +721,18 @@ describe('in the mini player', () => {
     expect(screen.queryByTestId('zap-banner')).toBeNull();
   });
 
-  it('its header line gains the number and what airs now while the banner is up', async () => {
+  it('its words are what airs now, with the number before the channel while the banner is up', async () => {
     tune(news);
-    render(<ZapHeaderLine title="News 24" />);
+    const Strip = () => <StripWords zapping={useZapBannerShown()} />;
+    const { container } = render(<Strip />);
     await advance(0);
-    const line = screen.getByTestId('mini-zap-line');
+    const words = () => Array.from(container.querySelectorAll('p')).map((p) => p.textContent);
     expect(screen.getByTestId('zap-number').textContent).toBe('1');
-    expect(screen.getByTestId('zap-now').textContent).toBe('Evening News');
-    // The name once, as the header already shows it.
-    expect(line.textContent).toBe('1News 24Evening News');
+    expect(words()[0]).toBe('Evening News');
+    expect(words()[1]).toMatch(/^1News 24, .+ left$/);
     await advance(ZAP_BANNER_MS);
     expect(screen.queryByTestId('zap-number')).toBeNull();
-    expect(screen.queryByTestId('zap-now')).toBeNull();
-    expect(line.textContent).toBe('News 24');
+    expect(words()[0]).toBe('Evening News');
+    expect(words()[1]).toMatch(/^News 24, .+ left$/);
   });
 });

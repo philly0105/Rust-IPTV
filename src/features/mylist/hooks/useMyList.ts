@@ -1,8 +1,7 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useRpcQuery, type RpcQueryOptions } from '@/api/query';
-import { itemKey, type ItemRef } from '@/api/types';
 
 import { useToast } from '../deps';
 import { LIST_ARGS } from '../lib/cache';
@@ -17,7 +16,10 @@ export function useMyList(opts?: RpcQueryOptions) {
   return useRpcQuery('watchlist.list', LIST_ARGS, opts);
 }
 
-/** Keys (`${sourceId}|${contentType}|${itemId}`) of every My List entry; empty until loaded. */
+/**
+ * Keys (`${sourceId}|${contentType}|${itemId}`) of every My List entry; empty until loaded. One shared
+ * query answers every card on screen, so a grid of posters costs no extra calls.
+ */
 export function useMyListKeys(): ReadonlySet<string> {
   const { data } = useMyList();
   return keysOf(data);
@@ -54,20 +56,4 @@ export function useMyListState(): MyListState {
     [refetch, t, toast],
   );
   return { keys: keysOf(data), status, retry };
-}
-
-/**
- * Which of `refs` are in My List, as `${sourceId}|${contentType}|${itemId}`
- * keys (contract C3). One shared query answers every card on screen, so a
- * grid of posters costs no extra calls. Empty until the list has loaded.
- */
-export function useInMyList(refs: readonly ItemRef[]): Set<string> {
-  const keys = useMyListKeys();
-  const signature = refs.map(itemKey).join('\n');
-  return useMemo(() => {
-    const out = new Set<string>();
-    if (keys.size === 0) return out;
-    for (const key of signature.split('\n')) if (key && keys.has(key)) out.add(key);
-    return out;
-  }, [keys, signature]);
 }

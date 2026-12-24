@@ -52,6 +52,37 @@ describe('the control bar scrim', () => {
   });
 });
 
+describe('the full window', () => {
+  const values = (name: string): number[] => [...css.matchAll(new RegExp(`${name}: ([\\d.]+)rem`, 'g'))].map((m) => Number(m[1]));
+
+  it('holds its shade behind the words at 4.5:1 over a white frame, in every theme', () => {
+    const floor = Number(/--cine-floor:\s*([\d.]+)/.exec(css)?.[1]);
+    expect(floor).toBeGreaterThan(0);
+    // The shade reaches its floor where the words begin: the padding above them is the fade.
+    expect(css).toMatch(/padding: var\(--cine-fade\) var\(--cine-side\) var\(--cine-below\);/);
+    expect(css).toMatch(/rgb\(0 0 0 \/ var\(--cine-floor\)\) calc\(100% - var\(--cine-fade\)\)/);
+    const muted = [...tokens.matchAll(/--color-fg-muted:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1]!);
+    expect(muted.length).toBeGreaterThan(1);
+    for (const text of ['#ffffff', ...muted]) expect(contrast(hex(text), blackOverWhite(floor)), text).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('has larger keys than the bar under a small picture, at every size of the window (PL-BAR-HIERARCHY)', () => {
+    // The bar's are 2.5rem, its play and pause 3rem (Controls).
+    expect(Math.min(...values('--cine-key'))).toBeGreaterThan(2.5);
+    expect(Math.min(...values('--cine-play'))).toBeGreaterThan(3);
+    expect(Math.max(...values('--cine-play'))).toBe(4.5);
+  });
+
+  it('leaves the scrub line its length on an upright phone beside the way back to live, whatever that is called', () => {
+    const phone = css.slice(css.indexOf('@container cinema (width < 48rem) {'), css.indexOf('@container cinema (width < 48rem) and (height < 46rem)'));
+    expect(phone).toMatch(/:not\(\[data-low\]\) \.cine-to-live-words \{[^}]*max-width: 5\.5rem;/);
+    // The label at the line's start and the words of the time left are out of sight there, not gone:
+    // a screen reader still has them. The time left stands there as a clock.
+    expect(phone).toMatch(/:not\(\[data-low\]\) :is\(\.cine-start-aside, \.cine-left-words\) \{[^}]*position: absolute;[^}]*clip-path: inset\(50%\);/);
+    expect(phone).toMatch(/:not\(\[data-low\]\) \.cine-left-clock \{\s*display: inline;/);
+  });
+});
+
 describe('the level sliders (.player-range)', () => {
   /** The declarations of the first rule whose selector is exactly `selector`. */
   const rule = (selector: string): string => {
@@ -69,5 +100,10 @@ describe('the level sliders (.player-range)', () => {
       expect(rule(track)).toMatch(/linear-gradient\(to var\(--player-range-to\), [^;]* var\(--fill, 0%\), [^;]* var\(--fill, 0%\)\)/);
     }
     expect(css).not.toMatch(/linear-gradient\(to right, var\(--color-on-glass/);
+  });
+
+  it('are high enough for a mouse (24 px) and for a finger (44 px)', () => {
+    expect(rule('.player-range')).toMatch(/\bheight:\s*24px;/);
+    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.player-range \{\s*height: calc\(44rem \/ 15\);/);
   });
 });

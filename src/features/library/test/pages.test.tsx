@@ -11,7 +11,7 @@ import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { stopTrackingDownloadPosition } from '../lib/positionSync';
 import { makeDownload, makeEpisode, makeFavorite, makePosition, makeRecent } from './fixtures';
-import { fakePlayer, i18n, installDomStubs, renderAt } from './harness';
+import { fakePlayer, favoritesAsLines, i18n, installDomStubs, menuWords, openLineMenu, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -55,6 +55,8 @@ beforeEach(() => {
   rpc.handlers['settings.get'] = () => ({ downloadRateLimitBps: 1024 * 1024 });
   fakePlayer.usePlayerStore.setState({ source: undefined, positionSeconds: 0 });
   fakePlayer.played.length = 0;
+  fakePlayer.items.length = 0;
+  localStorage.clear();
 });
 afterEach(() => {
   stopTrackingDownloadPosition();
@@ -80,18 +82,20 @@ describe('DownloadsPage', () => {
 
     const rows = await screen.findAllByTestId('download-row');
     expect(rows.map((r) => r.dataset['status'])).toEqual(['queued', 'downloading', 'paused', 'canceled', 'failed']);
-    const actions = (status: string) =>
-      within(rows.find((r) => r.dataset['status'] === status)!)
-        .getAllByRole('button')
-        .map((b) => b.dataset['action'])
-        .filter(Boolean);
-    // Download speed first, so the queue actions keep their places at the row's end. A running
-    // download's speed details come before it, as catch-up's Watch does.
-    expect(actions('downloading')).toEqual(['details', 'speed', 'pause', 'cancel']);
-    expect(actions('queued')).toEqual(['speed', 'pause', 'cancel', 'next']);
-    expect(actions('paused')).toEqual(['speed', 'resume', 'remove']);
-    expect(actions('failed')).toEqual(['retry', 'remove']);
-    expect(actions('canceled')).toEqual(['retry', 'remove']);
+    // One action in words on the line, the rest in its menu.
+    const actions = async (status: string) => {
+      const buttons = within(rows.find((r) => r.dataset['status'] === status)!).getAllByRole('button').map((b) => b.dataset['action']);
+      await openLineMenu(`Title ${status}`);
+      const menu = menuWords();
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      return [buttons, menu];
+    };
+    expect(await actions('downloading')).toEqual([['pause', 'menu'], ['Speed details', 'Download speed', 'Cancel download']]);
+    expect(await actions('queued')).toEqual([['pause', 'menu'], ['Download speed', 'Cancel download', 'Download next']]);
+    expect(await actions('paused')).toEqual([['resume', 'menu'], ['Download speed', 'Remove']]);
+    expect(await actions('failed')).toEqual([['retry', 'menu'], ['Remove']]);
+    expect(await actions('canceled')).toEqual([['retry', 'menu'], ['Remove']]);
     expect(screen.getByText('Queue')).toBeTruthy();
     expect(screen.getByText('Needs attention')).toBeTruthy();
     expect(screen.getByText('HTTP 403')).toBeTruthy();
@@ -121,12 +125,18 @@ describe('DownloadsPage', () => {
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(rpc.callsOf('settings.update')).toEqual([{ patch: { downloadRateLimitBps: 2.5 * mib } }]));
-    const openRow = async () => fireEvent.click(await screen.findByRole('button', { name: /Change download speed for News/ }));
+    const openRow = async () => {
+      await openLineMenu('News');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Download speed' }));
+      await screen.findByRole('dialog');
+    };
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // The default is not repeated on the row; its speed button names it.
-    expect(await screen.findByRole('button', { name: 'Change download speed for News (Default: 2.5 MB/s)' })).toBeTruthy();
+    // The default is not repeated on the row; its menu says it.
+    await openLineMenu('News');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Download speed' }).textContent).toContain('Default: 2.5 MB/s'));
     expect(screen.queryByTestId('download-speed-limit')).toBeNull();
-    await openRow();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download speed' }));
+    await screen.findByRole('dialog');
     expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('default');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'custom' } });
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '4' } });
@@ -151,15 +161,16 @@ describe('DownloadsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(rpc.callsOf('downloads.setRateLimit').at(-1)).toEqual({ id: 51, bytesPerSecond: null });
-    expect(await screen.findByRole('button', { name: 'Change download speed for News (Default: 2.5 MB/s)' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('download-speed-limit')).toBeNull());
   });
 
   it('rejects invalid speeds and keeps the editor open when saving fails', async () => {
     rpc.handlers['downloads.list'] = () => [makeDownload({ title: 'News', status: 'paused' })];
     rpc.handlers['downloads.setRateLimit'] = () => { throw new Error('Could not save speed'); };
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: /Change download speed for News/ }));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'custom' } });
+    await openLineMenu('News');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download speed' }));
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'custom' } });
     for (const value of ['0', '-1', '1025', '']) {
       fireEvent.change(screen.getByRole('spinbutton'), { target: { value } });
       expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
@@ -208,7 +219,8 @@ describe('DownloadsPage', () => {
     rpc.handlers['downloads.prioritize'] = () => undefined;
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Download Title queued next' }));
+    await openLineMenu('Title queued');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download next' }));
     await waitFor(() => expect(rpc.callsOf('downloads.prioritize')).toEqual([{ id: 10 }]));
   });
 
@@ -229,7 +241,8 @@ describe('DownloadsPage', () => {
       headers: { userAgent: 'Test' }, ref: d.ref, isLive: false, isRadio: false,
     });
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Watch Evening news while downloading' }));
+    await openLineMenu('Evening news');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Watch while downloading' }));
     await waitFor(() => expect(rpc.callsOf('downloads.playSource')).toEqual([{ id: 31 }]));
     expect(fakePlayer.played.at(-1)).toMatchObject({
       url: 'http://provider.test/timeshift/1.ts',
@@ -283,7 +296,8 @@ describe('DownloadsPage', () => {
     rpc.handlers['downloads.cancel'] = () => undefined;
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel Title downloading' }));
+    await openLineMenu('Title downloading');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel download' }));
     expect(rpc.callsOf('downloads.cancel')).toEqual([]);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel download' }));
     await waitFor(() => expect(rpc.callsOf('downloads.cancel')).toEqual([{ id: 11 }]));
@@ -295,7 +309,8 @@ describe('DownloadsPage', () => {
     rpc.handlers['downloads.remove'] = () => undefined;
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove Half done' }));
+    await openLineMenu('Half done');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     const toggle = await screen.findByRole('switch', { name: 'Delete the partial file' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText('Frees the disk space. When off, the partial file stays in the downloads folder.')).toBeTruthy();
@@ -312,7 +327,8 @@ describe('DownloadsPage', () => {
     rpc.handlers['downloads.remove'] = () => undefined;
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove Almost' }));
+    await openLineMenu('Almost');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     expect(await screen.findByRole('switch', { name: 'Delete the partial file' })).toBeTruthy();
     // Resumed elsewhere and finished while the dialog was open.
     current = { ...paused, status: 'completed', bytesDownloaded: 1000 };
@@ -351,7 +367,7 @@ describe('DownloadsPage', () => {
 
     rpc.handlers['sources.list'] = () => [liveOnly, { id: 'shows', kind: 'm3u', name: 'Shows', movieCount: 0, seriesCount: 4 }];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    expect((await screen.findByRole('link', { name: 'Browse series' })).getAttribute('href')).toBe('/s/shows/series');
+    expect((await screen.findByRole('link', { name: 'Browse shows' })).getAttribute('href')).toBe('/s/shows/series');
     cleanup();
 
     rpc.handlers['sources.list'] = () => [liveOnly];
@@ -391,7 +407,7 @@ describe('DownloadsPage', () => {
     expect(screen.queryByText('Nothing is downloading')).toBeNull();
     expect(screen.getByText('Recently finished')).toBeTruthy();
     // Newest first; a file that is gone offers to download it again instead of Play.
-    expect(rows.map((r) => r.dataset['downloadId'])).toEqual(['22', '21']);
+    expect(rows.map((r) => r.dataset['entryKey'])).toEqual(['d-22', 'd-21']);
     expect(within(rows[0]!).getByText('File missing')).toBeTruthy();
     fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Download Ronin again' }));
     await waitFor(() => expect(rpc.callsOf('downloads.retry')).toEqual([{ id: 22 }]));
@@ -410,7 +426,7 @@ describe('DownloadsPage', () => {
       throw new Error('boom');
     };
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    expect(await screen.findByRole('button', { name: /retry/i })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByTestId('download-row')).toBeNull();
   });
 });
@@ -422,12 +438,32 @@ const library = [
 ];
 
 describe('MyVideosPage', () => {
-  it('renders movie and series cards', async () => {
+  it('has a line for a movie and one for a show with its episodes', async () => {
     rpc.handlers['myvideos.list'] = () => library;
+    rpc.handlers['recordings.library'] = () => [];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    const cards = await screen.findAllByTestId('library-card');
-    expect(cards.map((c) => c.dataset['kind'])).toEqual(['series', 'movie']);
-    expect(screen.getByText('2 episodes')).toBeTruthy();
+    const lines = await screen.findAllByTestId('video-line');
+    expect(lines.map((c) => c.dataset['contentType'])).toEqual(['series', 'movie']);
+    expect(lines[0]!.textContent).toContain('2 episodes');
+    expect(within(lines[0]!).getByRole('link').getAttribute('href')).toBe('/my-videos/2');
+  });
+
+  it('plays a title from its line, a show from the episode that was begun, and fetches again what is gone', async () => {
+    rpc.handlers['myvideos.list'] = () => [
+      makeEpisode('s1', 'Severance', 'S01E01 Good News', { id: 3 }),
+      makeEpisode('s1', 'Severance', 'S01E02 Half Loop', { id: 2, positionSeconds: 600, durationSeconds: 3000 }),
+      makeDownload({ id: 1, status: 'completed', title: 'Heat', fileAvailable: false }),
+    ];
+    rpc.handlers['recordings.library'] = () => [];
+    rpc.handlers['myvideos.playSource'] = (args) => ({ url: `file:///${(args as { id: number }).id}.mkv`, kind: 'file' });
+    rpc.handlers['downloads.retry'] = () => undefined;
+    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
+    const resume = await screen.findByRole('button', { name: 'Continue Severance at 10:00' });
+    expect(resume.closest('[data-testid="video-line"]')!.textContent).toContain('S01E02 · 40m left');
+    fireEvent.click(resume);
+    await waitFor(() => expect(fakePlayer.played.map((s) => [s.url, s.resumeSeconds])).toEqual([['file:///2.mkv', 600]]));
+    fireEvent.click(screen.getByRole('button', { name: 'Download Heat again' }));
+    await waitFor(() => expect(rpc.callsOf('downloads.retry')).toEqual([{ id: 1 }]));
   });
 
   it('shows the empty state, pointing at the catalogue where downloads start, with no page search', async () => {
@@ -437,7 +473,7 @@ describe('MyVideosPage', () => {
     expect(await screen.findByText('No offline videos yet')).toBeTruthy();
     const browse = await screen.findByRole('link', { name: 'Browse movies' });
     expect(browse.getAttribute('href')).toBe(`/s/${sources[0]!.id}/movies`);
-    expect(screen.queryByTestId('page-search')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
   it('leads an empty library to the queue while a download is paused or failed', async () => {
@@ -453,28 +489,40 @@ describe('MyVideosPage', () => {
     }
   });
 
-  it('keeps its search in the header once something is offline', async () => {
+  it('has a search once something is offline, which looks through the episodes too', async () => {
     rpc.handlers['myvideos.list'] = () => library;
     rpc.handlers['recordings.library'] = () => [];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    await screen.findAllByTestId('library-card');
-    expect(screen.getByTestId('page-search').textContent).toBe('Search My videos');
+    await screen.findAllByTestId('video-line');
+    const field = screen.getByRole('searchbox', { name: 'Search My videos' });
+    fireEvent.change(field, { target: { value: 'half' } });
+    await waitFor(() => expect(screen.getAllByTestId('video-line').map((l) => l.dataset['contentType'])).toEqual(['series']));
+    fireEvent.change(field, { target: { value: 'nothing like it' } });
+    fireEvent.click(await screen.findByTestId('library-clear-search'));
+    expect(await screen.findAllByTestId('video-line')).toHaveLength(2);
   });
 });
 
 describe('MyVideoDetailPage', () => {
-  it('lists episodes and switches to the player when playing', async () => {
+  it('lists the episodes, and says which one plays', async () => {
     rpc.handlers['myvideos.list'] = () => library;
-    rpc.handlers['myvideos.playSource'] = () => ({ url: 'file:///severance-1.mkv', kind: 'file' });
+    rpc.handlers['myvideos.playSource'] = (args) => {
+      const d = library.find((x) => x.id === (args as { id: number }).id)!;
+      return { url: 'file:///severance-1.mkv', kind: 'file', ref: d.ref, episodeId: d.episodeId };
+    };
     renderAt('/my-videos/2', [{ path: '/my-videos/:id', element: <MyVideoDetailPage /> }]);
 
     const rows = await screen.findAllByTestId('episode-row');
     expect(rows).toHaveLength(2);
     expect(screen.getByText('Season 1')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('play-offline'));
+    const play = screen.getByTestId('play-offline');
+    fireEvent.click(play);
 
     await waitFor(() => expect(rpc.callsOf('myvideos.playSource')).toHaveLength(1));
-    expect(await screen.findByTestId('player-stage')).toBeTruthy();
+    // It plays in the picture of the page; the main button gives it the window.
+    await waitFor(() => expect(play.textContent).toBe('Full window'));
+    const playing = screen.getAllByTestId('episode-row').filter((r) => within(r).queryByText('Now playing'));
+    expect(playing.map((r) => within(r).getByTestId('line-title').textContent)).toEqual(['Half Loop']);
     expect(fakePlayer.played[0]).toMatchObject({ url: 'file:///severance-1.mkv', title: 'Severance' });
   });
 
@@ -488,11 +536,11 @@ describe('MyVideoDetailPage', () => {
 describe('FavoritesPage', () => {
   const favs = [makeFavorite('live', 'c1', 0), makeFavorite('movie', 'v1', 1), makeFavorite('movie', 'v2', 2, 'src2'), makeFavorite('series', 's1', 3)];
 
-  it('searches in the header only with favorites to search; empty, it shows the heart and no page search', async () => {
+  it('has a search only with favorites to search; empty, it shows the heart and no search', async () => {
     rpc.handlers['favorites.list'] = () => [];
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
     expect(await screen.findByText('No favorites yet')).toBeTruthy();
-    expect(screen.queryByTestId('page-search')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
     // One icon per idea: a favourite is the rail's heart, and the copy under it no longer says "Star".
     expect(document.querySelector('svg.lucide-heart')).toBeTruthy();
     // It says how to add one, and where a movie for later goes instead (library-01, library-11).
@@ -502,25 +550,29 @@ describe('FavoritesPage', () => {
 
     rpc.handlers['favorites.list'] = () => favs;
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
-    await screen.findAllByTestId('entry-row');
-    expect(screen.getByTestId('page-search').textContent).toBe('Search favorites');
+    await screen.findByTestId('channel-tile');
+    expect(screen.getByRole('searchbox', { name: 'Search favorites' })).toBeTruthy();
   });
 
-  it('groups entries and reorders with the move buttons (global page)', async () => {
+  it("groups entries and reorders from a line's menu (every source)", async () => {
+    favoritesAsLines();
     rpc.handlers['favorites.list'] = () => favs;
     rpc.handlers['favorites.reorder'] = () => undefined;
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
 
-    expect(await screen.findByText('Live and radio')).toBeTruthy();
-    expect(screen.getAllByTestId('entry-row')).toHaveLength(4);
-    expect(screen.getByText('Backup list')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Move movie v2 up' }));
+    expect((await screen.findAllByRole('heading', { level: 2 })).map((h) => h.textContent)).toEqual(['Channels', 'Movies', 'Shows']);
+    const rows = screen.getAllByTestId('entry-row');
+    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => /Backup list|Home portal/.exec(r.textContent ?? '')?.[0])).toEqual(['Home portal', 'Home portal', 'Backup list', 'Home portal']);
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for movie v2' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move up' }));
 
     await waitFor(() => expect(rpc.callsOf('favorites.reorder')).toHaveLength(1));
     expect(rpc.callsOf('favorites.reorder')[0]).toEqual({ refs: [favs[0]!.ref, favs[2]!.ref, favs[1]!.ref, favs[3]!.ref] });
   });
 
   it('passes sourceId on the per-source page', async () => {
+    favoritesAsLines();
     const own = favs.filter((f) => f.ref.sourceId === 'src1');
     rpc.handlers['favorites.list'] = () => own;
     renderAt('/s/src1/favorites', [{ path: '/s/:sourceId/favorites', element: <FavoritesPage /> }]);
@@ -534,10 +586,10 @@ describe('FavoritesPage', () => {
     const own = favs.filter((f) => f.ref.sourceId === 'src1');
     rpc.handlers['favorites.list'] = () => own;
     renderAt('/s/src1/favorites', [{ path: '/s/:sourceId/favorites', element: <FavoritesPage /> }]);
-    const rows = await screen.findAllByTestId('entry-row');
+    const tile = await screen.findByTestId('channel-tile');
     // The fake player does not change what plays: say the channel is playing once asked.
     fakePlayer.usePlayerStore.setState({ source: { url: 'u', kind: 'hls', title: 't', isLive: true, isRadio: false, ref: favs[0]!.ref } });
-    fireEvent.click(within(rows[0]!).getByText('live c1'));
+    fireEvent.click(within(tile).getByText('live c1'));
     await waitFor(() => expect(fakePlayer.items).toHaveLength(1));
     await waitFor(() =>
       expect((fakePlayer.usePlayerStore.getState() as { zapContext?: unknown }).zapContext).toEqual({ sourceId: 'src1', favorites: { sourceId: 'src1' } }),
@@ -563,12 +615,16 @@ describe('FavoritesPage', () => {
     expect(within(note).getByText('The Live TV quality filter may be hiding channels.')).toBeTruthy();
 
     fireEvent.click(within(note).getByRole('button', { name: 'Show all qualities' }));
-    expect(await screen.findAllByTestId('entry-row')).toHaveLength(1);
+    expect(await screen.findAllByTestId('channel-tile')).toHaveLength(1);
     expect(rpc.callsOf('settings.update')).toEqual([{ patch: { liveMinQuality: null } }]);
   });
 });
 
 describe('RecentPage', () => {
+  const lineOf = (el: HTMLElement) => el.closest<HTMLElement>('[data-testid="entry-row"]')!;
+  /** How much of its title a line's bar says was watched, in percent. */
+  const watched = (row: HTMLElement) => row.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow');
+
   it('renders history, a title stopped part way once with its progress, and clears it', async () => {
     const p1 = makePosition('p1', 600, 2400);
     rpc.handlers['recent.list'] = () => [
@@ -581,14 +637,12 @@ describe('RecentPage', () => {
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
 
     // No Continue watching cards above the days: the title's own row carries its saved spot.
-    const resume = await screen.findByTestId('entry-resume');
-    expect(screen.queryByTestId('continue-rail')).toBeNull();
+    const resume = lineOf(await screen.findByRole('button', { name: 'Continue Continue p1 at 10:00' }));
     expect(screen.queryByRole('heading', { name: 'Continue watching' })).toBeNull();
     expect(screen.getAllByTestId('entry-row')).toHaveLength(3);
     expect(screen.getAllByText('Continue p1')).toHaveLength(1);
-    expect(within(resume).getByRole('progressbar', { name: '25% watched' })).toBeTruthy();
-    expect(within(resume).getByText('30 minutes left')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Continue Continue p1 at 10:00' })).toBeTruthy();
+    expect(watched(resume)).toBe('25');
+    expect(within(resume).getByText('30m left')).toBeTruthy();
     expect(screen.getByText('Today')).toBeTruthy();
     expect(screen.getByText('Older')).toBeTruthy();
     expect(rpc.callsOf('recent.list')[0]).toEqual({ limit: 500 });
@@ -609,9 +663,7 @@ describe('RecentPage', () => {
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
 
     const first = await screen.findByText('Continue p24');
-    const row = first.closest<HTMLElement>('[data-testid="entry-row"]')!;
-    await waitFor(() => expect(within(row).getByTestId('entry-resume')).toBeTruthy());
-    expect(within(row).getByRole('progressbar', { name: '25% watched' })).toBeTruthy();
+    await waitFor(() => expect(watched(lineOf(first))).toBe('25'));
     expect(rpc.callsOf('positions.continueWatching')[0]).toEqual({ limit: 500 });
     // A click resumes it, as on the newer rows, rather than opening its page.
     fireEvent.click(first);
@@ -625,30 +677,23 @@ describe('RecentPage', () => {
     rpc.handlers['positions.continueWatching'] = () => [p1];
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
 
-    // No bar and no time left to show; the type line says where it stopped, in words (library-10).
-    const resume = await screen.findByTestId('entry-resume');
-    expect(within(resume).queryByRole('progressbar')).toBeNull();
-    expect(within(resume).getByTestId('entry-stopped').textContent).toBe('·Stopped at 30:00');
-    expect(within(resume).queryByTestId('entry-left')).toBeNull();
+    // No bar and no time left to show; the line says where it stopped, in words (library-10).
+    const resume = lineOf(await screen.findByRole('button', { name: 'Continue Continue p1 at 30:00' }));
+    expect(watched(resume)).toBeUndefined();
+    expect(within(resume).getByText('Stopped at 30:00')).toBeTruthy();
+    expect(within(resume).queryByText(/left$/)).toBeNull();
     // The other row is plain history: no clock.
-    expect(screen.getAllByTestId('entry-stopped')).toHaveLength(1);
-    // Without a time left it is the only clock on the row, so a phone keeps it too.
-    expect(within(resume).getByTestId('entry-stopped').className).not.toContain('max-sm:hidden');
+    expect(screen.getAllByText(/^Stopped at/)).toHaveLength(1);
   });
 
-  it('"Stopped at" gives way to the time left: it ellipsizes, and a phone drops it (v-themes-locales-02)', async () => {
+  it('a title with a time left does not say where it stopped as well: one clock is enough (v-themes-locales-02)', async () => {
     const p1 = makePosition('p1', 1800, 5400);
     rpc.handlers['recent.list'] = () => [{ ref: p1.ref, viewedAt: new Date().toISOString(), snapshot: p1.snapshot! }];
     rpc.handlers['positions.continueWatching'] = () => [p1];
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
 
-    const resume = await screen.findByTestId('entry-resume');
-    const stopped = within(resume).getByTestId('entry-stopped');
-    expect(stopped.className).toMatch(/(^|\s)min-w-0(\s|$)/);
-    expect(stopped.className).toContain('truncate');
-    expect(stopped.className).toContain('max-sm:hidden');
-    expect(stopped.className).not.toContain('shrink-0');
-    expect(within(resume).getByTestId('entry-left').className).toContain('shrink-0');
+    expect(await screen.findByText('1h left')).toBeTruthy();
+    expect(screen.queryByText(/^Stopped at/)).toBeNull();
   });
 
   it('empty while the quality filter is on, says it may be hiding channels', async () => {
@@ -673,6 +718,6 @@ describe('RecentPage', () => {
     await waitFor(() => expect(rpc.callsOf('recent.remove')).toHaveLength(1));
     expect(rpc.callsOf('recent.list')[0]).toEqual({ sourceId: 'src1', limit: 500 });
     // Another source's saved spot is not this page's.
-    expect(screen.queryByTestId('entry-resume')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Continue / })).toBeNull();
   });
 });

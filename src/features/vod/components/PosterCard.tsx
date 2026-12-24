@@ -1,49 +1,47 @@
-import { Bookmark, BookmarkCheck, BookmarkPlus, Lock, Star } from 'lucide-react';
-import { createContext, memo, useContext, useMemo, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { createContext, memo, useContext, useMemo, type ComponentPropsWithRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { itemKey, type ItemRef, type ItemSnapshot, type SeriesItem, type VodItem } from '@/api/types';
-import { MyListButton, MyListButtonView } from '@/features/mylist/components/MyListButton';
 import { useMyListState, type MyListStatus } from '@/features/mylist/hooks/useMyList';
-import { useMyListToggle } from '@/features/mylist/hooks/useMyListToggle';
+import { listSeparator } from '@/lib/intl';
+import { CARD_ART, CARD_ART_CURSOR, CARD_ROOT, LockedChip, NameTile, Poster, ProgressBar, Skeleton, WatchedChip, cn } from '@/ui';
 
 import { usePrefetchIntent, type PrefetchIntent, type PrefetchTarget } from '../hooks/prefetch';
 import { formatRating } from '../lib/format';
 import { languageName, type ItemLanguage } from '../lib/language';
-import { joinList } from '@/shell/dashboard/cards';
-import { CARD_ART, CARD_ART_CURSOR, CARD_ROOT, Poster, ProgressBar, Skeleton, WatchedChip, cn } from '@/ui';
-import { listSeparator } from '@/lib/intl';
 
 export interface PosterCardProps {
-  /** Caption; pass `titleBase` so a year already in `year`/`meta` is not shown twice. */
+  /** Pass `titleBase`, so a year already in `year`/`meta` is not said twice. */
   title: string;
-  /** Full title for the tooltip when the caption is shortened (defaults to `title`). */
+  /** Full title for the accessible name when `title` is shortened (defaults to `title`). */
   fullTitle?: string;
   href: string;
   posterUrl?: string;
   year?: number;
   rating?: number;
-  /** 0..1 watched fraction; shows a thin bar over the poster when > 0 (not on a watched title, which shows its tick instead). */
+  /** 0..1 watched fraction; a thin bar over the poster when > 0 (not on a watched title, which shows its tick instead). */
   progress?: number;
-  /** Watched as a whole (C4): a tick on the poster's top-end corner, with the rating beside it. */
+  /** Watched as a whole (C4): a tick on the poster's top-end corner. */
   watched?: boolean | undefined;
   /** Small overlay in the top-left corner (source badge, "New"). */
   badge?: ReactNode;
   /** Text of `badge` for the card's accessible name (the overlay itself is decorative). */
   badgeLabel?: string;
-  /** Secondary line under the title (overrides year). */
+  /** What the accessible name says after the title (overrides year); the caption's second line. */
   meta?: ReactNode;
-  /** Audio language from the provider title or category (`itemLanguage`): a code badge on the poster and the name in the caption. */
+  /** Audio language from the provider title or category (`itemLanguage`), for the accessible name. */
   language?: ItemLanguage | undefined;
+  /**
+   * Name and year under the poster. A poster names itself, and one that opens (`OpenTitle`) shows the
+   * rest, so this is for the ones that do neither: a TMDB title that leads into the search, a face.
+   */
+  caption?: boolean;
   index?: number;
   onClick?: (e: MouseEvent<HTMLAnchorElement>) => void;
   className?: string;
-  /**
-   * The link's tab index under a roving tabindex (a rail's `rail.tabIndex`). When set, the card's
-   * My List corner button leaves the Tab order too, so the host stays one Tab stop; the host binds S.
-   */
+  /** The link's tab index under a roving tabindex (a rail's `rail.tabIndex`). */
   tabIndex?: number | undefined;
   /** Keyboard cursor of a listbox grid (aria-activedescendant) rests here. */
   active?: boolean;
@@ -55,10 +53,8 @@ export interface PosterCardProps {
    */
   interactive?: boolean;
   /**
-   * The title to save with the My List toggle (C3) on the poster's corner. On a linked card it is
-   * a real button beside the link. Inside a listbox option (`interactive={false}`) a button would be
-   * a nested interactive control, so there the corner holds a pointer-only toggle and a saved
-   * marker, the option's name says "In My List", and the grid binds a key (S) for the keyboard.
+   * The title My List saves (C3): the card's name says "In My List" once it is saved. Saving is on the
+   * opened card, in the poster's menu and on S, which the rail or grid binds.
    */
   myList?: { itemRef: ItemRef; snapshot: ItemSnapshot } | undefined;
   /**
@@ -72,35 +68,11 @@ export interface PosterCardProps {
   sourceId?: string | undefined;
   /** Parental Ask mode: the title asks for the PIN before it opens (a lock on the poster, and in its name). */
   locked?: boolean | undefined;
+  /** False for one that has nothing to open into (a TMDB title none of the sources has). */
+  opens?: boolean | undefined;
+  /** More for the link itself: a row's Tab stop and marks, its menu's handlers. */
+  link?: Omit<ComponentPropsWithRef<'a'>, 'href' | 'children'> | undefined;
 }
-
-/**
- * The art's hover state driven by the wrapper of a card that has a My List toggle beside its
- * link, so moving the pointer from the poster onto the toggle keeps the card lifted. The toggle
- * layer takes the same lift, so the two move together.
- */
-const WRAPPER_HOVER_ART = 'group-hover/poster:shadow-2 group-hover/poster:ring-fg-subtle motion-safe:group-hover/poster:-translate-y-0.5';
-const WRAPPER_HOVER_LAYER =
-  'motion-safe:transition-[translate] motion-safe:duration-(--duration-fast) motion-safe:ease-enter motion-safe:group-hover/poster:-translate-y-0.5 motion-safe:group-has-[a:active]/poster:translate-y-0';
-
-/**
- * Over a pale initials tile in light (no artwork, or it failed), a dark glass band was the heaviest
- * thing on the page: there the bar is the theme's amber on the theme's track, flush with the foot,
- * as Home's ContinueCard draws it. Over artwork, and in dark, it stays glass.
- */
-// Whole class names, so Tailwind finds them in the source.
-const FALLBACK_LIGHT_BAND = 'light:group-has-[[data-poster-fallback]]/art:bg-transparent light:group-has-[[data-poster-fallback]]/art:p-0';
-const FALLBACK_LIGHT_BAR =
-  'light:group-has-[[data-poster-fallback]]/art:h-1 light:group-has-[[data-poster-fallback]]/art:rounded-none light:group-has-[[data-poster-fallback]]/art:bg-surface-3 ' +
-  'light:group-has-[[data-poster-fallback]]/art:[&>div]:rounded-none light:group-has-[[data-poster-fallback]]/art:[&>div]:bg-accent-mark';
-
-/**
- * A My List corner that only hover brings up never shows on a screen without hover (Tailwind's
- * hover variants apply only where the device can hover), so there it must not take taps either:
- * an invisible target on a third of a phone poster would save or remove the title instead of
- * opening it. Touch screens save from the poster's menu (long press) or the title's page.
- */
-export const CORNER_TOUCH_INERT = '[@media(hover:none)]:pointer-events-none';
 
 /** The My List target for a catalog movie or series. */
 export function myListTarget(item: VodItem | SeriesItem): { itemRef: ItemRef; snapshot: ItemSnapshot } {
@@ -147,78 +119,51 @@ export function posterCardLabel(parts: {
 }
 
 /**
- * Poster tile used by grids and rails. The poster carries the identity; the
- * caption is quiet. Hover, focus, press and the grid's keyboard cursor are the
- * shared card states (src/ui/card.ts), drawn on the artwork only.
- */
-export const PosterCard = memo(function PosterCard(props: PosterCardProps) {
-  // A grid cell's My List corner needs the shared list; only those cards subscribe to it.
-  if (props.myList && props.interactive === false) return <GridPosterCard {...props} myList={props.myList} />;
-  return <PosterCardView {...props} />;
-});
-
-/** The strings and locale a card draws with: the `vod` and `mylist` namespaces. */
-interface PosterText {
-  t: TFunction;
-  tm: TFunction;
-  language: string;
-}
-
-/**
- * My List for every card of one grid: read once by the grid, instead of three list observers per
- * card (L2-vod-1). The grid's strings come with it: three `useTranslation` calls per card made
- * every mount copy the i18n instance three times, which a fast scroll paid for in GC pauses
- * (L3-perf-ui-3). Linked cards (search results, VD-1) read it too, for their corner button.
+ * My List and the strings for every card of one grid or rail: read once, instead of a list observer
+ * and `useTranslation` calls per card (L2-vod-1), which a fast scroll paid for in GC pauses
+ * (L3-perf-ui-3).
  */
 interface GridMyList {
   keys: ReadonlySet<string>;
   status: MyListStatus;
-  retry: () => Promise<boolean>;
-  toggle: ReturnType<typeof useMyListToggle>;
-  text: PosterText;
+  t: TFunction;
+  language: string;
 }
 
 const GridMyListContext = createContext<GridMyList | null>(null);
 
-/**
- * Wrap a poster grid in this so its cards share one subscription to My List. A grid card outside
- * it subscribes on its own (slower on a large grid, same behaviour).
- */
-export function GridMyListProvider({ children }: { children: ReactNode }) {
-  const { keys, status, retry } = useMyListState();
-  const toggle = useMyListToggle();
-  const text = usePosterText();
-  const value = useMemo(() => ({ keys, status, retry, toggle, text }), [keys, status, retry, toggle, text]);
-  return <GridMyListContext.Provider value={value}>{children}</GridMyListContext.Provider>;
-}
-
-/** {@link PosterText} for the current language (`t` keeps its identity until the language changes). */
-function usePosterText(): PosterText {
+function useGridMyList(): GridMyList {
+  const { keys, status } = useMyListState();
   const { t, i18n } = useTranslation('vod');
-  const { t: tm } = useTranslation('mylist');
-  const language = i18n.language;
-  return useMemo(() => ({ t, tm, language }), [t, tm, language]);
+  const { language } = i18n;
+  return useMemo(() => ({ keys, status, t, language }), [keys, status, t, language]);
 }
 
-interface PosterCardViewProps extends PosterCardProps {
-  /** Extra part of the accessible name (e.g. "In My List"). */
-  extraLabel?: string | undefined;
-  /** In My List: a small glass bookmark joins the chips on the top-end corner (the toggle itself shows on hover). */
-  saved?: boolean | undefined;
-  /** Drawn over the artwork's corner (the grid's My List toggle). */
-  artCorner?: ReactNode;
-  /** A grid's shared My List and strings, for a linked card's corner button. */
-  list?: GridMyList | undefined;
+/** Wrap posters in this so they share one subscription to My List, for the "In My List" in their names. */
+export function GridMyListProvider({ children }: { children: ReactNode }) {
+  return <GridMyListContext.Provider value={useGridMyList()}>{children}</GridMyListContext.Provider>;
 }
 
-/** A linked card: inside a GridMyListProvider it shares the grid's list and strings. */
-function PosterCardView(props: PosterCardViewProps) {
+/**
+ * Poster tile used by grids and rails: the picture alone, which names itself; a title without one is a
+ * tile with its name on it. What is known about it is on the card it opens into (`OpenTitle`), so the
+ * poster keeps only what tells titles apart at a glance: seen, how far, locked. Hover, focus, press and
+ * the grid's keyboard cursor are the shared card states (src/ui/card.ts).
+ */
+export const PosterCard = memo(function PosterCard(props: PosterCardProps) {
   const shared = useContext(GridMyListContext);
-  return shared ? <PosterCardBody {...props} list={shared} t={shared.text.t} locale={shared.text.language} /> : <PosterCardOwnText {...props} />;
+  if (shared) return <PosterCardBody {...props} list={shared} t={shared.t} locale={shared.language} />;
+  // A grid cell's name says when its title is saved, so outside a shared list it reads the list itself.
+  if (props.myList && props.interactive === false) return <PosterCardOwnList {...props} />;
+  return <PosterCardOwnText {...props} />;
+});
+
+function PosterCardOwnList(props: PosterCardProps) {
+  const list = useGridMyList();
+  return <PosterCardBody {...props} list={list} t={list.t} locale={list.language} />;
 }
 
-/** A card that reads its own strings (rails): one `useTranslation` per card. */
-function PosterCardOwnText(props: PosterCardViewProps) {
+function PosterCardOwnText(props: PosterCardProps) {
   const { t, i18n } = useTranslation('vod');
   return <PosterCardBody {...props} t={t} locale={i18n.language} />;
 }
@@ -236,6 +181,7 @@ function PosterCardBody({
   badgeLabel,
   meta,
   language,
+  caption,
   index,
   onClick,
   className,
@@ -247,32 +193,20 @@ function PosterCardBody({
   intent,
   sourceId,
   locked,
-  extraLabel,
-  saved: savedProp,
-  artCorner,
+  opens = true,
+  link,
   list,
   t,
   locale,
-}: PosterCardViewProps & { t: TFunction; locale: string }) {
-  // A linked card in a shared list knows whether its title is saved; a grid cell is told (GridPosterCardWith).
-  const saved = savedProp ?? (!!myList && !!list && list.status === 'ready' && list.keys.has(itemKey(myList.itemRef)));
+}: PosterCardProps & { list?: GridMyList; t: TFunction; locale: string }) {
+  // Until the list is known nothing counts as saved.
+  const saved = !!myList && !!list && list.status === 'ready' && list.keys.has(itemKey(myList.itemRef));
   const ownIntent = usePrefetchIntent(intent ? null : (prefetch ?? null));
   const { onPointerEnter: warm, onPointerLeave, onFocus, onBlur } = intent ?? ownIntent;
-  // A native tooltip only when it adds something: the provider's fuller name, or a caption cut at
-  // two lines (measured as the pointer comes in). Otherwise it repeated the caption under it.
-  // "Harbor Lights (2021)" over the caption "Harbor Lights" and the year line adds nothing.
-  const tip = fullTitle && fullTitle !== title && fullTitle !== `${title} (${year})` ? fullTitle : undefined;
-  const onPointerEnter = (e: PointerEvent<HTMLElement>) => {
-    warm(e);
-    if (tip) return;
-    const caption = e.currentTarget.querySelector('.line-clamp-2');
-    e.currentTarget.title = caption && caption.scrollHeight > caption.clientHeight + 1 ? title : '';
-  };
   const artSourceId = sourceId ?? prefetch?.ref.sourceId ?? myList?.itemRef.sourceId;
   const r = formatRating(rating, locale);
   const langName = language ? languageName(language, locale, (g) => t(`languageGroup_${g}`)) : undefined;
   const hasProgress = showsProgress(progress, watched);
-  const progressLabel = hasProgress ? t('percentWatched', { percent: Math.max(1, Math.round(Math.min(1, progress) * 100)) }) : undefined;
   const label = posterCardLabel({
     title: fullTitle ?? title,
     year,
@@ -281,88 +215,44 @@ function PosterCardBody({
     languageLabel: langName,
     rating: r ?? undefined,
     ratedLabel: (v) => t('posterRated', { rating: v }),
-    progressLabel,
+    progressLabel: hasProgress ? t('percentWatched', { percent: Math.max(1, Math.round(Math.min(1, progress) * 100)) }) : undefined,
     watchedLabel: watched ? t('watched') : undefined,
     lockedLabel: locked ? t('locked') : undefined,
     language: locale,
   });
-  const fullLabel = extraLabel ? `${label}${listSeparator(locale)}${extraLabel}` : label;
-  const secondary = meta ?? year;
+  const fullLabel = saved ? `${label}${listSeparator(locale)}${t('posterInMyList')}` : label;
+  const second = meta ?? year;
   const content = (
     <>
-      <div className={cn(CARD_ART, 'group/art', interactive && myList && WRAPPER_HOVER_ART, active && CARD_ART_CURSOR)}>
+      {/* A locked title stays shut: its card would tell what the PIN is there to keep. */}
+      <div data-open-art={locked || !opens ? undefined : ''} className={cn(CARD_ART, 'group/art', active && CARD_ART_CURSOR)}>
         {/* The frame's ring is the edge; the poster's own hairline would double it. */}
-        <Poster src={posterUrl} sourceId={artSourceId} alt="" label={title} aspect="poster" className="after:hidden" />
+        <Poster src={posterUrl} sourceId={artSourceId} alt="" label={title} aspect="poster" className="after:hidden" fallback={<NameTile title={title} />} />
         {(badge || locked) && (
-          <div aria-hidden className="pointer-events-none absolute start-1.5 top-1.5 flex min-w-0 max-w-[calc(100%-0.75rem)] gap-1">
-            {locked && (
-              // The lock Live's groups carry (CategorySidebar), on the glass every poster chip uses.
-              <div
-                data-testid="poster-locked"
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-glass-strong text-on-glass"
-              >
-                <Lock aria-hidden size={12} strokeWidth={2.5} />
-              </div>
-            )}
+          <div aria-hidden className="pointer-events-none absolute start-2 top-2 flex min-w-0 max-w-[calc(100%-1rem)] gap-1">
+            {locked && <LockedChip testId="poster-locked" />}
             {badge}
           </div>
         )}
-        {(r || watched || saved) && (
-          // The state chips share the top-end corner: rating, then saved, then watched. All glass and
-          // small, so amber stays on progress and play (DS amber rules); the 36 px toggle is only for hover.
-          <div aria-hidden className="pointer-events-none absolute end-1.5 top-1.5 flex items-center gap-1">
-            {r && (
-              <div aria-hidden className="tabular inline-flex items-center gap-1 rounded-sm bg-glass-strong px-1.5 py-1 text-xs leading-none font-semibold text-on-glass">
-                {/* Glass chips stay dark in every theme, so the star takes the bright glass accent, not the light theme's deep one. */}
-                <Star aria-hidden size={11} className="fill-current text-glass-accent" />
-                {r}
-              </div>
-            )}
-            {saved && (
-              <div aria-hidden data-testid="poster-saved" className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-glass-strong text-on-glass shadow-1">
-                <BookmarkCheck aria-hidden size={12} strokeWidth={2.5} />
-              </div>
-            )}
-            {/* Watched is a state, not an action: the kit's glass tick, so amber stays on progress and play. */}
-            {watched && <WatchedChip testId="poster-watched" />}
-          </div>
-        )}
-        {language && (
-          <div
-            aria-hidden
-            className={cn(
-              'pointer-events-none absolute start-1.5 rounded-sm bg-glass-strong px-1.5 py-1 text-xs leading-none font-semibold tracking-wide text-on-glass',
-              hasProgress ? 'bottom-5' : 'bottom-1.5',
-            )}
-          >
-            {language.code}
-          </div>
-        )}
+        {watched && <WatchedChip className="absolute end-2 top-2" testId="poster-watched" />}
         {hasProgress && (
           // Glass on the artwork in every theme; the link's name already says how far, so the bar is drawn only.
-          <div className={cn('pointer-events-none absolute inset-x-0 bottom-0 bg-glass/60 px-1.5 pb-1.5 pt-1', FALLBACK_LIGHT_BAND)}>
-            <ProgressBar value={progress} max={1} tone="glass" decorative className={FALLBACK_LIGHT_BAR} />
+          <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5">
+            <ProgressBar value={progress} max={1} tone="glass" decorative />
           </div>
         )}
-        {artCorner}
       </div>
-      <div className="min-w-0 px-0.5">
-        <div dir="auto" className="line-clamp-2 text-match-parent text-sm leading-snug font-medium text-fg">
-          {title}
+      {caption && (
+        <div className="mt-2.5 min-w-0">
+          <div dir="auto" title={title} className="truncate text-match-parent text-ui font-semibold text-fg">
+            {title}
+          </div>
+          {second !== undefined && second !== null && second !== '' && <div className="truncate text-body-sm text-fg-muted tabular">{second}</div>}
         </div>
-        <div className="tabular truncate text-xs text-fg-subtle">
-          {secondary !== undefined && secondary !== null && secondary !== ''
-            ? langName
-              ? typeof secondary === 'string' || typeof secondary === 'number'
-                ? joinList([secondary, langName], locale)
-                : <>{secondary}{listSeparator(locale)}{langName}</>
-              : secondary
-            : (langName ?? ' ')}
-        </div>
-      </div>
+      )}
     </>
   );
-  const classes = cn(CARD_ROOT, 'flex min-w-0 flex-col gap-2 rounded-md', className);
+  const classes = cn(CARD_ROOT, 'block min-w-0 rounded-lg', className);
   if (!interactive) {
     return (
       // A named, non-interactive group: its label becomes the option's accessible name.
@@ -373,185 +263,29 @@ function PosterCardBody({
         data-grid-index={index}
         data-poster-card=""
         className={classes}
-        title={tip}
-        onPointerEnter={onPointerEnter}
+        onPointerEnter={(e: PointerEvent<HTMLElement>) => warm(e)}
         onPointerLeave={onPointerLeave}
       >
         {content}
       </div>
     );
   }
-  const link = (
+  return (
     <Link
       to={href}
       onClick={onClick}
-      onPointerEnter={onPointerEnter}
+      onPointerEnter={(e: PointerEvent<HTMLElement>) => warm(e)}
       onPointerLeave={onPointerLeave}
       onFocus={onFocus}
       onBlur={onBlur}
       data-grid-index={index}
       tabIndex={tabIndex}
-      // The focus ring is drawn on the artwork (group-focus-visible below), not around the caption.
-      className={classes}
-      title={tip}
       aria-label={fullLabel}
+      {...link}
+      className={cn(classes, link?.className)}
     >
       {content}
     </Link>
-  );
-  if (!myList) return link;
-  const cornerProps = {
-    variant: 'icon',
-    itemRef: myList.itemRef,
-    snapshot: myList.snapshot,
-    // Roving host (rail): the link is the card's only Tab stop; S toggles, and the corner shows while the link has focus.
-    tabIndex: tabIndex !== undefined ? -1 : undefined,
-    className: cn(
-      // Shown on hover and on keyboard focus only (VL-poster-chips): the saved state is the small chip
-      // on the top-end corner, and touch screens save from the title's page. Outside a shared list
-      // the card cannot draw that chip, so there a saved title keeps its corner up.
-      'pointer-events-auto absolute end-1.5 opacity-0 group-hover/poster:opacity-100 focus-visible:opacity-100 group-has-[a:focus-visible]/poster:opacity-100',
-      // Keyboard focus still reaches it; only taps pass through to the poster while it is hidden.
-      CORNER_TOUCH_INERT,
-      !list && 'data-in-list:opacity-100 [@media(hover:none)]:data-in-list:pointer-events-auto',
-      'motion-safe:transition-[opacity,background-color,color,transform]',
-      hasProgress ? 'bottom-5' : 'bottom-1.5',
-    ),
-  } as const;
-  return (
-    <div className="group/poster relative min-w-0">
-      {link}
-      {/*
-        A layer with the artwork's box (2:3 at the card's width), so the toggle sits on the poster's
-        corner while staying beside the link, not inside it. It shows on hover and on keyboard
-        focus; outside a shared list (no saved chip) a saved title keeps it up. Hidden on a screen
-        without hover, it lets taps through to the poster.
-      */}
-      <div className={cn('pointer-events-none absolute inset-x-0 top-0 aspect-[2/3]', WRAPPER_HOVER_LAYER)}>
-        {list ? <MyListButtonView {...cornerProps} state={list} t={list.text.tm} /> : <MyListButton {...cornerProps} />}
-      </div>
-    </div>
-  );
-}
-
-/**
- * A grid cell's card with My List (C3): the option's name says when the title is saved, a marker
- * stays on the poster once it is, and pointer users toggle it from the corner.
- */
-function GridPosterCard(props: PosterCardProps & { myList: { itemRef: ItemRef; snapshot: ItemSnapshot } }) {
-  const shared = useContext(GridMyListContext);
-  return shared ? <GridPosterCardWith {...props} list={shared} /> : <GridPosterCardOwn {...props} />;
-}
-
-/** Outside a GridMyListProvider: the card reads My List and its strings itself. */
-function GridPosterCardOwn(props: PosterCardProps & { myList: { itemRef: ItemRef; snapshot: ItemSnapshot } }) {
-  const { keys, status, retry } = useMyListState();
-  const toggle = useMyListToggle();
-  const text = usePosterText();
-  const list = useMemo(() => ({ keys, status, retry, toggle, text }), [keys, status, retry, toggle, text]);
-  return <GridPosterCardWith {...props} list={list} />;
-}
-
-function GridPosterCardWith({ list, ...props }: PosterCardProps & { myList: { itemRef: ItemRef; snapshot: ItemSnapshot }; list: GridMyList }) {
-  const { t, tm, language } = list.text;
-  const { itemRef, snapshot } = props.myList;
-  // Until the list is known nothing counts as saved (useInMyList's rule).
-  const inList = list.status === 'ready' && list.keys.has(itemKey(itemRef));
-  const hasProgress = showsProgress(props.progress, props.watched);
-  return (
-    <PosterCardBody
-      {...props}
-      t={t}
-      locale={language}
-      saved={inList}
-      extraLabel={inList ? t('posterInMyList') : undefined}
-      artCorner={
-        <GridMyListToggle
-          itemRef={itemRef}
-          snapshot={snapshot}
-          inList={inList}
-          status={list.status}
-          toggle={list.toggle}
-          raised={hasProgress}
-          shown={!!props.active}
-          t={tm}
-        />
-      }
-    />
-  );
-}
-
-/**
- * The My List corner of a grid poster. It cannot be a button: it sits inside a listbox option,
- * where a focusable control is a nested interactive element. So it is a pointer-only target
- * (hidden from assistive technology, out of the tab order); the option's name carries the saved
- * state and the grid's S key toggles it from the keyboard. The click stays here: it does not
- * open the title.
- */
-function GridMyListToggle({
-  itemRef,
-  snapshot,
-  inList,
-  status,
-  toggle,
-  raised,
-  shown,
-  t,
-}: {
-  itemRef: ItemRef;
-  snapshot: ItemSnapshot;
-  inList: boolean;
-  status: MyListStatus;
-  toggle: GridMyList['toggle'];
-  /** Above the progress bar. */
-  raised: boolean;
-  /** The grid's keyboard cursor rests on this card: show the toggle (S acts on it). */
-  shown: boolean;
-  /** The `mylist` namespace. */
-  t: TFunction;
-}) {
-  const [pending, setPending] = useState(false);
-  // Like MyListButton: until the shared list is known the corner is busy, neither pressed nor saved.
-  const ready = status === 'ready';
-  const loading = status === 'loading';
-  const saved = ready && inList;
-  const Icon = loading ? Bookmark : saved ? BookmarkCheck : BookmarkPlus;
-  const onClick = (e: MouseEvent<HTMLSpanElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (pending || loading) return;
-    setPending(true);
-    void toggle(itemRef, snapshot).finally(() => setPending(false));
-  };
-  return (
-    <span
-      aria-hidden
-      aria-pressed={ready ? saved : undefined}
-      aria-busy={pending || loading || undefined}
-      title={loading ? t('checkingHint') : saved ? t('removeHint') : t('addHint')}
-      onClick={onClick}
-      data-testid="mylist-grid-toggle"
-      data-state={status}
-      data-in-list={saved || undefined}
-      className={cn(
-        'absolute end-1.5 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border shadow-1',
-        'motion-safe:transition-[opacity,background-color,color,transform] motion-safe:duration-(--duration-fast) motion-safe:active:scale-95',
-        // C5: blur only while the corner is up on one card (hover, or the keyboard cursor).
-        // Up on hover or under the keyboard cursor only; the saved state stays visible as the chip on
-        // the top-end corner. Touch screens save from the poster's menu (long press) or the title's page.
-        'opacity-0 group-hover/card:opacity-100',
-        // Under the keyboard cursor it is up, so a tap there is aimed; otherwise taps open the title.
-        !shown && CORNER_TOUCH_INERT,
-        saved
-          ? 'border-glass-border bg-glass-strong text-on-glass hover:bg-glass'
-          : cn('border-glass-border bg-glass text-on-glass group-hover/card:glass-blur hover:bg-glass-strong', shown && 'glass-blur'),
-        shown && 'opacity-100',
-        (pending || loading) && 'cursor-progress',
-        raised ? 'bottom-5' : 'bottom-1.5',
-      )}
-    >
-      <Icon aria-hidden size={17} strokeWidth={2.25} className={cn(loading && 'motion-safe:animate-pulse')} />
-    </span>
   );
 }
 
@@ -561,12 +295,16 @@ function showsProgress(progress: number | undefined, watched: boolean | undefine
 }
 
 /** Placeholder with the same footprint as `PosterCard`. */
-export function PosterCardSkeleton({ className }: { className?: string }) {
+export function PosterCardSkeleton({ caption, className }: { caption?: boolean; className?: string }) {
   return (
-    <div aria-hidden className={cn('flex min-w-0 flex-col gap-2', className)}>
+    <div aria-hidden className={cn('min-w-0', className)}>
       <div className="skeleton-surface w-full rounded-lg motion-safe:animate-shimmer" style={{ aspectRatio: 2 / 3 }} />
-      <Skeleton className="h-3.5 w-4/5" />
-      <Skeleton className="h-3 w-2/5 opacity-70" />
+      {caption && (
+        <>
+          <Skeleton className="mt-3.5 h-3.5 w-4/5" />
+          <Skeleton className="mt-2 h-3 w-2/5 opacity-70" />
+        </>
+      )}
     </div>
   );
 }

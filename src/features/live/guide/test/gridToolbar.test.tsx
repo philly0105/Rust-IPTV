@@ -1,8 +1,7 @@
 /**
- * EpgGridPage review round 1 fixes: the toolbar at narrow page widths (the time controls on a
- * row of their own, the window label stacked, the day buttons dropped on a phone, Now kept), and
- * the channel row menu (C2): right click or the context-menu key / Shift+F10 opens the Live page's
- * channel entries, including Rename and Hide.
+ * The guide's row of tools (whose channels, which day, search, genres, a menu for the rest), with
+ * what a phone has in the header instead, and the channel row menu (C2): right click or the
+ * context-menu key / Shift+F10 opens the Live page's channel entries, including Rename and Hide.
  */
 import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,11 +10,12 @@ import type { Category, Channel, Page, PageQuery } from '@/api/types';
 import { registerRenameHost, useRenameStore } from '@/features/channeledit/store';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, shortDay } from '../../components/EpgGridPage';
+import { EpgGridPage } from '../../components/EpgGridPage';
+import { dayName, defaultStart, jumpDayName, viewLead } from '../layout';
 import { preloadScopePickerList } from '../../components/ScopePicker';
-import { formatClockBare, formatDay } from '../../lib/epgTime';
+import { DAY, formatClock, formatDay, HOUR } from '../../lib/epgTime';
 import { HeaderSlot, lastHeader } from '../../test/fakes';
-import { createRpcMock, installDomStubs, makeChannel, renderGuide, settings } from './harness';
+import { createRpcMock, installDomStubs, makeChannel, pickMore, renderGuide, router, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -63,6 +63,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -78,107 +79,105 @@ const GRID = [
   },
 ];
 
-/** jsdom has no layout: give the guide page a width (the rest keep jsdom's empty boxes). */
-function pageWidth(width: number) {
-  const original = HTMLElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    return this.dataset.testid === 'epg-grid-page' ? new DOMRect(72, 0, width, 844) : original.call(this);
-  });
-}
-
+const firstRow = () => waitFor(() => expect(document.querySelector('[data-channel-row="0"]')?.textContent).toContain('Channel 0'));
 async function openGuide(at = defaultStart(Date.now())) {
   renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID });
-  await screen.findByText('Channel 0');
+  await firstRow();
   return at;
 }
 
-describe('the toolbar at narrow widths', () => {
-  it('a phone-width page (390 px beside the rail) is one row: the group picker, the time steps, the day and Now (round 4)', async () => {
-    pageWidth(318);
+describe('the row of tools', () => {
+  const tools = () => within(screen.getByTestId('guide-tools'));
+  const days = () => tools().getByRole('group', { name: 'Guide time' });
+  const names = (el: HTMLElement) => within(el).getAllByRole('button').map((b) => b.textContent);
+  /** Mid morning, so every day of the row is there, whenever the tests run. */
+  const morning = () => {
+    const at = new Date();
+    at.setHours(10, 20, 0, 0);
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
+    vi.setSystemTime(at);
+    return at.getTime();
+  };
+
+  it('has whose channels, the days, the search, the genres, a menu, the day on screen and a step either way', async () => {
+    await openGuide();
+    expect(tools().getByRole('combobox', { name: 'Channels' }).textContent).toBe('All channels');
+    expect(days()).toBeTruthy();
+    expect(tools().getByRole('searchbox', { name: 'Search the guide' })).toBeTruthy();
+    expect(tools().getByRole('combobox', { name: 'Filter by genre' })).toBeTruthy();
+    for (const name of ['More actions', 'Earlier', 'Later']) expect(tools().getByRole('button', { name })).toBeTruthy();
+    // Nothing of it in the header as well.
+    expect(lastHeader()!.search).toBeUndefined();
+    expect(screen.queryByTestId('header-actions')).toBeNull();
+  });
+
+  it('names the day on screen, reads its times out after it, and opens Jump to date and time', async () => {
     const at = await openGuide();
-    expect(screen.getByTestId('epg-grid-page').dataset.guideBar).toBe('phone');
-    const time = screen.getByTestId('guide-time');
-    // Beside the group picker on one row: the time controls take the room the picker leaves, and
-    // a row of their own when they wrap.
-    expect(time.className.split(' ')).toEqual(expect.arrayContaining(['grow-[999]', 'min-w-0']));
-    expect(time.className).not.toContain('w-full');
-    // The pickers' wrapper is `contents`, so the group picker and the time controls share the toolbar's row.
-    expect(screen.getByTestId('guide-group').parentElement!.className).toBe('contents');
-    expect(screen.getByTestId('guide-group').parentElement!.parentElement).toBe(time.parentElement);
-    expect(time.parentElement!.className).toContain('flex-wrap');
-    expect(within(time).queryByRole('button', { name: 'Previous day' })).toBeNull();
-    expect(within(time).queryByRole('button', { name: 'Next day' })).toBeNull();
-    expect(within(time).getByRole('button', { name: '3 hours earlier' })).toBeTruthy();
-    expect(within(time).getByRole('button', { name: '3 hours later' })).toBeTruthy();
-    const now = within(time).getByRole('button', { name: 'Now' });
-    expect(now.className).toContain('shrink-0');
-    // The group's name gets the room of its icon.
-    expect(screen.getByTestId('guide-group').querySelector('svg:not(.lucide-chevron-down)')).toBeNull();
-    // The label names the day ("Today"); the times are on the ruler right under it. The visible
-    // day leads its accessible name (WCAG 2.5.3), then the date and times are read out.
     const label = screen.getByTestId('guide-window');
-    const dayText = shortDay(at, Date.now(), 'en');
-    const day = [...label.querySelectorAll('span')].find((s) => s.firstChild?.nodeType === Node.TEXT_NODE && s.firstChild.textContent === dayText)!;
-    expect(day).toBeTruthy();
-    expect(day.closest('[aria-hidden]')).toBeNull();
-    expect(day.querySelector('.sr-only')!.textContent).toContain(formatClockBare(at, 'en'));
-    expect(screen.getByRole('button', { name: new RegExp(`^${dayText}, ${formatDay(at, 'en')} ${formatClockBare(at, 'en')}`) })).toBe(label);
-    // The window's start (its AM/PM named once, at the range's end, when both ends share it).
-    expect(label.textContent).toContain(`${formatDay(at, 'en')} ${formatClockBare(at, 'en')}`);
-    // On a row of its own (the label is a size container) the date shows over the times instead.
-    expect(label.className).toContain('@container');
-    expect(day.className).toContain('@min-[11rem]:hidden');
-    const both = [...label.querySelectorAll('span')].find((s) => s.className.includes('@min-[11rem]:flex'))!;
-    expect(both.textContent!.startsWith(`${formatDay(at, 'en')} ${formatClockBare(at, 'en')}`)).toBe(true);
-    // Every day is still reachable: the label opens Jump to date and time.
+    // The visible day leads the accessible name (WCAG 2.5.3); the times are on the ruler right under it.
+    const day = dayName(viewLead(at), Date.now(), 'en');
+    expect(label.firstChild!.textContent).toBe(day);
+    expect(label.querySelector('.sr-only')!.textContent).toMatch(/, Jump to date and time$/);
+    expect(screen.getByRole('button', { name: new RegExp(`^${day}, ${formatDay(at, 'en')} ${formatClock(at, 'en').replace(/ [AP]M$/, '')}`) })).toBe(label);
+    // As wide as the longest of Yesterday, Today and Tomorrow, so no tool moves at midnight.
+    expect(label.style.minWidth).toBe(`calc(${'Yesterday'.length}ch + 1.5rem)`);
     fireEvent.click(label);
     expect(await screen.findByTestId('guide-jump')).toBeTruthy();
   });
 
-  it("a phone's group name is never cut: the picker is as wide as the name, and a long name pushes the time controls onto a row of their own (round 4)", async () => {
+  it('goes to a day, marks the one on screen, and comes back to now', async () => {
+    const now = morning();
+    renderGuide({ path: '/epg?source=src1', routes: GRID });
+    await firstRow();
+    expect(names(days())).toEqual(['Yesterday', 'Now', 'Tonight', 'Tomorrow', ...[2, 3].map((d) => jumpDayName(now + d * DAY, now, 'en'))]);
+    const pressed = () => within(days()).getAllByRole('button', { pressed: true }).map((b) => b.textContent);
+    await waitFor(() => expect(pressed()).toEqual(['Now']));
+    const shown = () => new Date(Number(screen.getByTestId('epg-grid').dataset.viewAt));
+    for (const [name, hour] of [['Tomorrow', 18], ['Tonight', 20], ['Yesterday', 18]] as const) {
+      fireEvent.click(within(days()).getByRole('button', { name }));
+      await waitFor(() => expect(pressed()).toEqual([name]));
+      expect(shown().getHours()).toBe(hour);
+    }
+    fireEvent.click(within(days()).getByRole('button', { name: 'Now' }));
+    await waitFor(() => expect(pressed()).toEqual(['Now']));
+    expect(Math.abs(shown().getTime() - now)).toBeLessThan(HOUR);
+  });
+
+  it('a long group name takes a second line before it is cut', async () => {
     rpc.handlers['catalog.categories'] = () => [cat('g1', 'US| SPORTS', 20), cat('g2', 'US| SPORTS BACKUP', 20)];
-    pageWidth(318);
     renderGuide({ path: `/epg?source=src1&category=g2&at=${defaultStart(Date.now())}`, routes: GRID });
-    await screen.findByText('Channel 0');
-    const group = screen.getByTestId('guide-group');
+    await firstRow();
+    const scope = screen.getByTestId('guide-scope');
     // The group reads as the groups list draws it: the name, the place's tag after it (live4 follow-up).
-    await waitFor(() => expect(within(group).getByText('SPORTS BACKUP (US)')).toBeTruthy());
-    expect(within(group).getByTestId('channel-name-tag').textContent).toBe('US');
-    // fit-content (at most the row) and no flex-basis of 0: the toolbar's flex-wrap moves the time
-    // controls under a name that does not fit beside them, instead of shrinking the name.
-    expect(group.className.split(' ')).toEqual(expect.arrayContaining(['min-w-fit', 'w-auto', 'grow', 'h-auto']));
-    expect(group.className).not.toMatch(/(^| )(flex-1|min-w-0|min-w-24)( |$)/);
-    // A name longer than the row wraps onto a second line rather than ending in an ellipsis.
-    const name = group.querySelector<HTMLElement>('[aria-hidden="true"]:has([data-testid="channel-name-tag"])')!;
+    await waitFor(() => expect(within(scope).getByText('SPORTS BACKUP (US)')).toBeTruthy());
+    expect(within(scope).getByTestId('channel-name-tag').textContent).toBe('US');
+    const name = scope.querySelector<HTMLElement>('[aria-hidden="true"]:has([data-testid="channel-name-tag"])')!;
     expect(name.className).not.toContain('truncate');
     expect(name.className.split(' ')).toEqual(expect.arrayContaining(['line-clamp-2', 'break-words']));
-    // Wider layouts keep their one-line, cut-to-fit trigger.
+  });
+
+  it('offers the sources in the scope only when there are several', async () => {
+    await preloadScopePickerList();
+    const open = () => {
+      fireEvent.click(tools().getByRole('combobox', { name: 'Channels' }));
+      return within(screen.getByTestId('guide-scope-popover'));
+    };
+    await openGuide();
+    expect(open().queryByRole('option', { name: /^Demo/ })).toBeNull();
     cleanup();
-    vi.restoreAllMocks();
-    pageWidth(1208);
-    renderGuide({ path: `/epg?source=src1&category=g2&at=${defaultStart(Date.now())}`, routes: GRID });
-    await screen.findByText('Channel 0');
-    await waitFor(() => expect(within(screen.getByTestId('guide-group')).getByTestId('channel-name-tag').closest('.truncate')).toBeTruthy());
+
+    const src = (id: string, name: string) => ({ id, kind: 'm3u', name, channelCount: CHANNELS.length, epg: { detectedUrls: [], manualUrls: [], disabledUrls: [] } });
+    rpc.handlers['sources.list'] = () => [src('src1', 'Demo'), src('src2', 'Second')];
+    await openGuide();
+    // Which one this is stands in the grid's corner.
+    expect(within(screen.getByTestId('epg-grid')).getByText('Demo')).toBeTruthy();
+    const list = open();
+    expect(list.getByRole('option', { name: /^Demo/ })).toBeTruthy();
+    fireEvent.click(list.getByRole('option', { name: /^Second/ }));
+    await waitFor(() => expect(router.location?.search).toContain('source=src2'));
   });
 
-  it("the guide's search is the header's field at every width, so the toolbar has no search control (round 4)", async () => {
-    for (const width of [318, 560, 1208]) {
-      vi.restoreAllMocks();
-      pageWidth(width);
-      await openGuide();
-      const toolbar = screen.getByTestId('guide-time').parentElement!;
-      expect(within(toolbar).queryByRole('searchbox')).toBeNull();
-      expect(within(toolbar).queryByRole('button', { name: 'Search the guide' })).toBeNull();
-      const field = within(screen.getByTestId('shell-header')).getByRole('searchbox', { name: 'Search the guide' });
-      expect(field.getAttribute('placeholder')).toBe('Search programmes and channels');
-      // The shell's `/` and Ctrl+F reach it as the page's search field (shell tests cover the keys;
-      // on a phone the header's folded field unfolds as it takes focus).
-      expect(field.hasAttribute('data-shell-search')).toBe(true);
-      cleanup();
-    }
-  });
-
-  it('with no sources the header still names the guide, with no field to search', async () => {
+  it('with no sources the page still has its name, and no field to search', async () => {
     rpc.handlers['sources.list'] = () => [];
     renderGuide({ path: '/epg', routes: GRID });
     await screen.findByText('No sources yet');
@@ -187,140 +186,56 @@ describe('the toolbar at narrow widths', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
-  it("a phone's day label says Today, Tomorrow or Yesterday, else the month and day", () => {
-    const now = new Date(2026, 9, 27, 10, 40).getTime();
-    expect(shortDay(now - 30 * 60_000, now, 'en')).toBe('Today');
-    expect(shortDay(now + 24 * 3_600_000, now, 'en')).toBe('Tomorrow');
-    expect(shortDay(now - 24 * 3_600_000, now, 'en')).toBe('Yesterday');
-    // No wider than those words, so the label keeps its width a day further on.
-    expect(shortDay(now + 3 * 24 * 3_600_000, now, 'en')).toBe('Oct 30');
-    expect(shortDay(now - 2 * 24 * 3_600_000, now, 'en')).toBe('Oct 25');
-    expect(shortDay(now, now, 'de')).toBe('Heute');
-  });
+  describe('on a phone', () => {
+    beforeEach(() => {
+      const original = window.matchMedia;
+      vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...original(q), matches: false }));
+    });
+    const header = () => within(screen.getByTestId('page-head'));
 
-  it("a phone's day label is as wide as the widest of Yesterday, Today, Tomorrow, so neither the picker nor the buttons move at midnight (round 4)", async () => {
-    pageWidth(318);
-    await openGuide();
-    const label = screen.getByTestId('guide-window');
-    // Hidden copies of each day name share the label's grid cell; the widest sets its width.
-    const sizes = [...label.parentElement!.querySelectorAll(':scope > [aria-hidden]')].map((s) => s.textContent);
-    expect(sizes).toEqual(expect.arrayContaining(['Yesterday', 'Today', 'Tomorrow']));
-    expect(label.parentElement!.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'grow']));
-  });
+    it('is the scope and the days; the search, the genres and the menu are in the header', async () => {
+      await openGuide();
+      expect(tools().getByRole('combobox', { name: 'Channels' })).toBeTruthy();
+      expect(names(days())).toEqual(expect.arrayContaining(['Yesterday', 'Now', 'Tomorrow']));
+      expect(tools().queryByRole('searchbox')).toBeNull();
+      for (const name of ['More actions', 'Earlier', 'Later']) expect(tools().queryByRole('button', { name })).toBeNull();
+      // The shell's `/` and Ctrl+F reach it as the page's search field (shell tests cover the keys;
+      // the header's folded field unfolds as it takes focus).
+      expect(header().getByRole('searchbox', { name: 'Search the guide' }).hasAttribute('data-shell-search')).toBe(true);
+      // Every day is still reachable.
+      fireEvent.click(header().getByRole('button', { name: 'More actions' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /^Jump to date and time/ }));
+      expect(await screen.findByTestId('guide-jump')).toBeTruthy();
+    });
 
-  it('shows the source picker only when there is another source to choose', async () => {
-    await preloadScopePickerList();
-    pageWidth(318);
-    await openGuide();
-    // One source with channels, on show: no picker of one entry; the group picker shares the time row.
-    expect(screen.queryByRole('combobox', { name: 'Source' })).toBeNull();
-    expect(screen.getByTestId('guide-group').closest('.grid')).toBeNull();
-    cleanup();
+    it('the genre filter is a picker in the header, and the genre chosen a chip in the row', async () => {
+      await preloadScopePickerList();
+      localStorage.removeItem('guide.genreFilter');
+      await openGuide();
+      expect(tools().queryByRole('combobox', { name: 'Filter by genre' })).toBeNull();
+      const picker = () => header().getByRole('combobox', { name: 'Filter by genre' });
+      expect(picker().textContent).toBe('All genres');
+      fireEvent.click(picker());
+      fireEvent.click(await screen.findByRole('option', { name: 'Sports' }));
+      // Chosen: the picker names the genre to screen readers and turns pale; the row shows it as a pressed chip (v-guide-15).
+      await waitFor(() => expect(picker().textContent).toBe('Sports'));
+      expect(picker().hasAttribute('data-on')).toBe(true);
+      expect(localStorage.getItem('guide.genreFilter')).toBe('sports');
+      expect(tools().getByRole('button', { name: 'Sports', pressed: true })).toBeTruthy();
+      // A tap on the chip ends it.
+      fireEvent.click(tools().getByRole('button', { name: 'Sports' }));
+      await waitFor(() => expect(localStorage.getItem('guide.genreFilter')).toBeNull());
+      expect(picker().hasAttribute('data-on')).toBe(false);
+    });
 
-    const src = (id: string, name: string) => ({ id, kind: 'm3u', name, channelCount: CHANNELS.length, epg: { detectedUrls: [], manualUrls: [], disabledUrls: [] } });
-    rpc.handlers['sources.list'] = () => [src('src1', 'Demo'), src('src2', 'Second')];
-    // A second spy over the first would call itself.
-    vi.restoreAllMocks();
-    pageWidth(318);
-    await openGuide();
-    const picker = screen.getByRole('combobox', { name: 'Source' });
-    expect(picker.textContent).toBe('Demo');
-    // Two pickers keep a row of their own, side by side, over a full row of time controls.
-    expect(picker.closest('.grid')!.className).toContain('grid-cols-2');
-    expect(screen.getByTestId('guide-time').className).toContain('w-full');
-    // That row has the room for the date over the times, so the label shows both, not "Today" alone.
-    const at = defaultStart(Date.now());
-    const label = screen.getByTestId('guide-window');
-    expect(label.textContent!.startsWith(`${formatDay(at, 'en')} ${formatClockBare(at, 'en')}`)).toBe(true);
-    expect(label.textContent).toMatch(/, Jump to date and time$/);
-    expect(label.textContent).not.toContain(shortDay(at, Date.now(), 'en'));
-    fireEvent.click(picker);
-    expect(await screen.findByRole('option', { name: /^Second/ })).toBeTruthy();
-  });
-
-  it("the genre chips' row fades out at its end, so a chip cut at the edge reads as more to come", async () => {
-    pageWidth(560);
-    await openGuide();
-    const chips = within(screen.getByTestId('guide-genres')).getByRole('group', { name: 'Filter by genre' });
-    expect(chips.className).toContain('overflow-x-auto');
-    expect(chips.className).toContain('[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)]');
-  });
-
-  it("a phone's genre filter is a picker among the header's actions, so one row of controls leads the grid (round 4)", async () => {
-    await preloadScopePickerList();
-    localStorage.removeItem('guide.genreFilter');
-    pageWidth(318);
-    await openGuide();
-    // No row of chips, and nothing of the genre filter in the toolbar.
-    expect(screen.queryByTestId('guide-genres')).toBeNull();
-    expect(within(screen.getByTestId('guide-time').parentElement!).queryByRole('combobox', { name: 'Filter by genre' })).toBeNull();
-    const time = await screen.findByTestId('header-actions');
-    const picker = within(time).getByRole('combobox', { name: 'Filter by genre' });
-    expect(picker.textContent).toBe('All genres');
-    expect(picker.className).not.toContain('bg-fg');
-    fireEvent.click(picker);
-    fireEvent.click(await screen.findByRole('option', { name: 'Sports' }));
-    // Chosen: the trigger names the genre to screen readers and fills quietly, not inverted (it
-    // was the loudest thing on the screen); the toolbar shows the genre as its pressed chip (v-guide-15).
-    await waitFor(() => expect(within(time).getByRole('combobox', { name: 'Filter by genre' }).textContent).toBe('Sports'));
-    expect(within(time).getByRole('combobox', { name: 'Filter by genre' }).className).not.toContain('bg-fg');
-    expect(localStorage.getItem('guide.genreFilter')).toBe('sports');
-    const active = screen.getByTestId('guide-genre-active');
-    expect(within(active).getByRole('button', { name: 'Sports', pressed: true })).toBeTruthy();
-    fireEvent.click(within(time).getByRole('combobox', { name: 'Filter by genre' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'All genres' }));
-    await waitFor(() => expect(localStorage.getItem('guide.genreFilter')).toBeNull());
-    expect(screen.queryByTestId('guide-genre-active')).toBeNull();
-    // A tap on the chip clears the filter too.
-    fireEvent.click(within(time).getByRole('combobox', { name: 'Filter by genre' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Sports' }));
-    fireEvent.click(within(await screen.findByTestId('guide-genre-active')).getByRole('button', { name: 'Sports' }));
-    await waitFor(() => expect(localStorage.getItem('guide.genreFilter')).toBeNull());
-    expect(screen.queryByTestId('guide-genre-active')).toBeNull();
-  });
-
-  it("a phone's time scale is one button in the ruler's corner that switches between the widest view and the default (guide-14, v-themes-locales-04)", async () => {
-    localStorage.removeItem('tsrust.guideZoom');
-    pageWidth(318);
-    await openGuide();
-    // Not a header action: a third icon there cut the longer locales' page title. Nor on the
-    // toolbar, where it sent the time controls to a second row.
-    expect(within(await screen.findByTestId('header-actions')).queryByRole('button', { name: /^Zoom/ })).toBeNull();
-    expect(within(screen.getByTestId('guide-time')).queryByRole('button', { name: /^Zoom/ })).toBeNull();
-    const actions = screen.getAllByRole('columnheader')[0]!;
-    fireEvent.click(within(actions).getByRole('button', { name: 'Zoom out' }));
-    await waitFor(() => expect(localStorage.getItem('tsrust.guideZoom')).toBe('0'));
-    fireEvent.click(within(actions).getByRole('button', { name: 'Zoom in' }));
-    await waitFor(() => expect(localStorage.getItem('tsrust.guideZoom')).toBe('2'));
-    expect(within(actions).getByRole('button', { name: 'Zoom out' })).toBeTruthy();
-  });
-
-  it('a narrow page stacks the controls but keeps the day buttons', async () => {
-    pageWidth(560);
-    await openGuide();
-    expect(screen.getByTestId('epg-grid-page').dataset.guideBar).toBe('stacked');
-    const time = screen.getByTestId('guide-time');
-    expect(within(time).getByRole('button', { name: 'Previous day' })).toBeTruthy();
-    expect(within(time).getByRole('button', { name: 'Next day' })).toBeTruthy();
-    expect(within(time).getByRole('button', { name: 'Now' })).toBeTruthy();
-  });
-
-  it('a wide page keeps the one-row toolbar', async () => {
-    pageWidth(1208);
-    await openGuide();
-    expect(screen.getByTestId('epg-grid-page').dataset.guideBar).toBe('full');
-    const time = screen.getByTestId('guide-time');
-    expect(time.className).toContain('ms-auto');
-    expect(screen.getByTestId('guide-window').className).toContain('whitespace-nowrap');
-    expect(within(time).getByRole('button', { name: 'Next day' })).toBeTruthy();
-    // The time scale sits at the chips' end, so the time controls fit beside the picker (guide-11).
-    expect(within(time).queryByRole('group', { name: 'Time scale' })).toBeNull();
-    expect(within(screen.getByTestId('guide-genres')).getByRole('group', { name: 'Time scale' })).toBeTruthy();
-    // The group picker starts at 9rem and grows to 12rem with the room the time controls leave,
-    // so a touch tablet's 44 px time controls stay on its row instead of wrapping onto their own.
-    const group = screen.getByTestId('guide-group');
-    expect(group.className.split(' ')).toEqual(expect.arrayContaining(['basis-36', 'grow', 'max-w-48', 'min-w-0']));
-    expect(group.className.split(' ')).not.toContain('w-48');
+    it('the time scale is in the menu, as elsewhere', async () => {
+      localStorage.removeItem('tsrust.guideZoom');
+      await openGuide();
+      await pickMore('Zoom out');
+      await waitFor(() => expect(localStorage.getItem('tsrust.guideZoom')).toBe('1'));
+      await pickMore('Zoom in');
+      await waitFor(() => expect(localStorage.getItem('tsrust.guideZoom')).toBe('2'));
+    });
   });
 });
 

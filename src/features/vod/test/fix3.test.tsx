@@ -11,7 +11,7 @@ import { isResumable, progressFraction } from '../lib/format';
 import { resumeTarget } from '../lib/merge';
 import { effectiveMinRating, filterByRating } from '../lib/paging';
 import { forgetSpots } from '../hooks/useScrollMemory';
-import { currentLocation, installDomStubs, makeSource, renderAt, settings } from './harness';
+import { currentLocation, installDomStubs, makeSource, openEpisodeMenu, openHeroMenu, pickHeroAction, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -230,10 +230,10 @@ describe('U4-fix3: detail hero', () => {
       similar: [],
     });
     renderAt('/s/src1/movie/m7', movieRoute);
-    const frame = await screen.findByTestId('vod-detail-poster');
     // The TMDB stand-in joins the chain once TMDB answers; fail the provider only after that.
     await screen.findByTestId('tmdb-attribution');
-    const img = () => within(frame).getByRole('img');
+    // The soft field of its colours and the poster itself are one picture; the field says that it failed.
+    const img = () => document.querySelector<HTMLImageElement>('[data-hero-art] img')!;
     // Run 3 C3: each picture is tried through the image cache, then directly, then through the cache
     // once more, before the next one.
     const [cachedProvider, provider, providerAgain, cachedTmdb] = imageCandidates(['http://provider/bad.jpg', 'http://tmdb/poster.jpg'], 'src1');
@@ -252,7 +252,7 @@ describe('U4-fix3: detail hero', () => {
     rpcMock.handlers['xtream.vodDetail'] = () => movieDetail({}, { providerDetailsUnavailable: true, providerError: 'timeout' });
     renderAt('/s/src1/movie/m7', movieRoute);
     const notice = await screen.findByText('Provider details are unavailable right now. Play still works.');
-    expect(notice.getAttribute('role')).toBe('status');
+    expect(notice.closest('[role="status"]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   });
 });
@@ -261,13 +261,13 @@ describe('U4-fix3: empty seasons hint by source kind', () => {
   it('says the provider sent no seasons, for Xtream and for M3U series (F-M3U-SERIES: M3U has episode lists now)', async () => {
     rpcMock.handlers['xtream.seriesDetail'] = () => seriesDetail([]);
     renderAt('/s/src1/series/s1', seriesRoute);
-    await screen.findByText('The provider sent no seasons for this series. Refresh the source, or check back later.');
+    await screen.findByText('The provider sent no seasons for this show. Refresh the source, or check back later.');
     cleanup();
 
     useKind('m3u');
     rpcMock.handlers['m3u.seriesDetail'] = () => seriesDetail([]);
     renderAt('/s/src1/series/s1', seriesRoute);
-    await screen.findByText('The provider sent no seasons for this series. Refresh the source, or check back later.');
+    await screen.findByText('The provider sent no seasons for this show. Refresh the source, or check back later.');
   });
 });
 
@@ -286,7 +286,7 @@ describe('U4-fix3: watched state', () => {
   it('marks a movie watched, and a watched movie offers Play and "Mark as unwatched"', async () => {
     rpcMock.handlers['userstate.setWatched'] = () => null;
     renderAt('/s/src1/movie/m7', movieRoute);
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark as watched' }));
+    await pickHeroAction('Mark as watched');
     await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(1));
     expect(callsOf('userstate.setWatched')[0]!.args).toEqual({ ref: mref, watched: true });
     cleanup();
@@ -294,20 +294,21 @@ describe('U4-fix3: watched state', () => {
     // Marked (or finished) with a known duration, the core stores the position at the end.
     rpcMock.handlers['positions.get'] = () => ({ ref: mref, positionSeconds: 9960, durationSeconds: 9960, updatedAt: '2026-10-10T00:00:00Z', watched: true });
     renderAt('/s/src1/movie/m7', movieRoute);
-    expect(await screen.findByRole('button', { name: 'Mark as unwatched' })).toBeTruthy();
+    expect((await screen.findByTestId('vod-watched-fact')).textContent).toBe('Watched');
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Resume/ })).toBeNull();
+    expect(within(await openHeroMenu()).getByRole('menuitem', { name: 'Mark as unwatched' })).toBeTruthy();
   });
 
   it('a watched movie replayed part-way offers Resume there and keeps its watched mark', async () => {
     // Run 2: a partial replay of a watched movie keeps the flag and stores the replay position.
     rpcMock.handlers['positions.get'] = () => ({ ref: mref, positionSeconds: 4980, durationSeconds: 9960, updatedAt: '2026-10-10T00:00:00Z', watched: true });
     renderAt('/s/src1/movie/m7', movieRoute);
-    expect(await screen.findByRole('button', { name: 'Mark as unwatched' })).toBeTruthy();
-    expect(await screen.findByRole('button', { name: /Resume/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Resume · / })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Start over' })).toBeTruthy();
-    // The meta line says it in words, not only the Watched button's tint (vod-detail-14).
+    // The facts say it in words, not only the menu (vod-detail-14).
     expect(screen.getByTestId('vod-watched-fact').textContent).toBe('Watched');
+    expect(within(await openHeroMenu()).getByRole('menuitem', { name: 'Mark as unwatched' })).toBeTruthy();
   });
 
   it('isResumable: a watched movie resumes only between 5 % and 95 %; a watched episode never does', () => {
@@ -321,23 +322,24 @@ describe('U4-fix3: watched state', () => {
     expect(isResumable({ ref: sref, positionSeconds: 1500, durationSeconds: 3000, watched: true })).toBe(false);
   });
 
-  it('checks watched episodes, marks one with one press on its row, and marks a season', async () => {
+  it('ticks watched episodes, marks one from its menu, and marks a season', async () => {
     rpcMock.handlers['userstate.setWatched'] = () => null;
     rpcMock.handlers['positions.forSeries'] = () => [
       { ref: sref, episodeId: 'e11', positionSeconds: 3000, durationSeconds: 3000, updatedAt: '2026-10-10T00:00:00Z', watched: true },
     ];
     renderAt('/s/src1/series/s1', seriesRoute);
     expect(await screen.findByRole('button', { name: 'Play S01E01 Episode 1.1, Watched' })).toBeTruthy();
-    // The window here is phone-sized: the watched episode carries its thumbnail's tick, and its facts
-    // leave Watched out (they say it in words from sm up, episodeListPhone.test).
     expect(screen.getAllByTestId('episode-watched-chip')).toHaveLength(1);
     // Play starts after the watched episode.
-    expect(screen.getByRole('button', { name: 'Play episode 2' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Play' }).getAttribute('aria-describedby')).toContain('vod-detail-line');
+    expect(document.getElementById('vod-detail-line')!.textContent).toBe('S01E02 · Episode 1.2');
 
-    // The watched episode's own button offers the way back; the next one's marks it, no menu in between.
-    expect(screen.getByRole('button', { name: 'Mark S01E01 as unwatched' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /More actions for/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Mark S01E02 as watched' }));
+    // The watched episode's own menu offers the way back; the next one's marks it.
+    let menu = await openEpisodeMenu('S01E01');
+    expect(within(menu).getByRole('menuitem', { name: 'Mark as unwatched' })).toBeTruthy();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    menu = await openEpisodeMenu('S01E02');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Mark as watched' }));
     // L1-vod-1: e12 is the last unwatched episode, so the series row is marked too.
     await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(2));
     expect(callsOf('userstate.setWatched').map((c) => c.args)).toEqual([
@@ -345,7 +347,8 @@ describe('U4-fix3: watched state', () => {
       { ref: sref, watched: true },
     ]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mark season watched' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Season actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark season watched' }));
     await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(5));
     expect(callsOf('userstate.setWatched').slice(2).map((c) => (c.args as { episodeId?: string }).episodeId)).toEqual(['e11', 'e12', undefined]);
   });
@@ -388,21 +391,23 @@ describe('U4-fix3: minimum rating filter', () => {
     await screen.findByText('Rated 1');
     expect(screen.queryByText('Rated 2')).toBeNull();
     expect(screen.queryByText('Rated 3')).toBeNull();
-    // VL-grid-toolbars: the floor is a chip in the toolbar ("7.0+"), named with the full sentence.
-    const note = screen.getByTestId('vod-rating-filter');
-    expect(note.textContent).toBe('7.0+');
-    expect(note.getAttribute('aria-pressed')).toBe('true');
-    expect(note.getAttribute('aria-label')).toContain('Showing titles rated 7.0 or higher');
+    // VL-grid-toolbars: the floor is what the Rating pick is on, in the colour of what is on.
+    const pick = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Rating' });
+    expect(pick.selectedOptions[0]!.textContent).toBe('7 and up');
+    expect(pick.dataset['on']).toBe('true');
     // The core filters (50 of 150 pass): one request, exact count from the first page.
-    await waitFor(() => expect(within(screen.getByTestId('vod-grid-movie')).getByText('50 titles')).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByTestId('page-head')).getByText('50 titles')).toBeTruthy());
     const movieCalls = callsOf('catalog.movies');
     expect(movieCalls).toHaveLength(1);
     expect(movieCalls[0]!.args).toMatchObject({ sourceId: 'src1', minRating: 7, query: { offset: 0 } });
 
-    fireEvent.click(note);
+    fireEvent.change(pick, { target: { value: '0' } });
     await screen.findByText('Rated 2');
     expect(currentLocation).toBe('/s/src1/movies/c/all?ratings=all');
-    expect(screen.getByRole('button', { name: 'Show only titles rated 7.0 or higher' })).toBeTruthy();
+    expect(pick.dataset['on']).toBeUndefined();
+    // Back to the one from Settings, which needs no word in the address.
+    fireEvent.change(pick, { target: { value: '7' } });
+    await waitFor(() => expect(currentLocation).toBe('/s/src1/movies/c/all'));
   });
 
   it('shows the rating empty state after one request when nothing qualifies', async () => {
@@ -418,14 +423,19 @@ describe('U4-fix3: minimum rating filter', () => {
     renderAt('/s/src1/movies/c/all', gridRoute);
     await screen.findByText('Rated 1');
     expect(screen.queryByText('Rated 2')).toBeNull();
-    await waitFor(() => expect(within(screen.getByTestId('vod-grid-movie')).getByText('50 titles')).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByTestId('page-head')).getByText('50 titles')).toBeTruthy());
     expect(callsOf('stalker.movies').every((c) => !('minRating' in (c.args as object)))).toBe(true);
   });
 
-  it('shows no note and pages sparsely when the minimum is 0', async () => {
+  it('is on "Any rating" without a floor in Settings, and one picked goes into the address', async () => {
     renderAt('/s/src1/movies/c/all', gridRoute);
     await screen.findByText('Rated 2');
-    expect(screen.queryByTestId('vod-rating-filter')).toBeNull();
+    const pick = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Rating' });
+    expect(pick.selectedOptions[0]!.textContent).toBe('Any rating');
+    expect(pick.dataset['on']).toBeUndefined();
+    fireEvent.change(pick, { target: { value: '8' } });
+    await waitFor(() => expect(currentLocation).toBe('/s/src1/movies/c/all?ratings=8'));
+    await waitFor(() => expect(screen.queryByText('Rated 2')).toBeNull());
   });
 });
 

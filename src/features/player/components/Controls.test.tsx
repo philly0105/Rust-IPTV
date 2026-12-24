@@ -26,8 +26,10 @@ const { Settings2 } = await import('lucide-react');
 const { useNarrow } = await import('./useNarrow');
 const { usePlayerStore, __resetPlayerForTests, reportProgress } = await import('../store');
 const { useMediaStore, resetMedia } = await import('../media');
-const { Controls, RecordControl, keepSpares, playerMenuJustClosed } = await import('./Controls');
+const { Controls, RecordControl, keepSpares } = await import('./Controls');
 const { usePipStore } = await import('../pip');
+// The menu loads these on first use: loaded here, no test waits on the machine for them.
+await Promise.all([import('./SubtitleMenu'), import('./SleepTimer'), import('./ScreenshotButton'), import('./ChannelHistory'), import('./AlternateSources'), import('./ChannelActions')]);
 
 const commands = {
   setQuality: vi.fn(),
@@ -479,6 +481,15 @@ describe('Controls volume', () => {
     expect(screen.getByTestId('volume-readout').textContent).toBe('42%');
   });
 
+  it('keeps no key from the player while it has the focus', () => {
+    render(<Controls variant="dock" visible />);
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Volume' }), { key: 'Escape' });
+    window.removeEventListener('keydown', heard);
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
   it('the compact bar has no room for the readout', () => {
     render(<Controls variant="dock" visible compact />);
     expect(screen.queryByTestId('volume-readout')).toBeNull();
@@ -611,8 +622,6 @@ describe('Controls menu focus', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(menu()).toBeNull();
     expect(document.activeElement).toBe(trigger);
-    // A page-level Escape (close the player) lets the next key go for a moment.
-    expect(playerMenuJustClosed()).toBe(true);
   });
 
   it('choosing a value leaves focus on the trigger, not the page', () => {
@@ -628,25 +637,14 @@ describe('Controls menu focus', () => {
   });
 });
 
-describe('Controls for fullscreen live TV', () => {
+describe('Controls for live TV', () => {
   const channel = { url: 'http://v/live.ts', kind: 'direct' as const, title: 'News', isLive: true, isRadio: false, ref: { sourceId: 's1', contentType: 'live' as const, itemId: '7' } };
 
-  it('puts channel up, channel down and the channel list on the bar, with their keys', () => {
-    act(() => usePlayerStore.setState({ source: channel, status: 'playing', isFullscreen: true, durationSeconds: undefined }));
-    render(<Controls variant="overlay" visible channelPanel />);
-    expect(screen.getByRole('button', { name: 'Previous channel' }).getAttribute('aria-keyshortcuts')).toBe('PageUp');
-    expect(screen.getByRole('button', { name: 'Next channel' }).getAttribute('aria-keyshortcuts')).toBe('PageDown');
-    const list = screen.getByRole('button', { name: 'Open channel list' });
-    expect(list.getAttribute('aria-keyshortcuts')).toBe('C');
-    fireEvent.click(list);
-    expect(useMediaStore.getState().channelPanelOpen).toBe(true);
-  });
-
-  it('keeps them over a failed stream, where zapping away is the way out', () => {
-    act(() => usePlayerStore.setState({ source: channel, status: 'error', error: 'HTTP 404', isFullscreen: true, durationSeconds: undefined }));
-    render(<Controls variant="overlay" visible channelPanel />);
+  it('keeps channel up and down over a failed stream, where zapping away is the way out', () => {
+    act(() => usePlayerStore.setState({ source: channel, status: 'error', error: 'HTTP 404', durationSeconds: undefined }));
+    render(<Controls variant="overlay" visible />);
+    expect(screen.getByRole('button', { name: 'Previous channel' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next channel' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open channel list' })).toBeTruthy();
   });
 
   it("a page's stage keeps channel up and down but not the channel list (the page has it beside the stage)", () => {
@@ -654,15 +652,15 @@ describe('Controls for fullscreen live TV', () => {
     render(<Controls variant="overlay" visible />);
     expect(screen.getByRole('button', { name: 'Previous channel' }).getAttribute('aria-keyshortcuts')).toBe('PageUp');
     expect(screen.getByRole('button', { name: 'Next channel' }).getAttribute('aria-keyshortcuts')).toBe('PageDown');
-    expect(screen.queryByRole('button', { name: 'Open channel list' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Channels' })).toBeNull();
   });
 
-  it('not for a movie, nor in the mini player', () => {
+  it('not for a movie, nor in a compact bar', () => {
     act(() => usePlayerStore.setState({ source: channel, status: 'playing', isFullscreen: false, durationSeconds: undefined }));
     const { unmount } = render(<Controls variant="overlay" visible compact />);
     expect(screen.queryByRole('button', { name: 'Next channel' })).toBeNull();
     unmount();
-    act(() => usePlayerStore.setState({ source: { url: 'http://v/movie.mp4', kind: 'direct', title: 'Movie', isLive: false, isRadio: false }, isFullscreen: true }));
+    act(() => usePlayerStore.setState({ source: { url: 'http://v/movie.mp4', kind: 'direct', title: 'Movie', isLive: false, isRadio: false } }));
     render(<Controls variant="overlay" visible />);
     expect(screen.queryByRole('button', { name: 'Next channel' })).toBeNull();
   });
@@ -686,31 +684,20 @@ describe('Controls in a narrow player', () => {
   it('keeps the core controls in the row and moves the rest into the options menu', () => {
     render(<Controls variant="overlay" visible />);
     for (const name of ['Pause', 'Mute', 'Playback options', 'Fullscreen']) expect(screen.getByRole('button', { name })).toBeTruthy();
-    for (const name of ['Back 10 seconds', 'Picture in picture', 'Fill window']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Back 10 seconds', 'Picture in picture', 'Full window']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByTestId('volume-readout')).toBeNull();
 
     openMenu();
     const moved = screen.getByTestId('moved-controls');
     const names = Array.from(moved.querySelectorAll('[role="menuitem"]')).map(rowName);
-    expect(names).toEqual(['Back 10 seconds', 'Forward 10 seconds', 'Picture in picture', 'Fill window']);
+    expect(names).toEqual(['Back 10 seconds', 'Forward 10 seconds', 'Picture in picture', 'Full window']);
     // Named rows under the settings, with their keys: focus opens on the first setting (v-player-04).
     expect(screen.getByRole('menuitemcheckbox', { name: /stream info/i }).compareDocumentPosition(moved) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /^subtitles/i }));
-    expect(screen.getByRole('menuitem', { name: /fill window/i }).getAttribute('aria-keyshortcuts')).toBe('Shift+F');
+    expect(screen.getByRole('menuitem', { name: /full window/i }).getAttribute('aria-keyshortcuts')).toBe('Shift+F');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Picture in picture' }));
     expect(commands.togglePip).toHaveBeenCalledTimes(1);
     expect(menu()).toBeNull();
-  });
-
-  it('a narrow fullscreen bar keeps the channel list and moves channel up and down into the menu when they do not fit', () => {
-    const channel = { url: 'http://v/live.ts', kind: 'direct' as const, title: 'News', isLive: true, isRadio: false, ref: { sourceId: 's1', contentType: 'live' as const, itemId: '7' } };
-    act(() => usePlayerStore.setState({ source: channel, status: 'playing', isFullscreen: true, durationSeconds: undefined }));
-    render(<Controls variant="overlay" visible channelPanel />);
-    expect(screen.getByRole('button', { name: 'Open channel list' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Next channel' })).toBeNull();
-    openMenu();
-    const names = Array.from(screen.getByTestId('moved-controls').querySelectorAll('[role="menuitem"]')).map(rowName);
-    expect(names.slice(0, 2)).toEqual(['Previous channel', 'Next channel']);
   });
 
   it("a narrow stage bar drops channel up and down first, and leaves them out of the menu", () => {
@@ -723,20 +710,7 @@ describe('Controls in a narrow player', () => {
     expect(names).not.toContain('Next channel');
   });
 
-  it("a narrow fullscreen bar's channel list steps aside while the volume slider is out, from right of the volume", () => {
-    const channel = { url: 'http://v/live.ts', kind: 'direct' as const, title: 'News', isLive: true, isRadio: false, ref: { sourceId: 's1', contentType: 'live' as const, itemId: '7' } };
-    act(() => usePlayerStore.setState({ source: channel, status: 'playing', isFullscreen: true, durationSeconds: undefined }));
-    render(<Controls variant="overlay" visible channelPanel />);
-    const list = screen.getByRole('button', { name: 'Open channel list' });
-    // The spares' yield class: hidden while the row's volume is hovered or holds focus.
-    expect(list.className).toContain('[[data-ctl-row]:has([data-vol]:hover)_&]:hidden');
-    expect(list.className).toContain('[[data-ctl-row]:has([data-vol]:focus-within)_&]:hidden');
-    // After the volume in the row, so hiding it does not move the volume button.
-    const mute = screen.getByRole('button', { name: 'Mute' });
-    expect(mute.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('over an error a narrow fullscreen bar keeps channel up and down beside the channel list, at the start', async () => {
+  it('over an error a narrow bar keeps channel up and down together at the start', async () => {
     restore();
     // A row with 100 px to spare: room for the channel pair.
     const spares = (row: Element): number => row.querySelectorAll('[data-ctl="channel-up"], [data-ctl="channel-down"]').length;
@@ -756,13 +730,13 @@ describe('Controls in a narrow player', () => {
     restore = () => spies.forEach((s) => s.mockRestore());
     const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
     const channel = { url: 'http://v/live.ts', kind: 'direct' as const, title: 'News', isLive: true, isRadio: false, ref: { sourceId: 's1', contentType: 'live' as const, itemId: '7' } };
-    act(() => usePlayerStore.setState({ source: channel, status: 'error', error: 'HTTP 404', isFullscreen: true, durationSeconds: undefined }));
-    render(<Controls variant="overlay" visible channelPanel />);
+    act(() => usePlayerStore.setState({ source: channel, status: 'error', error: 'HTTP 404', durationSeconds: undefined }));
+    render(<Controls variant="overlay" visible />);
     await frame();
     await frame();
     const row = document.querySelector('[data-ctl-row]')!;
     const order = Array.from(row.children, (el) => el.getAttribute('data-ctl') ?? (el.hasAttribute('data-row-free') ? 'free' : el.querySelector('[data-ctl]')?.getAttribute('data-ctl')));
-    expect(order.slice(0, 4)).toEqual(['channels', 'channel-up', 'channel-down', 'free']);
+    expect(order.slice(0, 3)).toEqual(['channel-up', 'channel-down', 'free']);
   });
 
   it('keeps the spare buttons the row has room for, most useful first', () => {
@@ -795,7 +769,7 @@ describe('Controls in a narrow player', () => {
       expect(screen.queryByRole('button', { name: 'Picture in picture' })).toBeNull();
       openMenu();
       const names = Array.from(screen.getByTestId('moved-controls').querySelectorAll('[role="menuitem"]')).map(rowName);
-      expect(names).toEqual(['Picture in picture', 'Fill window']);
+      expect(names).toEqual(['Picture in picture', 'Full window']);
     })();
   });
 
@@ -861,22 +835,10 @@ describe('Controls in a narrow player', () => {
     restore();
     render(<Controls variant="overlay" visible />);
     for (const name of ['Back 10 seconds', 'Forward 10 seconds', 'Picture in picture']) expect(screen.getByRole('button', { name })).toBeTruthy();
-    // Fill window names its key, as Fullscreen does.
-    expect(screen.getByRole('button', { name: 'Fill window' }).getAttribute('aria-keyshortcuts')).toBe('Shift+F');
+    // Full window names its key, as Fullscreen does.
+    expect(screen.getByRole('button', { name: 'Full window' }).getAttribute('aria-keyshortcuts')).toBe('Shift+F');
     openMenu();
     expect(screen.queryByTestId('moved-controls')).toBeNull();
-  });
-
-  it('in fullscreen the bar has no Fill window, and a window-filled bar keeps its way out', () => {
-    restore();
-    act(() => usePlayerStore.setState({ isFullscreen: true }));
-    const { unmount } = render(<Controls variant="overlay" visible />);
-    expect(screen.queryByRole('button', { name: 'Fill window' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Exit fullscreen' })).toBeTruthy();
-    unmount();
-    act(() => usePlayerStore.setState({ isFullscreen: false, isWindowFilled: true }));
-    render(<Controls variant="overlay" visible />);
-    expect(screen.getByRole('button', { name: 'Exit window fill' })).toBeTruthy();
   });
 });
 

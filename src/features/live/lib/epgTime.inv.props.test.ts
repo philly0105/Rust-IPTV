@@ -25,7 +25,6 @@ import {
   localHourTicks,
   minutesLeft,
   ms,
-  nowRestLeft,
   programProgress,
   wallMinutes,
 } from './epgTime';
@@ -108,7 +107,7 @@ describe('floorLocal', () => {
     expect(floorLocal(autumn, 60)).toBe(Date.UTC(2026, 3, 4, 14, 0));
   });
 
-  it('Lord Howe: the ribbon ticks 01:00 then 03:00 in spring and 01:00 then 02:00 in autumn, never 01:30', () => {
+  it('Lord Howe: the ticks are 01:00 then 03:00 in spring and 01:00 then 02:00 in autumn, never 01:30', () => {
     process.env.TZ = 'Australia/Lord_Howe';
     const iso = (ts: number[]) => ts.map((x) => new Date(x).toISOString());
     expect(iso(localHourTicks(Date.UTC(2026, 9, 3, 14), Date.UTC(2026, 9, 3, 16, 1)))).toEqual(['2026-10-03T14:30:00.000Z', '2026-10-03T16:00:00.000Z']);
@@ -254,29 +253,6 @@ describe('layoutBlocks', () => {
             const e = ms(b.program.end);
             expect(s > 0 && e > s && e > from && s < to).toBe(true);
           }
-        },
-      ),
-      { numRuns: 500 },
-    );
-  });
-});
-
-describe('nowRestLeft', () => {
-  it('rests at or before now (within its rounding to whole px) and never before the track start', () => {
-    fc.assert(
-      fc.property(
-        zonedInstant,
-        fc.integer({ min: 0, max: 24 * HOUR }),
-        fc.double({ min: 0.5, max: 20, noNaN: true }),
-        fc.integer({ min: -100, max: 4000 }),
-        fc.integer({ min: 0, max: 200 }),
-        ({ tz, t: now }, back, px, view, lead) => {
-          process.env.TZ = tz;
-          const from = now - back;
-          const left = nowRestLeft(now, from, px, view, lead);
-          expect(Number.isFinite(left)).toBe(true);
-          expect(left).toBeGreaterThanOrEqual(0);
-          expect(left).toBeLessThanOrEqual(Math.max(0, ((now - from) / MINUTE) * px) + 0.5);
         },
       ),
       { numRuns: 500 },

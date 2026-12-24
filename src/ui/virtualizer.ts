@@ -1,8 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { elementScroll, observeElementRect, useVirtualizer, type ReactVirtualizer, type Rect, type Virtualizer } from '@tanstack/react-virtual';
+import { elementScroll, observeElementOffset, observeElementRect, useVirtualizer, type ReactVirtualizer, type Rect, type Virtualizer } from '@tanstack/react-virtual';
 
-type VirtualizerOptions<S extends Element, I extends Element> = Parameters<typeof useVirtualizer<S, I>>[0];
+interface VirtualizerOptions<S extends Element, I extends Element> extends Omit<Parameters<typeof useVirtualizer<S, I>>[0], 'observeElementOffset'> {
+  /**
+   * What scrolls is the page the list is part of, found from the list itself (usePageScroll): not at
+   * hand when the list is first drawn, and maybe scrolled before it came.
+   */
+  inPage?: boolean;
+}
 
 /** Where a scroller is now, the way react-virtual reads it (RTL counts scrollLeft down from 0). */
 function currentOffset(el: Element | null, horizontal: boolean | undefined, rtl: boolean | undefined): number {
@@ -79,7 +85,9 @@ export function observeElementRectAfterLayout<S extends Element, I extends Eleme
  * and until then from `initialRect`, else the window's, which no scroller in the app exceeds. The
  * scroll to `initialOffset` as the virtualizer first attaches, which forces layout like a read,
  * is left out when the scroller is known to be there: one created in that commit is at 0, and the
- * default offset is the one just read from it.
+ * default offset is the one just read from it. A page (`inPage`) is asked as the virtualizer
+ * attaches: react-virtual waits for a scroll to learn where its scroller is, and drew a list that
+ * came into a scrolled page as if it were at its top, short of the window's lower edge.
  *
  * A `scrollToIndex` or `scrollToOffset` before the next frame, the ResizeObserver yet to report,
  * reads the scroller's size first (P2-LIVE-5). Aligned against the seed, the live list opening on
@@ -87,9 +95,10 @@ export function observeElementRectAfterLayout<S extends Element, I extends Eleme
  * scroll lays the page out anyway (react-virtual reads `scrollHeight` to clamp it, and the write
  * itself does), so the read adds no layout.
  */
-export function useListVirtualizer<S extends Element, I extends Element = Element>(
-  options: VirtualizerOptions<S, I>,
-): ReactVirtualizer<S, I> {
+export function useListVirtualizer<S extends Element, I extends Element = Element>({
+  inPage = false,
+  ...options
+}: VirtualizerOptions<S, I>): ReactVirtualizer<S, I> {
   const [windowRect] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   /** Where the scroller is when the virtualizer first attaches, if known without asking it. */
   const known = useRef<{ el: S | null; offset: number } | null>(null);
@@ -97,11 +106,17 @@ export function useListVirtualizer<S extends Element, I extends Element = Elemen
   const virtualizer = useVirtualizer<S, I>({
     useFlushSync: false,
     observeElementRect: observeElementRectAfterLayout,
+    observeElementOffset: (instance, report) => {
+      const stop = observeElementOffset(instance, report);
+      const offset = inPage ? currentOffset(instance.scrollElement, options.horizontal, options.isRtl) : 0;
+      if (offset !== 0 && offset !== instance.scrollOffset) report(offset, false);
+      return stop;
+    },
     scrollToFn: (offset, opts, instance) => {
       const at = known.current;
       known.current = null;
       const attaching = opts.adjustments === undefined && opts.behavior === undefined;
-      if (at && attaching && offset === at.offset && (at.el === null || at.el === instance.scrollElement)) return;
+      if (at && attaching && (inPage || (offset === at.offset && (at.el === null || at.el === instance.scrollElement)))) return;
       elementScroll(offset, opts, instance);
     },
     ...options,

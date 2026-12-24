@@ -3,15 +3,15 @@
  * 6-hour data block line (00:00, 06:00, 12:00, 18:00 UTC) those two times fall in different blocks,
  * and the page asked for one block and then the other. It asks once, for the block it lands in.
  *
- * The header's subtitle repeated the only source's name; it names the source only when there are
- * several to tell apart, as Movies, Series and Live TV do.
+ * The grid's corner names the source only when there are several to tell apart, as Movies, Series and
+ * Live TV do.
  *
  * A focus link (`focus=c7`) opens the guide at a channel once: picking another group drops it, where
  * the guide looked the channel up again and jumped back to it. "Go to playing" shows only for a
  * channel of the group on screen. The Favorites view finds a favourite far down its list from the
  * entry list, where it looked only among the rows fetched near the screen.
  */
-import { act, cleanup, configure, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import fc from 'fast-check';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +20,8 @@ import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import * as fakes from '../test/fakes';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from '../guide/test/harness';
 import { floorLocal, HOUR, MINUTE } from '../lib/epgTime';
-import { defaultStart, EpgGridPage, GRID_DATA_STEP, guideDataLength, guideDataStart, PREVIEW_HOVER_MS } from './EpgGridPage';
+import { EpgGridPage } from './EpgGridPage';
+import { defaultStart, GRID_DATA_STEP, GRID_ROW, guideDataLength, guideDataStart } from '../guide/layout';
 import { preloadScopePickerList } from './ScopePicker';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('../guide/test/harness')['createRpcMock']> }));
@@ -112,7 +113,7 @@ describe('guide data around a block line (property)', () => {
     );
   });
 
-  it('the header names the source only when there are several', async () => {
+  it('the corner names the source only when there are several', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.uniqueArray(fc.stringMatching(/^[A-Z][a-z]{2,8} (IPTV|TV|portal)$/), { minLength: 1, maxLength: 4 }),
@@ -128,7 +129,8 @@ describe('guide data around a block line (property)', () => {
           await screen.findByRole('button', { name: /^c1 P0,/ });
           await new Promise((r) => setTimeout(r, 100));
           expect(fakes.lastHeader()?.title).toBe('TV guide');
-          expect(fakes.lastHeader()?.subtitle, `${names.length} sources`).toBe(names.length > 1 ? shown.name : undefined);
+          const corner = screen.getAllByRole('columnheader')[0]!;
+          expect(within(corner).queryByText(shown.name) !== null, `${names.length} sources`).toBe(names.length > 1);
         },
       ),
       { numRuns: 8, examples: [[['Demo portal'], 0]] },
@@ -170,7 +172,7 @@ describe('focus links, Go to playing and the Favorites view (property)', () => {
         renderGuide({ path: `/epg?source=src1&category=g1&focus=c${k}`, routes: GRID });
         await waitFor(() => expect(focusedLabel()).toMatch(new RegExp(`^c${k} P0,`)));
         const lookups = rpc.of('catalog.item').length;
-        fireEvent.click(screen.getByRole('combobox', { name: 'Group' }));
+        fireEvent.click(screen.getByRole('combobox', { name: 'Channels' }));
         fireEvent.click(screen.getByRole('option', { name: new RegExp(`^${next}`) }));
         await waitFor(() => expect(router.location?.search).not.toContain('category=g1'));
         await screen.findByRole('button', { name: /^c0 P0,/ });
@@ -196,7 +198,9 @@ describe('focus links, Go to playing and the Favorites view (property)', () => {
           await waitFor(() => expect(rpc.of('catalog.item')).toContainEqual({ ref: makeChannel(p).ref }));
           await new Promise((r) => setTimeout(r, 100));
           const expected = !shown || shown === playingGroup;
-          expect(!!screen.queryByTestId('guide-go-to-playing'), `c${p} of ${playingGroup} on ${shown || 'All channels'}`).toBe(expected);
+          fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+          const offered = within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Go to playing' });
+          expect(!!offered, `c${p} of ${playingGroup} on ${shown || 'All channels'}`).toBe(expected);
         } finally {
           fakes.usePlayerStore.setState({ source: undefined } as never);
         }
@@ -221,8 +225,7 @@ describe('focus links, Go to playing and the Favorites view (property)', () => {
           renderGuide({ path: `/epg?source=src1&view=favorites&focus=c${k}`, routes: GRID });
           await screen.findByRole('button', { name: /^c0 P0,/ });
           // Row k is centred: the grid scrolls to within a viewport (800 px) of its top.
-          const row = 56;
-          const reached = () => scrolls.mock.calls.some(([o]) => typeof o === 'object' && Math.abs(((o as ScrollToOptions).top ?? 0) - k * row) <= 800);
+          const reached = () => scrolls.mock.calls.some(([o]) => typeof o === 'object' && Math.abs(((o as ScrollToOptions).top ?? 0) - k * GRID_ROW) <= 800);
           await waitFor(() => expect(reached(), `favourite ${k} of ${n}`).toBe(true));
         },
       ),
@@ -231,49 +234,34 @@ describe('focus links, Go to playing and the Favorites view (property)', () => {
   });
 });
 
-/** A tall desktop window: the guide then shows its preview band. */
-const tallWindow = (q: string) => ({
-  matches: q.includes('min-width') || q.includes('min-height'),
-  media: q,
-  onchange: null,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-  dispatchEvent: () => false,
-});
-
-describe('the preview band and the pointer (property)', () => {
-  it('keeps the hovered programme while the pointer is on the band, however long it stays', async () => {
+describe('the top of the page and the pointer (property)', () => {
+  it('stays with the programme chosen, wherever the pointer goes on its way to the buttons', async () => {
+    const place = fc.tuple(fc.integer({ min: 0, max: 5 }), fc.integer({ min: 0, max: 4 }));
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 0, max: 5 }), fc.integer({ min: 1, max: 4 }), fc.integer({ min: 2, max: 20 }), async (c, k, wait) => {
+      fc.asyncProperty(place, fc.array(place, { minLength: 1, maxLength: 6 }), async ([c, k], passed) => {
         cleanup();
-        vi.useRealTimers();
-        vi.restoreAllMocks();
-        vi.spyOn(window, 'matchMedia').mockImplementation(tallWindow as never);
         serveGroups();
-        rpc.handlers['epg.sources'] = () => [{ url: 'http://x/epg.xml', status: 'ok', programCount: 100, channelCount: 10, enabled: true, origin: 'settings' }];
         renderGuide({ path: '/epg?source=src1', routes: GRID });
-        const band = await screen.findByTestId('guide-preview');
-        const title = () => band.querySelector('[data-testid="guide-preview-title"]')?.textContent;
-        await waitFor(() => expect(title()).toBe('c0 P0'));
-        vi.useFakeTimers({ shouldAdvanceTime: true });
-        const cell = screen.getByRole('button', { name: new RegExp(`^c${c} P${k},`) });
-        fireEvent.mouseEnter(cell);
-        act(() => vi.advanceTimersByTime(PREVIEW_HOVER_MS + 10));
-        expect(title()).toBe(`c${c} P${k}`);
-        // On its way up to Record the pointer leaves the grid, then rests on the band.
-        fireEvent.mouseLeave(cell);
-        fireEvent.pointerEnter(band);
-        act(() => vi.advanceTimersByTime(PREVIEW_HOVER_MS * wait));
-        expect(title(), `c${c} P${k}, ${wait} hover delays on the band`).toBe(`c${c} P${k}`);
-        // Off the band, it goes back to the cursor's programme.
-        fireEvent.pointerLeave(band);
-        act(() => vi.advanceTimersByTime(PREVIEW_HOVER_MS + 10));
-        expect(title()).toBe('c0 P0');
-        vi.useRealTimers();
+        // By its attribute: a role query over the whole guide on every change starves the frames its cells come with.
+        const cell = (row: number, hour: number) =>
+          waitFor(() => {
+            const el = document.querySelector<HTMLElement>(`button[data-cell-row="${row}"][aria-label^="c${row} P${hour},"]`);
+            if (!el) throw new Error(`no cell c${row} P${hour}`);
+            return el;
+          });
+        const title = () => screen.queryByTestId('guide-top-title')?.textContent;
+        fireEvent.click(await cell(c, k));
+        await waitFor(() => expect(title()).toBe(`c${c} P${k}`));
+        for (const [row, hour] of passed) {
+          const over = await cell(row, hour);
+          fireEvent.pointerEnter(over);
+          fireEvent.mouseEnter(over);
+        }
+        fireEvent.pointerEnter(screen.getByTestId('guide-top'));
+        await new Promise((r) => setTimeout(r, 300));
+        expect(title(), `past ${passed.map(([row, hour]) => `c${row} P${hour}`).join(', ')}`).toBe(`c${c} P${k}`);
       }),
-      { numRuns: 8, examples: [[3, 1, 3]] },
+      { numRuns: 6, examples: [[[3, 1], [[2, 1], [1, 2], [0, 0]]]] },
     );
   });
 });

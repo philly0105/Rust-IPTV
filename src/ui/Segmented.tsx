@@ -10,79 +10,70 @@ export type SegmentedTone = 'default' | 'glass';
 
 /**
  * The colours of the segmented look per tone, exported so src/ui/test/contrast.test.ts checks the
- * pairs it really draws (it reads the token names out of these classes). The chosen segment is
- * one raised, neutral thumb (amber marks actions, not choices: DS-STATE-FILLS) with a ring that
- * keeps 3:1 against the track (WCAG 1.4.11): the raised fill alone was 1.24:1 on the dark track
- * and 1.09:1 on the light one. Glass segments take the glass accent for focus, since the theme's
- * focus colour is a deep shade in light that does not read on glass.
+ * pairs it really draws. A dark track, and the chosen segment is pale with dark text: "this is on",
+ * as on a chip, a tab or a pressed button. The pale fill keeps 3:1 against the track on its own, so
+ * it needs no ring (WCAG 1.4.11).
  */
 export const SEGMENT_TONES = {
   default: {
-    track: 'outline-edge bg-surface-2',
-    thumb: 'bg-raised text-fg shadow-1 ring-1 ring-border',
+    track: 'pill-dark',
+    thumb: 'on-pale font-semibold',
     rest: 'text-fg-muted hover:bg-hover hover:text-fg active:bg-active',
     focus: '',
   },
   glass: {
-    track: 'bg-white/6',
-    thumb: 'bg-white/16 text-white ring-1 ring-on-glass-muted',
-    rest: 'text-white/80 hover:bg-white/10 hover:text-white',
+    track: 'bg-white/8',
+    thumb: 'on-pale font-semibold',
+    rest: 'text-on-glass-muted hover:bg-white/10 hover:text-on-glass',
     focus: GLASS_FOCUS,
   },
 } as const;
 
 /**
- * Forced colours (Windows High Contrast) drop the thumb's fill and ring, which left nothing to
- * tell the chosen segment by. It takes the system's selected colours instead.
+ * Forced colours (Windows High Contrast) drop the thumb's fill, which left nothing to tell the
+ * chosen segment by. It takes the system's selected colours instead.
  */
 const SEGMENT_FORCED = 'forced-color-adjust-none forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]';
 
 /**
- * The segmented look, shared with the pill Tabs: a recessed track and one raised, neutral thumb
- * for the chosen segment (SEGMENT_TONES). The track's edge is an outline drawn just inside it
- * rather than a border, so it adds nothing to the height: a 30 px segment in the track's padding
- * makes the control as tall as an `md` button or field (h-10), and the compact size as tall as an
- * `sm` one (h-8), so a segmented control lines up with the select, search field or button beside
- * it. With a border it stood 2 px taller than both. Not an inset ring: that is a box-shadow, which
- * forced colours drop, leaving the unchosen segments as loose text; they repaint an outline in the
- * system's text colour instead. The track itself never takes focus, so the focus outline does not
- * replace this one.
+ * The segmented look, shared with the pill Tabs: a dark track with a pale thumb for the chosen
+ * segment (SEGMENT_TONES). The segments in the track's padding make the control exactly as tall as
+ * an `md` button or field, and the compact size as tall as an `sm` one, so it lines up with the
+ * select, search field or button beside it. Forced colours drop the track's hairline (a
+ * box-shadow), which would leave the unchosen segments as loose text, so they get an outline.
  *
  * On a touch screen the track takes the buttons' 44 px floor (TOUCH_TARGET) at either size, as
- * fields do, and the segments stretch to fill it: buttons grow to 44 px there, so a 30 or 38 px
- * track no longer matched them, and a 30 px segment was a small target.
+ * fields do, and the segments stretch to fill it.
  */
 export const SEGMENT_TRACK: Record<SegmentedTone, string> = {
-  default: `flex gap-1 rounded-md p-1 outline-1 -outline-offset-1 ${TOUCH_TARGET} ${SEGMENT_TONES.default.track}`,
-  glass: `flex gap-1 rounded-md p-0.5 ${TOUCH_TARGET} ${SEGMENT_TONES.glass.track}`,
+  default: `flex gap-0.5 rounded-control p-1 forced-colors:outline-1 forced-colors:-outline-offset-1 ${TOUCH_TARGET} ${SEGMENT_TONES.default.track}`,
+  glass: `flex gap-0.5 rounded-control p-1 ${TOUCH_TARGET} ${SEGMENT_TONES.glass.track}`,
 };
 
-/** `md` (default) for forms and toolbars, as tall as an `md` button; `sm` for a compact header row beside `sm` buttons, as tall as them (h-8). */
+/** `md` (default) for forms and toolbars, as tall as an `md` button; `sm` for a compact row beside `sm` buttons, as tall as them. */
 export type SegmentedSize = 'sm' | 'md';
 
-const SM_TRACK = 'gap-0.5 p-0.5';
-const SM_SEGMENT = 'min-h-7 px-2 pointer-coarse:before:-inset-y-0.5';
+const SM_TRACK = 'p-0.5';
+const SM_SEGMENT = 'min-h-8 px-3 text-sm pointer-coarse:before:-inset-y-0.5';
 
 /**
  * On a touch screen the track is 44 px, but its padding left each segment 36 px to hit. An
- * invisible band over the padding above and below (the track's p-1, or p-0.5 for glass and `sm`)
- * takes the segment's target to the track's full height, and the thumb keeps its inset look.
+ * invisible band over the padding above and below (the track's p-1, or p-0.5 for `sm`) takes the
+ * segment's target to the track's full height, and the thumb keeps its inset look.
  */
-const SEGMENT_TOUCH_BAND: Record<SegmentedTone, string> = {
-  default: 'relative pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1',
-  glass: 'relative pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-0.5',
-};
+const SEGMENT_TOUCH_BAND = 'relative pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-1';
 
 export function segmentClass(selected: boolean, tone: SegmentedTone = 'default'): string {
   const tones = SEGMENT_TONES[tone];
   return cn(
-    'inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-sm px-3 text-sm font-medium motion-safe:transition-colors disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
+    'inline-flex min-h-9 min-w-0 items-center justify-center gap-2 rounded-control px-4 text-ui font-medium',
+    'motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-[0.955] disabled:opacity-42 aria-disabled:cursor-not-allowed aria-disabled:opacity-42',
     selected ? cn(tones.thumb, SEGMENT_FORCED) : tones.rest,
     tones.focus,
-    SEGMENT_TOUCH_BAND[tone],
+    SEGMENT_TOUCH_BAND,
     // A segment that cannot be chosen keeps its resting look under the pointer.
-    'aria-disabled:hover:bg-transparent',
-    tone === 'default' ? 'aria-disabled:hover:text-fg-muted' : 'aria-disabled:hover:text-white/80',
+    'aria-disabled:hover:bg-transparent aria-disabled:active:scale-100',
+    tone === 'default' ? 'aria-disabled:hover:text-fg-muted' : 'aria-disabled:hover:text-on-glass-muted',
   );
 }
 
@@ -90,6 +81,8 @@ export interface SegmentedOption<T extends string> {
   value: T;
   /** Accessible name; also the visible text unless `content` is given. */
   label: string;
+  /** Drawn before the label, which stays on screen (a small picture of what the segment stands for). */
+  icon?: ReactNode;
   /** Visible content when it is not the label (an icon, a sample). The label then shows as a tooltip. */
   content?: ReactNode;
   /** Out of use, with no reason given: the segment is a disabled button (no pointer events, skipped by the arrows). */
@@ -175,7 +168,9 @@ function Segment<T extends string>({
         className={cn(segmentClass(selected, tone), size === 'sm' && SM_SEGMENT, itemClassName, option.className)}
         {...withTooltipProps(own, triggerProps)}
       >
-        {option.content ?? option.label}
+        {option.icon}
+        {/* Beside an icon the words are an element of their own, so a narrow place can hide them from sight. */}
+        {option.icon ? <span>{option.content ?? option.label}</span> : (option.content ?? option.label)}
       </button>
       {reason ? (
         // The description: read through aria-describedby even while hidden.
@@ -190,11 +185,11 @@ function Segment<T extends string>({
 
 /**
  * Single choice among two to six short options shown side by side (a radio group drawn as
- * segments). Arrow keys follow the screen (mirrored in RTL) and choose as they move, Home and
- * End jump, and only the chosen segment is in the Tab order. Up and Down move too on app
- * surfaces; in the glass tone they are left to the menu around it. The keys are claimed, so
- * page and player shortcuts never see them. A segment with a `disabledReason` takes focus from
- * the arrows (so its reason is heard) but is never chosen.
+ * segments). Left and right follow the screen (mirrored in RTL) and choose as they move, Home and
+ * End jump, and only the chosen segment is in the Tab order. Up and down are left to what is
+ * around it, the page's way from row to row or a menu: passing a row must not change it. The keys
+ * it uses are claimed, so page and player shortcuts never see them. A segment with a
+ * `disabledReason` takes focus from the arrows (so its reason is heard) but is never chosen.
  */
 export function SegmentedControl<T extends string>({
   value,
@@ -218,8 +213,8 @@ export function SegmentedControl<T extends string>({
     const fwd = (i + 1) % reachable.length;
     const back = i < 0 ? reachable.length - 1 : (i - 1 + reachable.length) % reachable.length;
     let target: number | null = null;
-    if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight') || (tone === 'default' && e.key === 'ArrowDown')) target = fwd;
-    else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft') || (tone === 'default' && e.key === 'ArrowUp')) target = back;
+    if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) target = fwd;
+    else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) target = back;
     else if (e.key === 'Home') target = 0;
     else if (e.key === 'End') target = reachable.length - 1;
     if (target === null) return;

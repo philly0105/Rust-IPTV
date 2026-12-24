@@ -71,7 +71,7 @@ describe('add toast counts (L2-sources-home-6, w-walkthrough-06)', () => {
       makeSource('new', { name: 'Sample', channelCount: 19_500, radioCount: 500, movieCount: 60_000, seriesCount: 8_000 });
     await addSample('/sources?add=1&kind=m3u');
     await waitFor(() => expect(lastToast()?.title).toBe('Added Sample'));
-    expect(lastToast()?.description).toBe('19,500 channels, 500 stations, 60,000 movies, and 8,000 series imported');
+    expect(lastToast()?.description).toBe('19,500 channels, 500 stations, 60,000 movies, and 8,000 shows imported');
   });
 
   it('leaves out kinds the source has none of', async () => {
@@ -117,7 +117,7 @@ describe('return after a first add (L2-sources-home-12)', () => {
     expect(router.state.location.pathname).toBe('/s/new/live');
   });
 
-  it('opens the first source added on the Sources page itself, on the section whose rail row led there', async () => {
+  it('opens the first source added on the Sources page itself, on the section whose place in the bar led there', async () => {
     const plain = await addSample('/sources?add=&kind=m3u');
     expect(await screen.findByText('live page')).toBeTruthy();
     expect(plain.router.state.location.pathname).toBe('/s/new/live');
@@ -130,10 +130,11 @@ describe('return after a first add (L2-sources-home-12)', () => {
     expect(series.router.state.location.pathname).toBe('/s/new/series');
   });
 
-  it('says which section needs the source when a rail row led to the empty page', async () => {
+  it('says which section needs the source when its place in the bar led to the empty page', async () => {
     rpcMock.handlers['sources.list'] = () => [];
     renderAt(routes(), '/sources?for=live');
-    expect(await screen.findByText('Live TV needs a source. Pick the kind of login your provider gave you.')).toBeTruthy();
+    await screen.findByTestId('sources-onboarding');
+    expect(screen.getByRole('form', { name: 'Add your first source' }).textContent).toContain('Live TV needs a source. Paste what your provider sent you');
   });
 
   it('goes back to the page that opened Add when sources already existed', async () => {

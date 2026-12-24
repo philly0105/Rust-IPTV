@@ -6,7 +6,7 @@ import { create } from 'zustand';
 
 import { holdImportToasts } from '@/shell/effects';
 import { sourceHomePath } from '@/shell/railLinks';
-import { Button, EmptyState, buttonClass, cn } from '@/ui';
+import { Button, EmptyState, SHEET, buttonClass, cn } from '@/ui';
 
 // The add flow (forms, import progress) loads on the press, not with the page's chunk.
 const AddSourceDialog = lazy(() => import('./AddSourceDialog').then((m) => ({ default: m.AddSourceDialog })));
@@ -72,7 +72,7 @@ export function NoSourcesActions({ testId = 'no-sources-add', stay = false }: No
         {t('noSourcesAdd')}
       </Button>
       <Link to="/settings/backup" className={buttonClass('ghost', 'md')} data-testid="no-sources-backup">
-        <DatabaseBackup aria-hidden size={16} />
+        <DatabaseBackup aria-hidden size={18} />
         {t('onboardBackupLink')}
       </Link>
       {requested && (
@@ -97,8 +97,8 @@ export interface NoSourcesStateProps extends NoSourcesActionsProps {
   /** One line on what this page shows once a source exists. */
   description: string;
   /**
-   * `page`: the kit's centred empty state. `banner`: one short row in a dashed frame, for a page
-   * that still shows something without a source (Sports lists the day's games under it).
+   * `page`: the kit's centred empty state. `banner`: one short row on a sheet, for a page that
+   * still shows something without a source (Sports lists the day's games under it).
    */
   layout?: 'page' | 'banner';
   className?: string;
@@ -121,15 +121,15 @@ export function NoSourcesState({ icon, title, description, layout = 'page', clas
   }
   return (
     <div
-      className={cn('flex flex-col gap-3 rounded-lg border border-dashed border-edge px-4 py-3 sm:flex-row sm:items-center sm:gap-4', className)}
+      className={cn(SHEET, 'flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center', className)}
       data-testid={stateTestId}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full border border-divider bg-surface-2 text-fg-muted [&>svg]:size-5">
+      <div className="flex min-w-0 flex-1 items-center gap-4">
+        <span aria-hidden className="shrink-0 text-fg-muted [&>svg]:size-6">
           {icon}
         </span>
         <div className="flex min-w-0 flex-col">
-          <h2 className="text-body font-medium text-fg">{title}</h2>
+          <h2 className="text-body font-semibold text-fg">{title}</h2>
           <p className="text-body-sm text-fg-muted">{description}</p>
         </div>
       </div>

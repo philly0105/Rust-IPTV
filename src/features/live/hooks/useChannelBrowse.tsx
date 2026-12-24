@@ -16,8 +16,8 @@ import { batchedItemQuery, rpcKey, useRpcQuery } from '@/api/query';
 import { rpcRaw, type RpcArgs, type RpcResult } from '@/api/transport';
 import { itemKey, type Channel, type EpgNowNext, type FavoriteEntry, type ItemKey, type ItemRef, type RecentEntry } from '@/api/types';
 
-import { foldForFilter } from '../components/CategorySidebar';
 import type { PickerSection } from '../components/ScopePicker';
+import { foldForFilter } from '../lib/groupFilter';
 import { useDisplayPrefs } from './useDisplayPrefs';
 
 /** `''` all channels, `@favorites`, `@recent`, `@list:<id>`, else a group id. */
@@ -173,7 +173,7 @@ export function useChannelBrowse({ enabled, sourceId, scope, query, limit }: Cha
     [favorites, recent, refEntries, limit, channels],
   );
   const refPages = pagesOf(refs.length).map((p) => refs.slice(p.offset, p.offset + p.limit));
-  // "On now" is picked on the user's EPG offset, as the ribbon and the guide pick it, or a row names
+  // "On now" is picked on the user's EPG offset, as Live and the guide pick it, or a row names
   // another programme than they do. The offset is in the args, so an offset change asks again.
   const { epgOffsetMinutes } = useDisplayPrefs();
   const nnArgs = (r: ItemRef[]) => nowNextArgs(r, epgOffsetMinutes);

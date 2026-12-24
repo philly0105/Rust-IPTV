@@ -1,7 +1,7 @@
 /**
  * The shared `watchlist.list {}` query and the writes that keep it current.
  *
- * MyListButton, MyListRail, useInMyList and the /my-list page all read this
+ * MyListButton, MyListRail, the posters and the /my-list page all read this
  * one cached list, so a toggle anywhere shows everywhere at once. Writes
  * patch the cache first (optimistic), roll back on failure, and invalidate
  * every `watchlist.` query once the core has answered; `watchlist.changed`

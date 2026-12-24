@@ -1,10 +1,10 @@
 /**
- * Product redesign, review fixes (movies, series, search): a download plays from the title's saved
- * position, the one its Resume label shows; the round download button draws its progress; search
+ * Review fixes (movies, series, search): a download plays from the title's saved position, the one
+ * its Resume label shows; the title's page says how a download is doing; search
  * programmes sit under a heading per day with the clock alone; Top results counts what the tabs
  * count, puts two short poster lists in one rail, leads with the type it found most of, drops step
  * buttons where nothing scrolls, finds a result again in its own section on Back, and "See all"
- * leaves focus in the results; the landing's chip row reaches every category from the top.
+ * leaves focus in the results; the landing's tools reach every category from the top.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -13,17 +13,17 @@ import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Category, Channel, Download, GuideSearchHit, ItemRef, PlaybackPosition, SeriesDetail, SeriesItem, VodDetail, VodItem } from '@/api/types';
-import { useShellStore } from '@/shell/store';
 import { useToastStore } from '@/ui';
 
-import { DownloadButton } from '../components/detail/actions';
+import { CHIPS_MAX } from '../components/browse/CategoryChips';
+import { DownloadFact } from '../components/detail/TitleHero';
 import { forgetSpots } from '../hooks/useScrollMemory';
 import { resetRecentSearchCache } from '../lib/recentSearches';
 import { MovieDetailPage } from '../pages/MovieDetailPage';
 import { SearchPage } from '../pages/SearchPage';
 import { SeriesDetailPage } from '../pages/SeriesDetailPage';
-import { CATEGORY_CHIP_LIMIT, CATEGORY_INDEX_KEY, VodLandingPage } from '../pages/VodLandingPage';
-import { currentLocation, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
+import { VodLandingPage } from '../pages/VodLandingPage';
+import { currentLocation, findListLink, i18n, installDomStubs, makeSource, openToolsMenu, played as playedItems, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -82,6 +82,7 @@ beforeEach(() => {
   localStorage.clear();
   resetRecentSearchCache();
   played.sources.length = 0;
+  playedItems.length = 0;
   rpcMock.calls.length = 0;
   useToastStore.setState({ toasts: [] });
   const h = rpcMock.handlers;
@@ -123,11 +124,12 @@ describe('offline play resumes where the title says', () => {
     rpcMock.handlers['downloads.list'] = () => [download({ positionSeconds: 0 })];
     renderAt('/s/src1/movie/m7', route);
     expect(await screen.findByText('Plays the downloaded copy')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume from 30:00' }));
+    const resume = await screen.findByRole('button', { name: /^Resume/ });
+    // 30 minutes of 2 hours in: the button says how long it still runs.
+    expect(resume.textContent).toBe('Resume · 1h 30m left');
+    fireEvent.click(resume);
     await waitFor(() => expect(played.sources).toHaveLength(1));
     expect(played.sources[0]).toMatchObject({ url: 'http://local/files/42', resumeSeconds: 1800 });
-    // The bar under it says the same.
-    expect(screen.getByText('90 minutes left')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     await waitFor(() => expect(played.sources).toHaveLength(2));
     expect(played.sources[1]).toMatchObject({ url: 'http://local/files/42', resumeSeconds: 0 });
@@ -156,43 +158,41 @@ describe('offline play resumes where the title says', () => {
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     // The episode's row says it is on disk once the queue has loaded.
     expect(await screen.findByTestId('episode-offline')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume episode 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Resume S01E02 Episode 2/ }));
     await waitFor(() => expect(played.sources).toHaveLength(1));
     expect(rpcMock.calls.filter((c) => c.cmd === 'myvideos.playSource').map((c) => c.args)).toEqual([{ id: 9 }]);
     expect(played.sources[0]).toMatchObject({ resumeSeconds: 1200 });
   });
 });
 
-describe('the round download button shows its progress', () => {
-  const renderButton = (d: Download) =>
+describe("a title's download among its facts", () => {
+  const renderFact = (patch: Partial<Download>) =>
     render(
       <I18nextProvider i18n={i18n}>
         <MemoryRouter>
-          <DownloadButton download={d} pending={false} round onStart={() => undefined} />
+          <DownloadFact download={download(patch)} href="/my-videos/42" />
         </MemoryRouter>
       </I18nextProvider>,
     );
 
-  it('draws a ring for the share downloaded around the download glyph, in the accent while it moves', () => {
-    renderButton(download({ status: 'downloading', bytesDownloaded: 45, totalBytes: 100 }));
-    const button = screen.getByTestId('vod-download-button');
-    expect(button.getAttribute('aria-label')).toBe('Downloading 45%');
-    const fill = within(button).getByTestId('vod-download-ring-fill');
-    expect(fill.getAttribute('stroke-dasharray')).toBe('45 100');
-    expect(fill.getAttribute('class')).toContain('stroke-accent');
-    // No spinner: the ring is the progress, and it reads under reduced motion too.
-    expect(button.querySelector('.motion-safe\\:animate-spin')).toBeNull();
+  it.each<[string, Partial<Download>, string]>([
+    ['Queued', { status: 'queued', bytesDownloaded: 0 }, '/downloads'],
+    ['Downloading 45%', { status: 'downloading', bytesDownloaded: 45, totalBytes: 100 }, '/downloads'],
+    // The provider named no size.
+    ['Downloading', { status: 'downloading', bytesDownloaded: 45, totalBytes: 0 }, '/downloads'],
+    ['Download paused', { status: 'paused', bytesDownloaded: 30, totalBytes: 100 }, '/downloads'],
+    ['The download stopped with an error', { status: 'failed' }, '/downloads'],
+    ['Downloaded', { status: 'completed' }, '/my-videos/42'],
+  ])('says "%s", and leads to where it is', (text, patch, href) => {
+    renderFact(patch);
+    const fact = screen.getByRole('link', { name: text });
+    expect(fact.textContent).toBe(text);
+    expect(fact.getAttribute('href')).toBe(href);
   });
 
-  it('keeps the ring neutral while paused, and spins only when the size is unknown', () => {
-    const { unmount } = renderButton(download({ status: 'paused', bytesDownloaded: 30, totalBytes: 100 }));
-    const fill = screen.getByTestId('vod-download-ring-fill');
-    expect(fill.getAttribute('stroke-dasharray')).toBe('30 100');
-    expect(fill.getAttribute('class')).toContain('stroke-fg-muted');
-    unmount();
-    renderButton(download({ status: 'downloading', bytesDownloaded: 30, totalBytes: 0 }));
-    expect(screen.queryByTestId('vod-download-ring')).toBeNull();
-    expect(screen.getByTestId('vod-download-button').querySelector('.motion-safe\\:animate-spin')).not.toBeNull();
+  it('says nothing of one that was canceled', () => {
+    renderFact({ status: 'canceled' });
+    expect(screen.queryByTestId('vod-download-fact')).toBeNull();
   });
 });
 
@@ -218,28 +218,23 @@ function BackStub() {
   );
 }
 
-/** The shell header's search field, fed by the page's usePageHeader. */
-function FakeHeader() {
-  const search = useShellStore((s) => s.header?.search);
-  if (!search) return null;
-  return <input data-shell-search="" aria-label="Header search" value={search.value} onChange={(e) => search.onChange(e.target.value)} />;
-}
-
+/** The app frame: a link that stays mounted, the shell's scroller and the routes. */
 function renderSearch(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={['/start']}>
-          <FakeHeader />
           <Link to={path}>Open search</Link>
-          <Routes>
-            <Route path="/start" element={<p>start</p>} />
-            <Route path="/search" element={<SearchPage />} />
-            <Route path="/s/:sourceId/movie/:itemId" element={<BackStub />} />
-            <Route path="/s/:sourceId/series/:itemId" element={<BackStub />} />
-            <Route path="/epg" element={<BackStub />} />
-          </Routes>
+          <main id="main" data-shell-outlet="">
+            <Routes>
+              <Route path="/start" element={<p>start</p>} />
+              <Route path="/search" element={<SearchPage />} />
+              <Route path="/s/:sourceId/movie/:itemId" element={<BackStub />} />
+              <Route path="/s/:sourceId/series/:itemId" element={<BackStub />} />
+              <Route path="/epg" element={<BackStub />} />
+            </Routes>
+          </main>
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>,
@@ -251,7 +246,7 @@ describe('search programmes', () => {
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [], series: [] });
     rpcMock.handlers['epg.search'] = (a) =>
       (a as { sourceId?: string }).sourceId === 'src2' ? [] : [programme(1, 0, 23, 30), programme(2, 1, 4, 50), programme(3, 1, 16, 10)];
-    renderAt('/search?q=harbor', [{ path: '/search', element: <SearchPage /> }]);
+    renderAt('/search?q=harbor&type=programmes', [{ path: '/search', element: <SearchPage /> }]);
     const list = await screen.findByTestId('search-programmes');
     await waitFor(() => expect(within(list).getAllByTestId('search-programme-time')).toHaveLength(3));
     const days = within(list).getAllByTestId('search-programme-day').map((d) => d.textContent);
@@ -263,13 +258,35 @@ describe('search programmes', () => {
     // Each day's rows are a list named by its heading.
     const tomorrow = within(list).getAllByRole('list')[1]!;
     expect(tomorrow.getAttribute('aria-labelledby')).toBe(within(list).getAllByTestId('search-programme-day')[1]!.id);
-    expect(within(tomorrow).getAllByRole('button')).toHaveLength(2);
+    expect(within(tomorrow).getAllByTestId('search-programme')).toHaveLength(2);
+  });
+
+  it('one that is on can be watched, a later one remembered or recorded, each named with its programme', async () => {
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [], series: [] });
+    const on = programme(1, 0, 0, 0, 'Harbor Watch');
+    on.program = { ...on.program, start: new Date(Date.now() - 600_000).toISOString(), end: new Date(Date.now() + 1_800_000).toISOString() };
+    rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId?: string }).sourceId === 'src2' ? [] : [on, programme(2, 1, 9, 0, 'Harbor Patrol')]);
+    rpcMock.handlers['recordings.capabilities'] = () => ({ supported: true, mpv: true });
+    rpcMock.handlers['recordings.list'] = () => [];
+    rpcMock.handlers['recordings.rules'] = () => [];
+    rpcMock.handlers['reminders.list'] = () => [];
+    renderAt('/search?q=harbor&type=programmes', [{ path: '/search', element: <SearchPage /> }]);
+    const list = await screen.findByTestId('search-programmes');
+    const [now, later] = within(list).getAllByTestId('search-programme');
+    const watch = within(now!).getByRole('button', { name: /^Watch: \W?Harbor Watch\W+Starling 1/ });
+    expect(within(now!).queryByTestId('programme-remind')).toBeNull();
+    expect(within(later!).queryByTestId('programme-watch')).toBeNull();
+    expect(await within(later!).findByTestId('programme-record')).toBeTruthy();
+    expect(within(later!).getByTestId('programme-remind').getAttribute('aria-label')).toMatch(/^Remind me: \W?Harbor Patrol\W+Starling 2/);
+    fireEvent.click(watch);
+    await waitFor(() => expect(playedItems).toHaveLength(1));
+    expect(playedItems[0]).toMatchObject({ ref: { sourceId: 'src1', contentType: 'live', itemId: 'c1' }, title: 'Starling 1', isLive: true, sourceKind: 'xtream', fill: true });
   });
 });
 
 describe('Top results poster menu', () => {
   it('opens the Movies rails’ menu on a right click, and Open details opens the title', async () => {
-    rpcMock.handlers['catalog.search'] = () => ({ live: [channel('src1', 7, 'Dune TV')], movies: [vod('src2', 1, 'Dune')], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [channel('src1', 7, 'Dune TV')], movies: [vod('src2', 1, 'Dune'), vod('src2', 2, 'Dune: Part Two')], series: [] });
     renderAt('/search?q=dune', [
       { path: '/search', element: <SearchPage /> },
       { path: '/s/:sourceId/movie/:itemId', element: <p>movie page</p> },
@@ -284,6 +301,18 @@ describe('Top results poster menu', () => {
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Play' })).toBeTruthy();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open details' }));
+    await screen.findByText('movie page');
+    expect(currentLocation).toBe('/s/src2/movie/m2');
+  });
+
+  it('is on the best answer as well', async () => {
+    rpcMock.handlers['catalog.search'] = () => ({ live: [channel('src1', 7, 'Dune TV')], movies: [vod('src2', 1, 'Dune')], series: [] });
+    renderAt('/search?q=dune', [
+      { path: '/search', element: <SearchPage /> },
+      { path: '/s/:sourceId/movie/:itemId', element: <p>movie page</p> },
+    ]);
+    fireEvent.contextMenu(await screen.findByTestId('search-best'), { clientX: 30, clientY: 30 });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Open details' }));
     await screen.findByText('movie page');
     expect(currentLocation).toBe('/s/src2/movie/m1');
   });
@@ -300,12 +329,14 @@ describe('a failed guide search (states-feedback-06)', () => {
     renderAt('/search?q=harbor', [{ path: '/search', element: <SearchPage /> }]);
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain("Couldn't search the TV guide");
-    // Top results holds the channel and the Programmes section with the error, under its own tab.
+    // Top results holds the channel, and the error where the guide's programmes would be.
     expect(screen.getByRole('tab', { name: /^Programmes/ }).textContent).toBe('Programmes');
-    expect(screen.getByTestId('search-top').querySelector('[data-search-section="programmes"]')?.contains(alert)).toBe(true);
+    const tv = screen.getByTestId('search-top').querySelector<HTMLElement>('[data-search-section="programmes"]')!;
+    expect(within(tv).getByRole('heading', { name: 'On TV' })).toBeTruthy();
+    expect(tv.contains(alert)).toBe(true);
     rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId?: string }).sourceId === 'src2' ? [] : [programme(1, 0, 23, 30)]);
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
-    await screen.findByTestId('search-programmes');
+    await screen.findByTestId('search-programme');
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
@@ -327,10 +358,11 @@ describe('search programmes on several channels', () => {
       const start = Date.now() + minutes * 60_000;
       return { ...hit, program: { ...hit.program, start: new Date(start).toISOString(), end: new Date(start + 3_600_000).toISOString() } };
     };
-    // On the air now on three channels (one start), and later on a fourth.
+    // On the air now on three channels (one start), one of them another source's, and later on a fourth.
     const now = at(1, -10);
-    const airing = [now, { ...at(2, 0), program: { ...now.program, channelId: 'c2' } }, { ...at(3, 0), program: { ...now.program, channelId: 'c3' } }];
-    rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId?: string }).sourceId === 'src2' ? [] : [...airing, at(4, 120)]);
+    const airing = [now, { ...at(2, 0), program: { ...now.program, channelId: 'c2' } }];
+    const third = { ...at(3, 0), ref: { ...at(3, 0).ref, sourceId: 'src2' }, program: { ...now.program, channelId: 'c3' } };
+    rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId?: string }).sourceId === 'src2' ? [third] : [...airing, at(4, 120)]);
     renderAt('/search?q=harbor&type=programmes', [
       { path: '/search', element: <SearchPage /> },
       { path: '/epg', element: <p>guide page</p> },
@@ -338,27 +370,33 @@ describe('search programmes on several channels', () => {
     const list = await screen.findByTestId('search-programmes');
     await waitFor(() => expect(within(list).getAllByTestId('search-programme')).toHaveLength(2));
     const [first, second] = within(list).getAllByTestId('search-programme');
-    // The first channel names the row; the others are links under it (with their source, as there are two).
+    // The first channel names the row, with its source, as there are two; the others are links under
+    // it, which name their source where it is another.
     expect(within(first!).getByTestId('search-programme-channel').textContent).toBe('Starling 1 · Northwind');
     const also = within(first!).getByTestId('search-programme-also');
-    expect(within(also).getAllByRole('button').map((b) => b.textContent)).toEqual(['Starling 2 · Northwind', 'Starling 3 · Northwind']);
-    // On the air now: LIVE beside its title, so the row keeps its height; the later airing has none.
-    expect(within(first!).getAllByText('Glass Harbor Blues')[0]!.parentElement?.querySelector('[data-live-pill]')).toBeTruthy();
+    const others = within(also).getAllByRole('button').map((b) => b.textContent!);
+    expect(others[0]).toBe('Starling 2');
+    expect(others.slice(1)).toEqual([expect.stringMatching(/^Starling 3 · (?!Northwind)./)]);
+    // On the air now, said where a later airing has its time.
+    expect(first!.querySelector('[data-live-pill]')).toBeTruthy();
+    expect(within(first!).queryByTestId('search-programme-time')).toBeNull();
+    expect(within(second!).getByTestId('search-programme-time')).toBeTruthy();
     expect(second!.querySelector('[data-live-pill]')).toBeNull();
     // Under a finger each channel link is a full touch target, not a line of small text.
     for (const link of within(also).getAllByRole('button')) expect(link.className).toContain('pointer-coarse:min-h-');
-    // Each link is named by its channel and source as the line reads.
-    expect(within(also).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Starling 2 · Northwind', 'Starling 3 · Northwind']);
-    // Past eight other channels the rest wait behind Show all (covered below).
+    // Each link is named as it reads, and all of them by the programme.
+    expect(within(also).getByRole('button', { name: 'Starling 2' })).toBeTruthy();
+    expect(also.getAttribute('aria-label')).toBe('Glass Harbor Blues');
+    // Past a few other channels the rest wait behind Show all (covered below).
     expect(within(also).queryByRole('button', { name: /Show all/ })).toBeNull();
-    fireEvent.click(within(also).getByRole('button', { name: 'Starling 3 · Northwind' }));
+    fireEvent.click(within(also).getByRole('button', { name: /^Starling 3/ }));
     await screen.findByText('guide page');
-    expect(currentLocation).toBe(`/epg?source=src1&at=${Date.parse(now.program.start)}`);
+    expect(currentLocation).toBe(`/epg?source=src2&at=${Date.parse(now.program.start)}`);
   });
 });
 
 describe('a show on many channels', () => {
-  it('lists eight other channels, and the rest behind Show all', async () => {
+  it('lists four other channels, and the rest behind Show all', async () => {
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [], series: [] });
     const first = programme(1, 1, 9, 0);
     const hits = Array.from({ length: 12 }, (_, i) => ({ ...programme(i + 1, 1, 9, 0), program: { ...first.program, channelId: `c${i + 1}` } }));
@@ -366,7 +404,7 @@ describe('a show on many channels', () => {
     renderAt('/search?q=harbor&type=programmes', [{ path: '/search', element: <SearchPage /> }]);
     const also = await screen.findByTestId('search-programme-also');
     const links = () => within(also).getAllByRole('button').filter((b) => b.textContent?.startsWith('Starling'));
-    expect(links()).toHaveLength(8);
+    expect(links()).toHaveLength(4);
     // The count takes in the channel the row's title opens, as the palette's "12 channels" does.
     const more = within(also).getByRole('button', { name: 'Show all (12)' });
     expect(more.getAttribute('aria-expanded')).toBe('false');
@@ -374,7 +412,7 @@ describe('a show on many channels', () => {
     fireEvent.click(more);
     expect(links()).toHaveLength(11);
     fireEvent.click(within(also).getByRole('button', { name: 'Show less' }));
-    expect(links()).toHaveLength(8);
+    expect(links()).toHaveLength(4);
   });
 
   it('Back from the guide to a channel behind Show all puts focus on its link again', async () => {
@@ -387,11 +425,11 @@ describe('a show on many channels', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Open search' }));
     const also = await screen.findByTestId('search-programme-also');
     fireEvent.click(within(also).getByRole('button', { name: 'Show all (12)' }));
-    const hidden = within(also).getByRole('button', { name: 'Starling 11 · Northwind' });
+    const hidden = within(also).getByRole('button', { name: 'Starling 11' });
     fireEvent.click(hidden);
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
     await screen.findByTestId('search-programme-also');
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Starling 11 · Northwind'));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Starling 11'));
     expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true');
   });
 });
@@ -410,14 +448,16 @@ describe('Top results', () => {
     const top = await screen.findByTestId('search-top');
     // Movies and series, three titles or fewer each, share one rail instead of two half-width
     // columns of one poster each; no "See all", since no single tab holds both.
+    // The series that begins with what was typed is the best answer, over them and not again in them.
     const headings = within(top).getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Movies and series4', 'Channels1']);
-    const rail = within(top).getByRole('heading', { name: /^Movies and series/ }).closest('section')!;
-    expect(within(rail).getAllByRole('link').filter((a) => a.getAttribute('data-grid-index') !== null)).toHaveLength(3);
+    expect(headings).toEqual(['Harbor Nine', 'Movies and shows4', 'Channels1']);
+    const rail = within(top).getByRole('heading', { name: /^Movies and shows/ }).closest('section')!;
+    const names = within(rail).getAllByRole('link').filter((a) => a.getAttribute('data-grid-index') !== null).map((a) => a.getAttribute('aria-label'));
+    expect(names).toEqual([expect.stringMatching(/^Glass Harbor Blues/), expect.stringMatching(/^Harbor Ten/)]);
     expect(within(rail).queryByRole('link', { name: /See all/ })).toBeNull();
     // The heading counts copies, as the tabs do: the film from two sources is one card that says so.
     expect(screen.getByRole('tab', { name: /Movies/ }).textContent).toContain('2');
-    expect(screen.getByRole('tab', { name: /Series/ }).textContent).toContain('2');
+    expect(screen.getByRole('tab', { name: /Shows/ }).textContent).toContain('2');
     expect(within(rail).getByRole('link', { name: /^Glass Harbor Blues/ }).getAttribute('aria-label')).toContain('2 sources');
     // jsdom lays nothing out, so no rail scrolls: no disabled arrows beside See all.
     expect(within(top).queryByRole('button', { name: 'Scroll forward' })).toBeNull();
@@ -426,23 +466,23 @@ describe('Top results', () => {
 
   it('keeps a long list in a rail of its own, and leads with the type it found most of', async () => {
     rpcMock.handlers['catalog.search'] = () => ({
-      live: [1, 2, 3, 4, 5].map((i) => channel('src1', i, `Harbor ${i} TV`)),
-      movies: [1, 2, 3, 4].map((i) => vod('src1', i, `Harbor ${i}`)),
+      live: [1, 2, 3, 4, 5, 6].map((i) => channel('src1', i, `Harbor ${i} TV`)),
+      movies: [1, 2, 3, 4, 5].map((i) => vod('src1', i, `Harbor ${i}`)),
       series: [show('src1', 1, 'Harbor Nine')],
     });
     renderAt('/search?q=harbor', [{ path: '/search', element: <SearchPage /> }]);
     const top = await screen.findByTestId('search-top');
-    // Five channels, four movies, one series: the channels come first, on a phone too.
-    expect(within(top).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Channels5', 'Movies4', 'Series1']);
+    // Six channels, five movies, one series: the channels come first, on a phone too.
+    expect(within(top).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Harbor 1', 'Channels6', 'Movies5', 'Shows1']);
     // A rail of one type keeps its "See all" to that type's tab.
     expect(within(within(top).getByRole('heading', { name: /^Movies/ }).closest('section')!).getByRole('link', { name: /See all/ })).toBeTruthy();
   });
 
   it('Back from a series puts focus on that series, not on the movie with the same place', async () => {
-    // Four movies keep the two rails apart, so the first series and the first movie share index 0.
+    // Four movies beside the best answer keep the two rails apart, so the first series and the first movie share index 0.
     rpcMock.handlers['catalog.search'] = () => ({
       live: [],
-      movies: [1, 2, 3, 4].map((i) => vod('src1', i, `Harbor ${i}`)),
+      movies: [1, 2, 3, 4, 5].map((i) => vod('src1', i, `Harbor ${i}`)),
       series: [show('src1', 1, 'Harbor Nine'), show('src1', 2, 'Harbor Ten')],
     });
     renderSearch('/search?q=harbor');
@@ -459,20 +499,20 @@ describe('Top results', () => {
   it('See all opens the tab with focus on its first result, not in the search field', async () => {
     rpcMock.handlers['catalog.search'] = () => ({
       live: [],
-      movies: [1, 2, 3, 4].map((i) => vod('src1', i, `Harbor ${i}`)),
+      movies: [1, 2, 3, 4, 5].map((i) => vod('src1', i, `Harbor ${i}`)),
       series: [show('src1', 1, 'Harbor Nine'), show('src1', 2, 'Harbor Ten')],
     });
     renderSearch('/search?q=harbor');
     fireEvent.click(screen.getByRole('link', { name: 'Open search' }));
-    const field = screen.getByLabelText('Header search');
+    const field = screen.getByRole('searchbox');
     await waitFor(() => expect(document.activeElement).toBe(field));
     const top = await screen.findByTestId('search-top');
-    const seeAll = within(within(top).getByRole('heading', { name: /^Series/ }).closest('section')!).getByRole('link', { name: /See all/ });
+    const seeAll = within(within(top).getByRole('heading', { name: /^Shows/ }).closest('section')!).getByRole('link', { name: /See all/ });
     seeAll.focus();
     fireEvent.click(seeAll);
+    // The grid takes focus as one, with its cursor on the first title.
     const grid = await screen.findByTestId('vod-search-series');
-    await waitFor(() => expect(document.activeElement?.getAttribute('data-grid-index')).toBe('0'));
-    expect(grid.contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(grid.contains(document.activeElement)).toBe(true));
     await new Promise((r) => setTimeout(r, 120));
     expect(document.activeElement).not.toBe(field);
   });
@@ -481,25 +521,25 @@ describe('Top results', () => {
 describe('the landing reaches every category from the top', () => {
   const cat = (i: number): Category => ({ id: `k${i}`, sourceId: 'src1', contentType: 'movie', name: `Group ${i}`, hidden: false, itemCount: 5, position: i });
 
-  it('lists the first categories as chips above the rails, and All categories opens the index there', async () => {
+  it('has the first categories as chips above the rows, and the button beside them has them all', async () => {
     rpcMock.handlers['catalog.categories'] = () => [...Array.from({ length: 30 }, (_, i) => cat(i)), { ...cat(99), name: 'Hidden one', hidden: true }];
     rpcMock.handlers['catalog.recentlyAdded'] = () => [];
     renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
-    const chips = await screen.findByRole('navigation', { name: 'Categories' });
-    await waitFor(() => expect(within(chips).getAllByTestId('vod-category-chip')).toHaveLength(CATEGORY_CHIP_LIMIT));
+    const chips = await screen.findByRole('group', { name: 'Categories' });
+    await waitFor(() => expect(within(chips).getAllByTestId('vod-category-chip')).toHaveLength(CHIPS_MAX));
     expect(within(chips).getByRole('link', { name: 'Group 0' }).getAttribute('href')).toBe('/s/src1/movies/c/k0');
-    // Before the rails in the page (Recently added is empty here and draws nothing).
-    const rail = await screen.findByRole('heading', { name: /^Group 0/ });
-    expect(chips.compareDocumentPosition(rail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Manage is at the top as well.
-    expect(within(chips).getByRole('button', { name: 'Manage categories (1 hidden)' })).toBeTruthy();
-    const toggle = screen.getByRole('button', { name: 'Browse all categories' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(within(chips).getByRole('button', { name: 'All categories, 30 categories' }));
-    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'));
-    await waitFor(() => expect(document.activeElement).toBe(toggle));
-    expect(await screen.findByRole('list', { name: 'Categories' })).toBeTruthy();
-    expect(localStorage.getItem(CATEGORY_INDEX_KEY)).toBe('1');
+    // Before the rows in the page (Recently added is empty here and draws nothing).
+    const row = await screen.findByRole('heading', { name: /^Group 0/ });
+    expect(chips.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Hiding and showing them is up here as well.
+    expect(within(await openToolsMenu()).getByRole('menuitem', { name: 'Manage categories (1 hidden)' })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'All categories, 30 categories' }));
+    const list = await screen.findByRole('list', { name: 'Categories' });
+    expect(within(list).getAllByRole('link').length).toBeGreaterThan(8);
+    expect(within(list).queryByRole('link', { name: /Hidden one/ })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('Filter categories'), { target: { value: 'Group 29' } });
+    expect((await findListLink(/^Group 29/)).getAttribute('href')).toBe('/s/src1/movies/c/k29');
   });
 });
 
@@ -511,30 +551,30 @@ describe('Search names a channel as Live TV does (round 5)', () => {
   };
 
   it('a channel result and a programme row put the country tag after the name, quiet', async () => {
-    rpcMock.handlers['catalog.search'] = () => ({ live: [channel('src1', 1, 'US| Harbor News HD')], movies: [], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [channel('src1', 1, 'US| Harbor News HD'), channel('src1', 2, 'UK| Harbor')], movies: [], series: [] });
     rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId?: string }).sourceId === 'src2' ? [] : [{ ...programme(1, 0, 23, 0), channelName: 'US| Harbor News HD' }]);
     renderAt('/search?q=harbor', [{ path: '/search', element: <SearchPage /> }]);
     const top = await screen.findByTestId('search-top');
-    // Screen readers hear the name as the card shows it, the tag after it (w-a11y-03). The card's
-    // name starts with it (after a bidi isolate); the programme row's names the channel after its
-    // time and title.
+    // The best answer says it in full, as one name.
+    expect(within(screen.getByTestId('search-best')).getByRole('heading', { name: 'Harbor (UK)' })).toBeTruthy();
+    // Screen readers hear the name as the tile shows it, the tag after it (w-a11y-03). The tile's
+    // name starts with it (after a bidi isolate).
     const result = await within(top).findByRole('button', { name: /^\W?Harbor News HD \(US\)/ });
     expect(drawn(result)).toEqual(['Harbor News HD', 'US']);
     expect(within(result).getByTestId('channel-name-tag').className).toContain('text-fg-subtle');
-    const line = await screen.findByTestId('search-programme-channel');
-    expect(drawn(line)).toEqual(['Harbor News HD', 'US']);
-    // Two sources here: the source follows the name as before.
-    expect(line.textContent).toContain(' · Northwind');
+    // In a line of text the tag stands in brackets.
+    expect((await screen.findByTestId('search-programme-line')).textContent).toMatch(/^\W?Harbor News HD \(US\)/);
   });
 
   it('with "Hide country tags" on, a channel result leaves the tag out', async () => {
     rpcMock.handlers['settings.get'] = () => settings({ stripCountryPrefix: true });
-    rpcMock.handlers['catalog.search'] = () => ({ live: [channel('src1', 1, 'US| Harbor News HD')], movies: [], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [channel('src1', 1, 'US| Harbor News HD'), channel('src1', 2, 'US| Harbor Sport')], movies: [], series: [] });
     renderAt('/search?q=harbor', [{ path: '/search', element: <SearchPage /> }]);
-    // Only channels match: the channel grid shows on its own.
-    const result = await screen.findByRole('button', { name: /Harbor News HD/ });
-    expect(result.getAttribute('aria-label')).not.toContain('US');
-    expect(result.textContent).not.toContain('US');
-    expect(within(result).queryByTestId('channel-name-tag')).toBeNull();
+    const best = await screen.findByTestId('search-best');
+    expect(within(best).getByRole('heading', { name: 'Harbor News HD' })).toBeTruthy();
+    const tile = within(await screen.findByTestId('vod-search-channels')).getByRole('button', { name: /Harbor Sport/ });
+    expect(tile.getAttribute('aria-label')).not.toContain('US');
+    expect(tile.textContent).not.toContain('US');
+    expect(within(tile).queryByTestId('channel-name-tag')).toBeNull();
   });
 });

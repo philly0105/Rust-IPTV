@@ -1,22 +1,20 @@
 /**
  * In parental Ask mode Live shows no programme title anywhere while the lock list is still
- * loading: the rows, the guide ribbon, the idle card and the channel menu wait for it, because any
- * channel may be locked until it is in. Once it lands, the locked channel gets its mark and the
- * open ones their titles, in the same rows.
+ * loading: the list, the top of the page, the channel menu and a channel's own programmes wait
+ * for it, because any channel may be locked until it is in. Once it lands, the locked channel gets
+ * its mark and the open ones their titles, in the same rows. A locked channel's titles never show.
  */
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { I18nextProvider } from 'react-i18next';
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { itemKey, type Channel, type ItemRef, type Page, type PageQuery, type ParentalLock } from '@/api/types';
-import parental from '@/i18n/en/parental.json';
+import { CATCHUP_RESUME_KEY } from '@/features/player/catchupResume';
 
-import { resetChannelListMemory } from '../components/ChannelList';
-import { EpgRibbon } from '../components/EpgRibbon';
+import { ArchivePage } from '../components/ArchivePage';
 import { LivePage } from '../components/LivePage';
-import { StageIdle } from '../components/StageIdle';
-import { MINUTE } from '../lib/epgTime';
-import { i18n, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
+import { HOUR, MINUTE } from '../lib/epgTime';
+import { resetChannelGridMemory } from '../page/ChannelGrid';
+import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -50,10 +48,10 @@ const fakes = await import('./fakes');
 
 const LIVE = [{ path: '/s/:sourceId/live', element: <LivePage /> }];
 const TOTAL = 40;
-/** Any channel's programme, in the rows (now/next) or the ribbon (its programme list). */
-const ANY_TITLE = /Show on c\d|Ribbon c\d/;
+/** Any channel's programme, in the lists (now/next) or among all of its own. */
+const ANY_TITLE = /Show on c\d|Programme c\d/;
 /** The locked channel's programme; c30 to c39 are other channels. */
-const LOCKED_TITLE = /Show on c3(?!\d)|Ribbon c3(?!\d)/;
+const LOCKED_TITLE = /Show on c3(?!\d)|Programme c3(?!\d)/;
 
 function baseHandlers() {
   const h = rpcMock.handlers;
@@ -73,12 +71,12 @@ function baseHandlers() {
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: ItemRef }).ref.itemId.slice(1)));
   h['epg.nowNext'] = (a) =>
     Object.fromEntries((a as { refs: ItemRef[] }).refs.map((r) => [itemKey(r), { now: program(`Show on ${r.itemId}`, now - 10 * MINUTE, now + 20 * MINUTE) }]));
-  h['epg.programs'] = (a) => [program(`Ribbon ${(a as { ref: ItemRef }).ref.itemId}`, now - 10 * MINUTE, now + 20 * MINUTE)];
+  h['epg.programs'] = (a) => [program(`Programme ${(a as { ref: ItemRef }).ref.itemId}`, now - 10 * MINUTE, now + 20 * MINUTE)];
   h['epg.grid'] = (a) => Object.fromEntries((a as { refs: ItemRef[] }).refs.map((r) => [itemKey(r), []]));
   h['favorites.contains'] = () => [];
   h['remote.status'] = () => ({ running: false, port: 7310 });
   h['lists.list'] = () => [];
-  // Channel 3 was watched last: the idle card and the ribbon under it describe it.
+  // Channel 3 was watched last: the top of the page is about it.
   h['recent.list'] = () => [{ ref: makeChannel(3).ref, snapshot: { title: 'Channel 3', contentType: 'live' }, viewedAt: new Date().toISOString() }];
   // Ask mode, no session unlock, with channel 3 locked by itself.
   h['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: false, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
@@ -106,7 +104,7 @@ async function afterCalls(...cmds: string[]) {
 }
 const rowAt = (i: number) => document.querySelector<HTMLElement>(`[data-testid="channel-list"] button[data-row-index="${i}"]`)!;
 async function menuHeaderOn(i: number) {
-  fireEvent.contextMenu(rowAt(i).parentElement!, { clientX: 40, clientY: 40 });
+  fireEvent.contextMenu(rowAt(i), { clientX: 40, clientY: 40 });
   const menu = await screen.findByRole('menu');
   return within(menu).getByTestId('context-menu-header');
 }
@@ -117,14 +115,13 @@ async function closeMenu() {
 
 vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
-  // The harness loads only the live strings; the channel menu's lock entries come from the parental ones.
-  i18n.addResourceBundle('en', 'parental', parental, true, true);
   configure({ asyncUtilTimeout: 4000 });
   installDomStubs();
 });
 beforeEach(() => {
   baseHandlers();
-  resetChannelListMemory();
+  localStorage.clear();
+  resetChannelGridMemory();
   fakes.usePlayerStore.setState({ source: undefined, zapContext: undefined });
 });
 afterEach(() => {
@@ -136,17 +133,14 @@ describe('Live while the lock list loads', () => {
   it('Live keeps every programme title back while the lock list loads, then marks only the locked channel', async () => {
     const release = holdLocks();
     renderAt('/s/src1/live', LIVE);
-    await waitFor(() => expect(screen.getByTestId('stage-resume').getAttribute('aria-label')).toContain('Channel 3'));
-    await afterCalls('parental.locks', 'epg.nowNext', 'epg.programs');
+    await screen.findAllByText('Channel 0');
+    await afterCalls('parental.locks', 'epg.nowNext', 'catalog.item');
 
     // Covers text, `title` and aria-label attributes alike.
     expect(document.body.innerHTML).not.toMatch(ANY_TITLE);
     expect(screen.queryByTestId('row-locked')).toBeNull();
-    expect(screen.queryByTestId('stage-idle-locked')).toBeNull();
-    expect(screen.queryByTestId('ribbon-locked')).toBeNull();
-    // The ribbon holds its place with the loading skeleton, at its one height.
-    expect(screen.getByTestId('ribbon-body').className).toContain('h-[104px]');
-    expect(within(screen.getByTestId('ribbon-body')).getByLabelText('Loading guide')).toBeTruthy();
+    // The top of the page holds its place with its shapes.
+    expect(screen.getByTestId('live-hero-skeleton')).toBeTruthy();
     const row0 = rowAt(0);
 
     await release();
@@ -156,16 +150,38 @@ describe('Live while the lock list loads', () => {
     const marks = screen.getAllByTestId('row-locked');
     expect(marks).toHaveLength(1);
     expect(marks[0]!.closest('[data-row-index]')?.getAttribute('data-row-index')).toBe('3');
-    // The idle card and the ribbon describe channel 3, the locked one.
-    expect(await screen.findByTestId('stage-idle-locked')).toBeTruthy();
-    expect(await screen.findByTestId('ribbon-locked')).toBeTruthy();
+    // The top is about channel 3, the locked one.
+    const top = await screen.findByTestId('live-hero');
+    expect(within(top).getByRole('heading', { level: 2 }).textContent).toBe('Channel 3');
+    expect(top.textContent).toContain('Locked. Enter the PIN to see what is on.');
     expect(document.body.innerHTML).not.toMatch(LOCKED_TITLE);
+  });
+
+  it('what was left half-way on a locked channel is offered without its title', async () => {
+    const start = Date.now() - 26 * HOUR;
+    const locked: Channel = { ...makeChannel(3), archive: { enabled: true, durationHours: 48 } };
+    rpcMock.handlers['catalog.item'] = () => locked;
+    localStorage.setItem(CATCHUP_RESUME_KEY, JSON.stringify({ ref: locked.ref, program: program('Show on c3 yesterday', start, start + HOUR), positionSeconds: 1800 }));
+    renderAt('/s/src1/live', LIVE);
+    const button = await screen.findByTestId('live-hero-resume');
+    expect(button.textContent).toBe('Resume Channel 3');
+    expect(document.body.innerHTML).not.toMatch(LOCKED_TITLE);
+  });
+
+  it("a locked channel's catch-up page says so, with the way to the PIN, and lists no programme", async () => {
+    const locked: Channel = { ...makeChannel(3), archive: { enabled: true, durationHours: 48 } };
+    rpcMock.handlers['catalog.item'] = () => locked;
+    renderAt('/live/archive/src1/c3', [{ path: '/live/archive/:sourceId/:channelId', element: <ArchivePage /> }]);
+    expect(await screen.findByText('Locked. Enter the PIN to see what is on.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Unlock' })).toBeTruthy();
+    expect(screen.queryByTestId('archive-panel')).toBeNull();
+    expect(called('epg.programs')).toBe(false);
   });
 
   it('the channel menu header shows no programme while the lock list loads', async () => {
     const release = holdLocks();
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 3');
+    await waitFor(() => expect(rowAt(3)).toBeTruthy());
     await afterCalls('parental.locks', 'epg.nowNext');
 
     expect((await menuHeaderOn(3)).textContent).not.toContain('Show on c3');
@@ -179,59 +195,25 @@ describe('Live while the lock list loads', () => {
     expect((await menuHeaderOn(0)).textContent).toContain('Show on c0');
   });
 
-  describe('the ribbon shows its loading skeleton, not the programmes, while the lock list loads', () => {
-    const ribbon = (channel: Channel) => (
-      <EpgRibbon channel={channel} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} />
-    );
-
-    it('an open channel: its programmes come once the lock list is in', async () => {
-      const release = holdLocks();
-      renderAt('/', [{ path: '/', element: ribbon(makeChannel(5)) }]);
-      await afterCalls('epg.programs', 'parental.locks');
-      expect(screen.queryAllByText('Ribbon c5')).toHaveLength(0);
-      expect(screen.getByLabelText('Loading guide')).toBeTruthy();
-
-      await release();
-      expect((await screen.findAllByText('Ribbon c5')).length).toBeGreaterThan(0);
-      expect(screen.queryByTestId('ribbon-locked')).toBeNull();
-    });
-
-    it('a locked channel: its programmes never show, and the lock note comes once the lock list is in', async () => {
-      const release = holdLocks();
-      renderAt('/', [{ path: '/', element: ribbon(makeChannel(3)) }]);
-      await afterCalls('epg.programs', 'parental.locks');
-      expect(screen.queryAllByText('Ribbon c3')).toHaveLength(0);
-      expect(screen.queryByTestId('ribbon-locked')).toBeNull();
-
-      await release();
-      expect(await screen.findByTestId('ribbon-locked')).toBeTruthy();
-      expect(screen.queryAllByText('Ribbon c3')).toHaveLength(0);
-    });
-  });
-
-  it('the idle card names no programme, and no lock yet, while the lock list loads', () => {
-    const now = Date.now();
-    const props = {
-      kind: 'live' as const,
-      now,
-      last: { channel: makeChannel(2), nowNext: { now: program('Late Match', now - 10 * MINUTE, now + 50 * MINUTE) } },
-      resumeProgram: { title: 'Early Match', positionSeconds: 600 },
+  it('the programmes of a channel come up once the lock list is in, and never those of a locked one', async () => {
+    const release = holdLocks();
+    renderAt('/s/src1/live', LIVE);
+    await waitFor(() => expect(rowAt(5)).toBeTruthy());
+    await afterCalls('parental.locks', 'epg.nowNext');
+    const programmes = async (i: number) => {
+      fireEvent.contextMenu(rowAt(i), { clientX: 40, clientY: 40 });
+      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Programmes on this channel' }));
     };
-    const view = render(
-      <I18nextProvider i18n={i18n}>
-        <StageIdle {...props} locksPending />
-      </I18nextProvider>,
-    );
-    expect(document.body.innerHTML).not.toMatch(/Late Match|Early Match/);
-    expect(screen.queryByTestId('stage-idle-locked')).toBeNull();
-    expect(screen.getByTestId('stage-resume').getAttribute('aria-label')).toBe('Resume Channel 2');
+    await programmes(5);
+    expect(screen.queryByRole('dialog')).toBeNull();
 
-    view.rerender(
-      <I18nextProvider i18n={i18n}>
-        <StageIdle {...props} />
-      </I18nextProvider>,
-    );
-    expect(screen.getByTestId('stage-idle-catchup').textContent).toContain('Early Match');
-    expect(screen.getByTestId('stage-resume').getAttribute('aria-label')).toBe('Resume Early Match');
+    await release();
+    expect(await within(await screen.findByRole('dialog', { name: 'Programmes on Channel 5' })).findByText('Programme c5')).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await programmes(3);
+    expect(await within(await screen.findByRole('dialog', { name: 'Programmes on Channel 3' })).findByText('Locked. Enter the PIN to see what is on.')).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(LOCKED_TITLE);
   });
 });

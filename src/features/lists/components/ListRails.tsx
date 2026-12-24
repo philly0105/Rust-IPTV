@@ -11,8 +11,9 @@ import { useTranslation } from 'react-i18next';
 import { useRpcQuery } from '@/api/query';
 import { itemKey, type Channel, type CustomList } from '@/api/types';
 import { intlLocale } from '@/lib/intl';
+import { timeLeftText } from '@/lib/timeLeft';
 
-import { ChannelCard, DashboardRail, displayChannelName, errorDescription, plainChannelName, toast, useDisplayPrefs, usePendingRemovals, useVisibleSources } from '../deps';
+import { ChannelCard, DashboardRail, WIDE_CARD, WIDE_CARD_PHONE, airingNow, displayChannelName, errorDescription, plainChannelName, programmeMinutesLeft, programmeProgress, swallowDoubleClick, toast, useDisplayPrefs, useLocked, useNow, usePendingRemovals, useVisibleSources } from '../deps';
 import { useListActions } from '../hooks/useListActions';
 import { useListItems } from '../hooks/useLists';
 import { playFromList } from '../lib/play';
@@ -20,14 +21,6 @@ import { listPath } from '../paths';
 
 /** Cards per rail; "See all" opens the list. */
 export const LIST_RAIL_LIMIT = 24;
-
-function progress(start?: string, end?: string, offsetMinutes = 0): number | undefined {
-  if (!start || !end) return undefined;
-  const s = Date.parse(start);
-  const e = Date.parse(end);
-  if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return undefined;
-  return Math.max(0, Math.min(1, (Date.now() - offsetMinutes * 60_000 - s) / (e - s)));
-}
 
 function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<string, string> }) {
   const { t, i18n } = useTranslation('lists');
@@ -55,6 +48,9 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
     offset ? { refs, offsetMinutes: offset, withDescription: false } : { refs, withDescription: false },
     { enabled: refs.length > 0, staleTime: 60_000 },
   );
+  const now = useNow(60_000);
+  const locked = useLocked(refs);
+  const airing = useMemo(() => airingNow(nowNext.data, offset, now, locked), [nowNext.data, offset, now, locked]);
   const fmt = new Intl.NumberFormat(intlLocale(i18n.language));
 
   return (
@@ -69,12 +65,14 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
       errorHint={t('localDataHint')}
       onRetry={() => void items.refetch()}
       seeAll={{ to: listPath(list.id) }}
-      meta={<span className="shrink-0 text-caption tabular-nums text-fg-subtle">{t('channelCount', { count: itemCount, formatted: fmt.format(itemCount) })}</span>}
+      meta={<span className="shrink-0 text-ui text-fg-subtle tabular max-sm:hidden">{t('channelCount', { count: itemCount, formatted: fmt.format(itemCount) })}</span>}
       getKey={(c) => itemKey(c.ref)}
-      cardWidth={232}
+      cardWidth={WIDE_CARD}
+      phoneCardWidth={WIDE_CARD_PHONE}
       skeletonAspect={16 / 9}
       renderCard={(c, rail) => {
-        const nn = nowNext.data?.[itemKey(c.ref)];
+        const programme = airing.get(itemKey(c.ref));
+        const minutes = programmeMinutesLeft(programme?.end, 0, now);
         const name = displayChannelName(c.name, prefs.stripCountryPrefix);
         // Read aloud and in toasts: the cleaned name ("ESPN HD (US)"), as the list page names it.
         const plain = plainChannelName(c.name, prefs.stripCountryPrefix);
@@ -84,10 +82,13 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
             // The provider's name: the card draws its country tag quietly, or hides it by the setting.
             name={c.name}
             logoUrl={c.logoUrl}
-            now={nn?.now?.title}
-            nowProgress={progress(nn?.now?.start, nn?.now?.end, offset)}
+            now={programme?.title}
+            still={programme?.icon}
+            nowProgress={programmeProgress(programme?.start, programme?.end, 0, now)}
+            left={minutes === undefined ? undefined : timeLeftText(minutes, t, i18n.language)}
             sourceName={sourceName.get(c.ref.sourceId)}
             isRadio={c.ref.contentType === 'radio'}
+            locked={locked(itemKey(c.ref))}
             ariaLabel={ts('playTitle', { title: plain })}
             // Right click, the context-menu key and Shift+F10: Home's channel menu (its Play plays from the list too).
             channel={c}
@@ -103,11 +104,12 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
                 },
               },
             ]}
-            onPlay={() =>
-              void playFromList(c, list.id, nn?.now?.title, name).catch((err: unknown) =>
+            onPlay={() => {
+              swallowDoubleClick();
+              void playFromList(c, list.id, programme?.title, name).catch((err: unknown) =>
                 toast({ title: tl('playFailed', { name: plain }), description: errorDescription(err), variant: 'error' }),
-              )
-            }
+              );
+            }}
           />
         );
       }}

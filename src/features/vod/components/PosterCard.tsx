@@ -1,5 +1,5 @@
 import { Lock } from 'lucide-react';
-import { createContext, memo, useContext, useMemo, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { createContext, memo, useContext, useMemo, type ComponentPropsWithRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -69,6 +69,10 @@ export interface PosterCardProps {
   sourceId?: string | undefined;
   /** Parental Ask mode: the title asks for the PIN before it opens (a lock on the poster, and in its name). */
   locked?: boolean | undefined;
+  /** False for one that has nothing to open into (a TMDB title none of the sources has). */
+  opens?: boolean | undefined;
+  /** More for the link itself: a row's Tab stop and marks, its menu's handlers. */
+  link?: Omit<ComponentPropsWithRef<'a'>, 'href' | 'children'> | undefined;
 }
 
 /** The My List target for a catalog movie or series. */
@@ -190,6 +194,8 @@ function PosterCardBody({
   intent,
   sourceId,
   locked,
+  opens = true,
+  link,
   list,
   t,
   locale,
@@ -220,7 +226,7 @@ function PosterCardBody({
   const content = (
     <>
       {/* A locked title stays shut: its card would tell what the PIN is there to keep. */}
-      <div data-open-art={locked ? undefined : ''} className={cn(CARD_ART, 'group/art', active && CARD_ART_CURSOR)}>
+      <div data-open-art={locked || !opens ? undefined : ''} className={cn(CARD_ART, 'group/art', active && CARD_ART_CURSOR)}>
         {/* The frame's ring is the edge; the poster's own hairline would double it. */}
         <Poster src={posterUrl} sourceId={artSourceId} alt="" label={title} aspect="poster" className="after:hidden" fallback={<NameTile title={title} />} />
         {(badge || locked) && (
@@ -279,8 +285,9 @@ function PosterCardBody({
       onBlur={onBlur}
       data-grid-index={index}
       tabIndex={tabIndex}
-      className={classes}
       aria-label={fullLabel}
+      {...link}
+      className={cn(classes, link?.className)}
     >
       {content}
     </Link>

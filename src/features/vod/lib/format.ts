@@ -1,5 +1,5 @@
 import type { PlaybackPosition } from '@/api/types';
-import { isWatchedReplay, MIN_RESUME_SECONDS } from '@/features/player/store';
+import { isWatchedReplay, MIN_RESUME_SECONDS } from '@/features/player/resumeRules';
 import { formatDurationParts, resetDurationFormatCache, type DurationFormatOptions } from '@/lib/duration';
 
 type ProgressInput = Pick<PlaybackPosition, 'positionSeconds' | 'durationSeconds'> &
@@ -71,7 +71,6 @@ export function offlineResumeSeconds(saved: ProgressInput | null | undefined, ow
   return isResumable(saved) ? saved.positionSeconds : undefined;
 }
 
-// In its own module so Home can format ratings without this module's player import (SH-2).
 export { formatRating } from './rating';
 
 /** Season/episode code, `S01E04`. */

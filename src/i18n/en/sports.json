@@ -3,7 +3,6 @@
   "strip": "The day's games",
   "leagues": "Leagues",
   "allSports": "All sports",
-  "leagueAll": "All",
   "leagueNfl": "NFL",
   "leagueCfb": "College Football",
   "leagueCfbShort": "NCAAF",
@@ -14,7 +13,6 @@
   "yesterday": "Yesterday",
   "tomorrow": "Tomorrow",
   "dayTime": "{{day}}, {{time}}",
-  "liveNow": "Live now",
   "loading": "Loading games",
   "matchup": "{{away}} at {{home}}",
   "leagueOnChannel": "{{league}} on {{channel}}",
@@ -50,9 +48,6 @@
   "streamsFailed": "Couldn't check your channels",
   "streamsErrorTitle": "Couldn't check your channels for these games",
   "guideErrorNote": "Couldn't read the TV guide for these games, so channels are found by their names only.",
-  "showAllStreams_one": "Show all {{count}} streams",
-  "showAllStreams_other": "Show all {{count}} streams",
-  "showFewer": "Show fewer",
   "best": "Best",
   "sideBySide": "Watch side by side",
   "sideBySideHint": "Pick up to 4 games. They open next to each other in Multi-view.",
@@ -132,7 +127,6 @@
   "followTeam": "Follow {{team}}",
   "unfollowTeam": "Stop following {{team}}",
   "unfollowed": "No longer following {{team}}",
-  "following": "Following",
   "gameMenu": "More for {{title}}",
   "watchFrom": "Watch from {{time}}"
 }

@@ -7,15 +7,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import {
-  chunkSettleWait,
-  GRID_CHUNK,
-  GRID_CHUNK_SETTLE_MS,
-  GRID_ROW,
-  GRID_SCROLL_IDLE_MS,
-  GRID_SLOW_PX_PER_MS,
-  shownChunks,
-} from '../../components/EpgGridPage';
+import { chunkSettleWait, GRID_CHUNK, GRID_CHUNK_SETTLE_MS, GRID_SCROLL_IDLE_MS, GRID_SLOW_PX_PER_MS, shownChunks } from '../../components/EpgGridPage';
+import { GRID_ROW } from '../layout';
 
 /** vertical.mjs: 1200 px wheel steps about 27 ms apart. */
 const FLING = 1200 / 27;

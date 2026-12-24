@@ -6,7 +6,7 @@
  * navigate are exposed, and an RPC double shared by the test files.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -21,18 +21,49 @@ import live from '@/i18n/en/live.json';
 import multiview from '@/i18n/en/multiview.json';
 import parental from '@/i18n/en/parental.json';
 import shell from '@/i18n/en/shell.json';
+import sports from '@/i18n/en/sports.json';
 import vod from '@/i18n/en/vod.json';
 
+import { GRID_SLOT_MIN, guideStep } from '../layout';
+import { GUIDE_ZOOM_DEFAULT, GUIDE_ZOOM_SLOT_PX } from '../zoom';
+
 export { installDomStubs, makeChannel, program, settings } from '../../test/harness';
+
+/** Px per minute at the zoom the guide opens with (the interface scale is 1 in tests). */
+export const PX_PER_MIN = GUIDE_ZOOM_SLOT_PX[GUIDE_ZOOM_DEFAULT]! / GRID_SLOT_MIN;
+/** How far Earlier and Later go on a page without a width, as jsdom's is. */
+export const STEP = guideStep(0);
+/** The grid's own cells and rows: what is chosen in it is named at the top of the page too. */
+export const findGrid = async () => within(await screen.findByRole('grid'));
+
+// The Live tests' own i18n has no guide or common words, only their keys: names match either.
+/** Moves the view by `ms` with the Earlier and Later buttons. */
+export function moveBy(ms: number): void {
+  const button = screen.getByRole('button', { name: ms < 0 ? /^earlier$/i : /^later$/i });
+  for (let moved = 0; moved < Math.abs(ms); moved += STEP) fireEvent.click(button);
+}
+
+/** Picks an entry of the tools' "…" menu. */
+export async function pickMore(name: string): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name: /^more ?actions$/i }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+}
+
+/** Opens a programme's details from its cell's menu: a first press only chooses it, a second one plays what is on. */
+export async function openDetails(cell: HTMLElement): Promise<HTMLElement> {
+  fireEvent.contextMenu(cell);
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^details$/i }));
+  return screen.findByRole('dialog');
+}
 
 export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
   // The channel row menu (C2) also speaks channels, lists, multiview and parental.
-  ns: ['live', 'guide', 'common', 'channels', 'lists', 'multiview', 'parental', 'shell', 'vod'],
+  ns: ['live', 'guide', 'common', 'channels', 'lists', 'multiview', 'parental', 'shell', 'sports', 'vod'],
   defaultNS: 'live',
-  resources: { en: { live, guide, common, channels, lists, multiview, parental, shell, vod } },
+  resources: { en: { live, guide, common, channels, lists, multiview, parental, shell, sports, vod } },
   interpolation: { escapeValue: false },
 });
 

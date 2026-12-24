@@ -3,7 +3,7 @@
 # waiting on a throttled download or a deadline. nextest runs tests of every binary side by side.
 #
 # The 16 slots are not CPUs. A test takes as many as it needs room for: 1 if it mostly waits, 2 if
-# it computes, 4 if it needs throttled connections to keep their pace, 6 if it has a time budget.
+# it computes, 4 if it needs throttled connections to keep their pace, all of them if it has a time budget.
 # That holds on a 4-core CI runner and leaves a bigger machine room to spare.
 #
 # nextest starts tests by priority and holds the queue while the next one does not fit, so each
@@ -52,8 +52,8 @@ binary(/^downloads/)
 priority = 70
 threads-required = 1
 
-# Tests with a time budget: at most two at once. A new one belongs in a `*_perf` or `*_bench`
-# file, or here by name.
+# Tests with a time budget run alone: beside one other, a 100 ms query took 140 ms on Linux CI. A
+# new one belongs in a `*_perf` or `*_bench` file, or here by name.
 [[profile.default.overrides]]
 filter = '''
 binary(/_(perf|bench)$/)
@@ -67,4 +67,4 @@ binary(/_(perf|bench)$/)
 | test(=edits_keep_lists_and_search_fast_on_50k_channels_with_english_only)
 '''
 priority = 50
-threads-required = 6
+threads-required = "num-test-threads"

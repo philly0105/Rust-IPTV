@@ -80,7 +80,12 @@ export async function faintWords(page: Page, decoder: Page): Promise<string[]> {
         opacity *= Number(style.opacity);
         if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
         const c = p.getBoundingClientRect();
-        [left, top, right, bottom] = [Math.max(left, c.left), Math.max(top, c.top), Math.min(right, c.right), Math.min(bottom, c.bottom)];
+        // A row fades out at an end that hides more (ChipRow): a word half under it is on its way out.
+        const fade = style.maskImage === 'none' ? 0 : parseFloat(style.scrollPaddingInlineStart) || 0;
+        const past = Math.abs(p.scrollLeft) > 1;
+        const more = p.scrollWidth - p.clientWidth - Math.abs(p.scrollLeft) > 1;
+        const [atLeft, atRight] = style.direction === 'rtl' ? [more, past] : [past, more];
+        [left, top, right, bottom] = [Math.max(left, c.left + (atLeft ? fade : 0)), Math.max(top, c.top), Math.min(right, c.right - (atRight ? fade : 0)), Math.min(bottom, c.bottom)];
       }
       if (right - left < 3 || bottom - top < 3) continue;
       const boxes: Box[] = [];

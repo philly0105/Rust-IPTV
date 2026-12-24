@@ -154,9 +154,11 @@ describe('DL-7: a running download on its detail page', () => {
   it("moves the percent among a movie's facts from the live samples, without refetching the list or re-rendering the page", async () => {
     rpcMock.handlers['downloads.list'] = () => [running(1, movieRef)];
     open('/s/src1/movie/m7');
-    await screen.findByRole('link', { name: i18n.t('vod:downloadingPercent', { percent: 0 }) });
+    const fact = await screen.findByTestId('vod-download-fact');
+    expect(fact.textContent).toBe(i18n.t('vod:downloadingPercent', { percent: 0 }));
+    expect(fact.getAttribute('href')).toBe('/downloads');
     const { list, page } = await transfer(1, 'movie');
-    expect(screen.getByRole('link', { name: i18n.t('vod:downloadingPercent', { percent: 80 }) })).toBeTruthy();
+    expect(screen.getByTestId('vod-download-fact').textContent).toBe(i18n.t('vod:downloadingPercent', { percent: 80 }));
     expect(list).toBe(0);
     expect(page).toBe(0);
   }, 10_000);

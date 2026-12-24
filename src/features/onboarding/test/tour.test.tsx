@@ -207,6 +207,25 @@ describe('Tour', () => {
     before.remove();
   });
 
+  it('ends on the page, not in a player that left the full window meanwhile', () => {
+    const main = document.createElement('main');
+    main.id = 'main';
+    main.tabIndex = -1;
+    const layer = document.createElement('div');
+    layer.dataset.playerWindowLayer = '';
+    const player = document.createElement('div');
+    player.tabIndex = -1;
+    layer.append(player);
+    document.body.append(main, layer);
+    player.focus();
+    const { view } = open();
+    main.append(player);
+    view.unmount();
+    expect(document.activeElement).toBe(main);
+    main.remove();
+    layer.remove();
+  });
+
   it("keeps the app's shortcuts from seeing its keys", () => {
     const onEscape = vi.fn();
     const onPalette = vi.fn();

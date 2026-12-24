@@ -13,7 +13,7 @@ import { Button, Facts, OpenCard, WideArt, type OpenAt, type OpenCards } from '@
 import { useFormatRuntime } from '../hooks/useFormatRuntime';
 import { useStartTitle, useTitleAtHand } from '../hooks/useStartTitle';
 import { episodeCode, formatRating } from '../lib/format';
-import { detailHref } from '../lib/search';
+import { useTitleLinks } from '../lib/titleLinks';
 
 /** What a poster knows of its title, for the card it opens into. */
 export interface OpenTitleItem {
@@ -60,6 +60,7 @@ export interface OpenTitlesOptions<T> {
 export function useOpenTitles<T>(options: OpenTitlesOptions<T>): OpenCards<T> {
   const opts = useRef(options);
   opts.current = options;
+  const { detailHref } = useTitleLinks();
   return useMemo(
     () => ({
       render: (entry, index, at) => {
@@ -78,7 +79,7 @@ export function useOpenTitles<T>(options: OpenTitlesOptions<T>): OpenCards<T> {
       },
       onOpen: (entry) => focusRoom(entry === null ? null : titleArt(opts.current.title(entry))),
     }),
-    [],
+    [detailHref],
   );
 }
 

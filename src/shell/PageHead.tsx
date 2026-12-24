@@ -75,7 +75,8 @@ export function HeadField({ search, phone = false, big = false }: { search: NonN
         folds && [
           'w-11 min-w-0 shrink-0 focus-within:flex-1 has-[input:not(:placeholder-shown)]:flex-1',
           '[&:not(:focus-within):has(input:placeholder-shown)>svg]:start-[calc(50%-8px)]',
-          '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input::placeholder]:text-transparent',
+          // The field's own padding is wider than the button: with it the input would run past the bar's end.
+          '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input:placeholder-shown]:px-0 [&:not(:focus-within)>input::placeholder]:text-transparent',
         ],
         phone && !folds && 'min-w-0 flex-[2]',
       )}

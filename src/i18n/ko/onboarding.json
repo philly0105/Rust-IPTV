@@ -23,6 +23,8 @@
   "noteRoomsText": "그림과 버튼이 커졌고, 앱의 색은 지금 보고 있는 내용에 맞춰 바뀝니다.",
   "noteKeepWatchingTitle": "보면서 둘러보기",
   "noteKeepWatchingText": "재생하면 창을 가득 채웁니다. 뒤로 가면 아래쪽 막대에서 계속됩니다.",
+  "noteGameDayTitle": "경기",
+  "noteGameDayText": "지금 볼 만한 경기가 맨 위에 있습니다. 팀을 팔로우하고, 점수를 숨기고, 여러 경기를 나란히 볼 수 있습니다.",
   "notePasteSourceTitle": "붙여넣어 소스 추가",
   "notePasteSourceText": "제공업체가 보낸 링크, 로그인 정보 또는 메시지 전체를 붙여넣으세요. 앱이 필요한 정보를 찾아냅니다.",
   "noteStreamingTitle": "스트리밍",

@@ -23,6 +23,8 @@
   "noteRoomsText": "画像もボタンも大きくなり、アプリの色は見ているものに合わせて変わります。",
   "noteKeepWatchingTitle": "見ながらほかの画面へ",
   "noteKeepWatchingText": "再生はウィンドウいっぱいに表示されます。戻ると、下のバーで続きます。",
+  "noteGameDayTitle": "ゲームデー",
+  "noteGameDayText": "いま見たい試合がいちばん上に出ます。チームをフォローしたり、スコアを隠したり、試合を並べて見たりできます。",
   "notePasteSourceTitle": "貼り付けてソースを追加",
   "notePasteSourceText": "プロバイダーから届いたリンク、ログイン情報、またはメッセージ全体を貼り付けると、アプリが必要な情報を見つけます。",
   "noteStreamingTitle": "ストリーミング",

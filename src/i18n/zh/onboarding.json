@@ -23,6 +23,8 @@
   "noteRoomsText": "图片更大，按钮更大，应用的颜色会随你正在看的内容变化。",
   "noteKeepWatchingTitle": "边看边逛",
   "noteKeepWatchingText": "播放时会铺满窗口。返回后，会在底部的播放栏中继续。",
+  "noteGameDayTitle": "比赛日",
+  "noteGameDayText": "最值得看的比赛放在最上面。你可以关注球队、隐藏比分，或并排观看多场比赛。",
   "notePasteSourceTitle": "粘贴即可添加播放源",
   "notePasteSourceText": "粘贴服务商发来的链接、登录信息或整条消息，应用会从中找出所需信息。",
   "noteStreamingTitle": "流媒体",

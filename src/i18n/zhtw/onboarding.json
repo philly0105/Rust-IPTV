@@ -23,6 +23,8 @@
   "noteRoomsText": "圖片更大，按鈕更大，應用程式的顏色會隨你正在看的內容變化。",
   "noteKeepWatchingTitle": "邊看邊逛",
   "noteKeepWatchingText": "播放時會填滿視窗。返回後，會在底部的播放列中繼續。",
+  "noteGameDayTitle": "比賽日",
+  "noteGameDayText": "最值得看的比賽放在最上面。你可以關注球隊、隱藏比分，或並排觀看多場比賽。",
   "notePasteSourceTitle": "貼上即可新增播放來源",
   "notePasteSourceText": "貼上服務商傳來的連結、登入資訊或整則訊息，應用程式會從中找出所需資訊。",
   "noteStreamingTitle": "串流",

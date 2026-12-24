@@ -23,6 +23,8 @@
   "noteRoomsText": "Nagy képek és nagy gombok, az alkalmazás pedig abból veszi a színeit, amit éppen néz.",
   "noteKeepWatchingTitle": "Böngésszen nézés közben",
   "noteKeepWatchingText": "A lejátszás kitölti az ablakot. Lépjen vissza, és az alsó sávban folytatódik.",
+  "noteGameDayTitle": "Meccsnap",
+  "noteGameDayText": "A nézni való meccs legfelül áll. Kövesse a csapatait, rejtse el az eredményeket, vagy nézzen meccseket egymás mellett.",
   "notePasteSourceTitle": "Forrás hozzáadása beillesztéssel",
   "notePasteSourceText": "Illessze be a linket, a belépési adatokat vagy a szolgáltató teljes üzenetét. Az alkalmazás megtalálja benne, ami kell.",
   "noteStreamingTitle": "Streaming",

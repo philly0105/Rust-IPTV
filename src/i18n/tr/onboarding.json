@@ -23,6 +23,8 @@
   "noteRoomsText": "Büyük görseller ve büyük düğmeler; uygulama renklerini baktığınız şeyden alır.",
   "noteKeepWatchingTitle": "İzlerken gezinin",
   "noteKeepWatchingText": "Oynatma pencereyi doldurur. Geri döndüğünüzde alttaki çubukta devam eder.",
+  "noteGameDayTitle": "Maç günü",
+  "noteGameDayText": "İzlenecek maç en üstte. Takımlarınızı takip edin, skorları gizleyin veya maçları yan yana izleyin.",
   "notePasteSourceTitle": "Yapıştırarak kaynak ekleyin",
   "notePasteSourceText": "Bağlantıyı, giriş bilgilerini ya da sağlayıcınızın mesajının tamamını yapıştırın. Uygulama gerekenleri içinde bulur.",
   "noteStreamingTitle": "Platformlar",

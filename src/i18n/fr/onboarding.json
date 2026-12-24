@@ -23,6 +23,8 @@
   "noteRoomsText": "De grandes images et de grands boutons, et l'application prend les couleurs de ce que vous regardez.",
   "noteKeepWatchingTitle": "Parcourez l'application en regardant",
   "noteKeepWatchingText": "La lecture remplit la fenêtre. Revenez en arrière, et elle continue dans une barre en bas.",
+  "noteGameDayTitle": "Jour de match",
+  "noteGameDayText": "Le match à voir est tout en haut. Suivez vos équipes, masquez les scores ou regardez des matchs côte à côte.",
   "notePasteSourceTitle": "Collez pour ajouter une source",
   "notePasteSourceText": "Collez le lien, les identifiants ou le message entier de votre fournisseur. L'application y trouve ce qu'il lui faut.",
   "noteStreamingTitle": "Streaming",

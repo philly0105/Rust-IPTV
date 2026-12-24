@@ -225,22 +225,25 @@ describe('display names outside the rows (R1 F3, live part)', () => {
     rpcMock.handlers['favorites.toggle'] = () => ({ isFavorite: true });
     useToastStore.getState().clear();
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Alpha 0', undefined, WAIT);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Favorite', pressed: false })[0]!);
+    const row = await screen.findByRole('button', { name: /^1, Alpha 0/ }, WAIT);
+    row.focus();
+    fireEvent.keyDown(row, { key: 's' });
     // The shared favourite toggle raises the toast (`toggleFavoriteWithUndo`, on `@/ui/Toast`).
     await waitFor(() => expect(useToastStore.getState().toasts.map((t) => [t.title, t.variant])).toEqual([['Added Alpha 0 to favorites', 'success']]), WAIT);
   });
 });
 
 describe('counts follow the UI language, not the browser locale', () => {
-  it('formats category counts with i18n.language', async () => {
+  it('formats the counts of groups with i18n.language', async () => {
     const { i18n } = await import('./harness');
     handlers('xtream');
     rpcMock.handlers['catalog.categories'] = () => [{ id: 'g1', sourceId: 'src1', contentType: 'live', name: 'News', hidden: false, itemCount: 12345, position: 0 }];
     await i18n.changeLanguage('de');
     try {
       renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-      expect((await screen.findAllByText('12.345', undefined, WAIT)).length).toBeGreaterThan(0);
+      fireEvent.click(await screen.findByTestId('live-groups-toggle', undefined, WAIT));
+      const news = await within(screen.getByTestId('live-groups-panel')).findByRole('link', { name: /News/ }, WAIT);
+      expect(news.textContent).toContain('12.345');
     } finally {
       await i18n.changeLanguage('en');
     }

@@ -59,15 +59,21 @@ export interface MenuProps {
    * its trigger, with the row in view, and leaves it out.
    */
   sheetHeader?: MenuSheetHeader;
+  /**
+   * Up and down on the closed button move on through the page, as they do past a closed list
+   * (src/shell/arrowFlow.ts), instead of opening it: for one that lies on the way to the page's
+   * content. Enter, Space or a press opens it.
+   */
+  passArrows?: boolean;
   className?: string;
 }
 
 /**
- * A phone held in the hand: below sm with a finger for a pointer, the channel menu's rule
- * (SHEET_QUERY in src/features/live/components/ContextMenu.tsx). There a menu is a bottom sheet
- * over a scrim, as dialogs are: a popover pinned under a row's button covered the tab bar or the
- * rows near it, and the same channel opened a sheet from Live TV but a popover from Favorites.
- * A narrow window driven by a mouse keeps the popover.
+ * A phone held in the hand: below sm with a finger for a pointer. The channel menu asks the same
+ * (src/features/live/components/ContextMenu.tsx). There a menu is a bottom sheet over a scrim, as
+ * dialogs are: a popover pinned under a row's button covered the tab bar or the rows near it, and
+ * the same channel opened a sheet from Live TV but a popover from Favorites. A narrow window
+ * driven by a mouse keeps the popover.
  */
 export const MENU_SHEET_QUERY = '(max-width: 639.98px) and (pointer: coarse)';
 
@@ -100,6 +106,15 @@ function isAction(i: MenuItem): i is MenuAction {
   return !('type' in i);
 }
 
+/**
+ * The size an element is laid out at. Its box on screen is smaller while the pop-in scales it, and
+ * a menu placed by that box ended below the window. (jsdom lays nothing out: there it is the box.)
+ */
+export function laidOutSize(el: HTMLElement): { width: number; height: number } {
+  const box = el.getBoundingClientRect();
+  return { width: el.offsetWidth || box.width, height: el.offsetHeight || box.height };
+}
+
 /** Gap between trigger and menu, and the minimum distance kept from the viewport edge. */
 const GAP = 6;
 const MARGIN = 8;
@@ -130,11 +145,13 @@ interface MenuAnchor {
  * Where a menu of `size` opens next to its trigger. It drops below the
  * trigger, or opens upward when it would leave the viewport and there is more
  * room above; `align` lines it up with the trigger's start or end edge
- * (logical, so `end` is the left edge in RTL). With `placement: 'inline-end'`
- * it opens beside the trigger instead, on its inline-end side (the other side
+ * (logical, so `end` is the left edge in RTL). A menu too tall for either
+ * opens beside the trigger when a side has room: over it, the item under the
+ * pointer would take a double click. With `placement: 'inline-end'`
+ * it opens beside the trigger in any case, on its inline-end side (the other side
  * when that has more room), top edges lined up, or bottom edges near the
  * bottom of the screen. The result is clamped so the menu stays fully on
- * screen. Exported for tests.
+ * screen.
  */
 export function placeMenu(
   anchor: MenuAnchor,
@@ -158,6 +175,10 @@ export function placeMenu(
   }
   const below = viewport.height - anchor.bottom - GAP - MARGIN;
   const above = anchor.top - GAP - MARGIN;
+  if (size.height > below && size.height > above) {
+    const beside = placeMenu(anchor, size, viewport, { ...opts, placement: 'inline-end' });
+    if (beside.left >= anchor.right || beside.left + size.width <= anchor.left) return beside;
+  }
   const side = size.height > below && above > below ? 'above' : 'below';
   let top = side === 'below' ? anchor.bottom + GAP : anchor.top - GAP - size.height;
   const alignRight = (opts.align === 'end') !== opts.rtl;
@@ -173,7 +194,7 @@ export function placeMenu(
  * type-ahead; Escape/Tab close and restore focus to the trigger. On a phone
  * (MENU_SHEET_QUERY) it opens as a bottom sheet with the same items and keys.
  */
-export function Menu({ items, label, trigger, triggerIcon, triggerClassName, tooltip, tooltipSide, align = 'end', placement = 'block', sheetHeader, className }: MenuProps) {
+export function Menu({ items, label, trigger, triggerIcon, triggerClassName, tooltip, tooltipSide, align = 'end', placement = 'block', sheetHeader, passArrows = false, className }: MenuProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(false);
   // Decided once per opening, so a rotation while it is up does not swap the menu's shape.
@@ -212,9 +233,8 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
       setPos({ top: 0, left: 0, side: 'below' });
       return;
     }
-    const size = menu.getBoundingClientRect();
     setPos(
-      placeMenu(anchor.rect, { width: size.width, height: size.height }, { width: window.innerWidth, height: window.innerHeight }, {
+      placeMenu(anchor.rect, laidOutSize(menu), { width: window.innerWidth, height: window.innerHeight }, {
         align,
         rtl: anchor.rtl,
         placement,
@@ -339,6 +359,7 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
     'aria-controls': open ? menuId : undefined,
     onClick: () => (open ? close(false) : openMenu('first')),
     onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
+      if (passArrows) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         openMenu('first');

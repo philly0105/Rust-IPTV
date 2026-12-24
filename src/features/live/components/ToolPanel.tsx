@@ -12,6 +12,8 @@ const GAP = 8;
 const MARGIN = 8;
 /** With less room than this under the button, and more above it, the panel opens upward. */
 const ENOUGH = 300;
+/** Outside the panel and yet a part of it: a dialog or a menu opened from it, and a notification, whose Undo takes back what was done here. */
+const PART = '[data-dialog-layer], [role="menu"], [data-toast-viewport]';
 
 export interface ToolPanelProps {
   open: boolean;
@@ -22,6 +24,9 @@ export interface ToolPanelProps {
   title: string;
   /** Its width at 100 % UI scale, in px. */
   width: number;
+  /** The room it wants under the button, in px on screen, and how the page makes it: by scrolling the button up. */
+  room?: number;
+  makeRoom?(): void;
   id?: string;
   testId?: string;
   /** What takes the focus as it opens; the first control when it finds none. */
@@ -60,13 +65,15 @@ export function ToolPanel(props: ToolPanelProps) {
   return <Floating {...props} />;
 }
 
-function Floating({ open, onClose, anchor, title, width: baseWidth, id, testId, focus, className, children }: ToolPanelProps) {
+function Floating({ open, onClose, anchor, title, width: baseWidth, room = 0, makeRoom, id, testId, focus, className, children }: ToolPanelProps) {
   const [place, setPlace] = useState<Place | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const { present, closing } = usePresence(open, panel);
   const width = useScaledPx(baseWidth);
   const close = useRef(onClose);
   close.current = onClose;
+  const ask = useRef({ room, makeRoom });
+  ask.current = { room, makeRoom };
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -83,11 +90,12 @@ function Floating({ open, onClose, anchor, title, width: baseWidth, id, testId, 
       const maxHeight = Math.max(160, up ? above : below);
       setPlace({ ...(up ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }), left, width: wide, maxHeight });
     };
+    const button = anchor.current;
+    if (button && window.innerHeight - button.getBoundingClientRect().bottom - GAP - MARGIN < ask.current.room) ask.current.makeRoom?.();
     measure();
     const onDown = (e: MouseEvent) => {
       if (!(e.target instanceof Node) || panel.current?.contains(e.target) || anchor.current?.contains(e.target)) return;
-      // A dialog or a menu opened from the panel is a part of it.
-      if (e.target instanceof Element && e.target.closest('[data-dialog-layer], [role="menu"]')) return;
+      if (e.target instanceof Element && e.target.closest(PART)) return;
       close.current();
     };
     const onMove = (e: Event) => {
@@ -138,7 +146,7 @@ function Floating({ open, onClose, anchor, title, width: baseWidth, id, testId, 
   const onBlur = (e: FocusEvent<HTMLDivElement>) => {
     const to = e.relatedTarget;
     if (!open || !own(e.target) || !(to instanceof Element) || own(to) || anchor.current?.contains(to)) return;
-    if (!to.closest('[data-dialog-layer], [role="menu"]')) onClose();
+    if (!to.closest(PART)) onClose();
   };
 
   if (!present || !place) return null;
@@ -156,7 +164,8 @@ function Floating({ open, onClose, anchor, title, width: baseWidth, id, testId, 
       onBlur={onBlur}
       style={{ ...place, '--pop-from': place.bottom === undefined ? '6px' : '-6px' } as CSSProperties}
       className={cn(
-        'fixed z-[60] flex flex-col overflow-y-auto overscroll-contain rounded-xl bg-deep p-2.5 text-fg shadow-2 outline-none focus-visible:shadow-2 focus-visible:outline-none',
+        // A dialog's own layer: one opened from the panel comes later in the document, so it covers it.
+        'fixed z-50 flex flex-col overflow-y-auto overscroll-contain rounded-xl bg-deep p-2.5 text-fg shadow-2 outline-none focus-visible:shadow-2 focus-visible:outline-none',
         closing ? 'pointer-events-none motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in',
         className,
       )}

@@ -56,6 +56,7 @@ export function EpisodeList({ canDownload, pendingDownload, onDownload, onToggle
     estimateSize: () => row,
     overscan: 6,
     scrollMargin: page.margin,
+    inPage: true,
   });
   const drawnAt = useRef(row);
   useLayoutEffect(() => {

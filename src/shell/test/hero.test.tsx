@@ -6,6 +6,7 @@
  */
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetImageFailures } from '@/api/images';
@@ -272,6 +273,21 @@ describe("a channel's own card", () => {
     };
     expect(fill(card())).toContain(hex(light));
     expect(fill(card())).toContain(hex(dark));
+  });
+
+  it('stands higher at the top of a page that has buttons at the same end', () => {
+    const top = (aside?: ReactNode) => (
+      <Hero size="live" art={{ id: 'c1', name: 'Low Tide Jazz', logo: LOGO, live: true }} aside={aside}>
+        <h1>Low Tide Jazz</h1>
+      </Hero>
+    );
+    const view = render(top());
+    expect(document.querySelector('[data-hero-art]')!.className).not.toContain('--ident-at');
+    view.rerender(top(<button type="button">Multi-view</button>));
+    expect(document.querySelector('[data-hero-art]')!.className).toContain('--ident-at');
+    expect(document.querySelector('[data-ident] > span')!.className).toContain('--ident-at');
+    // On a phone, where several do not fit beside each other, they wrap instead of running out of the window.
+    expect(screen.getByRole('button', { name: 'Multi-view' }).parentElement!.className).toMatch(/max-w-full.*flex-wrap/);
   });
 
   it('without a logo in the colour of its name, with its number large and faint', () => {

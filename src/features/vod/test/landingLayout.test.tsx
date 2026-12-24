@@ -1,20 +1,15 @@
 /**
- * P2-RAILS-4: the Movies landing mounts its chips and rails without reading layout. Its viewport
- * height (the open category index's floor, IDX-3) was read right after the commit; with the index
- * folded (the default, as here) it now comes from a ResizeObserver, whose callback follows the
- * browser's layout. With the rails' edges (P2-RAILS-1)
- * and the chips' fades (P2-RAILS-3) read the same way, nothing on the landing forces a layout before
- * the browser's own: the first read in the commit used to pay for the whole new page.
+ * P2-RAILS-4: the Movies landing mounts its picture, chips and rows without reading layout. The rows'
+ * edges (P2-RAILS-1) and the chips' fades (P2-RAILS-3) come from a ResizeObserver, whose callback
+ * follows the browser's own layout: the first read in the commit used to pay for the whole new page.
  *
- * jsdom has no layout: `layOut()` (fakeResizeObservers) stands in for the browser's.
+ * jsdom has no layout, and no observer here is called back: whatever is read is read in the commit.
  */
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { useRef } from 'react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Category, PlaybackPosition, VodItem } from '@/api/types';
 
-import { useClientHeight } from '../hooks/useContainerColumns';
 import { forgetSpots } from '../hooks/useScrollMemory';
 import { VodLandingPage } from '../pages/VodLandingPage';
 import { fakeResizeObservers, installDomStubs, makeSource, renderAt, settings, spyLayoutReads } from './harness';
@@ -47,28 +42,6 @@ afterEach(() => {
   observers.restore();
 });
 
-function Viewport() {
-  const ref = useRef<HTMLDivElement>(null);
-  const height = useClientHeight(ref);
-  return (
-    <div ref={ref} data-testid="viewport">
-      {height}
-    </div>
-  );
-}
-
-describe('P2-RAILS-4: the viewport height comes from the observer', () => {
-  it('reads no clientHeight while it mounts', async () => {
-    const reads = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(640);
-    render(<Viewport />);
-    await act(async () => undefined);
-    expect(reads).not.toHaveBeenCalled();
-    expect(screen.getByTestId('viewport').textContent).toBe('0');
-    act(() => observers.layOut());
-    expect(screen.getByTestId('viewport').textContent).toBe('640');
-  });
-});
-
 const cats: Category[] = Array.from({ length: 4 }, (_, i) => ({
   id: `c${i}`,
   sourceId: 'src1',
@@ -78,7 +51,14 @@ const cats: Category[] = Array.from({ length: 4 }, (_, i) => ({
   itemCount: 40,
   position: i,
 }));
-const movie = (id: string): VodItem => ({ ref: { sourceId: 'src1', contentType: 'movie', itemId: id }, title: `Movie ${id}`, categoryId: 'c0', year: 2020, rating: 7 });
+const movie = (id: string): VodItem => ({
+  ref: { sourceId: 'src1', contentType: 'movie', itemId: id },
+  title: `Movie ${id}`,
+  categoryId: 'c0',
+  year: 2020,
+  rating: 7,
+  posterUrl: `https://img.example/${id}.jpg`,
+});
 const started: PlaybackPosition = {
   ref: { sourceId: 'src1', contentType: 'movie', itemId: 'p1' },
   positionSeconds: 600,
@@ -131,7 +111,8 @@ describe('P2-RAILS-4: the Movies landing', () => {
     await screen.findByRole('heading', { name: /Category 3/ });
     await waitFor(() => expect(document.querySelectorAll('[data-testid="vod-landing-movie"] a[href*="/movie/"]').length).toBeGreaterThan(100));
     expect(reads.count()).toBe(0);
-    // Recently added, Top rated and the category rails are wider than the window: step buttons from the start.
+    expect(screen.getByTestId('vod-lead')).toBeTruthy();
+    // Recently added, Top rated and the categories' rows are wider than the window: arrows from the start.
     expect(screen.getAllByRole('button', { name: 'Scroll forward' }).length).toBeGreaterThanOrEqual(6);
   });
 });

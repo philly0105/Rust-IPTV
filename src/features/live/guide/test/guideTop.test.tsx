@@ -53,6 +53,11 @@ const grid = (from = -6, to = 12) => (a: unknown) =>
       return [key(r), list];
     }),
   );
+/** Two weeks of them, each answer with the hours it was asked for alone, as the core gives them. */
+const days = (a: unknown) => {
+  const { from, to } = a as { from: string; to: string };
+  return Object.fromEntries(Object.entries(grid(-168, 168)(a)).map(([k, list]) => [k, list.filter((p) => p.end > from && p.start < to)]));
+};
 
 const top = () => within(screen.getByTestId('guide-top'));
 const title = () => screen.queryByTestId('guide-top-title')?.textContent;
@@ -258,6 +263,36 @@ describe('the programme the page is about', () => {
     await waitFor(() => expect(title()).toBe('c2 P1'));
   });
 
+  it('stays with what is on now while another day is on screen, and asks the app’s own guide what follows', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    rpc.handlers['epg.grid'] = days;
+    renderGuide({ path: '/epg?source=src1', routes: GRID });
+    await waitFor(() => expect(title()).toBe('c0 P0'));
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    await waitFor(() => expect(document.querySelector('[data-cell-row]')).toBeTruthy());
+    expect(document.querySelector('[data-cell-row][title="c0 P0"]')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(3 * SETTLE_MS));
+    expect(title()).toBe('c0 P0');
+    expect(top().getByRole('button', { name: 'Watch live' })).toBeTruthy();
+    expect(rpc.of('epg.nowNext')).toEqual([]);
+    // It ends while that day is still on screen.
+    rpc.handlers['epg.nowNext'] = (a) =>
+      Object.fromEntries((a as { refs: Channel['ref'][] }).refs.map((r) => [key(r), { now: program(`${r.itemId} P1`, first + HOUR, first + 2 * HOUR), next: null }]));
+    vi.setSystemTime(Date.now() + HOUR);
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    await waitFor(() => expect(title()).toBe('c0 P1'));
+  });
+
+  it('a guide opened on another day is about what is on now as well', async () => {
+    rpc.handlers['epg.grid'] = days;
+    rpc.handlers['epg.nowNext'] = (a) =>
+      Object.fromEntries((a as { refs: Channel['ref'][] }).refs.map((r) => [key(r), { now: program(`${r.itemId} P0`, first, first + HOUR), next: null }]));
+    renderGuide({ path: `/epg?source=src1&at=${floorTo(Date.now(), 1) + 30 * HOUR}`, routes: GRID });
+    await waitFor(() => expect(title()).toBe('c0 P0'));
+    expect(document.querySelector('[data-cell-row][title="c0 P0"]')).toBeNull();
+    expect(screen.getByTestId('guide-top-facts').textContent).toContain('Channel 0');
+  });
+
   it('on a phone a press shows the details as well: the top has no room for all of it', async () => {
     media((q) => (q.includes('min-width') ? false : undefined));
     renderGuide({ path: '/epg?source=src1', routes: GRID });
@@ -441,6 +476,25 @@ describe('the press at the end of the cell under the pointer', () => {
     fireEvent.mouseLeave(quick()!);
     await waitFor(() => expect(quick()).toBeNull());
     expect(on.hasAttribute('data-over')).toBe(false);
+  });
+
+  it('comes to the cell the pointer rests on once a sideways scroll is over', async () => {
+    renderGuide({ path: '/epg?source=src1', routes: GRID });
+    const on = await cell('c3 P0');
+    const box = screen.getByTestId('epg-grid');
+    fireEvent.wheel(box, { deltaX: 40 });
+    await waitFor(() => expect(box.hasAttribute('data-guide-scrolling')).toBe(true));
+    const hovered = vi.spyOn(on, 'matches').mockReturnValue(true);
+    fireEvent.mouseEnter(on);
+    expect(quick()).toBeNull();
+    await waitFor(() => expect(box.hasAttribute('data-guide-scrolling')).toBe(false));
+    await waitFor(() => expect(quick()).toBeTruthy());
+    // Not to one the pointer has left meanwhile.
+    fireEvent.wheel(box, { deltaX: 40 });
+    await waitFor(() => expect(quick()).toBeNull());
+    hovered.mockReturnValue(false);
+    await waitFor(() => expect(box.hasAttribute('data-guide-scrolling')).toBe(false));
+    expect(quick()).toBeNull();
   });
 
   it('is not there on a touch screen', async () => {

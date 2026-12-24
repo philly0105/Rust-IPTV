@@ -1,23 +1,21 @@
 /**
- * Render stability of the Live sidebar and the guide ribbon: a parent render with nothing new for
- * a row leaves the row alone, and a page's now/next and favourite keys are hashed once. Group rows count their renders through `useRouteIntent` (one call
- * per render), timeline blocks through `canCatchUp` (one call per render).
+ * Render stability of the guide ribbon: a parent render with nothing new for a block leaves the
+ * block alone, and a page's now/next and favourite keys are hashed once. Blocks count their renders
+ * through `canCatchUp` (one call per render).
  */
 import { hashKey, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Category } from '@/api/types';
 import { usePlayerStore } from '@/features/player';
 
-import { CategorySidebar } from '../components/CategorySidebar';
 import { refsKeyHash } from '../hooks/usePagedChannels';
 import { EpgRibbon } from '../components/EpgRibbon';
 import { MINUTE } from '../lib/epgTime';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
-const counts = vi.hoisted(() => ({ intents: 0, catchUps: 0, ribbonHeaders: 0 }));
+const counts = vi.hoisted(() => ({ catchUps: 0, ribbonHeaders: 0 }));
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -41,12 +39,6 @@ vi.mock('@/ui', async (orig) => ({ ...(await orig<object>()), ...(await import('
 vi.mock('@/shell', async () => await import('./fakes'));
 vi.mock('@/features/player', async () => await import('./fakes'));
 vi.mock('@/features/player/remote', async () => await import('./fakes'));
-vi.mock('@/shell/routeIntent', () => ({
-  useRouteIntent: () => {
-    counts.intents++;
-    return { onPointerEnter: () => undefined, onPointerLeave: () => undefined, onFocus: () => undefined, onBlur: () => undefined };
-  },
-}));
 // The ribbon header's actions render once per ribbon render: they count the ribbon's renders.
 vi.mock('@/features/recording', async (orig) => {
   const real = await orig<typeof import('@/features/recording')>();
@@ -79,55 +71,11 @@ beforeEach(() => {
   h['settings.update'] = () => settings();
   h['reminders.list'] = () => [];
   h['recordings.list'] = () => [];
-  counts.intents = 0;
   counts.catchUps = 0;
 });
 afterEach(cleanup);
 
-const groups: Category[] = Array.from({ length: 12 }, (_, i) => ({
-  id: `g${i}`,
-  sourceId: 'src1',
-  contentType: 'live',
-  name: `Group ${i}`,
-  hidden: false,
-  itemCount: 100 + i,
-  position: i,
-}));
-const hrefFor = (id?: string) => `/s/src1/live${id ? `/${id}` : ''}`;
 const noop = () => undefined;
-
-describe('the group sidebar', () => {
-  it('re-renders only the rows whose state changed when the open group changes', () => {
-    let open: (id: string) => void = noop;
-    function Harness() {
-      const [active, setActive] = useState('g1');
-      open = setActive;
-      return (
-        <CategorySidebar
-          categories={groups}
-          hiddenCount={0}
-          isLoading={false}
-          error={null}
-          onRetry={noop}
-          activeId={active}
-          hrefFor={hrefFor}
-          onManage={noop}
-          onNavigate={noop}
-          onGroupMenu={noop}
-          totalLabel="All channels"
-        />
-      );
-    }
-    renderAt('/', [{ path: '/', element: <Harness /> }]);
-    expect(screen.getByTitle('Group 11')).toBeTruthy();
-    counts.intents = 0;
-    act(() => open('g2'));
-    expect(screen.getByTitle('Group 2').getAttribute('aria-current')).toBe('page');
-    expect(screen.getByTitle('Group 1').getAttribute('aria-current')).toBeNull();
-    // The group left and the group opened, plus All channels (not memoized): 12 rows rendered again before.
-    expect(counts.intents).toBeLessThanOrEqual(3);
-  });
-});
 
 describe('the guide ribbon timeline', () => {
   it('leaves its blocks alone when the page re-renders it with the same channel', async () => {

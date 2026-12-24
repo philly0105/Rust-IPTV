@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router';
 
 import type { Category, Page, PageQuery, SeriesDetail, VodDetail, VodItem } from '@/api/types';
 import { useShellStore } from '@/shell';
+import { CARD_ART_CURSOR } from '@/ui/card';
 
 import { isBackEscape } from '../hooks/useBackKey';
 import { forgetSpots, recallSpot, rememberSpot } from '../hooks/useScrollMemory';
@@ -16,8 +17,8 @@ import { CategoryGridPage } from '../pages/CategoryGridPage';
 import { MovieDetailPage } from '../pages/MovieDetailPage';
 import { SearchPage } from '../pages/SearchPage';
 import { SeriesDetailPage } from '../pages/SeriesDetailPage';
-import { CATEGORY_INDEX_KEY, VodLandingPage } from '../pages/VodLandingPage';
-import { currentLocation, installDomStubs, keyboardFocus, makeSource, played, renderAt, settings, usePlayerStore } from './harness';
+import { VodLandingPage } from '../pages/VodLandingPage';
+import { currentLocation, installDomStubs, keyboardFocus, makeSource, pageScroller, played, renderAt, scrollPageTo, settings, usePlayerStore } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -153,27 +154,27 @@ describe('scroll memory', () => {
 describe('CategoryGridPage: back from a detail view', () => {
   it('restores the scroll offset, the cursor on the opened title, and focus, with one Back press', async () => {
     renderAt('/s/src1/movies/c/c1', [gridRoute, detailStub]);
-    await screen.findByText('Movie 2');
-    const lb = listbox();
-    lb.scrollTop = 120;
-    fireEvent.scroll(lb);
-    fireEvent.click(screen.getByRole('option', { name: 'Movie 2' }));
+    const second = await screen.findByRole('option', { name: 'Movie 2' });
+    // A press on a title puts the focus on the grid, as a browser does.
+    act(() => listbox().focus());
+    scrollPageTo(120);
+    fireEvent.click(second);
     await screen.findByText('back-stub');
     expect(currentLocation).toBe('/s/src1/movie/m2');
 
     // One Back press returns to the grid (the click pushed a single entry).
     fireEvent.click(screen.getByText('back-stub'));
-    await screen.findByText('Movie 2');
+    await screen.findByRole('option', { name: 'Movie 2' });
     await waitFor(() => expect(optionAt(2)?.getAttribute('data-active')).toBe('true'));
-    expect(listbox().scrollTop).toBe(120);
-    // Focus comes in the frame after the restore (useScrollMemory's onRestored), the cursor at mount.
+    // The shell puts the page back where it was, then the focus.
+    await waitFor(() => expect(pageScroller().scrollTop).toBe(120));
     await waitFor(() => expect(document.activeElement).toBe(listbox()));
     expect(currentLocation).toBe('/s/src1/movies/c/c1');
   });
 
   it('Enter on the cursor opens the title and remembers it', async () => {
     renderAt('/s/src1/movies/c/c1', [gridRoute, detailStub]);
-    await screen.findByText('Movie 0');
+    await screen.findByRole('option', { name: 'Movie 0' });
     const lb = listbox();
     keyboardFocus(lb);
     fireEvent.keyDown(lb, { key: 'ArrowRight' });
@@ -187,7 +188,7 @@ describe('CategoryGridPage: back from a detail view', () => {
 describe('CategoryGridPage: keyboard', () => {
   it('Escape returns to the category list', async () => {
     renderAt('/s/src1/movies/c/c1', [gridRoute]);
-    await screen.findByText('Movie 0');
+    await screen.findByRole('option', { name: 'Movie 0' });
     act(() => listbox().focus());
     fireEvent.keyDown(listbox(), { key: 'Escape' });
     await waitFor(() => expect(currentLocation).toBe('/s/src1/movies'));
@@ -195,7 +196,7 @@ describe('CategoryGridPage: keyboard', () => {
 
   it('Escape in the search box does not leave the page', async () => {
     renderAt('/s/src1/movies/c/c1', [gridRoute]);
-    await screen.findByText('Movie 0');
+    await screen.findByRole('option', { name: 'Movie 0' });
     const search = screen.getByRole('searchbox');
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(currentLocation).toBe('/s/src1/movies/c/c1');
@@ -203,7 +204,7 @@ describe('CategoryGridPage: keyboard', () => {
 
   it('ArrowDown in the search box moves focus to the posters', async () => {
     renderAt('/s/src1/movies/c/c1', [gridRoute]);
-    await screen.findByText('Movie 0');
+    await screen.findByRole('option', { name: 'Movie 0' });
     const search = screen.getByRole('searchbox');
     act(() => search.focus());
     fireEvent.keyDown(search, { key: 'ArrowDown' });
@@ -257,18 +258,16 @@ describe('CategoryGridPage: states', () => {
     await screen.findByText('Portal timed out');
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByText('Movie 0');
+    await screen.findByRole('option', { name: 'Movie 0' });
   });
 
   it('a later page that fails shows a retry cell instead of endless skeletons', async () => {
     let fail = true;
     rpcMock.handlers['catalog.movies'] = pages(5000, (offset) => offset >= 60 && fail);
     renderAt('/s/src1/movies/c/c1', [gridRoute]);
-    await screen.findByText('Movie 0');
+    await screen.findByRole('option', { name: 'Movie 0' });
     // Scroll far enough that page 2 (items 60..119) is in the window.
-    const lb = listbox();
-    lb.scrollTop = 4200;
-    fireEvent.scroll(lb);
+    act(() => scrollPageTo(4200));
     const errors = await screen.findAllByTestId('vod-grid-cell-error');
     expect(errors.length).toBeGreaterThan(0);
     expect(within(errors[0]!).getByText("Couldn't load these titles")).toBeTruthy();
@@ -296,7 +295,7 @@ describe('CategoryGridPage: states', () => {
   it('opens a 10,000-title category mounting only a window of cells (B4-vod-D19: structural, no wall clock)', async () => {
     rpcMock.handlers['catalog.movies'] = pages(10_000);
     renderAt('/s/src1/movies/c/all', [gridRoute]);
-    await screen.findByText('Movie 0');
+    await screen.findByRole('option', { name: 'Movie 0' });
     const mounted = () => listbox().querySelectorAll('[role="option"]');
     expect(mounted().length).toBeLessThan(120);
     expect(mounted()[0]?.getAttribute('aria-setsize')).toBe('10000');
@@ -311,10 +310,8 @@ describe('CategoryGridPage: states', () => {
 });
 
 describe('VodLandingPage', () => {
-  // These are about the category index, which waits behind "Browse all categories" (VL-landing-index);
-  // the open state is a remembered preference.
-  beforeEach(() => localStorage.setItem(CATEGORY_INDEX_KEY, '1'));
-  const indexed = async (name: string) => within(await screen.findByRole('list', { name: 'Categories' })).findByText(name);
+  /** A category's chip in the tools. */
+  const chip = async (name: string) => within(await screen.findByRole('group', { name: 'Categories' })).findByRole('link', { name });
 
   it('shows a loading status while categories load', async () => {
     rpcMock.handlers['catalog.categories'] = () => new Promise(() => undefined);
@@ -332,7 +329,8 @@ describe('VodLandingPage', () => {
     await screen.findByText('Portal unreachable');
     fail = false;
     fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]!);
-    await indexed('Action');
+    expect(await chip('Action')).toBeTruthy();
+    expect(screen.queryByText('Portal unreachable')).toBeNull();
   });
 
   it('shows the empty-source state with a link to sources', async () => {
@@ -344,35 +342,30 @@ describe('VodLandingPage', () => {
 
   it('back from a category restores the landing scroll and focuses the category you opened', async () => {
     renderAt('/s/src1/movies', [landingRoute, { path: '/s/:sourceId/movies/c/:categoryId', element: <BackStub /> }]);
-    const action = await indexed('Action');
-    const scroller = screen.getByTestId('vod-landing-movie');
-    scroller.scrollTop = 240;
-    fireEvent.scroll(scroller);
-    fireEvent.click(action.closest('a')!);
-    await screen.findByText('back-stub');
-    fireEvent.click(screen.getByText('back-stub'));
-    const again = await indexed('Action');
-    await waitFor(() => expect(document.activeElement).toBe(again.closest('a')));
-    expect(screen.getByTestId('vod-landing-movie').scrollTop).toBe(240);
+    const action = await chip('Action');
+    act(() => action.focus());
+    scrollPageTo(240);
+    fireEvent.click(action);
+    fireEvent.click(await screen.findByText('back-stub'));
+    const again = await chip('Action');
+    await waitFor(() => expect(document.activeElement).toBe(again));
+    expect(pageScroller().scrollTop).toBe(240);
   });
 
   it('back restores and records with the categories still cached, as the app keeps them', async () => {
     // The app's cache keeps the categories for 10 minutes, so Back mounts the landing with them
     // ready in its first render, before React attaches the page's ref to the scroller.
     renderAt('/s/src1/movies', [landingRoute, { path: '/s/:sourceId/movies/c/:categoryId', element: <BackStub /> }], { gcTime: 600_000 });
-    const action = await indexed('Action');
-    const scroller = screen.getByTestId('vod-landing-movie');
-    scroller.scrollTop = 240;
-    fireEvent.scroll(scroller);
-    fireEvent.click(action.closest('a')!);
+    const action = await chip('Action');
+    act(() => action.focus());
+    scrollPageTo(240);
+    fireEvent.click(action);
     fireEvent.click(await screen.findByText('back-stub'));
-    const again = await indexed('Action');
-    await waitFor(() => expect(document.activeElement).toBe(again.closest('a')));
-    const back = screen.getByTestId('vod-landing-movie');
-    expect(back.scrollTop).toBe(240);
+    const again = await chip('Action');
+    await waitFor(() => expect(document.activeElement).toBe(again));
+    expect(pageScroller().scrollTop).toBe(240);
     // That visit's scrolling is remembered too.
-    back.scrollTop = 333;
-    fireEvent.scroll(back);
+    scrollPageTo(333);
     await waitFor(() => expect(recallSpot('/s/src1/movies')?.scrollTop).toBe(333));
   });
 });
@@ -385,15 +378,15 @@ describe('detail pages: Escape goes back', () => {
     await waitFor(() => expect(currentLocation).toBe('/s/src1/movies'));
   });
 
-  it('Escape while watching closes the player and stays on the page', async () => {
+  it('Escape while it plays goes back all the same, and it plays on in the strip', async () => {
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
     fireEvent.click(await screen.findByRole('button', { name: 'Play' }));
-    await screen.findByTestId('player-stage');
+    await screen.findByRole('button', { name: 'Full window' });
     act(() => {
       fireEvent.keyDown(document.body, { key: 'Escape' });
     });
-    await waitFor(() => expect(screen.queryByTestId('player-stage')).toBeNull());
-    expect(currentLocation).toBe('/s/src1/movie/m7');
+    await waitFor(() => expect(currentLocation).toBe('/s/src1/movies'));
+    expect(usePlayerStore.getState()).toMatchObject({ status: 'playing', source: { ref: { itemId: 'm7' } } });
   });
 
   it('series detail without episodes shows the designed empty state', async () => {
@@ -438,11 +431,11 @@ describe('SeriesDetailPage: season memory', () => {
     const route = [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }];
     renderAt('/s/src1/series/s9', route);
     fireEvent.click(await screen.findByRole('tab', { name: /Season 2/ }));
-    await screen.findByText('Episode 2.1');
+    await screen.findByText('1. Episode 2.1');
     cleanup();
 
     renderAt('/s/src1/series/s9', route);
-    await screen.findByText('Episode 2.1');
+    await screen.findByText('1. Episode 2.1');
     expect(screen.getByRole('tab', { name: /Season 2/ }).getAttribute('aria-selected')).toBe('true');
   });
 });
@@ -501,13 +494,11 @@ describe('MovieDetailPage: scroll memory', () => {
       { path: '/s/:sourceId/actor/:personId', element: <BackStub /> },
     ]);
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
-    const page = screen.getByTestId('vod-movie-detail');
-    page.scrollTop = 300;
-    fireEvent.scroll(page);
+    scrollPageTo(300);
     fireEvent.click(screen.getByText('go-stub'));
     fireEvent.click(await screen.findByText('back-stub'));
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
-    await waitFor(() => expect(screen.getByTestId('vod-movie-detail').scrollTop).toBe(300));
+    await waitFor(() => expect(pageScroller().scrollTop).toBe(300));
   });
 });
 
@@ -520,26 +511,27 @@ describe('focus is always visible', () => {
 
   it('the keyboard cursor draws the focus ring on the artwork', async () => {
     renderAt('/s/src1/movies/c/c1', [gridRoute]);
-    await screen.findByText('Movie 0');
+    await screen.findByRole('option', { name: 'Movie 0' });
     keyboardFocus(listbox());
     await waitFor(() => expect(optionAt(0)?.getAttribute('data-active')).toBe('true'));
-    expect(optionAt(0)!.querySelector('.ring-focus')).not.toBeNull();
+    const cursor = CARD_ART_CURSOR.split(' ');
+    expect(optionAt(0)!.querySelector('[data-open-art]')!.className.split(' ')).toEqual(expect.arrayContaining(cursor));
+    expect(optionAt(1)!.querySelector('[data-open-art]')!.className.split(' ')).not.toEqual(expect.arrayContaining(cursor));
   });
 
   it('the search results panel shows a ring when it takes keyboard focus', async () => {
     rpcMock.handlers['sources.list'] = () => [makeSource('src1', 'xtream', 'Alpha IPTV')];
-    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(3)], series: [] });
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [movie(3), movie(4)], series: [{ ref: { sourceId: 'src1', contentType: 'series', itemId: 's1' }, title: 'Movie Show', categoryId: 'c9' }] });
     renderAt('/search?q=movie', [{ path: '/search', element: <SearchPage scoped={false} /> }]);
-    const panel = (await screen.findByText('Movie 3')).closest('[role="tabpanel"]') as HTMLElement;
-    expect(panel.className).toContain('focus-visible:ring-focus');
+    expect((await screen.findByRole('tabpanel')).className).toContain('focus-visible:ring-focus');
   });
 });
 
 describe('Escape in PiP', () => {
-  it('does not stop playback while the PiP layer is shown', async () => {
+  it('does not leave the page while the PiP layer is shown', async () => {
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
     fireEvent.click(await screen.findByRole('button', { name: 'Play' }));
-    await screen.findByTestId('player-stage');
+    await screen.findByRole('button', { name: 'Full window' });
     const pip = document.createElement('div');
     pip.setAttribute('data-pip-layer', '');
     document.body.append(pip);
@@ -547,14 +539,14 @@ describe('Escape in PiP', () => {
       act(() => {
         fireEvent.keyDown(document.body, { key: 'Escape' });
       });
-      expect(screen.getByTestId('player-stage')).toBeTruthy();
       expect(currentLocation).toBe('/s/src1/movie/m7');
-      // Hidden layer (PiP closed): Escape closes the player again.
+      expect(usePlayerStore.getState().status).toBe('playing');
+      // Hidden layer (PiP closed): Escape goes back again.
       pip.hidden = true;
       act(() => {
         fireEvent.keyDown(document.body, { key: 'Escape' });
       });
-      await waitFor(() => expect(screen.queryByTestId('player-stage')).toBeNull());
+      await waitFor(() => expect(currentLocation).toBe('/s/src1/movies'));
     } finally {
       pip.remove();
     }

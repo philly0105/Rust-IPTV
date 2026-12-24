@@ -65,10 +65,11 @@ function Tile({ game, channel, on, playing, id, panel, onChoose }: StripGame & {
           );
         })}
       </span>
-      <span className="grid max-w-33 min-w-0 content-center gap-1 text-caption leading-4">
-        <span className={cn('truncate font-semibold tabular', live ? 'text-live' : 'text-fg')}>{status}</span>
+      <span className="grid min-w-0 content-center gap-1 text-caption leading-4">
+        {/* A start is never cut; ESPN's own words for a delay can be long. */}
+        <span className={cn('font-semibold tabular', live ? 'text-live' : 'text-fg', game.phase === 'scheduled' ? 'whitespace-nowrap' : 'max-w-33 truncate')}>{status}</span>
         {under ? (
-          <span dir="auto" className="truncate text-match-parent text-fg-muted">
+          <span dir="auto" className="max-w-33 truncate text-match-parent text-fg-muted">
             {under}
           </span>
         ) : null}

@@ -1,8 +1,9 @@
 import { Check, ChevronDown, LayoutGrid, LayoutList, ListVideo, SlidersHorizontal } from 'lucide-react';
-import { memo, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
+import { LIVE_LIST_PREFIX } from '@/api/bootPrefetch';
 import type { Category, CustomList, Source } from '@/api/types';
 import { useRouteIntent } from '@/shell/routeIntent';
 import { KEEP_SCROLL } from '@/shell/scrollMemory';
@@ -45,21 +46,25 @@ export interface LiveToolsProps {
   quality: LiveQuality;
   layout: LiveLayout;
   onLayout(layout: LiveLayout): void;
+  onListMenu(pos: { x: number; y: number }, list: CustomList): void;
   panel: Omit<GroupsPanelProps, 'anchor' | 'id'> & { onToggle(): void };
 }
 
-const Chip = memo(function Chip({ to, on, onChoose, title, children }: { to: string; on: boolean; onChoose(): void; title?: string | undefined; children: ReactNode }) {
+const Chip = memo(function Chip({ id, to, on, onChoose, title, children }: { id?: string; to: string; on: boolean; onChoose(): void; title?: string | undefined; children: ReactNode }) {
   // A rest on the chip reads its first channels ahead, so a press shows them at once.
   const intent = useRouteIntent(to);
   return (
-    <Link {...intent} to={to} state={KEEP_SCROLL} onClick={onChoose} title={title} aria-current={on ? 'page' : undefined} className={chipClass(on, 'max-w-60')}>
+    <Link {...intent} to={to} state={KEEP_SCROLL} onClick={onChoose} title={title} data-chip={id} aria-current={on ? 'page' : undefined} className={chipClass(on, 'max-w-60')}>
       {children}
     </Link>
   );
 });
 
 /** All channels, the user's favorites, the groups and the user's lists, in one row that scrolls sideways. */
-function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, onMore }: Pick<LiveToolsProps, 'radio' | 'groups' | 'lists' | 'activeId' | 'searching' | 'hrefFor' | 'onChoose'> & { onMore(): void }) {
+function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, onListMenu, onGroupMenu, onMore }: Pick<LiveToolsProps, 'radio' | 'groups' | 'lists' | 'activeId' | 'searching' | 'hrefFor' | 'onChoose' | 'onListMenu'> & {
+  onGroupMenu: GroupsPanelProps['onMenu'];
+  onMore(): void;
+}) {
   const { t } = useTranslation('live');
   const row = useRef<HTMLDivElement>(null);
   const many = groups.length > CHIPS_MAX;
@@ -79,8 +84,20 @@ function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, o
     else if (c.right > l.right - edge) list.scrollLeft += c.right - l.right + edge;
   }, [activeId, searching, chips.length]);
 
+  // The menu of the group's or the list's heading.
+  const onContextMenu = (e: MouseEvent) => {
+    const id = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-chip]')?.dataset['chip'] : undefined;
+    const group = groups.find((g) => g.id === id);
+    const list = lists.find((l) => listViewId(l.id) === id);
+    if (!group && !list) return;
+    e.preventDefault();
+    const pos = { x: e.clientX, y: e.clientY };
+    if (group) onGroupMenu(pos, group);
+    else if (list) onListMenu(pos, list);
+  };
+
   const own = lists.map((l) => (
-    <Chip key={`list-${l.id}`} to={hrefFor(listViewId(l.id))} on={!searching && activeId === listViewId(l.id)} onChoose={onChoose} title={l.name}>
+    <Chip key={`list-${l.id}`} id={listViewId(l.id)} to={hrefFor(listViewId(l.id))} on={!searching && activeId === listViewId(l.id)} onChoose={onChoose} title={l.name}>
       <ListVideo aria-hidden size={16} className="-ms-1 shrink-0" />
       <span dir="auto" className="truncate">
         {l.name}
@@ -94,7 +111,7 @@ function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, o
     </Chip>
   );
   return (
-    <ChipRow ref={row} role="group" aria-label={t('groups')} data-testid="live-chips" wrapperClassName="flex-1">
+    <ChipRow ref={row} role="group" aria-label={t('groups')} data-testid="live-chips" wrapperClassName="flex-1" onContextMenu={onContextMenu}>
       <Chip to={hrefFor()} on={on(undefined)} onChoose={onChoose}>
         {t(radio ? 'allStations' : 'allChannels')}
       </Chip>
@@ -105,7 +122,7 @@ function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, o
       {many && own}
       {many && recent}
       {chips.map((g) => (
-        <Chip key={g.id} to={hrefFor(g.id)} on={on(g.id)} onChoose={onChoose} title={g.name}>
+        <Chip key={g.id} id={g.id} to={hrefFor(g.id)} on={on(g.id)} onChoose={onChoose} title={g.name}>
           <ChannelName name={g.name} className="truncate" />
         </Chip>
       ))}
@@ -120,10 +137,9 @@ function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, o
   );
 }
 
-const LIST_PREFIX = '@list:';
 /** A custom list's id in the page's address, beside the groups' own. */
-export const listViewId = (listId: string): string => LIST_PREFIX + listId;
-export const listIdOf = (id: string | undefined): string | undefined => (id?.startsWith(LIST_PREFIX) ? id.slice(LIST_PREFIX.length) : undefined);
+const listViewId = (listId: string): string => LIVE_LIST_PREFIX + listId;
+export const listIdOf = (id: string | undefined): string | undefined => (id?.startsWith(LIVE_LIST_PREFIX) ? id.slice(LIVE_LIST_PREFIX.length) : undefined);
 
 /** The provider whose channels are on show, where there are several. */
 function SourcePicker({ sources, sourceId, radio }: { sources: readonly Source[]; sourceId: string; radio: boolean }) {
@@ -141,6 +157,7 @@ function SourcePicker({ sources, sourceId, radio }: { sources: readonly Source[]
     <Menu
       items={items}
       align="start"
+      passArrows
       label={current ? t('sourceNamed', { name: current.name }) : t('guideSource')}
       triggerClassName={buttonClass('secondary', 'md', 'max-w-52 min-w-0 shrink-0')}
       trigger={
@@ -157,7 +174,7 @@ function SourcePicker({ sources, sourceId, radio }: { sources: readonly Source[]
 
 /**
  * Live's tools: whose channels, which group, all the groups, a field to find one, and how they are
- * laid out. One line under the bar; two where the window is too narrow for it.
+ * laid out. One line under the bar; two where the window is too narrow for it, three on a phone.
  */
 export function LiveTools(p: LiveToolsProps) {
   const { t } = useTranslation('live');
@@ -194,10 +211,10 @@ export function LiveTools(p: LiveToolsProps) {
     <Tools className={cn('mt-2 max-[60rem]:flex-wrap', crowded && 'max-[88rem]:flex-wrap')} data-testid="live-tools">
       {/* The line of its own comes first: flex-basis fills it and the rest wraps under it. */}
       <div className={cn('order-2 flex min-w-0 flex-1 max-[60rem]:order-first max-[60rem]:basis-full', crowded && 'max-[88rem]:order-first max-[88rem]:basis-full')}>
-        <Chips radio={radio} groups={p.groups} lists={p.lists} activeId={p.activeId} searching={p.searching} hrefFor={p.hrefFor} onChoose={p.onChoose} onMore={panel.onToggle} />
+        <Chips radio={radio} groups={p.groups} lists={p.lists} activeId={p.activeId} searching={p.searching} hrefFor={p.hrefFor} onChoose={p.onChoose} onListMenu={p.onListMenu} onGroupMenu={panel.onMenu} onMore={panel.onToggle} />
       </div>
       {several && (
-        <div className="order-1 flex min-w-0 max-sm:flex-1 max-sm:[&>*]:flex-1" data-testid="live-source">
+        <div className="order-1 flex min-w-0 max-sm:flex-[1_1_40%] max-sm:[&>*]:flex-1" data-testid="live-source">
           <SourcePicker sources={p.sources} sourceId={sourceId} radio={radio} />
         </div>
       )}
@@ -228,7 +245,11 @@ export function LiveTools(p: LiveToolsProps) {
         {t('groups')}
       </button>
       <SearchInput
-        className={cn('order-4 w-56 max-[60rem]:w-auto max-[60rem]:min-w-40 max-[60rem]:flex-1 max-sm:flex-[1_1_40%]', crowded && 'max-[88rem]:w-auto max-[88rem]:min-w-40 max-[88rem]:flex-1')}
+        // On a phone it leaves room beside it for the two buttons that follow, and for no more.
+        className={cn(
+          'order-4 w-56 max-[60rem]:w-auto max-[60rem]:min-w-40 max-[60rem]:flex-1 max-sm:min-w-24 max-sm:flex-[1_1_calc(100%-11.5rem)]',
+          crowded && 'max-[88rem]:w-auto max-[88rem]:min-w-40 max-[88rem]:flex-1',
+        )}
         value={find.value}
         onChange={find.onChange}
         onKeyDown={onFindKey}
@@ -253,7 +274,7 @@ export function LiveTools(p: LiveToolsProps) {
           content: (
             <span className="inline-flex items-center gap-2">
               {icon}
-              <span className="max-[75rem]:sr-only max-[60rem]:not-sr-only">{label}</span>
+              <span className={cn('max-[75rem]:sr-only', !crowded && 'max-[60rem]:not-sr-only')}>{label}</span>
             </span>
           ),
           testId: `live-layout-${value}`,

@@ -95,10 +95,10 @@ function monogramStyle(name: string, size: number) {
 
 /**
  * Channel logo on a plate that stays the same in every theme, with a coloured monogram when there
- * is no logo (LG-14), in the channel's tint (src/ui/tint.ts): pale in the light theme, like a light
- * plate, so a list of them is not a column of dark slabs on the pale page. The plate is dark (a deep slate, so white and coloured logos read), or light
- * for a transparent logo drawn in dark ink, chosen once per logo from its pixels. A theme-coloured
- * plate lost dark logos in the dark themes and white ones in light.
+ * is no logo (LG-14), in the channel's tint (src/ui/tint.ts). The plate is dark (a deep slate, so
+ * white and coloured logos read), or light for a transparent logo drawn in dark ink, chosen once per
+ * logo from its pixels. A theme-coloured plate lost dark logos in the dark themes and white ones in
+ * light.
  *
  * Remote logos load through the image cache; when the cache route errors the original URL is tried once
  * before the monogram shows (C3). Pass `sourceId` so the cache applies that source's network rules.
@@ -168,7 +168,7 @@ export const ChannelLogo = memo(function ChannelLogo({
   useEffect(() => {
     onHue?.(url ? (readings.get(url)?.hue ?? null) : monogramHue(name));
   }, [url, name, onHue]);
-  // Rounded to the tile: large tiles (the idle stage, the archive header) round more.
+  // Rounded to the tile: large tiles round more.
   const radius = size >= 56 ? 'rounded-lg' : size >= 28 ? 'rounded-md' : 'rounded-sm';
   const style = { width: size, height: size };
   if (!url) {

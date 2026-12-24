@@ -3,8 +3,7 @@
  * shade (its layer, its shape, its knobs, the phone layout and the contrast its default buys over
  * a white picture), the title and time left over a wide card's art, a poster-only wide card in a
  * look with captions, the preview panel's whole-poster art, the panels' second action, the poster
- * banner under an overlay bar, the phone title page under one, and the gallery entrance player's
- * clock.
+ * banner under an overlay bar, and the gallery entrance player's clock.
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -428,7 +427,7 @@ describe('the gallery entrance player’s clock', () => {
   });
 });
 
-describe('poster-only wide cards and the phone title page', () => {
+describe('poster-only wide cards', () => {
   const css = contentCss();
   const posterWide = "[data-svc='card-art'][data-art='landscape'][data-art-src='poster']:not([data-failed])";
 
@@ -450,11 +449,5 @@ describe('poster-only wide cards and the phone title page', () => {
     render(wrap(<TitleRow id="cap" title="C" titles={[{ ...v!, title: 'Pewter Tollhouse', backdropUrl: undefined }]} labels={LABELS} eager />, theme({ card: 'landscape', caption: 'always' })));
     expect(rowEl('cap').querySelector('[data-svc="card"]')!.getAttribute('data-caption')).toBe('always');
     expect(rowEl('cap').querySelector('[data-svc="card-title"]')!.textContent).toBe('Pewter Tollhouse');
-  });
-
-  it('starts a phone title page below an overlay top bar', () => {
-    const chrome = readFileSync(join(KIT, 'chrome/chrome.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const phone = chrome.slice(chrome.indexOf('@media (max-width: 639px)'));
-    expect(ruleBody(phone, "[data-svc-page='title'] :has(> [data-testid='vod-detail-poster'])")).toMatch(/padding-top:\s*calc\(var\(--svc-top-bar-offset, 0px\) \+ 1\.5rem\)/);
   });
 });

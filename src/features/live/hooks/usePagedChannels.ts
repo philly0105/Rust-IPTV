@@ -68,6 +68,8 @@ export interface PagedChannels {
   pageSize: number;
   /** What is on is still being read for the rows on screen: too early to say the guide has nothing. */
   guidePending?: boolean;
+  /** The same for one row, whose own page may have been answered while another's is not. */
+  guidePendingAt?(index: number): boolean;
   /** Stalker: the portal's guide is not answering (timeout / network); previews are backing off. */
   guideUnavailable: boolean;
   /** Stalker: ask the portal's guide again now. */
@@ -382,6 +384,16 @@ export function usePagedChannels(args: PagedChannelsArgs): PagedChannels {
     [pageA, pageB, exA.favSet, exB.favSet],
   );
 
+  const guidePendingAt = useCallback(
+    (i: number) => {
+      if (!extrasOn) return false;
+      if (inPage(pageA, i)) return exA.pending;
+      // A row of a page read ahead is asked about once that page is the one on screen.
+      return inPage(pageB, i) ? exB.pending : true;
+    },
+    [extrasOn, pageA, pageB, exA.pending, exB.pending],
+  );
+
   // Refresh now/next once the airing programme of any loaded channel has ended, or once the
   // programme after a gap (nothing airing, only `next`) has started.
   const now = args.now;
@@ -417,6 +429,7 @@ export function usePagedChannels(args: PagedChannelsArgs): PagedChannels {
     loaded,
     pageSize: size,
     guidePending: extrasOn && (exA.pending || exB.pending),
+    guidePendingAt,
     guideUnavailable: portalPrograms.unavailable,
     retryGuide: portalPrograms.retry,
     locate,

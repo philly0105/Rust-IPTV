@@ -112,7 +112,8 @@ function Subtitle({ text, end }: { text: string; end?: string }) {
         text
       ) : (
         <>
-          <span className="min-w-0 truncate">{head}</span>
+          {/* Not `truncate`: it would drop the space before the count. */}
+          <span className="min-w-0 overflow-hidden text-ellipsis">{head}</span>
           <span className="shrink-0">{end}</span>
         </>
       )}

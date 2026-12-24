@@ -56,18 +56,15 @@ export function RecordSeriesDialog({ target, onClose }: { target: SeriesTarget |
     >
       {target ? (
         <div className="flex flex-col gap-3">
-          <div className="flex items-start gap-3 rounded-md border border-divider bg-surface-2 px-3 py-2.5">
-            <Repeat className="mt-0.5 size-4 shrink-0 text-live" aria-hidden />
-            <div className="min-w-0">
-              <p dir="auto" className="text-sm font-semibold text-fg text-match-parent [overflow-wrap:anywhere]">
-                {target.title}
-              </p>
-              <p dir="auto" className="text-xs text-fg-muted text-match-parent [overflow-wrap:anywhere]">
-                {target.channelName}
-              </p>
-            </div>
+          <div className="min-w-0">
+            <p dir="auto" className="text-title-sm text-fg text-match-parent [overflow-wrap:anywhere]">
+              {target.title}
+            </p>
+            <p dir="auto" className="text-ui text-fg-muted text-match-parent [overflow-wrap:anywhere]">
+              {target.channelName}
+            </p>
           </div>
-          <p className="text-sm text-fg-muted">{t('seriesConfirmBody')}</p>
+          <p className="text-ui text-fg-muted">{t('seriesConfirmBody')}</p>
         </div>
       ) : null}
     </Dialog>
@@ -114,11 +111,11 @@ export function RemoveRuleDialog({ rule, onClose }: { rule: RecordingRule | null
     >
       {rule ? (
         <div className="flex flex-col gap-4">
-          <p dir="auto" className="text-sm text-fg-muted text-match-parent [overflow-wrap:anywhere]">
+          <p dir="auto" className="text-ui text-fg-muted text-match-parent [overflow-wrap:anywhere]">
             {t('removeBody', { title: rule.title, channel: rule.channelName })}
           </p>
           {rule.upcoming > 0 ? (
-            <label htmlFor={checkId} className="flex cursor-pointer items-start gap-3 rounded-md border border-divider bg-surface-2 px-3 py-2.5 text-sm text-fg">
+            <label htmlFor={checkId} className="-mx-3.5 flex cursor-pointer items-start gap-3.5 rounded-lg px-3.5 py-2.5 text-ui text-fg hover:bg-hover">
               <Checkbox
                 id={checkId}
                 checked={cancelScheduled}

@@ -67,7 +67,7 @@ afterEach(cleanup);
 const groupOf = (el: HTMLElement) => el.closest('[data-settings-group]')?.id;
 
 describe('Playback groups (settings-01)', () => {
-  it('puts each switch in the group it acts on, with Show captions leading Subtitles', async () => {
+  it('puts each switch in the group it acts on, with subtitles in a section of their own that their switch leads', async () => {
     renderAt(settingsRoutes, '/settings/playback');
     await screen.findByTestId('settings-playback');
     for (const key of ['streamReconnect', 'liveFailover', 'zapBanner', 'fullscreenChannelPanel', 'openStreamOnDoubleClick']) {
@@ -77,12 +77,14 @@ describe('Playback groups (settings-01)', () => {
       expect(groupOf(screen.getByTestId(`toggle-${key}`))).toBe('episodes');
     }
     expect(groupOf(screen.getByTestId('toggle-playerAmbientMode'))).toBe('picture');
-    const captions = screen.getByTestId('toggle-showCaptions');
-    expect(groupOf(captions)).toBe('subtitles');
+    expect(screen.queryByTestId('toggle-showCaptions')).toBeNull();
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Player', 'Live TV', 'Movies and series', 'Picture']);
+    cleanup();
+    renderAt(settingsRoutes, '/settings/subtitles');
+    const captions = await screen.findByTestId('toggle-showCaptions');
     // The on switch comes before the preview and the look.
-    const preview = screen.getByTestId('settings-subtitles');
+    const preview = screen.getByTestId('subtitle-preview');
     expect(captions.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Player', 'Live TV', 'Movies and series', 'Picture', 'Subtitles']);
   });
 
   it('leaves Double-click to play out on a touch-only device, unless it is on', async () => {

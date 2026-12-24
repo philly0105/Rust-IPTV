@@ -59,14 +59,14 @@ describe('Settings page states', () => {
     expect(await screen.findByTestId('settings-general')).toBeTruthy();
   });
 
-  it('redirects /settings and unknown sections to general', async () => {
+  it('redirects /settings and unknown sections to the first one', async () => {
     const a = renderAt(settingsRoutes, '/settings');
-    await screen.findByTestId('settings-general');
-    expect(a.router.state.location.pathname).toBe('/settings/general');
+    await screen.findByTestId('settings-everyday');
+    expect(a.router.state.location.pathname).toBe('/settings/everyday');
     cleanup();
     const b = renderAt(settingsRoutes, '/settings/nope');
-    await screen.findByTestId('settings-general');
-    expect(b.router.state.location.pathname).toBe('/settings/general');
+    await screen.findByTestId('settings-everyday');
+    expect(b.router.state.location.pathname).toBe('/settings/everyday');
   });
 
   it('shows the section nav beside the section, not in the shell context panel (SS-7)', async () => {
@@ -75,10 +75,8 @@ describe('Settings page states', () => {
     const nav = screen.getByTestId('settings-nav');
     expect(screen.getByTestId('settings-sidebar').contains(nav)).toBe(true);
     expect(within(nav).getByRole('link', { name: 'Playback' }).getAttribute('aria-current')).toBe('page');
-    // Grouped under headings: each group is a list named by its heading.
-    expect(within(nav).getByRole('list', { name: 'Watching' })).toBeTruthy();
     expect(useShellStore.getState().contextPanel).toBeNull();
-    // The header names the page only; the section's h2 names the section.
+    // The header names the page only; the list beside it, and the section's h2, name the section.
     expect(useShellStore.getState().header?.subtitle).toBeUndefined();
   });
 });
@@ -98,8 +96,8 @@ describe('Settings patch shape', () => {
   });
 
   it('a boolean toggle sends just that key', async () => {
-    renderAt(settingsRoutes, '/settings/playback');
-    await screen.findByTestId('settings-playback');
+    renderAt(settingsRoutes, '/settings/subtitles');
+    await screen.findByTestId('settings-subtitles');
     fireEvent.click(screen.getByTestId('toggle-showCaptions'));
     await waitFor(() => expect(rpcMock.callsOf('settings.update')).toEqual([{ patch: { showCaptions: true } }]));
   });
@@ -118,8 +116,8 @@ describe('Settings patch shape', () => {
     rpcMock.handlers['settings.update'] = () => {
       throw new RpcError('io', 'read-only');
     };
-    renderAt(settingsRoutes, '/settings/playback');
-    await screen.findByTestId('settings-playback');
+    renderAt(settingsRoutes, '/settings/subtitles');
+    await screen.findByTestId('settings-subtitles');
     const sw = screen.getByTestId('toggle-showCaptions');
     expect(sw.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(sw);
@@ -180,7 +178,7 @@ describe('Language picker', () => {
 describe('Downloads folder (web build)', () => {
   it('names the fixed server folder, read-only: nothing to type, pick or reset', async () => {
     current = settings({ downloadsDir: 'D:\\Videos' });
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const shown = await screen.findByTestId('downloads-dir-path');
     await waitFor(() => expect(shown.textContent).toBe('C:/Users/me/AppData/Roaming/tsrust-iptv/downloads'));
     expect(shown.tagName).toBe('OUTPUT');
@@ -197,7 +195,7 @@ describe('Downloads folder (web build)', () => {
       if (fail) throw new RpcError('io', 'disk gone');
       return { path: 'E:/dl' };
     };
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const err = await screen.findByTestId('downloads-dir-error');
     fail = false;
     fireEvent.click(within(err).getByRole('button', { name: 'Try again' }));
@@ -209,7 +207,7 @@ describe('Download speed-up (connections per download)', () => {
   it('offers 1 or Auto for each source and saves the sources set to 1', async () => {
     rpcMock.handlers['sources.list'] = () => [makeSource('a', { name: 'Northwind' }), makeSource('b', { name: 'Harbor' })];
     current = settings({ downloadSingleConnection: ['b'] });
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const northwind = await screen.findByRole('radiogroup', { name: 'Download speed-up for Northwind' });
     const harbor = screen.getByRole('radiogroup', { name: 'Download speed-up for Harbor' });
     expect(within(northwind).getByRole('radio', { name: 'Auto' }).getAttribute('aria-checked')).toBe('true');

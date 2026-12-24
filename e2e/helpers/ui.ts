@@ -129,6 +129,16 @@ export function channelRow(page: Page, name: string): Locator {
   return channelList(page).getByRole('listitem').filter({ has: page.getByRole('button', { name: channelName(name) }) });
 }
 
+/** The player when it fills the window. */
+export function fullWindow(page: Page): Locator {
+  return page.locator('[data-player-window-layer]');
+}
+
+/** The strip along the foot of the window: what plays, while a page is on show. */
+export function playerStrip(page: Page): Locator {
+  return page.getByRole('region', { name: 'Now playing' });
+}
+
 /** The "Player" region of the live view (stage + EPG ribbon). */
 export function playerRegion(page: Page): Locator {
   return page.getByRole('region', { name: 'Player' });

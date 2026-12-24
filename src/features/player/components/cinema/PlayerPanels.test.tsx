@@ -35,6 +35,7 @@ const { useSleepTimer } = await import('../../sleepTimer');
 const { useAlternatesStore } = await import('../../failover');
 const { startEpisodeQueue, stopEpisodeQueue } = await import('@/features/vod/lib/episodeQueue');
 const { PlayerSurface } = await import('../PlayerSurface');
+const { STACKED_QUERY } = await import('../useNarrow');
 // Loaded apart from the controls in the app; here at once.
 await import('./PanelSheet');
 await import('./ItemActions');
@@ -202,22 +203,22 @@ describe('a panel comes and goes', () => {
 
 describe("the window's start edge", () => {
   const wait = (time: number) => act(async () => void (await vi.advanceTimersByTimeAsync(time)));
+  const edge = (): HTMLElement => screen.getByTestId('channel-edge');
   beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] }));
 
   it('a pointer that rests there opens the channels; they go when it does not follow, or leaves them', async () => {
     play(channel);
     mount();
-    const edge = (): HTMLElement => screen.getByTestId('channel-edge');
-    fireEvent.pointerEnter(edge(), { pointerType: 'mouse' });
+    fireEvent.pointerMove(edge(), { pointerType: 'mouse' });
     fireEvent.pointerLeave(edge());
     await wait(500);
     expect(useMediaStore.getState().panel).toBeNull();
-    fireEvent.pointerEnter(edge(), { pointerType: 'mouse' });
+    fireEvent.pointerMove(edge(), { pointerType: 'mouse' });
     await wait(200);
     expect(useMediaStore.getState().panel).toBe('channels');
     await wait(3000);
     expect(useMediaStore.getState().panel).toBeNull();
-    fireEvent.pointerEnter(edge(), { pointerType: 'mouse' });
+    fireEvent.pointerMove(edge(), { pointerType: 'mouse' });
     await wait(200);
     fireEvent.pointerEnter(panel());
     await wait(5000);
@@ -225,6 +226,23 @@ describe("the window's start edge", () => {
     fireEvent.pointerLeave(panel());
     await wait(500);
     expect(useMediaStore.getState().panel).toBeNull();
+  });
+
+  it('not for a pointer that was resting there when the window filled: that sends an enter, no move', async () => {
+    play(channel);
+    mount();
+    fireEvent.pointerEnter(edge(), { pointerType: 'mouse' });
+    await wait(3000);
+    expect(useMediaStore.getState().panel).toBeNull();
+  });
+
+  it('a press there asks for them, so they stay', async () => {
+    play(channel);
+    mount();
+    fireEvent.pointerMove(edge(), { pointerType: 'mouse' });
+    fireEvent.click(edge());
+    await wait(5000);
+    expect(useMediaStore.getState().panel).toBe('channels');
   });
 
   it('channels that were asked for stay when the pointer leaves them', async () => {
@@ -314,6 +332,17 @@ describe('Up next', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/epg'));
     expect(new URLSearchParams(router.state.location.search).get('focus')).toBe('1');
     expect(usePlayerStore.getState().isWindowFilled).toBe(false);
+  });
+
+  it('a phone held upright has that way on top of the picture, once', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === STACKED_QUERY, addEventListener() {}, removeEventListener() {} }));
+    rpcMock.handlers['epg.programs'] = () => [programme('Morning Report', -10, 50)];
+    play(channel);
+    mount();
+    open('next');
+    expect(await within(panel()).findByText('Morning Report')).toBeTruthy();
+    expect(within(panel()).queryByRole('button', { name: 'Guide' })).toBeNull();
+    expect(button('Guide', screen.getByTestId('cine-top'))).toBeTruthy();
   });
 });
 

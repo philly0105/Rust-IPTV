@@ -40,7 +40,7 @@ export function useSyncSummary(): string | undefined {
 
 /** 28 px steppers, 36 px under a coarse pointer (PL-TOUCH-ERGONOMICS). */
 const STEP_BUTTON =
-  'inline-flex size-7 shrink-0 items-center justify-center rounded-md text-on-glass hover:bg-white/12 active:bg-white/18 disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:size-[calc(44rem/15)] [&_svg]:size-4';
+  'inline-flex size-7 shrink-0 items-center justify-center rounded-control bg-hover text-fg enabled:hover:on-white enabled:active:bg-accent-solid-pressed disabled:opacity-40 pointer-coarse:size-[calc(44rem/15)] [&_svg]:size-4';
 
 /**
  * One delay: its name and value, then earlier / later by one step and reset. Unsupported
@@ -55,9 +55,9 @@ function DelayRow({ kind, role }: { kind: DelayKind; role: 'menuitem' | undefine
   const step = DELAY_STEP_MS;
   const laterRef = useRef<HTMLButtonElement>(null);
   return (
-    <div role="group" aria-label={label} title={blocked ?? undefined} data-testid={`sync-${kind}`} className="rounded-md px-3 py-2">
+    <div role="group" aria-label={label} title={blocked ?? undefined} data-testid={`sync-${kind}`} className="px-3 py-2">
       <div className="flex items-center gap-2">
-        <span className={cn('min-w-0 flex-1 truncate text-body-sm', disabled ? 'text-on-glass-muted' : 'text-on-glass')}>{label}</span>
+        <span className={cn('min-w-0 flex-1 truncate text-body-sm', disabled ? 'text-fg-muted' : 'text-fg')}>{label}</span>
         <Tooltip content={t('syncEarlier', { ms: step })} tone="glass" describe={false}>
           <button
             type="button"
@@ -75,7 +75,7 @@ function DelayRow({ kind, role }: { kind: DelayKind; role: 'menuitem' | undefine
           className={cn(
             'w-20 text-center font-numeric text-body-sm tabular-nums',
             // A changed delay reads in full strength, zero quieter: a value, not a mark for the accent.
-            disabled ? 'text-on-glass-muted opacity-60' : ms === 0 ? 'text-on-glass-muted' : 'font-medium text-on-glass',
+            disabled ? 'text-fg-muted opacity-60' : ms === 0 ? 'text-fg-muted' : 'font-medium text-fg',
           )}
         >
           {formatDelay(ms, i18n.language)}
@@ -110,7 +110,7 @@ function DelayRow({ kind, role }: { kind: DelayKind; role: 'menuitem' | undefine
           </button>
         </Tooltip>
       </div>
-      {blocked && <p className="player-on-glass-muted mt-0.5 text-caption">{blocked}</p>}
+      {blocked && <p className="mt-0.5 text-caption text-fg-muted">{blocked}</p>}
     </div>
   );
 }

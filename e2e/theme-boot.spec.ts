@@ -7,8 +7,8 @@ import { expect, test } from './helpers/fixtures';
 
 // L2-visual-6: public/theme-boot.js applies the saved theme from localStorage before the first
 // paint. With every app script held back, a light user's page is already light: data-theme, the
-// page background, the boot splash and the browser chrome colour match tokens.css, not index.html's
-// dark default.
+// page background (which <html> paints, the body lets it through), the boot splash and the browser
+// chrome colour match tokens.css, not index.html's dark default.
 
 const TOKENS = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', 'tokens.css'), 'utf8');
 
@@ -55,8 +55,8 @@ test.describe('theme before first paint', () => {
       await loaded;
       const html = page.locator('html');
       await expect(html).toHaveAttribute('data-theme', 'light');
-      await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(bg.rgb);
-      expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe(bg.rgb);
+      await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe(bg.rgb);
+      expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'nothing over the page background').toBe('rgba(0, 0, 0, 0)');
       // index.html has one theme-color per OS scheme; the boot script writes the saved theme into both.
       const metas = page.locator('meta[name="theme-color"]');
       await expect(metas).toHaveCount(2);

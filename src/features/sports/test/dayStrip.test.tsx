@@ -12,19 +12,19 @@ import { i18n } from './harness';
 const TAB = 60;
 const BOX = 240;
 
-/** jsdom lays nothing out: the tabs are 60 px side by side in a 240 px box that scrolls. */
-function layOut() {
+/** jsdom lays nothing out: the tabs are 60 px side by side in a 240 px box (or `box`) that scrolls. */
+function layOut(box = BOX) {
   const proto = HTMLElement.prototype;
   const isList = (el: HTMLElement) => el.getAttribute('role') === 'tablist';
   vi.spyOn(proto, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
     return isList(this) ? this.children.length * TAB : 0;
   });
   vi.spyOn(proto, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-    return isList(this) ? BOX : 0;
+    return isList(this) ? box : 0;
   });
   vi.spyOn(proto, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const list = this.parentElement;
-    if (isList(this)) return { left: 0, right: BOX, width: BOX } as DOMRect;
+    if (isList(this)) return { left: 0, right: box, width: box } as DOMRect;
     if (this.getAttribute('role') === 'tab' && list) {
       const left = [...list.children].indexOf(this) * TAB - list.scrollLeft;
       return { left, right: left + TAB, width: TAB } as DOMRect;
@@ -63,6 +63,17 @@ describe('day strip', () => {
     expect(shown(/^Yesterday /)).toBe(true);
     expect(shown(/^Today /)).toBe(true);
     expect(shown(/^Tomorrow /)).toBe(true);
+  });
+
+  it('keeps today clear of both edges where hardly more than a day fits', () => {
+    layOut(112);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Strip />
+      </I18nextProvider>,
+    );
+    const r = screen.getByRole('tab', { name: /^Today / }).getBoundingClientRect();
+    expect([r.left, r.right]).toEqual([26, 86]);
   });
 
   it('glides a picked day to the middle, unless motion is turned down', () => {

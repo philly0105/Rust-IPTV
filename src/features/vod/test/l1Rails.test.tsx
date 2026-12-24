@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { ItemRef, TmdbBrief, VodItem } from '@/api/types';
 
-import { CORNER_TOUCH_INERT, myListTarget, PosterCard } from '../components/PosterCard';
+import { myListTarget, PosterCard } from '../components/PosterCard';
 import { PosterRail } from '../components/PosterRail';
 import { TmdbRail } from '../components/TmdbRail';
 import { SearchPage } from '../pages/SearchPage';
@@ -96,7 +96,7 @@ afterEach(() => cleanup());
 const callsOf = (cmd: string) => rpcMock.calls.filter((c) => c.cmd === cmd);
 
 describe('L1-vod-5: a poster rail is one Tab stop', () => {
-  it('puts one Tab stop in the rail: card links rove and the My List corners are out of the Tab order', async () => {
+  it('puts one Tab stop in the rail: its links rove, and no poster has a control of its own', async () => {
     renderAt('/', [{ path: '/', element: <CatalogRail /> }]);
     const list = await screen.findByRole('list');
     const stops = tabbable(list);
@@ -108,13 +108,10 @@ describe('L1-vod-5: a poster rail is one Tab stop', () => {
     const at = order.indexOf(stops[0]!);
     expect(order[at - 1]!.textContent).toBe('before');
     expect(order[at + 1]!.textContent).toBe('after');
-    // The corner buttons are still there for the pointer, just not Tab stops.
-    const corners = within(list).getAllByRole('button');
-    expect(corners).toHaveLength(movies.length);
-    for (const b of corners) expect(b.tabIndex).toBe(-1);
-    // Hidden until hover, a corner takes no taps on a screen without hover: a tap on the poster's
-    // corner opens the title instead of silently saving it.
-    for (const b of corners) expect(b.className.split(/\s+/)).toContain(CORNER_TOUCH_INERT);
+    // Saving is on the opened card, in the menu and on S: a tap anywhere on a poster opens the title,
+    // and never saves it unasked.
+    expect(within(list).queryAllByRole('button')).toEqual([]);
+    expect(within(list).getAllByRole('link')).toHaveLength(movies.length);
   });
 
   it('moves with the arrow keys and keeps the Tab stop on the card last focused', async () => {

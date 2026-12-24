@@ -8,7 +8,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 
-import { defaultStart, EpgGridPage } from '../components/EpgGridPage';
+import { EpgGridPage } from '../components/EpgGridPage';
+import { defaultStart } from '../guide/layout';
 import { __resetGuideSourceForTests } from '../guide/lastSource';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from '../guide/test/harness';
 import { MINUTE } from '../lib/epgTime';

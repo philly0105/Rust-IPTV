@@ -16,7 +16,7 @@ import { SeriesDetailPage } from '../pages/SeriesDetailPage';
 import { VodLandingPage } from '../pages/VodLandingPage';
 import { forgetSpots, rememberSeason } from '../hooks/useScrollMemory';
 import { seriesWatchedWrite } from '../lib/seriesWatched';
-import { currentLocation, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
+import { currentLocation, i18n, installDomStubs, makeSource, openEpisodeMenu, pickHeroAction, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -113,7 +113,7 @@ describe('SeriesDetailPage watched marks (L1-vod-1, L1-vod-14)', () => {
   it('Mark series watched also marks every episode, and names the series in one toast', async () => {
     rpcMock.handlers['positions.forSeries'] = () => [pos('e11', true)];
     renderAt('/s/src1/series/s1', seriesRoute);
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark series watched' }));
+    await pickHeroAction('Mark series watched');
     await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(3));
     expect(callsOf('userstate.setWatched')).toEqual([
       { ref: sref, episodeId: 'e12', watched: true },
@@ -124,18 +124,22 @@ describe('SeriesDetailPage watched marks (L1-vod-1, L1-vod-14)', () => {
   });
 
   it('marking seasons one after another keeps one toast, naming the season', async () => {
+    const markSeason = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Season actions' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark season watched' }));
+    };
     renderAt('/s/src1/series/s1', seriesRoute);
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark season watched' }));
+    await markSeason();
     await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1));
     fireEvent.click(screen.getByRole('tab', { name: /Season 2/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark season watched' }));
+    await markSeason();
     await waitFor(() => expect(useToastStore.getState().toasts.map((t) => t.title)).toEqual(['Season 2 marked watched']));
   });
 
   it('unmarking an episode of a watched series clears the series mark', async () => {
     rpcMock.handlers['positions.forSeries'] = () => [pos(undefined, true), pos('e11', true), pos('e12', true), pos('e21', true)];
     renderAt('/s/src1/series/s1', seriesRoute);
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark S01E01 as unwatched' }));
+    fireEvent.click(within(await openEpisodeMenu('S01E01')).getByRole('menuitem', { name: 'Mark as unwatched' }));
     await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(2));
     expect(callsOf('userstate.setWatched')).toEqual([
       { ref: sref, episodeId: 'e11', watched: false },
@@ -162,13 +166,14 @@ describe('SeriesDetailPage season on entry (L1-vod-11)', () => {
     );
     fireEvent.click(screen.getByRole('link', { name: 'open' }));
     // Play points at S01E01, so Season 1 is the one shown.
-    expect(await screen.findByRole('button', { name: 'Play season 1, episode 1' })).toBeTruthy();
+    expect((await screen.findByRole('button', { name: 'Play' })).getAttribute('aria-describedby')).toContain('vod-detail-line');
+    expect(document.getElementById('vod-detail-line')!.textContent).toBe('S01E01 · Episode 1.1');
     expect(screen.getByRole('tab', { name: /Season 1/ }).getAttribute('aria-selected')).toBe('true');
     cleanup();
 
     // A first render in a MemoryRouter is a POP, like Back.
     renderAt('/s/src1/series/s1', seriesRoute);
-    await screen.findByRole('button', { name: 'Play season 1, episode 1' });
+    await screen.findByRole('button', { name: 'Play' });
     expect(screen.getByRole('tab', { name: /Season 2/ }).getAttribute('aria-selected')).toBe('true');
   });
 });
@@ -232,8 +237,7 @@ describe('Base titles (L1-visual-6)', () => {
     rpcMock.handlers['favorites.toggle'] = () => ({ isFavorite: true });
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
     await screen.findByRole('heading', { name: 'Black Harbor', level: 1 });
-    // Favorite is a round toggle of the hero's icon row (round 2: the page shows a favourite).
-    fireEvent.click(within(await screen.findByTestId('vod-hero-actions')).getByRole('button', { name: 'Favorite', pressed: false }));
+    await pickHeroAction('Add to favorites');
     await waitFor(() => expect(callsOf('favorites.toggle')).toHaveLength(1));
     expect((callsOf('favorites.toggle')[0] as { snapshot: unknown }).snapshot).toEqual({
       title: 'Black Harbor',

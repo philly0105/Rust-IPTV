@@ -504,7 +504,7 @@ export function usePaletteItems(): PaletteItem[] {
       live: { keywords: ['channels', 'tv'] },
       '/epg': { keywords: ['epg', 'tv guide', 'schedule'] },
       movies: { keywords: ['films', 'vod'] },
-      series: { keywords: ['series', 'tv shows', 'episodes'] },
+      series: { keywords: ['series', 'shows', 'tv shows', 'episodes'] },
       '/sports': { keywords: ['sports', 'nfl', 'nba', 'mlb', 'college football', 'cfb', 'scores', 'games'] },
       '/multiview': { keywords: ['multiview', 'wall', 'split screen', 'mosaic'] },
       '/streaming': { keywords: ['streaming', 'services', ...streaming.services.map((s) => SERVICE_NAMES[s.id])] },

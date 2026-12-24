@@ -129,6 +129,31 @@ describe('applyAppearanceToDocument (C1)', () => {
     }
   });
 
+  it("a streaming service's look keeps the size it is drawn for on a phone, and the user's own scale", () => {
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    const rem = () => Number(html.style.getPropertyValue('--ui-scale')) * 15;
+    html.dataset['service'] = 'disney-plus';
+    try {
+      for (const [width, height, px] of [
+        [360, 740, 15],
+        [430, 932, 15],
+        // The same phone turned sideways, and a desktop window, have the width.
+        [844, 390, 16],
+        [1280, 800, 16],
+      ] as const) {
+        setWindow(width, height);
+        applyAppearanceToDocument(DEFAULT_APPEARANCE, 'dark');
+        expect(rem(), `${width}x${height}`).toBeCloseTo(px, 2);
+      }
+      setWindow(390, 844);
+      applyAppearanceToDocument({ ...DEFAULT_APPEARANCE, uiScale: 1.2 }, 'dark');
+      expect(rem()).toBeCloseTo(18, 2);
+    } finally {
+      delete html.dataset['service'];
+      setWindow(w, h);
+    }
+  });
+
   it('a window dragged wider grows in quarter-pixel steps, not on every pixel', () => {
     const [w, h] = [window.innerWidth, window.innerHeight];
     try {

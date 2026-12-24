@@ -56,6 +56,7 @@ describe('a row’s See all link', () => {
       const seeAll = within(screen.getByRole('region', { name: `Rail ${id}` })).getByRole('link', { name: 'See all' });
       expect(seeAll.getAttribute('href')).toBe(`/${id}`);
       expect(Math.round(touchHeight(seeAll)), id).toBeGreaterThanOrEqual(44);
+      expect(seeAll.className).toMatch(/(^| )active:bg-/);
       // The heading gives way in a narrow window, not the link.
       expect(seeAll.className).toContain('shrink-0');
     }

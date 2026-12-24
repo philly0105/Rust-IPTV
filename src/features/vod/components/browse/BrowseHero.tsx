@@ -9,6 +9,7 @@ import { listSeparator } from '@/lib/intl';
 import { Hero, HeroActions, HeroText, type HeroArt } from '@/shell/Hero';
 import { buttonMenuAnchor } from '@/shell/dashboard/cards';
 import { useIsPlaying } from '@/shell/playing';
+import { useHeaderTitleAnchor } from '@/shell/store';
 import { Billing, Button, Facts, IconButton, Skeleton, buttonClass } from '@/ui';
 
 import { usePrefetchIntent, type PrefetchTarget } from '../../hooks/prefetch';
@@ -51,13 +52,15 @@ export function BrowseHero({ item, sourceKind, service, onMenu }: BrowseHeroProp
     [ref, sourceKind, poster, wide],
   );
   const intent = usePrefetchIntent(target);
+  // A phone's bar says Movies or Shows once this has scrolled away.
+  const name = useHeaderTitleAnchor();
   const art: HeroArt = { id: itemKey(ref), name: title, wide, poster, sourceId: ref.sourceId };
   const go = () =>
     sourceKind &&
     void play({ ref, sourceKind, title: item.title, ...(poster ? { posterUrl: poster } : {}), ...(item.categoryId ? { categoryId: item.categoryId } : {}) });
   return (
     <Hero size="browse" art={art} playing={playing} data-testid="vod-lead">
-      <Billing as="h2" text={title} scale={0.86} />
+      <Billing ref={name} as="h2" text={title} scale={0.86} />
       {plot && <HeroText className="[@media(max-height:820px)]:hidden">{plot}</HeroText>}
       <Facts
         items={[
@@ -69,7 +72,7 @@ export function BrowseHero({ item, sourceKind, service, onMenu }: BrowseHeroProp
               {genres.slice(0, 2).join(listSeparator(i18n.language))}
             </span>
           ),
-          service,
+          service && <bdi key="service">{service}</bdi>,
         ]}
       />
       <HeroActions>

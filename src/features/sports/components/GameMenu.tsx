@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ContextMenu, cn, ms, openExternalUrl, useMultiviewMenuItem, type MenuEntry } from '../deps';
 import { setFollowed, teamKey, useFollowedTeams } from '../hooks/useFollowedTeams';
-import type { StreamContext } from '../hooks/useStreamContext';
+import { givenName, type StreamContext } from '../hooks/useStreamContext';
 import { gameOffer } from '../lib/actions';
 import type { StreamMatch } from '../lib/match';
 import { inOrder, matchUp } from '../lib/say';
@@ -22,11 +22,11 @@ export interface GameMenuRequest {
 }
 
 /** A channel as Multi-view takes it, with the game under its name: a tile of "NFL 02" alone says nothing. */
-export function wallInput(m: StreamMatch, ctx: Pick<StreamContext, 'nameOf'>, caption: string) {
+export function wallInput(m: StreamMatch, ctx: Pick<StreamContext, 'strip'>, caption: string) {
   const { ref, logoUrl, number, categoryId } = m.channel;
   return {
     ref,
-    title: ctx.nameOf(m),
+    title: givenName(m, ctx.strip),
     ...(logoUrl ? { logo: logoUrl } : {}),
     ...(number !== undefined ? { number } : {}),
     ...(categoryId ? { categoryId } : {}),

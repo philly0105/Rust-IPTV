@@ -7,7 +7,7 @@ import type { EpgProgram } from '@/api/types';
 import { buildScheduleIndex, slotKey, type ScheduleIndex } from '@/features/recording';
 
 import { HOUR, MINUTE, layoutBlocks } from '../../lib/epgTime';
-import { GuideRow, type GuideRowProps } from '../GuideRow';
+import { CELL_GAP_PX, GuideRow, type GuideRowProps } from '../GuideRow';
 import type { GuideHydrator, HydrationTicket } from '../hydration';
 import { PROGRAMME_CHUNK_MS, programmeChunks, sameProgrammeChunk } from '../programmeChunks';
 import { nextGuideRenderWindow } from '../renderWindow';
@@ -28,13 +28,13 @@ function programmes(start = 0, end = 24): EpgProgram[] {
 function props(): GuideRowProps {
   return {
     index: 0, top: 0, height: 56, channel: makeChannel(0), programs: programmes(),
-    origin: at - 7 * 24 * HOUR, now: at + 30 * HOUR, pxPerMin: 5, channelCol: 220,
+    origin: at - 7 * 24 * HOUR, now: at + 30 * HOUR, pxPerMin: 5, channelCol: 220, logoSize: 38,
     compact: false, rtl: false, kind: 'xtream', highlighted: false, playing: false,
     genreFilter: null, genreNames: { movie: 'Movies', sports: 'Sports', news: 'News', kids: 'Kids', series: 'Series' },
-    labels: { onNow: 'On now', archive: 'Archive', playingNow: 'Playing now', noGuideShort: 'No guide', playChannel: (name) => `Play ${name}` },
-    cursorStart: null, lang: 'en', stripCountryPrefix: false, schedule: buildScheduleIndex(),
-    handlers: { play: vi.fn(), open: vi.fn(), focusCell: vi.fn(), menu: vi.fn(),
-      trackTitles: vi.fn(() => vi.fn()), press: vi.fn(), hover: vi.fn() },
+    labels: { onNow: 'On now', archive: 'Archive', playingNow: 'Playing now', playing: 'Playing', noGuideShort: 'No guide', playChannel: (name) => `Play ${name}` },
+    cursorStart: null, chosenStart: null, lang: 'en', stripCountryPrefix: false, schedule: buildScheduleIndex(),
+    handlers: { play: vi.fn(), press: vi.fn(), focusCell: vi.fn(), menu: vi.fn(),
+      trackTitles: vi.fn(() => vi.fn()), aim: vi.fn(), hover: vi.fn() },
   };
 }
 
@@ -84,11 +84,11 @@ describe('programme time groups', () => {
       const chunk = cell.closest<HTMLElement>('[data-programme-chunk]')!;
       const side = rtl ? 'right' : 'left';
       const text = cell.querySelector<HTMLElement>('[data-pad-left]')!;
-      expect(Number.parseFloat(chunk.style[side]) + Number.parseFloat(cell.style[side])).toBe(Number(text.dataset.padLeft) + 1);
+      expect(Number.parseFloat(chunk.style[side]) + Number.parseFloat(cell.style[side])).toBe(Number(text.dataset.padLeft));
       // Exactly the group's bounds, with no layout or paint containment: either would make the
       // group a stacking context, and its sticky titles would split the cells into more layers.
       expect(Number.parseFloat(chunk.style.width)).toBe(1350);
-      expect(Number.parseFloat(cell.style.width)).toBe(1348);
+      expect(Number.parseFloat(cell.style.width)).toBe(1350 - CELL_GAP_PX);
       expect(chunk.style.contain).toBe('size style');
       expect([chunk.style.top, chunk.style.bottom]).toEqual(['0px', '0px']);
       expect(chunk.style.zIndex).toBe('');
@@ -193,6 +193,6 @@ describe('programme time groups', () => {
     view.rerender(row({ ...p, programs: corrected, cursorStart: later.start, schedule: marked }));
     expect(p.handlers.trackTitles).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /^Corrected,/ }));
-    expect(p.handlers.open).toHaveBeenCalledWith(0, p.channel, corrected[40], expect.any(HTMLElement));
+    expect(p.handlers.press).toHaveBeenCalledWith(0, p.channel, corrected[40], false);
   });
 });

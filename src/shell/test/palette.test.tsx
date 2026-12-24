@@ -108,6 +108,17 @@ describe('palette ranking (L1-visual-12)', () => {
   });
 });
 
+describe('words for a page that its name does not have', () => {
+  it.each(['sports', 'nba', 'scores'])("'%s' finds Game Day", async (query) => {
+    renderRoutes(routes, '/favorites');
+    await screen.findByText('favorites page');
+    act(() => useShellStore.getState().setPaletteOpen(true));
+    const palette = await screen.findByTestId('command-palette');
+    fireEvent.change(within(palette).getByPlaceholderText('Type a command or search'), { target: { value: query } });
+    await waitFor(() => expect(Array.from(palette.querySelectorAll('[cmdk-item]'), (el) => el.getAttribute('data-value')?.split(SEP)[1])).toContain('nav.sports'));
+  });
+});
+
 describe('settings words (L3-app-8)', () => {
   /** The cmdk items left after typing, in order. */
   const shown = (palette: HTMLElement) => Array.from(palette.querySelectorAll('[cmdk-item]'), (el) => el.textContent ?? '');

@@ -1,9 +1,9 @@
 /**
  * Loop 1 guide fixes: the keyboard cursor waits for the window a move asked for (Home and
  * crossing the window edge), horizontal scrolling runs on past the window, the phone layout
- * (compact channel column, now line a quarter in, programme sheet), the popover follows its cell
- * and closes once the cell scrolls away, the sticky "No guide data" label, and the no-guide
- * notice that neither blinks nor moves the grid while the next window loads.
+ * (compact channel column, programme sheet), the chosen programme that stays at the top of the page
+ * once its cell scrolls away, the sticky "No guide data" label, and the no-guide notice that neither
+ * blinks nor moves the grid while the next window loads.
  */
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,10 +11,25 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, GRID_DATA_BEFORE, GRID_DATA_STEP, GRID_SLOT_PX, GRID_TRACK_BEFORE, guideDataLength, guideDataStart, liveViewAt, nowScroll, rulerLabelCovered, visibleGuideTime } from '../../components/EpgGridPage';
+import { EpgGridPage } from '../../components/EpgGridPage';
+import {
+  defaultStart,
+  GRID_DATA_BEFORE,
+  GRID_DATA_STEP,
+  GRID_TRACK_BEFORE,
+  guideColumn,
+  guideDataLength,
+  guideDataStart,
+  liveViewAt,
+  NOW_LEAD_MIN,
+  NOW_TAG_LEAD_PX,
+  nowScroll,
+  rulerLabelCovered,
+  visibleGuideTime,
+} from '../layout';
 import { floorLocal, HOUR, MINUTE } from '../../lib/epgTime';
 import { __resetGuideSourceForTests, rememberGuideSource } from '../lastSource';
-import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from './harness';
+import { createRpcMock, findGrid, installDomStubs, makeChannel, moveBy, program, PX_PER_MIN, renderGuide, router, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -133,22 +148,21 @@ describe('helpers', () => {
     expect(visibleGuideTime(start, 0, 0, 220, 5, end)).toEqual([start, end]);
   });
 
-  it('nowScroll starts the visible track on the half hour now is in, so rows open on whole cells', () => {
-    const px = GRID_SLOT_PX / 30;
-    const slot = new Date(2026, 9, 20, 17, 30).getTime();
-    const start = slot - 30 * MINUTE; // defaultStart: half an hour before the slot
-    // 5:46 PM: the track starts at 5:30, one slot in, and now sits 16 minutes into it.
-    expect(nowScroll(slot + 16 * MINUTE, start, px, 812)).toBe(GRID_SLOT_PX);
-    expect(nowScroll(slot + 16 * MINUTE, start, px, 0)).toBe(GRID_SLOT_PX); // not measured yet
-    // Just past the slot line the now pill would be cut by the channel column (":02 PM"): the
-    // track starts on the half hour before, and the pill sits a slot and two minutes in.
-    expect(nowScroll(slot + 2 * MINUTE, start, px, 812)).toBe(0);
-    expect(nowScroll(slot, start, px, 318)).toBe(0); // on the line itself
-    expect(nowScroll(slot + 8 * MINUTE, start, px, 318)).toBe(GRID_SLOT_PX); // 40 px in: room for the pill
-    // A track too narrow for the slot: a quarter of it before now instead, so now stays in view.
-    expect(nowScroll(slot + 29 * MINUTE, start, px, 160)).toBe(Math.round(GRID_SLOT_PX + 29 * px - 40));
+  it('nowScroll opens the track a little before now, so what is left of a programme gets the room', () => {
+    const start = new Date(2026, 9, 20, 17, 0).getTime();
+    const now = start + 46 * MINUTE;
+    /** How far into the visible track now stands. */
+    const lead = (px: number, view: number) => 46 * px - nowScroll(now, start, px, view);
+    expect(lead(6, 812)).toBe(NOW_LEAD_MIN * 6);
+    expect(lead(12, 812)).toBe(NOW_LEAD_MIN * 12);
+    expect(lead(6, 0)).toBe(NOW_LEAD_MIN * 6); // not measured yet
+    // Zoomed out, those minutes are too narrow for the time tag: the channel column would cut it.
+    expect(lead(3, 812)).toBe(NOW_TAG_LEAD_PX);
+    // At most a quarter of a narrow track.
+    expect(lead(6, 160)).toBe(40);
     // Before the window: never a negative scroll.
-    expect(nowScroll(start - HOUR, start, px, 812)).toBe(0);
+    expect(nowScroll(start - HOUR, start, 6, 812)).toBe(0);
+    expect(nowScroll(start + 5 * MINUTE, start, 6, 812)).toBe(0);
   });
 
   it('liveViewAt is where the first layout puts a guide opened on now', () => {
@@ -156,7 +170,7 @@ describe('helpers', () => {
     for (const minutes of [0, 5, 8, 10, 16, 29]) {
       const now = slot + minutes * MINUTE + 7_000;
       const from = defaultStart(now);
-      for (const px of [5, 2.5]) {
+      for (const px of [6, 3]) {
         for (const view of [0, 300]) {
           expect(liveViewAt(now, px, view), `${minutes} min, ${px} px/min, ${view} px`).toBe(from + nowScroll(now, from, px, view) / px * MINUTE);
         }
@@ -166,33 +180,33 @@ describe('helpers', () => {
     // itself unless the zone is a quarter hour off).
     const line = floorLocal(Date.UTC(2026, 9, 20, 18) + 30 * MINUTE - 1, 30);
     const block = Date.UTC(2026, 9, 20, 18);
-    // Ten minutes in, the view lands on the line: the new block's data.
-    expect(guideDataStart(liveViewAt(line + 10 * MINUTE, 5, 0))).toBe(block - GRID_DATA_BEFORE);
-    // Five minutes in, the pill would be cut, so the view keeps the half hour before: the old block.
-    expect(guideDataStart(liveViewAt(line + 5 * MINUTE, 5, 0))).toBe(block - GRID_DATA_STEP - GRID_DATA_BEFORE);
-    // A narrow track keeps a quarter of its width (40 px, 8 minutes) before now.
-    expect(liveViewAt(line + 29 * MINUTE, 5, 160)).toBe(line + 21 * MINUTE);
+    // Fifteen minutes in, the view starts past the line: the new block's data.
+    expect(guideDataStart(liveViewAt(line + 15 * MINUTE, 6, 0))).toBe(block - GRID_DATA_BEFORE);
+    // Five minutes in, it starts before the line: the old block.
+    expect(guideDataStart(liveViewAt(line + 5 * MINUTE, 6, 0))).toBe(block - GRID_DATA_STEP - GRID_DATA_BEFORE);
+    // A narrow track keeps a quarter of its width (40 px, 10 minutes at 4 px each) before now.
+    expect(liveViewAt(line + 29 * MINUTE, 4, 160)).toBe(line + 19 * MINUTE);
   });
 
-  it('rulerLabelCovered hides a label only where the now pill lands on it', () => {
-    // The 5:46 pill 80 px into the 5:30 slot leaves the short "5:30" whole.
-    expect(rulerLabelCovered(80, '5:46 PM', 0, '5:30')).toBe(false);
+  it('rulerLabelCovered hides a label only where the time tag lands on it', () => {
+    // The 5:46 tag 96 px into the 5:30 slot leaves the short "5:30" whole.
+    expect(rulerLabelCovered(96, '5:46 PM', 0, '5:30')).toBe(false);
     // On the slot line, or a few px in, it covers the label.
     expect(rulerLabelCovered(4, '5:31 PM', 0, '5:30')).toBe(true);
     // A long label reaches further.
-    expect(rulerLabelCovered(60, '12:42 PM', 0, '12:30 PM')).toBe(true);
-    // Just before the next slot's label, the pill does not touch it.
-    expect(rulerLabelCovered(115, '7:53 PM', 150, '8:00 PM')).toBe(false);
-    expect(rulerLabelCovered(140, '7:58 PM', 150, '8:00 PM')).toBe(true);
+    expect(rulerLabelCovered(72, '12:42 PM', 0, '12:30 PM')).toBe(true);
+    // Just before the next slot's label, the tag does not touch it.
+    expect(rulerLabelCovered(138, '7:53 PM', 180, '8:00 PM')).toBe(false);
+    expect(rulerLabelCovered(168, '7:58 PM', 180, '8:00 PM')).toBe(true);
   });
 
-  it('the label the now pill covers stays hidden at rest, also where it sticks at the edge (v-guide-01)', async () => {
+  it('the label the time tag covers stays hidden at rest, also where it sticks at the edge (v-guide-01)', async () => {
     // Shown as the stylesheet resolves it: the tracker's inline visibility wins, '' falls back to
     // the data-covered:invisible class.
     const shown = (label: HTMLElement) => label.style.visibility === 'visible' || (label.style.visibility === '' && label.dataset.covered === undefined);
     const labelOf = (slot: number) => screen.getAllByTestId('ruler-label').find((l) => Number(l.parentElement!.dataset.slot) === slot)!;
     // A fixed 9:00 slot today: the cover range follows the labels' widths, so "10:00 AM" (two-digit
-    // hours) needs more scroll than the 11 minutes below. Taken from the wall clock, this slot was
+    // hours) needs more scroll than the 13 minutes below. Taken from the wall clock, this slot was
     // a two-digit hour from about 8:30 to 11:30 (and 10:30 PM on), and the test failed then.
     const nine = new Date();
     nine.setHours(9, 0, 0, 0);
@@ -204,25 +218,23 @@ describe('helpers', () => {
       renderGuide({ path: '/epg?source=src1', routes: GRID });
       await screen.findByRole('button', { name: /^c1 P0,/ });
       expect(screen.getByTestId('epg-now-pill')).toBeTruthy();
-      // The slot now is in: its label sits under the pill. The next one is clear of it.
+      // The slot now is in: its label sits under the tag. The next one is clear of it.
       expect(shown(labelOf(slot))).toBe(false);
       expect(shown(labelOf(slot + 30 * MINUTE))).toBe(true);
       const grid = screen.getByTestId('epg-grid');
       const viewAt = Number(grid.dataset.viewAt);
-      // Scrolled 3 minutes into the slot: the label sticks at the edge, still under the pill.
-      act(() => { grid.scrollLeft += ((slot + 3 * MINUTE - viewAt) / MINUTE) * 5; fireEvent.scroll(grid); });
+      // Scrolled 3 minutes into the slot: the label sticks at the edge, still under the tag.
+      act(() => { grid.scrollLeft += ((slot + 3 * MINUTE - viewAt) / MINUTE) * PX_PER_MIN; fireEvent.scroll(grid); });
       await waitFor(() => expect(grid.hasAttribute('data-guide-moving')).toBe(false));
       await waitFor(() => expect(labelOf(slot).className).toContain('sticky'));
       expect(shown(labelOf(slot))).toBe(false);
-      // 14 minutes in, the pill is under the channel column: the stuck label shows its time again.
-      act(() => { grid.scrollLeft += 11 * 5; fireEvent.scroll(grid); });
+      // 16 minutes in, the tag is under the channel column: the stuck label shows its time again.
+      act(() => { grid.scrollLeft += 13 * PX_PER_MIN; fireEvent.scroll(grid); });
       await waitFor(() => expect(shown(labelOf(slot))).toBe(true));
     } finally {
       vi.useRealTimers();
     }
   });
-
-
 });
 
 describe('the keyboard cursor and window moves (L1-guide-library-1)', () => {
@@ -262,7 +274,7 @@ describe('native horizontal scrolling', () => {
     const content = grid.firstElementChild as HTMLElement;
     const width = content.style.width;
     act(() => { for (let i = 0; i < 12; i++) { grid.scrollLeft -= 350; fireEvent.scroll(grid); } });
-    expect(Number(grid.dataset.viewAt)).toBe(initial - 4200 / 5 * MINUTE);
+    expect(Number(grid.dataset.viewAt)).toBe(initial - 4200 / PX_PER_MIN * MINUTE);
     expect(grid.scrollLeft).toBeGreaterThan(0);
     expect(content.style.width).toBe(width);
   });
@@ -284,10 +296,10 @@ describe('native horizontal scrolling', () => {
       grid.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, shiftKey: true, deltaY: -1, deltaMode: WheelEvent.DOM_DELTA_PAGE }));
     });
     expect(grid.scrollLeft).toBeGreaterThan(0);
-    expect(grid.scrollLeft).toBe(GRID_TRACK_BEFORE / MINUTE * 5 - 920);
+    expect(grid.scrollLeft).toBe(GRID_TRACK_BEFORE / MINUTE * PX_PER_MIN - 920);
     expect(grid.scrollTo).toHaveBeenLastCalledWith({ left: grid.scrollLeft, behavior: 'smooth' });
     act(() => fireEvent.scroll(grid));
-    expect(Number(grid.dataset.viewAt)).toBe(initial - 920 / 5 * MINUTE);
+    expect(Number(grid.dataset.viewAt)).toBeCloseTo(initial - 920 / PX_PER_MIN * MINUTE, 0);
   });
 
   it('leaves horizontal wheel input uncancelled for browser scrolling', async () => {
@@ -314,10 +326,10 @@ describe('native horizontal scrolling', () => {
     rpc.handlers['epg.grid'] = () => new Promise(() => undefined);
     const width = content.style.width;
     act(() => { for (let i = 0; i < 4; i++) { grid.scrollLeft -= 300; fireEvent.scroll(grid); } });
-    expect(Number(grid.dataset.viewAt)).toBe(at - 1200 / 5 * MINUTE);
+    expect(Number(grid.dataset.viewAt)).toBe(at - 1200 / PX_PER_MIN * MINUTE);
     expect(content.style.width).toBe(width);
     const visible = await screen.findByRole('button', { name: /^c1 P-4,/ });
-    expect(cellTrackLeft(visible)).toBe(left - 4 * HOUR / MINUTE * 5);
+    expect(cellTrackLeft(visible)).toBe(left - 4 * HOUR / MINUTE * PX_PER_MIN);
     expect(grid.querySelector('[data-slot]')).toBeTruthy();
   });
 });
@@ -343,59 +355,48 @@ describe('phone layout (L1-guide-library-5, L1-guide-library-10)', () => {
     // No logo: the name is drawn where the logo goes (three "ES" monograms told nothing apart).
     expect(within(channel).getByTestId('guide-compact-name').textContent).toBe('Channel 0');
     expect(channel.querySelector('[data-monogram]')).toBeNull();
-    expect((channel.closest('[role="rowheader"]') as HTMLElement).style.width).toBe('88px');
+    expect((channel.closest('[role="rowheader"]') as HTMLElement).style.width).toBe(`${guideColumn(390, 15, true)}px`);
   });
 
-  it('a programme opens as a bottom sheet over a scrim; pressing the scrim closes it', async () => {
+  it('a press opens the programme in a sheet over a scrim; pressing the scrim closes it', async () => {
     phone();
     const at = defaultStart(Date.now());
     rpc.handlers['epg.grid'] = hourly(at);
     renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID });
     const cell = await screen.findByRole('button', { name: /^c0 P0,/ });
     fireEvent.click(cell);
-    const sheet = await screen.findByTestId('program-popover');
-    expect(sheet.dataset.sheet).toBe('');
-    expect(sheet.className).toContain('bottom-0');
-    const scrim = sheet.previousElementSibling as HTMLElement;
-    expect(scrim.className).toContain('bg-scrim');
+    const sheet = await screen.findByTestId('program-details');
+    // The kit's sheet: from the bottom edge of a phone's window, over the kit's scrim.
+    expect(sheet.className).toContain('max-sm:');
+    const layer = sheet.closest<HTMLElement>('[data-dialog-layer]')!;
+    const scrim = layer.querySelector<HTMLElement>('[data-scrim]')!;
     // In the overlay layer, not the page: in the page the mini player (later in the DOM, at the
     // same z-index) covered the sheet and stayed bright over its scrim (review round 2).
     expect(screen.getByTestId('epg-grid-page').contains(sheet)).toBe(false);
-    expect(sheet.closest('[data-portal-host]')).toBeTruthy();
-    expect(scrim.className).toContain('z-50');
+    expect(layer.className).toContain('z-50');
     fireEvent.mouseDown(scrim);
-    await waitFor(() => expect(screen.queryByTestId('program-popover')).toBeNull());
+    fireEvent.click(scrim);
+    await waitFor(() => expect(screen.queryByTestId('program-details')).toBeNull());
   });
 });
 
-describe('the programme popover while the grid scrolls (L1-guide-library-10)', () => {
-  it('follows its cell, and closes once the cell leaves the visible track', async () => {
+describe('the chosen programme while the grid scrolls (L1-guide-library-10)', () => {
+  // What can be done about it stands at the top of the page, not at its cell: nothing follows the
+  // cell across the screen, and nothing is lost when the cell goes.
+  it('stays at the top of the page once its cell has left the visible track', async () => {
     const at = defaultStart(Date.now());
     rpc.handlers['epg.grid'] = hourly(at);
     renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID });
     const cell = await screen.findByRole('button', { name: /^c2 P1,/ });
-    let cellRect = new DOMRect(400, 200, 300, 48);
-    const original = HTMLElement.prototype.getBoundingClientRect;
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this === cell) return cellRect;
-      if (this.dataset.testid === 'epg-grid') return new DOMRect(0, 100, 1000, 600);
-      return original.call(this);
-    });
     fireEvent.click(cell);
-    const pop = await screen.findByTestId('program-popover');
-    expect(pop.style.top).toBe('254px'); // under the cell: 200 + 48 + 6
+    await waitFor(() => expect(screen.getByTestId('guide-top-title').textContent).toBe('c2 P1'));
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     const grid = screen.getByTestId('epg-grid');
-    cellRect = new DOMRect(300, 150, 300, 48);
-    fireEvent.scroll(grid);
-    expect(pop.style.top).toBe('204px');
-    expect(pop.style.left).toBe('300px');
-
-    // Scrolled under the sticky channel column (220 px): the popover closes, focus back on the cell.
-    cellRect = new DOMRect(-200, 150, 300, 48);
-    fireEvent.scroll(grid);
-    await waitFor(() => expect(screen.queryByTestId('program-popover')).toBeNull());
-    expect(document.activeElement).toBe(cell);
+    act(() => { grid.scrollLeft += 10 * HOUR / MINUTE * PX_PER_MIN; fireEvent.scroll(grid); });
+    await (await findGrid()).findByRole('button', { name: /^c2 P11,/ });
+    expect(cell.isConnected).toBe(false);
+    expect(screen.getByTestId('guide-top-title').textContent).toBe('c2 P1');
   });
 });
 
@@ -405,11 +406,17 @@ describe('rows and windows without guide data (L1-guide-library-14, L1-perf-1)',
     const label = (await screen.findAllByTestId('no-guide-label'))[0]!;
     expect(label.textContent).toBe('No guide data');
     expect(label.className).toContain('sticky');
-    expect(label.style.insetInlineStart).toBe('220px');
-    // The band under it is opaque, so the now line drawn before the rows does not cross the label.
+    expect(label.style.insetInlineStart).toBe(`${guideColumn(window.innerWidth, 15, false)}px`);
+    // The now line runs over the band, which nothing makes a layer of its own: the label lies over
+    // the line, with an edge that hides it behind the letters.
     const band = screen.getAllByTestId('no-guide-band')[0]!;
     expect(band.contains(label)).toBe(true);
-    expect(band.className).not.toMatch(/(^|\s)(dark:)?bg-[\w-]+\/\d+(\s|$)/);
+    expect(band.className).not.toMatch(/(^|\s)(z-|isolate)/);
+    expect(screen.getByTestId('epg-now-line').className).toContain('z-[2]');
+    expect(label.className).toContain('z-[3]');
+    // The first row's band is the chosen one, pale; the others are quiet.
+    expect(band.className).toContain('on-pale');
+    expect(screen.getAllByTestId('no-guide-label')[1]!.className).toContain('text-shadow:');
   });
 
   it('the no-guide notice floats over the grid and hides while a new window is unknown', async () => {
@@ -422,8 +429,7 @@ describe('rows and windows without guide data (L1-guide-library-14, L1-perf-1)',
 
     // An empty previous window cannot prove the new one is empty while its answer is pending.
     rpc.handlers['epg.grid'] = () => new Promise(() => undefined);
-    fireEvent.click(screen.getByRole('button', { name: '3 hours later' }));
-    fireEvent.click(screen.getByRole('button', { name: '3 hours later' }));
+    moveBy(6 * HOUR);
     const laterFrom = new Date(guideDataStart(at + 6 * HOUR)).toISOString();
     await waitFor(() => expect((rpc.of('epg.grid') as { from: string }[]).some((a) => a.from === laterFrom)).toBe(true));
     await waitFor(() => expect(atParam()).toBe(at + 6 * HOUR));
@@ -452,7 +458,7 @@ describe('rows waiting for guide data (L4-live-3)', () => {
     expect(pending.length).toBe(CHANNELS.length);
     const lines = pending[0]!.firstElementChild as HTMLElement;
     expect(lines.className).toContain('sticky');
-    expect(lines.style.insetInlineStart).toBe('220px');
+    expect(lines.style.insetInlineStart).toBe(`${guideColumn(window.innerWidth, 15, false)}px`);
     expect(lines.querySelectorAll('.skeleton-surface').length).toBe(2);
     expect(screen.queryByTestId('no-guide-label')).toBeNull();
   });

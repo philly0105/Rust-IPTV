@@ -385,7 +385,7 @@
 :root[data-service='disney-plus'] [data-svc='hero-actions'] {
   gap: 0.875rem;
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   font-weight: 800;
@@ -397,33 +397,33 @@
   padding-inline: 1.5rem;
   font-size: calc(14rem / 15);
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='primary'] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='primary'] {
   border-color: var(--color-accent-solid);
   background-color: var(--color-accent-solid);
   color: var(--color-accent-solid-fg);
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='primary']:hover {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='primary']:hover {
   border-color: #dcdcdc;
   background-color: #dcdcdc;
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='secondary'] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='secondary'] {
   border-color: #f9f9f9;
   background-color: rgb(0 0 0 / 0.32);
   color: #f9f9f9;
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-variant='secondary']:hover {
   border-color: #c6c6c6;
   background-color: #c6c6c6;
   color: #040714;
 }
 /* Icon actions (My List, Favorite, Watched, the preview's More info) are round outlined discs of a fixed size, the icon centred. */
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-icon-only] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'][data-icon-only] {
   flex: none;
   justify-content: center;
   padding: 0;
   border-radius: 999px;
 }
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   inline-size: calc(50rem / 15);
   block-size: calc(50rem / 15);
 }
@@ -441,7 +441,7 @@
  * bright art, and the cyan halo sits outside it. Forced colours drop both shadows and keep the
  * outline and its offset.
  */
-:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:focus-visible {
+:root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action']:focus-visible {
   outline-offset: 2px;
   box-shadow:
     0 0 0 2px #040714,
@@ -490,7 +490,7 @@
     padding-inline: 1.125rem;
     font-size: calc(13rem / 15);
   }
-  :root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+  :root[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
     inline-size: calc(44rem / 15);
     block-size: calc(44rem / 15);
   }
@@ -869,7 +869,7 @@
   html:not([data-reduced-motion='true'])[data-service='disney-plus'] [data-svc='brand-tile']:focus-visible [data-svc='brand-art'] {
     transform: scale(1.05);
   }
-  html:not([data-reduced-motion='true'])[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='disney-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions']) [data-svc='action'] {
     transition:
       background-color 200ms ease,
       border-color 200ms ease,

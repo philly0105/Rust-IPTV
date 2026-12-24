@@ -20,7 +20,7 @@ import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
 import { RecentPage } from '../pages/RecentPage';
 import { makeDownload, makeFavorite, makeRecent } from './fixtures';
-import { i18n, installDomStubs, renderAt } from './harness';
+import { favoritesAsLines, i18n, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -237,7 +237,7 @@ describe('Clear history', () => {
     rpc.handlers['recent.clear'] = () => undefined;
     rpc.handlers['recent.add'] = () => undefined;
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);
-    fireEvent.click(await within(screen.getByTestId('fake-header')).findByRole('button', { name: 'Clear history' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear history' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/recent searches/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear history' }));
@@ -277,6 +277,7 @@ describe('an offline title page', () => {
 
 describe('page tops', () => {
   it("Favorites' first heading row is only as tall as the heading; later ones keep the gap above them", async () => {
+    favoritesAsLines();
     rpc.handlers['favorites.list'] = () => [makeFavorite('live', 'ch1', 0), makeFavorite('movie', 'm1', 1)];
     renderAt('/favorites', [{ path: '/favorites', element: <FavoritesPage /> }]);
     const list = await screen.findByTestId('favorites-list');
@@ -284,8 +285,6 @@ describe('page tops', () => {
     const heights = within(list)
       .getAllByRole('heading', { level: 2 })
       .map((hd) => (hd.closest('[style*="translateY"]') as HTMLElement).style.height);
-    expect(heights).toEqual(['36px', '56px']);
-    // No top padding of its own: the Page's py-6 sets where the first line starts, as on the other pages.
-    expect(screen.getByTestId('favorites-page').className).not.toMatch(/(^|\s)pt-\d/);
+    expect(heights).toEqual(['44px', '60px']);
   });
 });

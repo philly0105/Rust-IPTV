@@ -36,7 +36,6 @@
   "remove": "{{title}} aus meiner Liste entfernen",
   "dragHandle": "Zum Umsortieren ziehen",
   "addedAgo": "Hinzugefügt {{time}}",
-  "filterLabel": "Anzeigen",
   "filterAll": "Alle",
   "filterMovies": "Filme",
   "filterSeries": "Serien",
@@ -79,8 +78,5 @@
   "resumeTitle": "{{title}} fortsetzen",
   "playFailed": "Wiedergabe konnte nicht starten",
   "minutesLeft_one": "Noch {{count}} Minute",
-  "minutesLeft_other": "Noch {{count}} Minuten",
-  "viewLabel": "Ansicht",
-  "viewGrid": "Raster",
-  "viewList": "Liste"
+  "minutesLeft_other": "Noch {{count}} Minuten"
 }

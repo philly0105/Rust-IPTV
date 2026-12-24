@@ -192,6 +192,7 @@
   "searchLibrary": "Поиск в «Моих видео»",
   "filterLabel": "Фильтр «Моих видео»",
   "filterAll": "Все",
+  "filterByType": "Показать",
   "filterMovies": "Фильмы",
   "filterSeries": "Сериалы",
   "filterMissing": "Отсутствующие файлы",
@@ -454,5 +455,8 @@
   "speedLoadRetry": "Не удалось загрузить настройки скорости. Повторить",
   "speedInherited": "По умолчанию: {{speed}}",
   "speedOverride": "Ограничение скорости",
-  "speedEditAria": "Изменить скорость скачивания для {{title}} ({{speed}})"
+  "speedEditAria": "Изменить скорость скачивания для {{title}} ({{speed}})",
+  "viewLabel": "Вид",
+  "viewGrid": "Сетка",
+  "viewList": "Список"
 }

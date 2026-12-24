@@ -7,14 +7,14 @@ import { SERVICE_FACTS, STREAMER_LOOK_ALIKES } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll } from './helpers/layout';
 import { expectPlaying, mediaState } from './helpers/media';
-import { blurFocus, escapeRe } from './helpers/ui';
+import { blurFocus, escapeRe, fullWindow, playerStrip } from './helpers/ui';
 
 // The Streaming page walked the way a person uses it, against the mock's two streaming accounts:
-// the sidebar row, the tab strip, the takeover, Home and its rows, the sections, a title page and
-// its player, the way out, a reload, the language menu and the groups sheet, Settings > Streaming,
+// the place in the top bar, the tab strip, the takeover, Home and its rows, the sections, a title page
+// and its player, the way out, a reload, the language menu and the groups sheet, Settings > Streaming,
 // the palette and the keys, a tab that loses its groups, and the phone layout. Also what the first
 // review round changed on purpose: the banner's looping carousel, slide names and Episodes button,
-// Continue watching and My List first in every look, the mini player's way back to its tab, a
+// Continue watching and My List first in every look, the way back from the strip to its tab, a
 // title under a tab that does not hold it, rows that hold one Tab stop before they load, and the
 // page with every tab hidden.
 
@@ -78,12 +78,13 @@ function entrancesSeen(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __entrances?: string[] }).__entrances ?? []);
 }
 
-function rail(page: Page): Locator {
-  return page.getByTestId('shell-rail');
+/** The top bar's row of places, on every page of the app's own. */
+function places(page: Page): Locator {
+  return page.getByTestId('top-nav');
 }
 
-function railStreaming(page: Page): Locator {
-  return rail(page).getByRole('link', { name: 'Streaming', exact: true });
+function streamingPlace(page: Page): Locator {
+  return places(page).getByRole('link', { name: 'Streaming', exact: true });
 }
 
 function strip(page: Page): Locator {
@@ -178,17 +179,17 @@ test.describe.serial('Streaming page', () => {
     for (const lookAlike of STREAMER_LOOK_ALIKES) expect(names.has(lookAlike), `${lookAlike} feeds no tab`).toBe(false);
   });
 
-  test('the sidebar row opens the first tab, which takes over the window', async ({ page }) => {
+  test('its place in the top bar opens the first tab, which takes over the window', async ({ page }) => {
     await skipEntrances(page);
     await page.goto('/dashboard');
-    await expect(railStreaming(page)).toBeVisible();
-    await railStreaming(page).click();
+    await expect(streamingPlace(page)).toBeVisible();
+    await streamingPlace(page).click();
 
     await expect(page).toHaveURL(/\/streaming\/netflix$/);
     await expectTakeover(page, 'netflix');
-    // The app's sidebar and header are gone; the service's own top bar stands in.
-    await expect(rail(page)).toHaveCount(0);
-    await expect(page.getByTestId('shell-header')).toHaveCount(0);
+    // The app's top bar is gone; the service's own stands in.
+    await expect(places(page)).toHaveCount(0);
+    await expect(page.getByTestId('top-bar')).toHaveCount(0);
     await expect(topBar(page)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Netflix' }).first()).toBeVisible();
 
@@ -206,7 +207,7 @@ test.describe.serial('Streaming page', () => {
   test('the entrance plays once a session and any key skips it', async ({ page }) => {
     await watchEntrances(page);
     await page.goto('/dashboard');
-    await expect(railStreaming(page)).toBeVisible();
+    await expect(streamingPlace(page)).toBeVisible();
     await page.goto('/streaming/hbo-max');
     const layer = page.locator('[data-streaming-ident="hbo-max"]');
     await expect(layer).toHaveAttribute('data-stage', 'playing');
@@ -217,7 +218,7 @@ test.describe.serial('Streaming page', () => {
     expect(Date.now() - pressed).toBeLessThan(900);
     // The press was spent on the entrance: the tab is still open.
     await expectHomeReady(page, 'hbo-max');
-    expect(await page.evaluate((key) => sessionStorage.getItem(key), IDENT_KEY)).toContain('hbo-max');
+    await expect.poll(() => page.evaluate((key) => sessionStorage.getItem(key) ?? '', IDENT_KEY)).toContain('hbo-max');
 
     // Once a session: a reload and a second visit show no entrance.
     await page.reload();
@@ -355,7 +356,7 @@ test.describe.serial('Streaming page', () => {
     }
   });
 
-  test("the mini player's Expand reopens the tab the title started in; another tab's address leads to the app's page", async ({ page }) => {
+  test("a press on the strip reopens the tab the title started in; another tab's address leads to the app's page", async ({ page }) => {
     await skipEntrances(page);
     await page.goto('/streaming/netflix/movies');
     await expectHomeReady(page, 'netflix');
@@ -365,21 +366,25 @@ test.describe.serial('Streaming page', () => {
     const [, , , , source, item] = titlePath.split('/');
     await expect(page.getByTestId('vod-movie-detail')).toBeVisible();
     await page.locator('[data-testid="vod-hero-actions"] [data-svc="action"][data-variant="primary"]').first().click();
+    await expect(fullWindow(page)).toBeVisible();
     await expectPlaying(page, { advance: 1 });
 
-    // Another tab has no stage for it, so the player shrinks to the mini player there.
+    // Out of the full window it goes on in the strip, here and in every other tab.
+    await page.keyboard.press('Escape');
+    await expect(fullWindow(page)).toBeHidden();
+    await expect(playerStrip(page)).toBeVisible();
     await strip(page).getByRole('tab', { name: 'Disney+' }).click();
     await expectHomeReady(page, 'disney-plus');
-    const mini = page.locator('[data-player-mini]');
-    await expect(mini).toBeVisible();
-    await mini.getByRole('button', { name: 'Expand player' }).first().click();
+    await expect(playerStrip(page)).toBeVisible();
+    await expectPlaying(page);
+    // A press on the strip leads to the title's page, in the tab it was started in.
+    await playerStrip(page).getByRole('button', { name: 'Expand player' }).click();
     await expect(page).toHaveURL(new RegExp(`${escapeRe(titlePath)}$`));
     await expectTakeover(page, 'netflix');
     await expect(page.getByTestId('vod-movie-detail')).toBeVisible();
-    await expect(mini).toBeHidden();
     await expectPlaying(page);
-    await blurFocus(page);
-    await page.keyboard.press('Escape');
+    await playerStrip(page).getByRole('button', { name: 'Close' }).click();
+    await expect(playerStrip(page)).toBeHidden();
     await expect.poll(async () => (await mediaState(page))?.paused ?? true).toBe(true);
 
     // The same title under a tab that does not hold it is the app's own page, in the app's look.
@@ -516,8 +521,8 @@ test.describe.serial('Streaming page', () => {
   test('a title page stays in the tab, plays, and Escape walks back to where the person came from', async ({ page }) => {
     await skipEntrances(page);
     await page.goto('/sources');
-    await expect(railStreaming(page)).toBeVisible();
-    await railStreaming(page).click();
+    await expect(streamingPlace(page)).toBeVisible();
+    await streamingPlace(page).click();
     await expectHomeReady(page, 'netflix');
     await page.locator('[data-svc="nav"]').getByRole('link', { name: 'Movies' }).click();
     await expect(page).toHaveURL(/\/streaming\/netflix\/movies$/);
@@ -532,41 +537,50 @@ test.describe.serial('Streaming page', () => {
 
     // The detail page's Play wears the tab's action hooks, so the look draws it like its banner's.
     const play = page.locator('[data-testid="vod-hero-actions"] [data-svc="action"][data-variant="primary"]').first();
-    await expect(play).toHaveAccessibleName('Play');
+    // Resume when an earlier test has started this film.
+    await expect(play).toHaveAccessibleName(/^(Play|Resume)\b/);
     await expect(page.getByTestId('vod-hero-actions')).toHaveAttribute('data-svc', 'title-actions');
-    await expect(page.locator('[data-testid="vod-hero-icons"] [data-svc="action"][data-variant="secondary"]').first()).toBeAttached();
+    await expect(page.locator('[data-testid="vod-hero-actions"] [data-svc="action"][data-variant="secondary"]').first()).toBeVisible();
 
     await play.click();
-    const nowPlaying = page.getByRole('region', { name: 'Now playing' });
-    await expect(nowPlaying).toBeVisible();
+    await expect(fullWindow(page)).toBeVisible();
     await expectPlaying(page, { advance: 1 });
-    await expectTakeover(page, 'netflix');
 
-    // Escape stops playback, then goes back to Movies, then leaves the tab for Sources.
+    // Escape shows the title's page again, the film going on in the strip under it, then goes back to
+    // Movies, then leaves the tab for Sources, where it still plays.
+    await page.keyboard.press('Escape');
+    await expect(fullWindow(page)).toBeHidden();
+    await expect(playerStrip(page)).toBeVisible();
+    await expectTakeover(page, 'netflix');
+    await expectPlaying(page);
+    await expect(page).toHaveURL(/\/streaming\/netflix\/movie\//);
     await blurFocus(page);
     await page.keyboard.press('Escape');
-    await expect(nowPlaying).toBeHidden();
-    await expect.poll(async () => (await mediaState(page))?.paused ?? true).toBe(true);
-    await expect(page).toHaveURL(/\/streaming\/netflix\/movie\//);
-    await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/streaming\/netflix\/movies$/);
+    // The key is Movies' own once the title's page has gone.
+    await expect(detail).toBeHidden();
+    await expect(rowCards(page, 'new').first()).toBeVisible();
     await blurFocus(page);
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/sources$/);
     await expect(page.getByTestId('shell')).not.toHaveAttribute('data-takeover', /.+/);
     await expect(page.locator('html')).not.toHaveAttribute('data-service', /.+/);
-    await expect(rail(page)).toBeVisible();
+    await expect(places(page)).toBeVisible();
+    await expect(playerStrip(page)).toBeVisible();
+    await expectPlaying(page);
+    await playerStrip(page).getByRole('button', { name: 'Close' }).click();
+    await expect(playerStrip(page)).toBeHidden();
   });
 
   test('the exit button leaves for the page the person came from', async ({ page }) => {
     await skipEntrances(page);
     await page.goto('/settings');
-    await expect(railStreaming(page)).toBeVisible();
-    await railStreaming(page).click();
+    await expect(streamingPlace(page)).toBeVisible();
+    await streamingPlace(page).click();
     await expectHomeReady(page, 'netflix');
     await topBar(page).getByRole('button', { name: 'Exit' }).click();
     await expect(page).toHaveURL(/\/settings/);
-    await expect(rail(page)).toBeVisible();
+    await expect(places(page)).toBeVisible();
   });
 
   test('a reload brings back the tab, the page, the language and the scroll position', async ({ page }) => {
@@ -602,7 +616,7 @@ test.describe.serial('Streaming page', () => {
     await expect(page.getByRole('button', { name: 'Language: French' })).toBeVisible();
     await expect(count).toHaveText(french);
 
-    // The Streaming row opens the tab that was open last.
+    // Its place in the top bar opens the tab that was open last.
     await page.goto('/streaming/prime-video');
     await expectTakeover(page, 'prime-video');
     await page.goto('/dashboard');
@@ -696,7 +710,7 @@ test.describe.serial('Streaming page', () => {
     await section.getByRole('switch', { name: 'Entrance animation' }).click();
     await expect.poll(async () => (await rpc<Settings>(request, 'settings.get')).streaming.ident).toBe(false);
 
-    await railStreaming(page).click();
+    await streamingPlace(page).click();
     await expectHomeReady(page, 'netflix');
     const order = await stripOrder(page);
     expect(order).not.toContain('disney-plus');
@@ -707,11 +721,11 @@ test.describe.serial('Streaming page', () => {
     expect(order).toEqual(expected);
     expect(await entrancesSeen(page)).toEqual([]);
 
-    // Turn the page off: the row goes, and the page says where to turn it back on.
+    // Turn the page off: its place goes, and the page says where to turn it back on.
     await page.goto('/settings/streaming');
     await section.getByRole('switch', { name: 'Show the Streaming page' }).click();
     await expect.poll(async () => (await rpc<Settings>(request, 'settings.get')).streaming.enabled).toBe(false);
-    await expect(railStreaming(page)).toHaveCount(0);
+    await expect(streamingPlace(page)).toHaveCount(0);
     await page.goto('/streaming/netflix');
     await expect(page).toHaveURL(/\/streaming$/);
     await expect(page.getByText('The Streaming page is turned off')).toBeVisible();
@@ -719,14 +733,14 @@ test.describe.serial('Streaming page', () => {
     await page.getByRole('link', { name: 'Open Streaming settings' }).click();
     await expect(page).toHaveURL(/\/settings\/streaming$/);
     await section.getByRole('switch', { name: 'Show the Streaming page' }).click();
-    await expect(railStreaming(page)).toBeVisible();
+    await expect(streamingPlace(page)).toBeVisible();
   });
 
   test('the palette and the keys open Streaming, switch tabs and leave', async ({ page }) => {
     await skipEntrances(page);
     await page.goto('/dashboard');
     await expect(page.getByTestId('dashboard')).toBeVisible();
-    await expect(railStreaming(page)).toBeVisible();
+    await expect(streamingPlace(page)).toBeVisible();
 
     // The shortcut overlay lists the new keys.
     await blurFocus(page);
@@ -770,7 +784,7 @@ test.describe.serial('Streaming page', () => {
     // The palette's own Streaming row.
     await page.goto('/dashboard');
     await expect(page.getByTestId('dashboard')).toBeVisible();
-    await expect(railStreaming(page)).toBeVisible();
+    await expect(streamingPlace(page)).toBeVisible();
     await blurFocus(page);
     await page.keyboard.press(`${MOD}+k`);
     await expect(palette).toBeVisible();
@@ -781,8 +795,8 @@ test.describe.serial('Streaming page', () => {
   test('a tab that loses its groups leaves the strip; an open one shows the way out', async ({ page, request }) => {
     await skipEntrances(page);
     await page.goto('/dashboard');
-    await expect(railStreaming(page)).toBeVisible();
-    await railStreaming(page).click();
+    await expect(streamingPlace(page)).toBeVisible();
+    await streamingPlace(page).click();
     await expectHomeReady(page, 'netflix');
     await strip(page).getByRole('tab', { name: 'Hulu' }).click();
     await expectHomeReady(page, 'hulu');

@@ -105,7 +105,7 @@ export interface SectionHeaderProps {
  * touch screen an invisible band takes its target to 44 px.
  */
 export const SEE_ALL_LINK =
-  'relative inline-flex h-9 shrink-0 items-center gap-1 rounded-control px-3 text-ui font-medium whitespace-nowrap text-fg-muted hover:bg-active hover:text-fg active:bg-pressed ' +
+  'relative inline-flex h-9 shrink-0 items-center gap-1 rounded-control px-3 text-ui font-medium whitespace-nowrap text-fg-muted hover:bg-active hover:text-fg active:bg-pressed pointer-coarse:min-h-[calc(34rem/15)] ' +
   'motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-[0.955] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[calc(5rem/15)]';
 
 /**

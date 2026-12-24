@@ -203,32 +203,32 @@ describe('segment-selection-contrast and glass-segment-focus', () => {
     );
   }
 
-  it('the chosen segment carries the 3:1 ring and the system selection colours; the others do not', () => {
+  it('the chosen segment carries the pale fill and the system selection colours; the others do not', () => {
     render(<Choice />);
     const chosen = screen.getByRole('radio', { name: 'Small' });
     const other = screen.getByRole('radio', { name: 'Large' });
-    for (const c of ['ring-1', 'ring-border', 'forced-colors:bg-[Highlight]', 'forced-colors:text-[HighlightText]']) {
+    for (const c of ['on-pale', 'forced-colors:bg-[Highlight]', 'forced-colors:text-[HighlightText]']) {
       expect(chosen.className, c).toContain(c);
       expect(other.className, c).not.toContain(c);
     }
     fireEvent.click(other);
-    expect(other.className).toContain('ring-border');
-    expect(chosen.className).not.toContain('ring-border');
+    expect(other.className).toContain('on-pale');
+    expect(chosen.className).not.toContain('on-pale');
   });
 
-  it('pill tabs draw the same ring on the chosen tab', () => {
+  it('pill tabs draw the same fill on the chosen tab', () => {
     render(<Tabs variant="pill" items={[{ id: 'a', label: 'Grid' }, { id: 'b', label: 'List' }]} value="a" onChange={() => {}} />);
-    expect(screen.getByRole('tab', { name: 'Grid' }).className).toContain('ring-border');
-    expect(screen.getByRole('tab', { name: 'List' }).className).not.toContain('ring-border');
+    expect(screen.getByRole('tab', { name: 'Grid' }).className).toContain('on-pale');
+    expect(screen.getByRole('tab', { name: 'List' }).className).not.toContain('on-pale');
   });
 
-  it('glass segments focus in the glass accent and ring the chosen one in the glass tone', () => {
+  it('glass segments focus in the glass accent, and the chosen one is the same pale', () => {
     render(<Choice tone="glass" />);
     for (const name of ['Small', 'Large']) {
       const seg = screen.getByRole('radio', { name });
       for (const c of GLASS_FOCUS.split(' ')) expect(seg.className, `${name}: ${c}`).toContain(c);
     }
-    expect(screen.getByRole('radio', { name: 'Small' }).className).toContain(SEGMENT_TONES.glass.thumb.split(' ').at(-1)!);
+    for (const c of SEGMENT_TONES.glass.thumb.split(' ')) expect(screen.getByRole('radio', { name: 'Small' }).className).toContain(c);
   });
 
   it('app-surface segments keep the theme focus', () => {
@@ -288,10 +288,9 @@ describe('forced-colors-state-marks: the Switch and Radio keep their marks in fo
     expect(radio.parentElement!.querySelector('[data-radio-dot]')!.className).toContain('forced-colors:hidden');
   });
 
-  it('a checked checkbox is outlined in the mark tone, so the bright light-theme fill keeps a 3:1 edge', () => {
+  it('a checked checkbox is filled pale to its edge, which contrast.test.ts holds to 3:1 on every surface', () => {
     render(<Checkbox aria-label="Also delete the files" defaultChecked />);
     const box = screen.getByRole('checkbox', { name: 'Also delete the files' });
-    expect(box.className).toContain('checked:border-accent-mark');
-    expect(box.className).not.toContain('checked:border-accent-solid');
+    expect(box.className.split(' ')).toEqual(expect.arrayContaining(['checked:border-pale', 'checked:bg-pale', 'indeterminate:bg-pale']));
   });
 });

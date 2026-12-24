@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
-import { measureLogo } from '@/features/live/components/ChannelLogo';
+import { ChannelLogo, measureLogo, type LogoReading } from '@/features/live/components/ChannelLogo';
 import { cn, identTones, nameSeed, Poster, useArtSeed, useImageChain } from '@/ui';
 
 export interface IdentProps {
@@ -22,9 +22,11 @@ const LOGO_GROWTH = 2.5;
 
 function IdentLogo({ src, sourceId, hero }: { src: string; sourceId?: string | undefined; hero: boolean }) {
   const image = useImageChain([src], sourceId, hero ? 512 : 224);
-  const [seen, setSeen] = useState<{ url: string; height: number; plate: boolean } | null>(null);
+  const [seen, setSeen] = useState<{ url: string; ratio: number; height: number; reading: LogoReading } | null>(null);
   if (!image.url) return null;
   const known = seen?.url === image.url ? seen : null;
+  // The box is the logo's own shape, so its corners and its plate are the logo's.
+  const height = known && Math.round(known.height * LOGO_GROWTH);
   return (
     <img
       key={image.url}
@@ -36,12 +38,21 @@ function IdentLogo({ src, sourceId, hero }: { src: string; sourceId?: string | u
       referrerPolicy="no-referrer"
       onError={image.onError}
       onLoad={(e) => {
-        const img = e.currentTarget;
-        // Dark ink on nothing would sink into the card, so it gets a light plate, as in every list.
-        setSeen({ url: image.url!, height: img.naturalHeight, plate: measureLogo(img).plate === 'light' });
+        const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+        setSeen({ url: image.url!, ratio: w && h ? w / h : 1, height: h || 224, reading: measureLogo(e.currentTarget) });
       }}
-      style={known ? { maxHeight: hero ? `min(17vw, 34vh, ${known.height * LOGO_GROWTH}px)` : `min(100%, ${known.height * LOGO_GROWTH}px)` } : undefined}
-      className={cn('object-contain', hero ? 'h-[min(17vw,34vh)] max-w-[34vw]' : 'size-full', !known && 'opacity-0', known?.plate && 'rounded-md bg-white/92 p-[3%]')}
+      style={
+        known
+          ? { aspectRatio: String(known.ratio), height: hero ? `min(17vw, 34vh, ${34 / known.ratio}vw, ${height}px)` : `min(66cqh, ${50 / known.ratio}cqw, ${height}px)` }
+          : undefined
+      }
+      className={cn(
+        'object-contain',
+        !known && 'size-full opacity-0',
+        known?.reading.solid && 'rounded-[min(12%,1.25rem)]',
+        // Dark ink on nothing would sink into the card, so it gets a light plate, as in every list.
+        known?.reading.plate === 'light' && 'rounded-md bg-white/92 p-[3%]',
+      )}
     />
   );
 }
@@ -59,7 +70,7 @@ export function Ident({ name, logo, number, sourceId, hero = false, bare = false
     <span
       aria-hidden
       data-ident=""
-      className={cn('absolute inset-0 block overflow-hidden bg-surface-2', className)}
+      className={cn('absolute inset-0 block overflow-hidden bg-surface-2 [container-type:size]', className)}
       style={
         tones
           ? {
@@ -76,7 +87,7 @@ export function Ident({ name, logo, number, sourceId, hero = false, bare = false
             'absolute flex items-center',
             hero
               ? 'end-[9vw] top-[38%] -translate-y-1/2 justify-end max-sm:start-0 max-sm:end-0 max-sm:justify-center'
-              : 'inset-0 justify-center px-[24%] py-[16%]',
+              : 'inset-0 justify-center',
           )}
         >
           <IdentLogo src={logo} sourceId={sourceId} hero={hero} />
@@ -104,6 +115,15 @@ export interface ShotProps extends Omit<IdentProps, 'hero' | 'bare' | 'className
   children?: ReactNode;
 }
 
+/**
+ * The channel's logo in a corner of a {@link Shot} (its child), because a programme's picture could be any
+ * channel's. It goes while the shot is the channel's own card, which shows the logo already.
+ */
+export function ShotLogo({ name, logo, sourceId, size, className }: Pick<ShotProps, 'name' | 'logo' | 'sourceId'> & { size: number; className?: string }) {
+  if (!logo) return null;
+  return <ChannelLogo src={logo} name={name} size={size} sourceId={sourceId} className={cn('absolute rounded-[28%] group-has-data-ident/shot:hidden', className)} />;
+}
+
 /** A small 16:9 still of what a channel airs: the programme's picture, or the channel's own card. */
 export function Shot({ still, name, logo, number, sourceId, width, className, children }: ShotProps) {
   return (
@@ -114,8 +134,8 @@ export function Shot({ still, name, logo, number, sourceId, width, className, ch
       label={name}
       aspect="wide"
       width={width}
-      fallback={<Ident name={name} logo={logo} number={number} sourceId={sourceId} className="[container-type:size]" />}
-      className={cn('bg-hover after:hidden', className)}
+      fallback={<Ident name={name} logo={logo} number={number} sourceId={sourceId} />}
+      className={cn('group/shot bg-hover after:hidden', className)}
     >
       {children}
     </Poster>

@@ -50,7 +50,7 @@ export interface OpenTitlesOptions<T> {
   /** The link's click, for a page that remembers its place first. */
   onOpen?: ((entry: T, e: ReactMouseEvent<HTMLAnchorElement>) => void) | undefined;
   /** The poster's menu, on a right click on the opened card. */
-  menu?: ((entry: T, index: number, pos: { x: number; y: number }) => void) | undefined;
+  menu?: ((entry: T, index: number, pos: { x: number; y: number }) => void) | null | undefined;
 }
 
 /**
@@ -72,7 +72,7 @@ export function useOpenTitles<T>(options: OpenTitlesOptions<T>): OpenCards<T> {
             sourceKind={sourceKind(entry)}
             href={detailHref(item.ref) ?? '#'}
             onOpen={onOpen && ((e) => onOpen(entry, e))}
-            onMenu={menu && ((pos) => menu(entry, index, pos))}
+            onMenu={menu ? (pos) => menu(entry, index, pos) : undefined}
           />
         );
       },

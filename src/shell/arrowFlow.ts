@@ -56,7 +56,13 @@ const TAKES_FOCUS = 'a[href], button:not(:disabled), input:not(:disabled):not([t
 function stops(root: Element | null): HTMLElement[] {
   if (!root) return [];
   return [...root.querySelectorAll<HTMLElement>(TAKES_FOCUS)].filter(
-    (el) => !el.closest('[inert], [aria-hidden="true"], [data-arrow-skip]') && el.id !== 'main' && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden',
+    (el) =>
+      !el.closest('[inert], [aria-hidden="true"], [data-arrow-skip]') &&
+      // Into a row of tabs or radios at the chosen one: the others are its own arrow keys' business.
+      !el.matches(':is([role="tab"], [role="radio"])[tabindex="-1"]') &&
+      el.id !== 'main' &&
+      el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility !== 'hidden',
   );
 }
 

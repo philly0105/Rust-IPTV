@@ -109,12 +109,17 @@ function SkeletonCard({ width, aspect, bare }: { width: number; aspect: number; 
   );
 }
 
-/** Moves focus to the card at `index` in the rail before/after `from` (ArrowUp/Down between rails). */
-function focusAdjacentRail(from: HTMLElement, dir: 1 | -1, index: number): boolean {
-  const rails = Array.from(document.querySelectorAll<HTMLElement>('[data-dash-rail]'));
+/**
+ * Moves focus to the card at `index` in the rail before/after `from` (ArrowUp/Down between rails).
+ * Null next to a grid (Home's On now): what is straight above or below there is for arrowFlow.ts.
+ */
+function focusAdjacentRail(from: HTMLElement, dir: 1 | -1, index: number): boolean | null {
+  const rails = Array.from(document.querySelectorAll<HTMLElement>('[data-dash-rail], [data-dash-grid]'));
   const i = rails.indexOf(from);
   for (let j = i + dir; j >= 0 && j < rails.length; j += dir) {
-    const cards = rails[j]!.querySelectorAll<HTMLElement>('[data-rail-card]');
+    const rail = rails[j]!;
+    if (rail.dataset['dashGrid'] !== undefined) return null;
+    const cards = rail.querySelectorAll<HTMLElement>('[data-rail-card]');
     if (cards.length === 0) continue;
     cards[Math.min(index, cards.length - 1)]!.focus();
     return true;
@@ -310,15 +315,15 @@ export function DashboardRail<T>({
         next = cards.length - 1;
         break;
       case 'ArrowDown':
-      case 'ArrowUp':
-        if (
-          sectionRef.current &&
-          (focusAdjacentRail(sectionRef.current, e.key === 'ArrowDown' ? 1 : -1, cur) || (e.key === 'ArrowUp' && (focusFirst(HERO_ACTION) || focusBar())))
-        ) {
+      case 'ArrowUp': {
+        const up = e.key === 'ArrowUp';
+        const moved = sectionRef.current && focusAdjacentRail(sectionRef.current, up ? -1 : 1, cur);
+        if (moved || (moved === false && up && (focusFirst(HERO_ACTION) || focusBar()))) {
           e.preventDefault();
           e.stopPropagation();
         }
         return;
+      }
       default:
         return;
     }

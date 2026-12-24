@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "مؤقت النوم (متوقف، 15، 30، 45، 60، 90 د)",
   "zapLoadingGuide": "جارٍ تحميل الدليل",
   "zapNoGuide": "لا توجد معلومات في الدليل",
+  "nextAt": "التالي في {{time}}: {{title}}",
   "zapLocked": "مقفلة",
   "zapMinutesLeft": "متبقٍ {{minutes}} د",
   "zapNow": "الآن",

@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Таймер сну (выкл., 15, 30, 45, 60, 90 хв)",
   "zapLoadingGuide": "Загрузка праграмы перадач",
   "zapNoGuide": "Няма даных праграмы перадач",
+  "nextAt": "Далей у {{time}}: {{title}}",
   "zapLocked": "Заблакіравана",
   "zapMinutesLeft": "яшчэ {{minutes}} хв",
   "zapNow": "Цяпер",

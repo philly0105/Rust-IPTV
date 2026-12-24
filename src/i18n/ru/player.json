@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Таймер сна (выкл., 15, 30, 45, 60, 90 мин)",
   "zapLoadingGuide": "Загрузка телегида",
   "zapNoGuide": "Нет данных телегида",
+  "nextAt": "Далее в {{time}}: {{title}}",
   "zapLocked": "Заблокирован",
   "zapMinutesLeft": "ещё {{minutes}} мин",
   "zapNow": "Сейчас",

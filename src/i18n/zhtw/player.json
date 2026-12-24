@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "睡眠定時器（關閉、15、30、45、60、90 分鐘）",
   "zapLoadingGuide": "正在載入節目表",
   "zapNoGuide": "無節目資訊",
+  "nextAt": "接下來 {{time}}：{{title}}",
   "zapLocked": "已鎖定",
   "zapMinutesLeft": "剩餘 {{minutes}} 分鐘",
   "zapNow": "正在播出",

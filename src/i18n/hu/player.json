@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Elalvási időzítő (ki, 15, 30, 45, 60, 90 perc)",
   "zapLoadingGuide": "Műsorújság betöltése",
   "zapNoGuide": "Nincs műsorinformáció",
+  "nextAt": "Következik {{time}}: {{title}}",
   "zapLocked": "Zárolva",
   "zapMinutesLeft": "még {{minutes}} perc",
   "zapNow": "Most",

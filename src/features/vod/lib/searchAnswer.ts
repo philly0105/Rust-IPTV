@@ -105,7 +105,7 @@ export interface BestAnswerInput {
   /** In the order of {@link leadingProgrammes}. */
   programmes: readonly ProgrammeRow[];
   query: string;
-  /** A title that asks for the PIN is no answer to show: the picture and the name are what the PIN keeps. */
+  /** What asks for the PIN is no answer to show: its picture and what it is about are what the PIN keeps. */
   locked: (hit: SearchHit) => boolean;
   /** Something the user has already: started, saved, a favorite. */
   known: (hit: SearchHit) => boolean;
@@ -130,6 +130,7 @@ export function bestAnswer({ groups, programmes, query, locked, known }: BestAns
   for (const group of groups) {
     if (group.kind === 'live') {
       for (const hit of group.hits.slice(0, WEIGHED)) {
+        if (locked(hit)) continue;
         const channel = hit.item as Channel;
         const fit = number !== undefined && channel.number === number ? 5 : fitOf(splitPlaceTag(channel.name).name, query);
         weigh(fit + 0.1 + (known(hit) ? 0.5 : 0), () => ({ kind: 'channel', hit }));

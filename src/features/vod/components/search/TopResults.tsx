@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { useRpcQuery } from '@/api/query';
-import { itemKey, type Channel, type GuideSearchHit, type SeriesItem, type Source, type VodItem } from '@/api/types';
+import { itemKey, type Channel, type GuideSearchHit, type Source } from '@/api/types';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 import { useNow } from '@/features/live/hooks/useNow';
 import { plainChannelName } from '@/features/live/lib/channelName';
@@ -16,6 +16,7 @@ import { ROW_GRID, SectionHeader, Skeleton, cn } from '@/ui';
 
 import { resumeKey } from '../../hooks/queries';
 import { usePosterMenu } from '../../hooks/usePosterMenu';
+import type { SearchLocks } from '../../hooks/useSearchLocks';
 import { detailHref, groupDuplicateHits, type GroupedHit, type SearchGroup, type SearchGroupKind, type SearchHit, type SearchMore } from '../../lib/search';
 import { bestAnswer, leadingProgrammes, type ProgrammeRow } from '../../lib/searchAnswer';
 import { BestAnswerCard } from './BestAnswer';
@@ -122,7 +123,7 @@ export interface TopResultsProps {
   showSource: boolean;
   strip: boolean;
   resume: ReadonlyMap<string, number>;
-  locked: (item: VodItem | SeriesItem) => boolean;
+  locked: SearchLocks['locked'];
   /** The address of one type's tab. */
   typeHref: (kind: string) => string;
   onPlayChannel: PlayChannel;
@@ -181,7 +182,7 @@ export const TopResults = memo(function TopResults({
       groups,
       programmes: leading,
       query,
-      locked: (h) => locked(h.item as VodItem | SeriesItem),
+      locked: (h) => locked(h.item),
       known: (h) => saved.has(itemKey(h.ref)) || favorite.has(itemKey(h.ref)) || (resume.get(resumeKey(h.ref)) ?? 0) > 0,
     });
   }, [groups, leading, query, locked, favorites, saved, resume]);
@@ -201,7 +202,7 @@ export const TopResults = memo(function TopResults({
     const shown = whole ? [] : channels.slice(0, TOP_CHANNELS);
     return best?.kind === 'channel' ? [best.hit, ...shown] : shown;
   }, [channels, best, whole]);
-  const on = useOnNow(nowRefs);
+  const on = useOnNow(nowRefs, locked);
   const titles = useMemo(
     () =>
       groups
@@ -259,7 +260,7 @@ export const TopResults = memo(function TopResults({
       node: (
         <section key="live" aria-labelledby="search-top-live" data-search-section="live">
           <SectionHeader id="search-top-live" title={t('group_live')} count={count(live.length, more.live)} seeAll={{ to: typeHref('live') }} className="mb-1" />
-          <ChannelTilesTop hits={channels} showSource={showSource} strip={strip} onPlay={onPlayChannel} on={on} />
+          <ChannelTilesTop hits={channels} locked={locked} showSource={showSource} strip={strip} onPlay={onPlayChannel} on={on} />
         </section>
       ),
     });
@@ -302,7 +303,7 @@ export const TopResults = memo(function TopResults({
         </div>
       )}
       {only === 'live'
-        ? channels.length > 0 && allOfOne(only, <ChannelTiles hits={channels} showSource={showSource} strip={strip} onPlay={onPlayChannel} />)
+        ? channels.length > 0 && allOfOne(only, <ChannelTiles hits={channels} locked={locked} showSource={showSource} strip={strip} onPlay={onPlayChannel} />)
         : only
           ? rest.length > 0 &&
             allOfOne(only, <TitleGrid kind={only} hits={rest} initialIndex={openedSection === only ? openedIndex : undefined} onOpen={openOne} onLeaveTop={leaveUp} {...facts} />)

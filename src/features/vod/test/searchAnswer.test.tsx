@@ -188,6 +188,44 @@ describe('on TV beside it', () => {
   });
 });
 
+describe('what asks for the PIN (Ask mode)', () => {
+  const lock = (kind: 'item' | 'category', contentType: string, targetId: string) => ({ sourceId: 'src1', contentType, kind, targetId, name: targetId, createdAt: '2026-10-01T00:00:00Z' });
+  beforeEach(() => {
+    rpcMock.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    rpcMock.handlers['parental.adultCategories'] = (a) => ((a as { contentType: string }).contentType === 'live' ? ['late'] : []);
+    rpcMock.handlers['parental.locks'] = () => [lock('item', 'live', 'c1')];
+    rpcMock.handlers['catalog.search'] = () => ({ live: [channel(1, 'Harbor'), channel(2, 'Harbor Two'), { ...channel(3, 'Harbor Late'), categoryId: 'late' }], movies: [], series: [] });
+    rpcMock.handlers['epg.nowNext'] = (a) => Object.fromEntries((a as { refs: Channel['ref'][] }).refs.map((ref) => [itemKey(ref), { now: airing(`On ${ref.itemId}`, -20) }]));
+    rpcMock.handlers['epg.search'] = (a) =>
+      (a as { sourceId: string }).sourceId === 'src1' ? [hit(1, 'Harbor', airing('Harbor Uncut', -10)), { ...hit(3, 'Harbor Late', airing('Harbor After Dark', -5)), categoryId: 'late' }, hit(2, 'Harbor Two', airing('Harbor News', 60))] : [];
+  });
+
+  it('is no best answer, says so in its tile, and what is on it is left out', async () => {
+    renderAt('/search?q=harbor', routes);
+    // "Harbor" itself fits best, and is locked.
+    expect(within(await best()).getByRole('heading', { name: 'Harbor Two' })).toBeTruthy();
+    const tiles = within(screen.getByRole('region', { name: /^Channels/ })).getAllByRole('button');
+    expect(tiles.map((b) => words(b))).toEqual([expect.stringMatching(/HarborLocked/), expect.stringMatching(/Harbor LateLocked/)]);
+    expect(tiles.map((b) => b.getAttribute('aria-label')!.replace(/[\u2066-\u2069]/g, ''))).toEqual([expect.stringMatching(/^Harbor, Locked/), expect.stringMatching(/^Harbor Late, Locked/)]);
+    expect(document.body.textContent).toContain('Harbor News');
+    expect(document.body.textContent).not.toMatch(/Uncut|After Dark|On c[13]/);
+    // Nor was the guide asked about them.
+    expect(callsOf('epg.nowNext').flatMap((a) => (a as { refs: Channel['ref'][] }).refs.map((r) => r.itemId))).toEqual(['c2']);
+  });
+
+  it('nothing is shown while that is being asked', async () => {
+    const waiting: ((locks: unknown) => void)[] = [];
+    rpcMock.handlers['parental.locks'] = () => new Promise((r) => waiting.push(r));
+    renderAt('/search?q=harbor', routes);
+    await waitFor(() => expect(callsOf('epg.search').length).toBeGreaterThan(0));
+    await act(() => new Promise((r) => setTimeout(r, 260)));
+    expect(screen.queryByTestId('search-best')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Uncut|Harbor Two/);
+    await act(async () => waiting.forEach((answer) => answer([lock('item', 'live', 'c1')])));
+    expect(within(await best()).getByRole('heading', { name: 'Harbor Two' })).toBeTruthy();
+  });
+});
+
 describe('one source at a time', () => {
   it('a source of its own offers the others and all of them', async () => {
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [film(1, 'Harbor Nine')], series: [show(1, 'Harbor')] });

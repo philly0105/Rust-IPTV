@@ -41,6 +41,7 @@ import { formatClock, formatDay, ms } from '@/features/live/lib/epgTime';
 import { detailHref, normalizeQuery, rankChannels, SEARCH_LIMIT, searchRequestLimit } from '@/features/vod/lib/search';
 // The openers only: the store has no UI imports, so the tour and What's new stay in their own chunks.
 import { servicePath } from '@/features/streaming/nav';
+import { useSearchLocks } from '@/features/vod/hooks/useSearchLocks';
 import { openTour, openWhatsNew } from '@/features/onboarding/store';
 import { lockNow, useParentalStatus } from '@/features/parental/status';
 // The Scheduled list's day words (pure helpers, no hooks), as the Search page's day headings use them.
@@ -418,6 +419,9 @@ function airingDay(at: number, now: number, lang: string): string {
   return heading.label.charAt(0).toLocaleUpperCase(intlLocale(lang)) + heading.label.slice(1);
 }
 
+const NO_IDS: readonly string[] = [];
+const CHANNELS: readonly ContentType[] = ['live', 'radio'];
+
 /**
  * Guide programmes whose titles match the query (`epg.search` of each source, after a pause in
  * typing, only while the palette is open). One opens the guide at the programme. A show on many
@@ -433,8 +437,10 @@ function useProgrammeItems(query: string, open: boolean): { items: PaletteItem[]
   const debounced = useDebounced(query.trim(), 200);
   const ids = useMemo(() => (sources.data ?? []).map((s) => s.id), [sources.data]);
   const search = useProgrammeSearch(ids, debounced, { enabled: open, limit: PROGRAMME_REQUEST_LIMIT, offsetMinutes: prefs.epgOffsetMinutes });
-  const hits = search.hits;
-  const pending = open && (debounced !== query.trim() || search.pending);
+  // What is on a channel that asks for the PIN is no answer, as on the Search page.
+  const { locked, pending: locksPending } = useSearchLocks(open ? ids : NO_IDS, CHANNELS);
+  const hits = useMemo(() => (locksPending ? [] : search.hits.filter((h) => !locked(h))), [search.hits, locked, locksPending]);
+  const pending = open && (debounced !== query.trim() || search.pending || locksPending);
 
   const items = useMemo(() => {
     if (!query.trim()) return [];

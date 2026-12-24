@@ -497,6 +497,7 @@ export function SettingsPage() {
           <aside
             className="sticky top-2 -ms-3.5 max-h-[calc(100dvh-var(--top-bar)-var(--player-bar-inset,0px)-6.75rem)] w-68 shrink-0 overflow-y-auto pb-6 scrollbar-none [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)] max-lg:w-60"
             data-testid="settings-sidebar"
+            data-arrow-column=""
           >
             <SettingsNav current={finding ? undefined : current} />
           </aside>
@@ -507,6 +508,7 @@ export function SettingsPage() {
           className="@container min-w-0 flex-1 motion-safe:animate-rise"
           // The shell's skip link lands on the section's first control, past the section nav.
           data-skip-target="first"
+          data-arrow-column=""
         >
           {body((props) => (finding ? <Found text={text} {...props} /> : <Section {...props} />))}
         </div>

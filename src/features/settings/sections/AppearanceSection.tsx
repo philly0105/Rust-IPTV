@@ -145,8 +145,8 @@ function OledRow({ settings, update }: SectionProps) {
 
 /**
  * The colour of the room: from the picture on screen, or one that stays. Swatches of the rooms they
- * make, as a radio group: arrows move and choose (flipped in right-to-left locales), Home and End
- * jump to the ends.
+ * make, as a radio group with the keys of a SegmentedControl: left and right move and choose
+ * (flipped in right-to-left locales), Home and End jump to the ends, up and down go on.
  */
 function ColorRow({ settings, update }: SectionProps) {
   const { t } = useTranslation('settings');
@@ -162,8 +162,8 @@ function ColorRow({ settings, update }: SectionProps) {
     const i = ACCENTS.indexOf(value);
     const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
     let next: number | null = null;
-    if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight') || e.key === 'ArrowDown') next = (i + 1) % ACCENTS.length;
-    else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft') || e.key === 'ArrowUp') next = (i - 1 + ACCENTS.length) % ACCENTS.length;
+    if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) next = (i + 1) % ACCENTS.length;
+    else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) next = (i - 1 + ACCENTS.length) % ACCENTS.length;
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = ACCENTS.length - 1;
     if (next === null) return;

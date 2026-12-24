@@ -73,7 +73,9 @@ export function TitleHero({ model, itemRef, playing, length, service, facts = []
     id: itemKey(itemRef),
     name: title,
     wide: model.backdropUrl,
+    // The provider's first; when it is missing or does not load, TMDB's.
     poster: model.posterUrl ?? model.posterFallbackUrl,
+    posterFallback: model.posterFallbackUrl,
     sourceId: itemRef.sourceId,
     pending: waits,
   };

@@ -80,7 +80,7 @@ Removing a source hides it and shows an Undo toast. The source is deleted 8 seco
 
 ## Live TV
 
-At the top is one channel, over its picture: the one that plays, or else the one you watched last. "Watch live" opens it in the player, "Start over" plays the programme on now from its beginning (on a channel with catch-up), and "…" has the rest of the channel's menu. A catch-up programme you left half-watched is offered there too ("Resume"). The line under the title says what is on next; press it for the channel's programmes, to record one or to be reminded of it. "Games and scores" opens Game Day, and "Multi-view" [several channels at once](#multi-view).
+At the top is one channel, over its picture: the one that plays, or else the one you watched last. "Watch live" opens it in the player (while it plays there, the button is "Full window"), "Start over" plays the programme on now from its beginning (on a channel with catch-up), and "…" has the rest of the channel's menu. A catch-up programme you left half-watched is offered there too ("Resume"). The line under the title says what is on next; press it for the channel's programmes, to record one or to be reminded of it. "Games and scores" opens Game Day, and "Multi-view" [several channels at once](#multi-view).
 
 - Below it, each group is a row of its channels. "See all" opens the group, and so do the names above the rows: All channels, Favorites, the groups, your channel lists and Recently watched.
 - Press a channel to watch it. Rest the pointer on its picture and it opens in place, with what the programme is about, "Watch live", "Favorite" and "…". A right-click or a long press opens the channel's menu.

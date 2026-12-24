@@ -57,8 +57,9 @@ export interface SavedLineProps {
   tabbable?: boolean;
   /** What a press on the line does; one that has only its buttons leaves it out. */
   onOpen?: (() => void) | undefined;
-  /** The page a press leads to, for a line that is a link. */
+  /** The page a press leads to, for a line that is a link, and what goes with it (its way back). */
   to?: string | undefined;
+  linkState?: unknown;
   onMenu?: ((pos: { x: number; y: number }) => void) | undefined;
   testId: string;
   contentType: string;
@@ -93,7 +94,7 @@ export function LineButton({ shortcut, tabbable, className, children, ...rest }:
  * The line around it (VirtualRows) is what the keyboard stops at, so nothing in it is in the Tab order
  * unless it is `tabbable`.
  */
-export function SavedLine({ entryKey, name, title, picture, facts, progress, left, airing, foot, place, action, openLabel, twice, current, busy, drag, held, drop, tabbable, onOpen, to, onMenu, testId, contentType, ...rest }: SavedLineProps) {
+export function SavedLine({ entryKey, name, title, picture, facts, progress, left, airing, foot, place, action, openLabel, twice, current, busy, drag, held, drop, tabbable, onOpen, to, linkState, onMenu, testId, contentType, ...rest }: SavedLineProps) {
   const { t } = useTranslation('library');
   const id = useId();
   const hit = {
@@ -113,7 +114,7 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
         <span id={`${id}-facts`} className={ROW_LINE}>
           <Facts parts={facts} />
         </span>
-        {foot ??
+        {foot ||
           (!!(progress || left) && (
             <span className="mt-1 flex min-w-0 items-center gap-2.5 text-caption text-fg-muted">
               {!!progress && <ProgressBar value={progress} max={1} size="xs" tone={airing ? 'quiet' : 'fg'} className="w-28 shrink-0 max-sm:w-16" decorative />}
@@ -171,7 +172,7 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
         </span>
       )}
       {to !== undefined ? (
-        <Link to={to} tabIndex={tabbable ? 0 : -1} {...hit}>
+        <Link to={to} state={linkState} tabIndex={tabbable ? 0 : -1} {...hit}>
           {about}
         </Link>
       ) : onOpen ? (

@@ -1,11 +1,11 @@
 // @vitest-environment node
-/** Property tests for My Videos' recording entries (myvideos.ts). */
+/** Property tests for the names of My videos' recordings (myvideos.ts). */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import type { RecordingFile } from '@/api/types';
 
-import { recordingEntry } from './myvideos';
+import { recordingName } from './myvideos';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -22,12 +22,12 @@ const ext = fc.constantFrom('ts', 'mkv', 'mp4', 'TS');
 
 const file = (fileName: string): RecordingFile => ({ id: 'rf1', fileName, sizeBytes: 1, date: '2026-10-19T20:00:00Z', fileAvailable: true, status: 'completed' });
 
-describe('recordingEntry', () => {
-  it('titles a file with no programme or channel by its name, without the extension or the date stamp', () => {
+describe('recordingName', () => {
+  it('calls a file with no programme or channel by its name, without the extension or the date stamp', () => {
     fc.assert(
       fc.property(name, fc.option(fc.tuple(sep, stamp), { nil: undefined }), ext, (n, stamped, e) => {
         const fileName = `${n}${stamped ? stamped[0] + stamped[1] : ''}.${e}`;
-        expect(recordingEntry(file(fileName)).title).toBe(n);
+        expect(recordingName(file(fileName))).toBe(n);
       }),
       { examples: [['Matchday Live', [' ', '2026-09-28'], 'ts']] },
     );

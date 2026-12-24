@@ -407,7 +407,7 @@ describe('DownloadsPage', () => {
     expect(screen.queryByText('Nothing is downloading')).toBeNull();
     expect(screen.getByText('Recently finished')).toBeTruthy();
     // Newest first; a file that is gone offers to download it again instead of Play.
-    expect(rows.map((r) => r.dataset['downloadId'])).toEqual(['22', '21']);
+    expect(rows.map((r) => r.dataset['entryKey'])).toEqual(['d-22', 'd-21']);
     expect(within(rows[0]!).getByText('File missing')).toBeTruthy();
     fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Download Ronin again' }));
     await waitFor(() => expect(rpc.callsOf('downloads.retry')).toEqual([{ id: 22 }]));

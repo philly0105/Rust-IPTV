@@ -246,7 +246,6 @@ function DownloadRowImpl({ download: d, source, showSource = true, actions, busy
       testId="download-row"
       entryKey={`d-${d.id}`}
       contentType={d.ref.contentType}
-      data-download-id={d.id}
       data-status={d.status}
       name={names.title}
       title={<span className="block truncate">{names.title}</span>}
@@ -339,7 +338,6 @@ function FinishedRowImpl({ download: d, source, busy, tabbable = false, onPlay, 
       testId="finished-row"
       entryKey={`d-${d.id}`}
       contentType={d.ref.contentType}
-      data-download-id={d.id}
       data-status={d.status}
       name={names.title}
       title={<span className="block truncate">{names.title}</span>}

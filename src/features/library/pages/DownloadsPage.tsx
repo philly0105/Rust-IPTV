@@ -22,24 +22,19 @@ import { LINE_COLUMN } from '../components/SavedLine';
 import { SpeedSparkline } from '../components/SpeedSparkline';
 import { VirtualRows, type RowRenderInfo } from '../components/VirtualRows';
 import { useDownloadActions } from '../hooks/useDownloadActions';
+import { useFocusWhenEmptied } from '../hooks/useFocusWhenEmptied';
 import { useDownloads, useSourcesById } from '../hooks/useLibraryData';
 import { useLineHeights } from '../hooks/useLineHeights';
-import { menuAtFocus } from '../lib/entryFocus';
+import { useMenuKeys } from '../hooks/useMenuKeys';
+import { usePlayVideo } from '../hooks/usePlayVideo';
+import { entryAtFocus } from '../lib/entryFocus';
 import { formatSpeedLimit } from '../lib/format';
 import { statsStore } from '../lib/progress';
 import { actionsFor, buildQueueRows, downloadNames, type QueueAction, type QueueRow } from '../lib/queue';
-import { playActiveCatchupDownload, playDownload } from '../lib/playDownload';
+import { playActiveCatchupDownload } from '../lib/playDownload';
 import type { NameOf } from '../lib/transferText';
 
 type Pending = { action: 'cancel' | 'remove' | 'clear'; download?: Download };
-
-/** Finds the download row that currently holds keyboard focus (the row itself or one of its buttons). */
-function focusedDownloadId(): number | undefined {
-  const active = document.activeElement;
-  const el = active?.closest('[data-row-index]')?.querySelector<HTMLElement>('[data-download-id]');
-  const raw = el?.dataset['downloadId'];
-  return raw ? Number(raw) : undefined;
-}
 
 export function DownloadsPage() {
   const { t, i18n } = useTranslation('library');
@@ -81,6 +76,8 @@ export function DownloadsPage() {
   // Every row from one source: naming it on each row says nothing.
   const mixedSources = useMemo(() => new Set(all.map((d) => d.ref.sourceId)).size > 1, [all]);
 
+  useFocusWhenEmptied(query.isSuccess ? all.length : undefined);
+
   // The line whose menu is open, by id: the menu offers what fits the download as it is now.
   const [menu, setMenu] = useState<{ id: number; pos: { x: number; y: number } } | null>(null);
   const openMenu = useCallback((d: Download, pos: { x: number; y: number }) => setMenu({ id: d.id, pos }), []);
@@ -107,18 +104,15 @@ export function DownloadsPage() {
     );
   }, [t]);
 
-  const onPlayFinished = useCallback((d: Download) => {
-    void playDownload(d).catch((err: unknown) =>
-      toast({ title: t('playFailed', { title: downloadNames(d).title }), description: errorDescription(err), variant: 'error' }),
-    );
-  }, [t]);
+  const play = usePlayVideo();
+  const onPlayFinished = useCallback((d: Download) => void play(d), [play]);
   const onRedownload = useCallback((d: Download) => void perform('redownload', d), [perform]);
 
+  /** The unfinished download of a line. A finished one's button is all it has here; removing it belongs to My videos. */
+  const lineOf = (key: string | undefined) => all.find((d) => `d-${d.id}` === key && d.status !== 'completed');
   const runFocused = (pick: (d: Download, actions: readonly QueueAction[]) => QueueAction | undefined) => {
-    const id = focusedDownloadId();
-    const d = id !== undefined ? all.find((x) => x.id === id) : undefined;
-    // A finished row's own buttons are its actions; removing one belongs to My Videos.
-    if (!d || d.status === 'completed') return;
+    const d = lineOf(entryAtFocus());
+    if (!d) return;
     const actions = actionsFor(d.status, { canReveal: isDesktop, hasFile: !!d.filePath });
     const action = pick(d, actions);
     if (action && actions.includes(action)) onAction(action, d);
@@ -131,14 +125,7 @@ export function DownloadsPage() {
   useShortcut('delete', () => runFocused(() => 'remove'), { description: t('shortcutRemove'), area });
   useShortcut('o', () => runFocused(() => 'reveal'), { description: t('shortcutReveal'), area, enabled: isDesktop });
 
-  const openFocusedMenu = () => {
-    const d = all.find((x) => x.id === focusedDownloadId());
-    const pos = menuAtFocus();
-    if (d && d.status !== 'completed' && pos) openMenu(d, pos);
-  };
-  const onLine = () => focusedDownloadId() !== undefined;
-  useShortcut('shift+f10', openFocusedMenu, { description: t('vod:shortcutPosterMenu'), area, when: onLine });
-  useShortcut('contextmenu', openFocusedMenu, { description: t('vod:shortcutPosterMenu'), area, when: onLine });
+  useMenuKeys({ area, has: (key) => !!lineOf(key), open: (key, pos) => openMenu(lineOf(key)!, pos) });
 
   const title = t('title');
   const speedText = settings.data ? (globalLimit === 0 ? t('speedUnlimited') : formatSpeedLimit(globalLimit, i18n.language)) : '…';

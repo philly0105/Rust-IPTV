@@ -239,14 +239,6 @@ function withoutDayPeriod(parts: Intl.DateTimeFormatPart[]): string {
 }
 
 /**
- * Clock time without AM/PM ("8:30"), for the guide's time ruler, which names the period on
- * the hour only. Locales without a day period get the same string as {@link formatClock}.
- */
-export function formatClockBare(t: number, locale?: string): string {
-  return withoutDayPeriod(clockFormatter(locale).formatToParts(t));
-}
-
-/**
  * Ranges already formatted, by locale, start and end (P2-GUIDE-4): every guide cell names its
  * range, a guide's programmes share a few dozen times, and formatting one takes two
  * formatToParts and two format calls. Keyed like the formatters, which keep the zone they were

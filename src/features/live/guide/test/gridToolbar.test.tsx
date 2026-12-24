@@ -13,7 +13,7 @@ import { useToastStore } from '@/ui';
 import { EpgGridPage } from '../../components/EpgGridPage';
 import { dayName, defaultStart, jumpDayName, viewLead } from '../layout';
 import { preloadScopePickerList } from '../../components/ScopePicker';
-import { DAY, formatClockBare, formatDay, HOUR } from '../../lib/epgTime';
+import { DAY, formatClock, formatDay, HOUR } from '../../lib/epgTime';
 import { HeaderSlot, lastHeader } from '../../test/fakes';
 import { createRpcMock, installDomStubs, makeChannel, pickMore, renderGuide, router, settings } from './harness';
 
@@ -118,7 +118,7 @@ describe('the row of tools', () => {
     const day = dayName(viewLead(at), Date.now(), 'en');
     expect(label.firstChild!.textContent).toBe(day);
     expect(label.querySelector('.sr-only')!.textContent).toMatch(/, Jump to date and time$/);
-    expect(screen.getByRole('button', { name: new RegExp(`^${day}, ${formatDay(at, 'en')} ${formatClockBare(at, 'en')}`) })).toBe(label);
+    expect(screen.getByRole('button', { name: new RegExp(`^${day}, ${formatDay(at, 'en')} ${formatClock(at, 'en').replace(/ [AP]M$/, '')}`) })).toBe(label);
     // As wide as the longest of Yesterday, Today and Tomorrow, so no tool moves at midnight.
     expect(label.style.minWidth).toBe(`calc(${'Yesterday'.length}ch + 1.5rem)`);
     fireEvent.click(label);

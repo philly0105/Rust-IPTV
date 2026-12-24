@@ -14,7 +14,7 @@ import { useToastStore } from '@/ui';
 
 import { EpgGridPage, HIGHLIGHT_MS } from '../../components/EpgGridPage';
 import { defaultStart, GRID_SLOT_MIN, GRID_TRACK_BEFORE, guideDataStart, nearestSlot } from '../layout';
-import { addLocalDays, floorLocal, formatClockBare, formatDay, HOUR, MINUTE } from '../../lib/epgTime';
+import { addLocalDays, floorLocal, formatClock, formatDay, HOUR, MINUTE } from '../../lib/epgTime';
 import { findChannelIndex, LOCATE_PAGE } from '../search';
 import { createRpcMock, installDomStubs, makeChannel, openDetails, pickMore, program, PX_PER_MIN, renderGuide, router, settings, STEP } from './harness';
 
@@ -90,7 +90,7 @@ const dataFrom = guideDataStart;
 // Its AM/PM is named once, at the range's end, when both ends share it.
 const showsWindow = (at: number) => {
   const s = floorLocal(at, 5);
-  expect(screen.getByTestId('guide-window').textContent).toContain(`${formatDay(s, 'en')} ${formatClockBare(s, 'en')}`);
+  expect(screen.getByTestId('guide-window').textContent).toContain(`${formatDay(s, 'en')} ${formatClock(s, 'en').replace(/ [AP]M$/, '')}`);
 };
 const atOf = () => {
   const v = new URLSearchParams(router.location!.search).get('at');

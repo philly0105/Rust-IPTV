@@ -13,7 +13,7 @@ import { tintFill } from '@/ui/tint';
 import { ChannelLogo } from '../components/ChannelLogo';
 import { guideLink, LivePage } from '../components/LivePage';
 import { m3uCatchupEnds } from '../lib/catchup';
-import { formatClock, formatClockBare, formatTimeRange, HOUR } from '../lib/epgTime';
+import { formatClock, formatTimeRange, HOUR } from '../lib/epgTime';
 import { canDownloadCatchup, catchupDownloadArgs } from '../lib/playback';
 import { resetChannelGridMemory } from '../page/ChannelGrid';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
@@ -87,12 +87,10 @@ describe('clock formats (compact times)', () => {
     expect(formatClock(at(8, 5), 'en')).toBe('8:05 AM');
     expect(formatTimeRange(at(8, 0), at(8, 30), 'en')).toBe('8:00 – 8:30 AM');
     expect(formatTimeRange(at(11, 30), at(13, 0), 'en')).toBe('11:30 AM – 1:00 PM');
-    expect(formatClockBare(at(20, 30), 'en')).toBe('8:30');
   });
 
   it("follows the locale: 24-hour clocks stay whole, a leading period stays on the range's start", () => {
     expect(formatTimeRange(at(8, 0), at(20, 30), 'de')).toBe(`${formatClock(at(8, 0), 'de')} – ${formatClock(at(20, 30), 'de')}`);
-    expect(formatClockBare(at(20, 30), 'de')).toBe(formatClock(at(20, 30), 'de'));
     const ko = formatTimeRange(at(20, 0), at(20, 30), 'ko');
     expect(ko.startsWith(formatClock(at(20, 0), 'ko'))).toBe(true);
     expect(ko.split(' – ')[1]).toBe('8:30');
@@ -101,7 +99,6 @@ describe('clock formats (compact times)', () => {
   it('keeps two-digit hours on a 24-hour clock and drops the zero only on a 12-hour one', () => {
     for (const lang of ['de', 'fr', 'ru', 'ja', 'zh']) expect(formatClock(at(8, 5), lang)).toBe('08:05');
     expect(formatTimeRange(at(8, 0), at(9, 30), 'de')).toBe('08:00 – 09:30');
-    expect(formatClockBare(at(8, 0), 'de')).toBe('08:00');
     expect(formatClock(at(20, 5), 'en')).toBe('8:05 PM');
     // Korean leads with its own AM/PM word. The word is the runtime's locale data, not the app's:
     // ICU 78.1 and 78.2 ship a literal "AM"/"PM" for it and 78.3 went back to 오전/오후, so it is read from Intl.

@@ -356,7 +356,7 @@ describe.each([
     const { input } = field();
     expect(lastHeader()!.title).toBe('TV guide');
     expect(lastHeader()!.search?.label).toBe(inHeader ? 'Search the guide' : undefined);
-    expect(screen.getByTestId(inHeader ? 'shell-header' : 'tools').contains(input)).toBe(true);
+    expect(screen.getByTestId(inHeader ? 'page-head' : 'tools').contains(input)).toBe(true);
     // The field the shell's `/` and Ctrl+F go to.
     expect(input.matches(SEARCH_FIELD)).toBe(true);
     expect(input.getAttribute('aria-controls')).toBeNull();

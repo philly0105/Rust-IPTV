@@ -5,7 +5,6 @@
   "sourceCount_many": "{{count, number}} źródeł",
   "sourceCount_other": "{{count, number}} źródła",
   "listLabel": "Twoje źródła",
-  "add": "Dodaj źródło",
   "addSource": "Dodaj źródło",
   "noSourcesAdd": "Dodaj źródło",
   "addSourceSubmit": "Dodaj źródło",
@@ -205,8 +204,6 @@
   "statChannels_many": "kanałów",
   "statChannels_other": "kanału",
 
-  "removeTitle": "Usunąć {{name}}?",
-  "removeBody": "Kanały, ulubione, historia oglądania i tytuły z Mojej listy tego źródła zostaną usunięte. Możesz dodać źródło ponownie później.",
   "removedTitle": "Usunięto: {{name}}",
   "removeFailed": "Nie udało się usunąć: {{name}}",
 

@@ -1,22 +1,21 @@
 /**
- * P2-POSTERS-2: download rows, the lines of favorites and history and the tiles of channels load
- * their artwork at the width their boxes are given, instead of each picture reading its frame as it
- * mounts (a forced layout per row).
- * P2-POSTERS-3: the card grid (My videos, My List) mounts its cards at the width it read before
- * having any, and hands their posters the column width.
+ * P2-POSTERS-2: download rows, the lines of favorites, history and My videos and the tiles of
+ * channels load their artwork at the width their boxes are given, instead of each picture reading
+ * its frame as it mounts (a forced layout per row).
  */
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ItemRef } from '@/api/types';
-import { Poster } from '@/ui/Poster';
 
 import { ChannelTile } from '../components/ChannelTile';
 import { DownloadRow } from '../components/DownloadRow';
 import { EntryLine } from '../components/EntryLine';
-import { VirtualCardGrid } from '../components/VirtualCardGrid';
+import { VideoLine } from '../components/VideoLine';
+import { buildLibrary } from '../lib/myvideos';
 import { makeDownload } from './fixtures';
 import { i18n, installDomStubs } from './harness';
 
@@ -79,6 +78,20 @@ describe('P2-POSTERS-2: library rows', () => {
   });
 
   const nothing = () => undefined;
+
+  it("a downloaded movie's line loads its poster at its box's width without reading it", () => {
+    const [movie] = buildLibrary([makeDownload({ posterUrl: POSTER, status: 'completed' })]);
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <VideoLine entry={movie!} busy={false} tabbable={false} to="/my-videos/1" state={undefined} onPlay={nothing} onRedownload={nothing} />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+    expect(widthOf(container)).toBe('64');
+    expect(pictureReads).toEqual([]);
+  });
+
   const entry = (contentType: ItemRef['contentType'], over: Partial<Parameters<typeof EntryLine>[0]> = {}) => (
     <I18nextProvider i18n={i18n}>
       <EntryLine
@@ -121,70 +134,5 @@ describe('P2-POSTERS-2: library rows', () => {
     );
     expect(Number(widthOf(container))).toBeLessThanOrEqual(128);
     expect(pictureReads).toEqual([]);
-  });
-});
-
-type Film = { id: string; src: string };
-const films = Array.from({ length: 12 }, (_, i): Film => ({ id: `f${i}`, src: `http://cdn.example.test/f${i}.jpg` }));
-
-function Grid() {
-  return (
-    <VirtualCardGrid<Film>
-      items={films}
-      itemKey={(f) => f.id}
-      label="Films"
-      cardLabel={(f) => f.id}
-      onActivate={() => undefined}
-      render={(f) => <Poster src={f.src} alt="" label={f.id} aspect="poster" />}
-      postersFillCells
-      testId="cards"
-    />
-  );
-}
-
-const widthsIn = (container: HTMLElement) => [...container.querySelectorAll('img')].map((img) => new URL(img.getAttribute('src') ?? '', 'http://app.test').searchParams.get('w'));
-
-describe('P2-POSTERS-3: the card grid', () => {
-  it('loads its posters at the column width without reading them', () => {
-    const { container } = render(<Grid />);
-    // jsdom lays nothing out, so the grid keeps its 1024 px guess: five 168 px columns with 20 px
-    // gaps are 188.8 px wide, the 192 px copy.
-    const widths = widthsIn(container);
-    expect(widths.length).toBeGreaterThan(0);
-    expect(widths).toEqual(widths.map(() => '192'));
-    expect(pictureReads).toEqual([]);
-  });
-
-  it("takes the list's width inside the scroller's padding", () => {
-    // A 1050 px scroller with 7.5 px of padding on each side (My List's px-2): five columns of
-    // 191 px, not the 194 px the scroller's width gives, which the cache would serve at 256 px.
-    laidOut = (el) => (el.getAttribute('data-testid') === 'cards' ? 1050 : el.getAttribute('role') === 'list' ? 1035 : undefined);
-    const { container } = render(<Grid />);
-    expect(screen.getByRole('list').querySelectorAll('[role="listitem"]').length).toBeGreaterThan(0);
-    const widths = widthsIn(container);
-    expect(widths).toEqual(widths.map(() => '192'));
-    expect(pictureReads).toEqual([]);
-  });
-
-  it('fits its columns inside that padding, so a phone gets the three posters a category grid has', () => {
-    // A 390 px phone: the scroller is 374 px, the list inside My List's px-2 359 px. With the phone's
-    // 80 px column and the 16 px gap, the scroller's width fitted four 79 px posters a row.
-    laidOut = (el) => (el.getAttribute('data-testid') === 'cards' ? 374 : el.getAttribute('role') === 'list' ? 359 : undefined);
-    render(
-      <VirtualCardGrid<Film>
-        items={films}
-        itemKey={(f) => f.id}
-        label="Films"
-        cardLabel={(f) => f.id}
-        onActivate={() => undefined}
-        render={(f) => <Poster src={f.src} alt="" label={f.id} aspect="poster" />}
-        postersFillCells
-        minColumnWidth={80}
-        gap={16}
-        testId="cards"
-      />,
-    );
-    const row = screen.getByRole('list').querySelector<HTMLElement>('[role="listitem"]')!.parentElement!;
-    expect(row.style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
   });
 });

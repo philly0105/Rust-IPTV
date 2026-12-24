@@ -16,6 +16,7 @@ import type { VodLocks } from '../../hooks/useVodLocks';
 import type { YearFilter } from '../../hooks/useYearFilter';
 import { FROM_LANDING, keptPicks, ratingSteps, serviceHref, sortPickOf, sortPicks, withRating, withSort } from '../../lib/browse';
 import { ALL_CATEGORIES, readGridParams, type VodKind } from '../../lib/paging';
+import { yearRangeKey } from '../../lib/years';
 import { CategoryPickerDialog } from '../CategoryPickerDialog';
 import { HiddenCategoriesDialog } from '../HiddenCategoriesDialog';
 import { CategoryChips } from './CategoryChips';
@@ -130,6 +131,7 @@ export function BrowseTools({
             hrefFor={hrefFor}
             state={state}
             replace={inGrid}
+            beside={[services.services.length > 0 && (service ?? 'all'), years.shown && yearRangeKey(years.range), minRating, order.value].join()}
           />
           <Tooltip content={t('allCategories')} describe={false}>
             <button

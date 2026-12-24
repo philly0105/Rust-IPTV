@@ -92,4 +92,9 @@ describe('the level sliders (.player-range)', () => {
     }
     expect(css).not.toMatch(/linear-gradient\(to right, var\(--color-on-glass/);
   });
+
+  it('are high enough for a mouse (24 px) and for a finger (44 px)', () => {
+    expect(rule('.player-range')).toMatch(/\bheight:\s*24px;/);
+    expect(css).toMatch(/@media \(pointer: coarse\) \{\s*\.player-range \{\s*height: calc\(44rem \/ 15\);/);
+  });
 });

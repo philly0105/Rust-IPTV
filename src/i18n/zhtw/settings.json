@@ -333,6 +333,7 @@
   "errorRequired": "必填。",
   "errorUrlInvalid": "請輸入完整位址，例如 http://example.com/guide.xml。",
   "errorUrlScheme": "此處僅支援 http 與 https 位址。",
+  "errorUrlSpaces": "位址不能包含空格。請重新複製連結。",
   "errorEpgDuplicate": "此 URL 已在清單中。",
   "errorPortNumber": "請輸入整數。",
   "errorPortRange": "請使用 1024 到 65535 之間的連接埠。",

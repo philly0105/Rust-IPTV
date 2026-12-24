@@ -199,7 +199,7 @@ export function Badge({ variant = 'neutral', className, children, ...rest }: Bad
 }
 
 export interface LivePillProps {
-  /** `md` (default): beside a card's or a hero's facts. `sm`: inside guide and ribbon cells. */
+  /** `md` (default): beside a card's or a hero's facts. `sm`: inside the guide's cells. */
   size?: 'sm' | 'md';
   /**
    * `pulse` (default): a dot that pulses a few times as it appears (motion-safe, and only while

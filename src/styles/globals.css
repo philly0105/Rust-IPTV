@@ -1016,6 +1016,10 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
   border-radius: 999px;
   background: transparent;
   cursor: pointer;
+  /* As tall as a button for a finger; the line stays in its middle. */
+  @media (pointer: coarse) {
+    height: calc(44rem / 15);
+  }
   &:where(:dir(rtl)) {
     --slider-to: left;
   }

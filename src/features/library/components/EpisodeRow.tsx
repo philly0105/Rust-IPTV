@@ -11,7 +11,7 @@ import { cn } from '@/ui/cn';
 
 import { Badge, IconButton } from '../deps';
 import { formatBytes, formatClock } from '../lib/format';
-import type { EpisodeEntry } from '../lib/myvideos';
+import { episodeCode, type EpisodeEntry } from '../lib/myvideos';
 
 export const EPISODE_ROW_HEIGHT = 64;
 /**
@@ -21,11 +21,6 @@ export const EPISODE_ROW_HEIGHT = 64;
 export const EPISODE_ROW_SPACING = 28;
 
 export type EpisodeAction = 'play' | 'redownload' | 'reveal' | 'remove';
-
-export function episodeCode(ep: EpisodeEntry): string {
-  if (ep.season === undefined || ep.episode === undefined) return '';
-  return `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
-}
 
 export function episodeActions(ep: EpisodeEntry): EpisodeAction[] {
   if (ep.missing) return ['redownload', 'remove'];

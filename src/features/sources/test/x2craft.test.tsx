@@ -47,17 +47,7 @@ function sourceFiles(dir: string): string[] {
 
 describe('border contract (D23)', () => {
   it('decorative separators use the divider token, not the 3:1 component border', () => {
-    // Single-sided edges, divide-* lists and 1px rules are separators. Kept on purpose: the EPG
-    // midnight marker and the interface-size scale's ticks in Appearance (both carry meaning).
-    // Run 2: the track of the decade chips' count meter in the movie filters (a bar, not a rule
-    // between regions). Loop 1: the phone guide's programme bottom sheet's grab handle. (Drawer
-    // and sheet edges moved to the quiet container edge with the Night Tuner 2 tokens.)
-    const allowed = [
-      /block h-1 w-10 rounded-full bg-border/,
-      /midnight \? 'bg-border'/,
-      /on \? 'bg-accent-mark' : 'bg-border'/,
-      /on \? 'bg-bg\/25' : 'bg-border'/,
-    ];
+    // Single-sided edges, divide-* lists and 1px rules are separators.
     const offenders: string[] = [];
     for (const d of DIRS) {
       for (const file of sourceFiles(join(FEATURES, d))) {
@@ -69,7 +59,7 @@ describe('border contract (D23)', () => {
             // A one-sided edge with no full outline is a rule between regions, not a component edge.
             const oneSided = has(/^border-[tbsexy](-\d+)?$/) && !has(/^border(-\d+)?$/);
             const separator = has(/^divide-border(\/\d+)?$/) || has(/^bg-border(\/\d+)?$/) || (oneSided && has(/^border-border(\/\d+)?$/));
-            if (separator && !allowed.some((re) => re.test(line))) offenders.push(`${relative(FEATURES, file)}:${i + 1}`);
+            if (separator) offenders.push(`${relative(FEATURES, file)}:${i + 1}`);
           });
       }
     }

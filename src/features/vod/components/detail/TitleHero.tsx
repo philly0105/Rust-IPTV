@@ -7,7 +7,7 @@ import { itemKey, type Download, type ItemRef } from '@/api/types';
 import { listSeparator } from '@/lib/intl';
 import { Hero, HeroActions, type HeroArt } from '@/shell/Hero';
 import { useHeaderTitleAnchor } from '@/shell/store';
-import { Billing, Facts, Skeleton } from '@/ui';
+import { Billing, cn, Facts, Skeleton, TOUCH_BAND } from '@/ui';
 
 import { formatRating } from '../../lib/format';
 import { languageName } from '../../lib/language';
@@ -143,7 +143,7 @@ export function DownloadFact({ download, href }: { download: Download | undefine
 function DownloadFactLink({ download, href }: { download: Download; href: string }) {
   const text = useDownloadText(download);
   return (
-    <Link to={href} className="inline-flex items-center gap-1.5 rounded-sm underline-offset-4 hover:text-fg hover:underline" data-testid="vod-download-fact">
+    <Link to={href} className={cn('inline-flex items-center gap-1.5 rounded-sm underline-offset-4 hover:text-fg hover:underline', TOUCH_BAND)} data-testid="vod-download-fact">
       <HardDriveDownload aria-hidden size={14} />
       {text}
     </Link>

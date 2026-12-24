@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
-import { RpcError, isDesktop } from '@/api/transport';
+import { isDesktop } from '@/api/transport';
 import { useRpcQuery } from '@/api/query';
 import type { Download, ItemRef } from '@/api/types';
 import { buttonClass } from '@/ui/Button';
@@ -34,19 +34,17 @@ import {
   useDetailPageHeader,
   useRowHeight,
   useShortcut,
-  useToast,
   usePlayerStore,
-  errorDescription,
   type DetailModel,
 } from '../deps';
 import { ConfirmDialog, PageTitle, SectionHeading, SourceBadge, useHeadingRowHeight } from '../components/bits';
-import { EPISODE_ROW_HEIGHT, EPISODE_ROW_SPACING, EpisodeRow, episodeActions, episodeCode, type EpisodeAction } from '../components/EpisodeRow';
+import { EPISODE_ROW_HEIGHT, EPISODE_ROW_SPACING, EpisodeRow, episodeActions, type EpisodeAction } from '../components/EpisodeRow';
 import { VirtualRows } from '../components/VirtualRows';
 import { useDownloadActions } from '../hooks/useDownloadActions';
 import { useMyVideos, useSourcesById } from '../hooks/useLibraryData';
+import { usePlayVideo } from '../hooks/usePlayVideo';
 import { formatBytes, formatClock } from '../lib/format';
-import { entryTargetId, findEntry, groupBySeason, buildLibrary, type EpisodeEntry, type LibraryEntry } from '../lib/myvideos';
-import { playDownload } from '../lib/playDownload';
+import { buildLibrary, entryDownloads, entrySize, entryTargetId, episodeCode, findEntry, groupBySeason, playTarget, type EpisodeEntry, type LibraryEntry } from '../lib/myvideos';
 
 type EpisodeListRow = { kind: 'header'; key: string; season?: number; count: number } | { kind: 'item'; key: string; episode: EpisodeEntry };
 
@@ -102,10 +100,10 @@ export function MyVideoDetailPage() {
     if (typeof fromLibrary === 'string') navigate(-1);
     else navigate(back);
   }, [back, fromLibrary, navigate]);
-  const { toast } = useToast();
   const query = useMyVideos();
   const { byId: sources } = useSourcesById();
-  const { pending, perform } = useDownloadActions();
+  const { pending, perform, redownload } = useDownloadActions();
+  const playVideo = usePlayVideo();
 
   const library = useMemo(() => buildLibrary(query.data ?? []), [query.data]);
   const entry = useMemo(() => (Number.isFinite(id) ? findEntry(library, id) : undefined), [library, id]);
@@ -151,35 +149,17 @@ export function MyVideoDetailPage() {
     else if (removedEntry.current) navigate(back, { replace: true });
   }, [back, entry, library, location.state, navigate, query.data]);
 
-  const primary: Download | undefined = useMemo(() => {
-    if (!entry) return undefined;
-    if (entry.kind === 'movie') return entry.download;
-    // Resume the episode that was played last or the first available one.
-    const available = entry.episodes.filter((e) => !e.missing);
-    const inProgress = available
-      .filter((e) => e.download.positionSeconds > 5)
-      .sort((a, b) => b.download.updatedAt.localeCompare(a.download.updatedAt))[0];
-    const byId = available.find((e) => e.download.id === id);
-    return (inProgress ?? byId ?? available[0])?.download;
-  }, [entry, id]);
+  const primary = useMemo(() => (entry ? playTarget(entry, id) : undefined), [entry, id]);
 
   const play = useCallback(
     async (d: Download, fromStart = false) => {
       setStarting(true);
       setPlaying({ id: d.id });
-      try {
-        await playDownload(d, { fromStart });
-        setPlaying({ id: d.id, url: usePlayerStore.getState().source?.url ?? '' });
-      } catch (err) {
-        setPlaying(null);
-        const e = RpcError.from(err);
-        toast({ title: t('playFailed', { title: d.title }), description: e.code === 'not_found' ? t('fileGoneHint') : errorDescription(e), variant: 'error' });
-        if (e.code === 'not_found') void query.refetch();
-      } finally {
-        setStarting(false);
-      }
+      const started = await playVideo(d, { fromStart });
+      setPlaying(started ? { id: d.id, url: usePlayerStore.getState().source?.url ?? '' } : null);
+      setStarting(false);
     },
-    [query, t, toast],
+    [playVideo],
   );
 
   const onEpisodeAction = useCallback(
@@ -192,13 +172,6 @@ export function MyVideoDetailPage() {
     },
     [perform, play],
   );
-
-  // One toast for the whole series; failures still report per episode.
-  const redownloadSeries = async (downloads: Download[], title: string) => {
-    const results = await Promise.all(downloads.map((dl) => perform('redownload', dl, { quiet: true })));
-    const count = results.filter(Boolean).length;
-    if (count > 0) toast({ title: t('redownloadQueuedMany', { count, title }), variant: 'success' });
-  };
 
   const confirmRemove = async () => {
     if (!removeTarget) return;
@@ -263,10 +236,7 @@ export function MyVideoDetailPage() {
   const source = sources.get(artSourceId);
   const movieMissing = entry.kind === 'movie' && entry.missing;
   const allMissing = entry.kind === 'series' && entry.missingCount === entry.episodes.length;
-  const totalSize = (entry.kind === 'movie' ? [entry.download] : entry.episodes.map((e) => e.download)).reduce(
-    (n, d) => n + (d.fileAvailable === false ? 0 : (d.totalBytes ?? d.bytesDownloaded)),
-    0,
-  );
+  const totalSize = entrySize(entry);
   const completed = new Date(entry.completedAt);
   const completedText = Number.isFinite(completed.getTime()) ? new Intl.DateTimeFormat(intlLocale(i18n.language), { dateStyle: 'medium' }).format(completed) : '';
   const resume = primary && primary.positionSeconds > 5 ? primary.positionSeconds : 0;
@@ -286,11 +256,8 @@ export function MyVideoDetailPage() {
           variant="primary"
           size="lg"
           icon={<RotateCcw size={18} aria-hidden />}
-          loading={entry.kind === 'movie' ? pending.has(entry.download.id) : entry.episodes.some((ep) => pending.has(ep.download.id))}
-          onClick={() => {
-            if (entry.kind === 'movie') void perform('redownload', entry.download);
-            else void redownloadSeries(entry.episodes.map((ep) => ep.download), entry.title);
-          }}
+          loading={entryDownloads(entry).some((d) => pending.has(d.id))}
+          onClick={() => void redownload(entryDownloads(entry), entry.title)}
           className="max-sm:flex-1"
         >
           {t('redownload')}
@@ -317,7 +284,7 @@ export function MyVideoDetailPage() {
       )}
     </HeroActionGroup>
   );
-  // The file's icon buttons, in the rounded square every detail hero uses, each with its phone caption (DetailHero `icons`).
+  // The file's icon buttons, each with its phone caption (DetailHero `icons`).
   const heroIcons = (
     <>
       {primary && resume > 0 && !movieMissing && (

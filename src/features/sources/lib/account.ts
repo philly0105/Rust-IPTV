@@ -1,7 +1,7 @@
 /**
  * Subscription status as the UI reads it: the cached `account.status` turned
- * into one expiry state plus a connection count, the dashboard's expiry
- * alerts, and their remembered dismissals. Pure apart from localStorage.
+ * into one expiry state plus a connection count, Home's expiry alerts, and
+ * their remembered dismissals. Pure apart from localStorage.
  */
 
 import type { AccountStatus } from '@/api/rpc';
@@ -60,7 +60,7 @@ export function connectionsFull(c: Connections | null): boolean {
   return c !== null && c.active >= c.max;
 }
 
-/** One dashboard expiry alert. */
+/** One expiry alert on Home. */
 export interface ExpiryAlert {
   sourceId: string;
   state: Extract<ExpiryState, { kind: 'expired' | 'expiring' }>;

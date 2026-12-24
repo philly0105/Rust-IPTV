@@ -6,6 +6,7 @@ import { locksShown } from '@/features/live/hooks/useParentalLocks';
 import { hideFilterChangedAt, hidesContent, useParentalStatus } from '@/features/parental/status';
 
 import { buildPicks, pickOnShow, type HomePick, type PicksOnShow, type PickSources } from './picks';
+import { useInCatalog } from './useInCatalog';
 
 /**
  * Which of these ask for the PIN (Ask mode with nothing unlocked), by `itemKey`; undefined for one that
@@ -49,7 +50,8 @@ function useTakenAway(pick: HomePick | undefined): boolean {
   const status = useParentalStatus();
   const channel = pick?.kind === 'live';
   // The hero reads the same row for its words. Hide mode answers for nothing that is hidden.
-  const row = useRpcQuery('catalog.item', { ref: pick?.ref ?? NO_REF }, { enabled: !!pick, staleTime: 10 * 60_000 });
+  const listed = useInCatalog(pick?.ref);
+  const row = useRpcQuery('catalog.item', { ref: pick?.ref ?? NO_REF }, { enabled: listed, staleTime: 10 * 60_000 });
   const edits = useRpcQuery('channels.edits', { sourceId: channel ? pick.ref.sourceId : '' }, { enabled: channel });
   if (!pick) return false;
   if (status.data && hidesContent(status.data) && !row.isSuccess) return true;

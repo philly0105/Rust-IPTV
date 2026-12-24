@@ -36,6 +36,7 @@ import { useKeepFocus } from './keepFocus';
 import type { PlayFn } from './play';
 import { pickOnShow, type HomePick, type LivePick, type TitlePick } from './picks';
 import { minutesLeft } from './progress';
+import { useInCatalog } from './useInCatalog';
 
 const DETAILS_STALE = 10 * 60_000;
 
@@ -169,12 +170,13 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
  */
 function useTitleFacts(pick: HomePick, source: Source | undefined) {
   const of = pick.kind === 'title' ? pick : undefined;
-  // A new arrival brings its row with it.
-  const row = useRpcQuery('catalog.item', { ref: pick.ref }, { enabled: !of?.item, staleTime: DETAILS_STALE });
+  // A new arrival brings its row with it, and a portal's title has none.
+  const asks = !of?.item && source?.kind !== 'stalker';
+  const row = useRpcQuery('catalog.item', { ref: pick.ref }, { enabled: asks, staleTime: DETAILS_STALE });
   const { model, seasonCount, start } = useTitleAtHand(pick.ref, source?.kind);
   const known = of?.item ?? (row.data && 'title' in row.data ? (row.data as VodItem | SeriesItem) : undefined);
   return {
-    pending: !of?.item && row.isPending,
+    pending: asks && row.isPending,
     title: (known && (known.titleBase || known.title)) || pick.name,
     wide: known?.backdropUrl ?? model?.backdropUrl,
     poster: of?.posterUrl ?? known?.posterUrl ?? model?.posterUrl,
@@ -300,8 +302,9 @@ function Still({ pick, on, id, panel, onChoose }: { pick: HomePick; on: boolean;
   const name = useStillName(pick);
   const width = useScaledPx(STILL_WIDTH, true);
   const { triggerProps, tooltip } = useTooltip({ content: name, describe: false });
+  const listed = useInCatalog(pick.ref);
   // Read ahead, so the picture and the words are there when it is pressed. A new arrival has its row already.
-  const row = useRpcQuery('catalog.item', { ref: pick.ref }, { enabled: !(pick.kind === 'title' && pick.item), staleTime: DETAILS_STALE }).data;
+  const row = useRpcQuery('catalog.item', { ref: pick.ref }, { enabled: listed && !(pick.kind === 'title' && pick.item), staleTime: DETAILS_STALE }).data;
   const known = pick.kind === 'title' ? (pick.item ?? (row as VodItem | SeriesItem | undefined)) : undefined;
   return (
     <>

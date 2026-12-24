@@ -25,6 +25,7 @@ export {
   Skeleton,
   SkeletonList,
   SourceMonogram,
+  TOUCH_TARGET_SQUARE,
   Tabs,
   Tooltip,
   buttonClass,

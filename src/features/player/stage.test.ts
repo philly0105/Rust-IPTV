@@ -64,7 +64,7 @@ describe('expandPath (LG-05: the mini player opens the playing channel, not the 
     stageOn('/s/A/movie/20000');
     noteStageShown(movie('20000').url);
     expect(expandPath(movie('31'), { sourceId: 'A' })).toBe('/s/A/movie/31');
-    // The movie moved into the guide's preview band: Expand still opens its own page.
+    // The movie moved into the picture at the top of the guide: Expand still opens its own page.
     stageOn('/epg');
     noteStageShown(movie('20000').url);
     expect(expandPath(movie('20000'), { sourceId: 'A' })).toBe('/s/A/movie/20000');
@@ -152,7 +152,7 @@ describe('expandPath (LG-05: the mini player opens the playing channel, not the 
     expect(expandPath(undefined, undefined)).toBeNull();
   });
 
-  it("keeps the first page that showed a stream with no ref, not the guide's preview band it moved into later", () => {
+  it("keeps the first page that showed a stream with no ref, not the guide's picture it moved into later", () => {
     const file: PlayerSource = { url: 'file:///rec-3.ts', kind: 'file', title: 'Recording', isLive: false, isRadio: false };
     stageOn('/my-videos/3');
     noteStageShown(file.url);

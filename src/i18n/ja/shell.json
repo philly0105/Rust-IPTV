@@ -29,7 +29,6 @@
   "railFavorites": "お気に入り",
   "railRecent": "最近",
 
-  "searchEverything": "すべてを検索",
   "searchEverythingFor": "すべてから「{{query}}」を検索",
   "hideDetails": "詳細を隠す",
   "showDetails": "詳細を表示",

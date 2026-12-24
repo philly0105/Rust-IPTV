@@ -29,7 +29,6 @@
   "railFavorites": "Favorites",
   "railRecent": "Recent",
 
-  "searchEverything": "Search everything",
   "searchEverythingFor": "Search everything for \"{{query}}\"",
   "hideDetails": "Hide details",
   "showDetails": "Show details",
@@ -136,7 +135,7 @@
   "radio": "Radio",
   "liveTv": "Live TV",
   "movie": "Movie",
-  "series": "Shows",
+  "series": "Show",
   "untitled": "Untitled",
   "countChannels_one": "{{count, number}} channel",
   "countChannels_other": "{{count, number}} channels",

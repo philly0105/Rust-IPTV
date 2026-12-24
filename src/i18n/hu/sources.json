@@ -3,7 +3,6 @@
   "sourceCount_one": "{{count, number}} forrás",
   "sourceCount_other": "{{count, number}} forrás",
   "listLabel": "Saját források",
-  "add": "Forrás hozzáadása",
   "addSource": "Forrás hozzáadása",
   "noSourcesAdd": "Forrás hozzáadása",
   "addSourceSubmit": "Forrás hozzáadása",
@@ -189,8 +188,6 @@
   "statChannels_one": "csatorna",
   "statChannels_other": "csatorna",
 
-  "removeTitle": "{{name}} eltávolítása?",
-  "removeBody": "A csatornái, kedvencei, megtekintési előzményei és a Saját listában lévő címei is törlődnek. A forrást később újra hozzáadhatja.",
   "removedTitle": "Eltávolítva: {{name}}",
   "removeFailed": "Nem sikerült eltávolítani: {{name}}",
 

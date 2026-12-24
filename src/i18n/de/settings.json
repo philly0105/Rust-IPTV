@@ -334,6 +334,7 @@
   "errorRequired": "Pflichtfeld.",
   "errorUrlInvalid": "Geben Sie eine vollständige Adresse ein, zum Beispiel http://example.com/guide.xml.",
   "errorUrlScheme": "Hier funktionieren nur http- und https-Adressen.",
+  "errorUrlSpaces": "Adressen dürfen keine Leerzeichen enthalten. Kopieren Sie den Link noch einmal.",
   "errorEpgDuplicate": "Diese URL ist bereits in der Liste.",
   "errorPortNumber": "Geben Sie eine ganze Zahl ein.",
   "errorPortRange": "Verwenden Sie einen Port zwischen 1024 und 65535.",

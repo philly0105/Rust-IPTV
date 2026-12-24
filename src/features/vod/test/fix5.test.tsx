@@ -9,7 +9,7 @@ import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { LibraryCard } from '@/features/library/components/LibraryCard';
+import { VideoLine } from '@/features/library/components/VideoLine';
 import type { MovieEntry } from '@/features/library/lib/myvideos';
 import { nameHue } from '@/ui/tint';
 
@@ -59,7 +59,7 @@ describe('F1: poster fallback tiles differ per title', () => {
     expect(tileOf('Dune Part Two')).toBeTruthy();
   });
 
-  it('LibraryCard without artwork uses the entry title', () => {
+  it("a downloaded video's line without artwork uses the entry title", () => {
     const entry = {
       kind: 'movie',
       key: 'k',
@@ -68,7 +68,13 @@ describe('F1: poster fallback tiles differ per title', () => {
       completedAt: '2026-10-01T00:00:00Z',
       download: { ref: { sourceId: 's1', contentType: 'movie', itemId: 'm1' }, positionSeconds: 0, bytesDownloaded: 0 },
     } as unknown as MovieEntry;
-    render(<LibraryCard entry={entry} />);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <VideoLine entry={entry} busy={false} tabbable={false} to="/my-videos/1" state={undefined} onPlay={() => undefined} onRedownload={() => undefined} />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
     expect(screen.getByText('HE')).toBeTruthy();
     expect(screen.queryByText('?')).toBeNull();
   });

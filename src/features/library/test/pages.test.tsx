@@ -407,7 +407,7 @@ describe('DownloadsPage', () => {
     expect(screen.queryByText('Nothing is downloading')).toBeNull();
     expect(screen.getByText('Recently finished')).toBeTruthy();
     // Newest first; a file that is gone offers to download it again instead of Play.
-    expect(rows.map((r) => r.dataset['downloadId'])).toEqual(['22', '21']);
+    expect(rows.map((r) => r.dataset['entryKey'])).toEqual(['d-22', 'd-21']);
     expect(within(rows[0]!).getByText('File missing')).toBeTruthy();
     fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Download Ronin again' }));
     await waitFor(() => expect(rpc.callsOf('downloads.retry')).toEqual([{ id: 22 }]));
@@ -438,12 +438,32 @@ const library = [
 ];
 
 describe('MyVideosPage', () => {
-  it('renders movie and series cards', async () => {
+  it('has a line for a movie and one for a show with its episodes', async () => {
     rpc.handlers['myvideos.list'] = () => library;
+    rpc.handlers['recordings.library'] = () => [];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    const cards = await screen.findAllByTestId('library-card');
-    expect(cards.map((c) => c.dataset['kind'])).toEqual(['series', 'movie']);
-    expect(screen.getByText('2 episodes')).toBeTruthy();
+    const lines = await screen.findAllByTestId('video-line');
+    expect(lines.map((c) => c.dataset['contentType'])).toEqual(['series', 'movie']);
+    expect(lines[0]!.textContent).toContain('2 episodes');
+    expect(within(lines[0]!).getByRole('link').getAttribute('href')).toBe('/my-videos/2');
+  });
+
+  it('plays a title from its line, a show from the episode that was begun, and fetches again what is gone', async () => {
+    rpc.handlers['myvideos.list'] = () => [
+      makeEpisode('s1', 'Severance', 'S01E01 Good News', { id: 3 }),
+      makeEpisode('s1', 'Severance', 'S01E02 Half Loop', { id: 2, positionSeconds: 600, durationSeconds: 3000 }),
+      makeDownload({ id: 1, status: 'completed', title: 'Heat', fileAvailable: false }),
+    ];
+    rpc.handlers['recordings.library'] = () => [];
+    rpc.handlers['myvideos.playSource'] = (args) => ({ url: `file:///${(args as { id: number }).id}.mkv`, kind: 'file' });
+    rpc.handlers['downloads.retry'] = () => undefined;
+    renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
+    const resume = await screen.findByRole('button', { name: 'Continue Severance at 10:00' });
+    expect(resume.closest('[data-testid="video-line"]')!.textContent).toContain('S01E02 · 40m left');
+    fireEvent.click(resume);
+    await waitFor(() => expect(fakePlayer.played.map((s) => [s.url, s.resumeSeconds])).toEqual([['file:///2.mkv', 600]]));
+    fireEvent.click(screen.getByRole('button', { name: 'Download Heat again' }));
+    await waitFor(() => expect(rpc.callsOf('downloads.retry')).toEqual([{ id: 1 }]));
   });
 
   it('shows the empty state, pointing at the catalogue where downloads start, with no page search', async () => {
@@ -453,7 +473,7 @@ describe('MyVideosPage', () => {
     expect(await screen.findByText('No offline videos yet')).toBeTruthy();
     const browse = await screen.findByRole('link', { name: 'Browse movies' });
     expect(browse.getAttribute('href')).toBe(`/s/${sources[0]!.id}/movies`);
-    expect(screen.queryByTestId('page-search')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
   it('leads an empty library to the queue while a download is paused or failed', async () => {
@@ -469,12 +489,17 @@ describe('MyVideosPage', () => {
     }
   });
 
-  it('keeps its search in the header once something is offline', async () => {
+  it('has a search once something is offline, which looks through the episodes too', async () => {
     rpc.handlers['myvideos.list'] = () => library;
     rpc.handlers['recordings.library'] = () => [];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    await screen.findAllByTestId('library-card');
-    expect(screen.getByTestId('page-search').textContent).toBe('Search My videos');
+    await screen.findAllByTestId('video-line');
+    const field = screen.getByRole('searchbox', { name: 'Search My videos' });
+    fireEvent.change(field, { target: { value: 'half' } });
+    await waitFor(() => expect(screen.getAllByTestId('video-line').map((l) => l.dataset['contentType'])).toEqual(['series']));
+    fireEvent.change(field, { target: { value: 'nothing like it' } });
+    fireEvent.click(await screen.findByTestId('library-clear-search'));
+    expect(await screen.findAllByTestId('video-line')).toHaveLength(2);
   });
 });
 

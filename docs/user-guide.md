@@ -12,7 +12,7 @@ This guide covers the desktop app for Windows and macOS and the same interface i
 - [Catch-up](#catch-up)
 - [Game Day](#game-day)
 - [Streaming](#streaming)
-- [Movies and series](#movies-and-series)
+- [Movies and shows](#movies-and-shows)
 - [The player](#the-player)
 - [Picture-in-picture](#picture-in-picture)
 - [Multi-view](#multi-view)
@@ -24,7 +24,7 @@ This guide covers the desktop app for Windows and macOS and the same interface i
 - [Phones and touch screens](#phones-and-touch-screens)
 - [Appearance, language and startup](#appearance-language-and-startup)
 - [Keyboard shortcuts](#keyboard-shortcuts)
-- [Movie and series details from TMDB](#movie-and-series-details-from-tmdb)
+- [Movie and show details from TMDB](#movie-and-show-details-from-tmdb)
 - [Backups and migrating from IPTVnator](#backups-and-migrating-from-iptvnator)
 - [Using it in a browser (server mode)](#using-it-in-a-browser-server-mode)
 - [Your data](#your-data)
@@ -38,7 +38,9 @@ No channels or other content come with the app. Add a source first:
 - An Xtream Codes account: server URL, username and password. Pasting a full `get.php` link fills in the fields for you.
 - A Stalker (Ministra) portal: the portal address ending in `/c/` and the MAC address registered with your provider.
 
-On first start, Home shows the three kinds side by side; pick one to open its form. Once the first source has imported, the app opens its live channels (or its movies or series if it has no channels), and a card points out search and the command palette. Got it closes it; Show me around turns it into a three-step tour of Live TV, movies and series (or My List when no source has movies) and search (Next, Back, Skip; Esc skips). After an update, What's new lists what changed since the version you last used. Both show once; "Take the tour" and "What's new" in the command palette (Ctrl+K) and Settings > About open them again.
+On first start, Home has one box for all three. Paste what your provider sent you: a link, a login, or the whole message. You can also drop a playlist file on it, or pick one with "Choose file". The app says what it found and asks for what is missing; "Add source" then imports it. Until you press "Add source", what you pasted stays in this window and is sent nowhere. "Enter the details myself" opens a form instead, with a tab for each kind.
+
+Once the first source has imported, the app opens its live channels (or its movies or shows if it has no channels), and a card points out search and the command palette. "Got it" closes it; "Show me around" turns it into three steps over Home: the places, the white button that plays, and Search ("Next", "Back", "Skip tour"; Esc skips). After an update, What's new lists what changed since the version you last used. Both show once; "Take the tour" and "What's new" in the command palette (Ctrl+K) and Settings > About open them again.
 
 ## Finding your way around
 
@@ -52,22 +54,29 @@ The places are in the bar along the top of the window: Home, Live, Guide, Movies
   - "Show today's games on Home", at the foot of [Game Day](#game-day), adds a row of the day's games, those of the teams you follow first. While the switch is on, Home asks ESPN for the scores as Game Day does. It is off until you turn it on, and Home then asks ESPN for nothing.
 - Library keeps what is yours, as tabs: My List, Favorites, Channel lists, Recently watched, Downloads, My videos, Scheduled and Watch stats.
 - Point at a poster and it opens in place, with what the title is about, Play and My List. On a touch screen a tap opens its page, and a long press opens its menu.
-- Watch, Play and Resume fill the window with the player. Esc, or Back, shows the page again, and what plays goes on in the strip along the bottom of the window. The strip has play and pause, the volume, picture-in-picture, "Fill window" and Close; a press anywhere else on it opens the page of what plays.
+- Watch, Play and Resume fill the window with the player. Esc, or Back, shows the page again, and what plays goes on in the strip along the bottom of the window. The strip has play and pause, the volume, picture-in-picture, "Full window" and Close; a press anywhere else on it opens the page of what plays.
 - The app takes its colour from the picture on screen. To keep one colour, choose it in Settings > Look.
 - The arrow keys alone reach everything, from a keyboard or from a remote control that sends them: they move to whatever is next to the item you are on, Enter opens it, and Esc goes back. Up from the top of a page leads to the bar.
 
 ## Sources
 
+"Sources and settings" at the end of the top bar (on a phone, under Sources in More) opens the Sources page; Settings is the tab beside it. A dot on that button means that a source needs a look: its last refresh failed, or its subscription has ended or soon will.
+
+- The box at the top adds a source, as on [first start](#getting-started).
+- Each source says how many channels, movies and shows it has and when it was last updated. Press its name to open it.
+- "Refresh", "Edit" and "Remove" are beside the name, and the menu after them has "Subscription details", "Hidden and renamed channels", "Move up" and "Move down". On a phone all of them are in that menu.
+- The sources stand in the order you give them: drag one by the grip at its start, or press Alt+Up or Alt+Down on it. From three sources on you can also sort and filter the list; "Show all in your order" goes back to yours.
+
 ### Refreshing
 
-- Auto refresh is on by default for new playlist URLs, Xtream accounts and Stalker portals. A pasted or uploaded playlist has no address to refetch: Re-import on its card (and Refresh all) imports the stored text again, and to update it, open the source's Edit dialog and paste the new playlist or choose a file. The channels are replaced in place, so favorites, history, positions, renames and locks stay with the channels that are still there. Saving new connection details (an address, a password, a MAC) in the Edit dialog refreshes the source at once.
-- Sources with auto refresh on refresh in the background every 12 hours, also while the app is in the tray (Settings > General > Sources: only at startup, 6, 12, 24 or 48 hours). At startup only sources more than a day old (or older than the chosen interval) refresh, about 30 s after launch. A source refreshes at most once at a time: a manual refresh of a source that is already refreshing waits for that refresh instead of starting another, Refresh all skips it, and a failing source retries later with a growing delay. Source cards show "Next refresh in ..." and when a refresh last failed.
-- An import or refresh can be cancelled while it runs. A cancelled run keeps the catalog the source had before, and a cancelled add leaves no source behind. "Refresh all" has a Stop button.
+- Auto refresh is on by default for new playlist URLs, Xtream accounts and Stalker portals. A pasted or uploaded playlist has no address to refetch: "Re-import" (and "Refresh all") imports the stored text again, and to update it, open the source's Edit dialog and paste the new playlist or choose a file. The channels are replaced in place, so favorites, history, positions, renames and locks stay with the channels that are still there. Saving new connection details (an address, a password, a MAC) in the Edit dialog refreshes the source at once.
+- Sources with auto refresh on refresh in the background every 12 hours, also while the app is in the tray (Settings > General > "Check for new channels and titles": only at startup, or every 6, 12, 24 or 48 hours). At startup only sources more than a day old (or older than the chosen interval) refresh, about 30 s after launch. A source refreshes at most once at a time: a manual refresh of a source that is already refreshing waits for that refresh instead of starting another, Refresh all skips it, and a failing source retries later with a growing delay. Under "Updated", each source shows when its next refresh is due and when one last failed.
+- An import or refresh can be cancelled while it runs. A cancelled run keeps the catalog the source had before, and a cancelled add leaves no source behind. "Refresh all", above the list once you have more than one source, has a Stop button.
 
 ### Account details
 
 - Xtream accounts can send their own User-Agent, Referer and Origin (Request headers in the Add and Edit dialogs) instead of the VLC User-Agent the app uses by default. They go with the account's API calls and with its streams, downloads and recordings.
-- Xtream and Stalker source cards show when the subscription expires, whether it is a trial, and how many connections are in use. The dashboard warns 7 days before a subscription expires (Settings > General > Sources; 0 days turns it off), and the warning can be dismissed until the next expiry date. When a stream fails because every connection is in use, the player says so ("Connection limit reached (2 of 2 in use)").
+- Xtream and Stalker sources show when the subscription expires, whether it is a trial, and how many connections are in use. Home warns 7 days before a subscription expires (Settings > General > "Warn before a subscription ends", which can also turn it off), and the warning can be dismissed until the next expiry date. When a stream fails because every connection is in use, the player says so ("Connection limit reached (2 of 2 in use)").
 
 ### Playlist options
 
@@ -76,7 +85,7 @@ The places are in the bar along the top of the window: Home, Live, Guide, Movies
 
 ### Removing a source
 
-Removing a source hides it and shows an Undo toast. The source is deleted 8 seconds later unless you press Undo, or right away when the app closes or reloads. Removing a source also removes its titles from My List.
+Removing a source hides it and shows an Undo toast. The source is deleted 8 seconds later unless you press Undo, or right away when the app closes or reloads. Removing a source also removes its titles from My List. "Remove all sources…", in the menu beside "Refresh all", first asks you to type a word.
 
 ## Live TV
 
@@ -117,8 +126,8 @@ The filter applies wherever live channels appear: Live TV and its groups with th
 - The channels are the rows, time runs along the top, and the white line is now. The top of the page shows one programme, with its picture, what it is about and what can be done with it: until you choose one, what plays, or what is on now on the first channel.
 - Press a programme to bring it to the top. Press it again to watch what is on now, to play a finished one from catch-up, or to open the details of a later one. On a phone the first press opens the details.
 - The arrow keys move between programmes and channels, the top follows them, and Enter is the second press.
-- With a mouse, a programme has its own button at its end while the pointer is on it: "Watch", "Record", or "Remind me" where recording is not available.
-- While the channel at the top plays, its moving picture is the picture of the page. Choose another programme and what plays moves to a small picture in the corner; press that to fill the window.
+- With a mouse, a programme has its own button at its end while the pointer is on it: "Watch", "Record", or "Remind me" where recording is not available. A short programme has no room for one until you zoom in.
+- While the programme at the top plays, its moving picture is the picture of the page, and the white button is "Full window" instead of "Watch live" or "Play from catch-up". Choose another programme and what plays moves to a small picture in the corner; press that to fill the window.
 - "Yesterday", "Now", "Tonight", "Tomorrow" and the two days after it are a press away in the row over the channels, and the arrows at its end ("Earlier" and "Later") go one to three hours at a time, as much as the window shows.
 - The time window is part of the URL, so Back and Forward step through it and a link opens the same window. T, or the day beside the arrows, jumps to a date and time. On a phone, "Jump to date and time" is in "More actions" at the top.
 - The search (the magnifier in the row over the channels, / or Ctrl+F; on a phone, the search icon at the top) finds channels by name and searches programme titles for the next 14 days, grouped by day; picking a hit moves the grid to it and marks the channel. The Search page (Ctrl+F on a page without a search box of its own) and the command palette find programmes too, and open the guide at the one you pick.
@@ -127,7 +136,7 @@ The filter applies wherever live channels appear: Live TV and its groups with th
 - "Filter by genre" picks out movies, sports, news, programmes for kids, or series and shows, and fades the rest.
 - "More actions" has "Previous day" and "Next day", "Zoom in" and "Zoom out" (or Ctrl+scroll over the grid), which change the time scale, "Guide settings", and "Go to playing" while the row of the channel that plays is out of sight.
 - A channel's right-click menu has "Match guide channel" and the favorite toggle; "…" at the top opens the same menu for the channel shown there.
-- When an Xtream channel has nothing in the XMLTV guide, the app shows the provider's own now and next, marked "From the provider's guide" in a programme's details. Turn it off in Settings > TV guide.
+- When an Xtream channel has nothing in the XMLTV guide, the app shows the provider's own now and next, marked "From the provider's guide" in a programme's details. Settings > TV guide > "Fill gaps from the provider" turns it off.
 - A guide that runs early or late can be shifted per source (Edit dialog, Guide tab, in minutes) and per channel ("Match guide channel", Time shift for this channel). Both come on top of the global shift in Settings > TV guide; a channel's own shift replaces the playlist's `tvg-shift`.
 
 ## Catch-up
@@ -171,7 +180,7 @@ Things to know:
 Streaming (in the top bar, after Shows; on phones under More) sorts the movies and series of all your sources by streaming service, with a tab for each service, drawn in that service's style. There are twelve possible tabs: Netflix, Disney+, Apple TV+, Prime Video, HBO Max, Hulu, Paramount+, Peacock, Showtime, Discovery+, Crunchyroll and Viaplay.
 
 - A tab appears when a movie or series group in one of your playlists carries the service's name, such as "NETFLIX MOVIES", "DISNEY+ SERIES" or "AMAZON SERIES" (Amazon counts as Prime Video, Apple as Apple TV+, HBO as HBO Max). A live group with the service's name adds a Live row to the tab but does not make one on its own, and a service with no titles has no tab. Names that only look alike stay out: "PARAMOUNT PICTURES" is not Paramount+, "TURKISH ATV SERIES" is not Apple TV+, SkyShowtime is not Showtime, and plain "DISCOVERY" is the TV channel, not Discovery+. Tabs come in order of how many titles they hold, most first, unless you set an order in Settings > Streaming. Until there is a tab, Streaming stays out of the top bar, the More sheet and the command palette.
-- Opening a tab hands the window to that service: the app's top bar (on a phone, the tab bar) steps aside, and the service's top bar, colours, type and cards take over, always in a dark theme. The strip of tabs stays at the top; switching tabs keeps you on Series, Movies or My List when you were there. The first time you open a tab in a session, a short entrance animation plays, and any key or click skips it. Exit at the end of the top bar, or Esc, leaves the tab for the page you came from (Home when you opened it straight away, for example after a restart). Every page of a tab has its own address, so a reload opens the same tab and page (and so does the next start, while Settings > General > On startup returns to the last screen), and Streaming itself opens the tab you used last. Back from a title returns to the same place in the rows.
+- Opening a tab hands the window to that service: the app's top bar (on a phone, the tab bar) steps aside, and the service's top bar, colours, type and cards take over, always in a dark theme. The strip of tabs stays at the top; switching tabs keeps you on Series, Movies or My List when you were there. The first time you open a tab in a session, a short entrance animation plays, and any key or click skips it. Exit at the end of the top bar, or Esc, leaves the tab for the page you came from (Home when you opened it straight away, for example after a restart). Every page of a tab has its own address, so a reload opens the same tab and page (and so does the next start, while Settings > General > "When the app opens" is "Where I left off"), and Streaming itself opens the tab you used last. Back from a title returns to the same place in the rows.
 - Each tab has Home, Series, Movies and My List in its top bar, and a search field that searches only that service (type at least two letters; words can come in any order). Home has a banner of the newest titles over rows:
   - Continue watching (what you started from this service) and My List (what you saved from it).
   - "New on" the service, all its titles newest first, and "Top rated" once at least 10 of its titles have a rating. Some tabs show the first ten of Top rated beside large numbers.
@@ -181,7 +190,7 @@ Streaming (in the top bar, after Shows; on phones under More) sorts the movies a
   - "Live on" the service, the channels of its live groups. A channel plays at once, and Open in Live TV opens the first of those groups.
 - Series and Movies are the same page for one kind, with a smaller banner and no Live row. See all on a row opens its titles in a grid that sorts by Recently added, Top rated, Year or Name.
 - On Disney+, the Marvel, Pixar, Star Wars and National Geographic rows become tiles under Brands; a tile opens all its titles. A group named only after one of those brands, such as "MARVEL MOVIES", counts as Disney+, unless it also names DC.
-- The banner moves on to the next featured title every few seconds. With [TMDB](#movie-and-series-details-from-tmdb) on, the banner shows TMDB's backdrop and plot for the title on show; without it, the provider's backdrop or the poster. Play (Resume when you started it) plays a movie; a series has Episodes, which opens its page.
+- The banner moves on to the next featured title every few seconds. With [TMDB](#movie-and-show-details-from-tmdb) on, the banner shows TMDB's backdrop and plot for the title on show; without it, the provider's backdrop or the poster. Play (Resume when you started it) plays a movie; a series has Episodes, which opens its page.
 - A title you open from a tab opens its usual page (resume, episodes, downloads, My List, trailers) in the tab's look, and its links (similar titles, the same title on your other sources) stay in the tab. Play fills the window. Esc shows the page again, with the title going on in the strip, and the next Esc goes back to where you were in the tab. A press on the strip opens the title's page in the tab you started it from, even after you switch tabs; a title you started outside the tabs opens its usual page.
 - The language button in the top bar picks what the tab shows: English, All languages, or one of the languages its groups carry. It starts by following Settings > General > English only (English while that is on, All languages while it is off), where English means groups in English, multi-subtitle groups and groups with no language. A different choice is remembered for that tab on this device, a dot on the button marks it, and "Follows the English only setting" in the menu goes back. When a language leaves a tab empty, the tab says so and offers Show all languages.
 - "Groups in this tab", beside the language button, lists every playlist group that feeds the tab, under Series, Movies and Live, with its source, title count and language. Turn a group's switch off to leave it out of this tab; Movies, Shows and Live keep it. Groups you hid in Movies, Shows or Live never feed a tab; the sheet lists them as hidden with a link to the page where you unhide them.
@@ -203,14 +212,21 @@ Things to know:
 - Parental controls and hidden groups apply here as they do in Movies and Shows.
 - The looks use open-licensed typefaces that come with the app, and each service's name is set in one of them. They are not the services' own logos or fonts, nothing is loaded from the services, and Tsrust IPTV is not connected with any of them.
 
-## Movies and series
+## Movies and shows
 
-- Movies and episodes remember where you stopped. The detail page offers "Resume from m:ss" and "Start over".
-- Near the end of an episode, an Up next card counts down to the next one. Use "Play now" to skip the countdown, or press N to play the next item in the queue. The series page and Shift+P go back one episode.
-- A source's Movies and Series pages open with rails (Continue watching, Recently added, then rails for the first categories). The chips at the top jump to a category, and "All categories" opens the full list under the rails.
-- Movie and series grids filter by decade (the chips in the toolbar) or an exact year range (under Filters, kept in the URL), mark watched titles with a tick, and "Hide watched" (under Filters, or Shift+W) leaves them out. W marks the title under the cursor watched or unwatched, and a series page can mark the whole series watched.
-- In a movie or series group, saved posters carry a marker and a corner toggle, S saves or removes the title under the cursor, and Shift+F10 or the context-menu key opens the poster menu (also on right click) with Add to or Remove from My List.
-- Movie and series pages can show plots, cast, trailers and more from TMDB when you turn it on; see [Movie and series details from TMDB](#movie-and-series-details-from-tmdb).
+At the top of a source's Movies and Shows pages is one title, over its picture: a good one from what came in last that you have not started. "Play" starts it (a show goes on with the episode that is next), "Details" opens its page, and "…" has the rest of its menu. The rows below are Continue watching, Recently added, Top rated, then one for each of the first categories.
+
+- Movies and episodes remember where you stopped. The title's page then offers "Resume", with how much is left, and "Start over".
+- Press a picture in Continue watching to go on from there. Its menu (a right-click or a long press) has "Go to details", "Mark as watched" and "Remove from continue watching".
+- The names above the rows open all movies or shows, or one category. The list button after them, and "All categories" at the foot of the page, show every category, with a filter to find one by name.
+- "All years" ("Choose years…" at the end of its list takes any two), "Any rating" and the order beside them ("Recently added" until you change it) choose which titles you see and which come first. "All languages" is there when the provider files its categories under languages, and "All services" when several are named after a streaming service. In a category your choices stay while you go to another, and the address keeps them.
+- "Hide watched", in the "…" beside the categories (or Shift+W), leaves out what you have seen. "Manage categories", in the same menu, hides the categories you do not want.
+- Ctrl+F or / searches the source's movies or shows; in a category with a dozen titles or more it searches that category.
+- A poster's menu (a right-click, a long press, Shift+F10 or the context-menu key) has "Play", "Open details", "Add to My List" and "Mark as watched". S adds the title under the cursor to My List or takes it out, and in a category W marks it watched or unwatched. A watched title has a tick.
+- "…" on a title's page has "Add to favorites", "Mark as watched" ("Mark show watched" on a show's) and, for a movie, "Download". When another of your sources has the same movie, "Other sources" is there too: play that copy, or choose the source that Play uses. A downloaded movie plays from this device, and "Stream instead" plays it from the provider.
+- Press an episode of a show to play it. Its "…" has "Details", with the whole of what it is about, "Mark as watched" and "Download". The "…" beside the seasons marks a whole season watched and shows the episodes as pictures or as a list, and a long season has a field to find an episode by its number or name.
+- Near the end of an episode, a card counts down to the next one. Use "Play now" to skip the countdown, or press N to play the next item in the queue. Shift+P goes back one episode, and so does "Previous episode" in the "…" of the show's page while it plays.
+- Movies and shows can have plots, cast, trailers and more from TMDB when you turn it on; see [Movie and show details from TMDB](#movie-and-show-details-from-tmdb). A person under Cast then opens a page with those of their titles that this source has.
 
 ## The player
 
@@ -285,7 +301,7 @@ While a download runs, its row shows how many connections and sources it uses, f
 - one sentence on what holds the speed back, such as "More connections no longer add speed", "<source> allows 2 connections at once", or a provider that caps each connection;
 - "Recent changes": what happened in the last minute, such as a copy joining or leaving, a connection test's result, or a fall back to one connection ("The downloads folder's drive can't hold a split file, so it downloads on one connection", or "Extra connections could not be opened, so it downloads on one connection").
 
-Settings > General > Downloads has four related settings:
+Settings > Downloads has four related settings:
 
 - Max connections per file: Auto (the default) or a fixed number from 1 to 8.
 - Use other sources to speed up downloads (on): when another of your sources has the same file, byte for byte, the download reads from both. The app checks the copies match before it uses one and again while it downloads, and drops a copy that stops matching. Turning it off takes effect at once, also for downloads already running.
@@ -325,13 +341,13 @@ Watch stats (`/stats`, under More in the side rail's Library) show time watched 
 
 ## Parental controls
 
-Settings > Parental controls: set a 4 to 8 digit PIN, then lock whole groups there or from a group's right-click menu, a channel from its right-click menu, and a movie or series from its page. Adult groups can be locked automatically. Locked content is either hidden everywhere until the PIN is entered, or stays visible and asks for the PIN before it opens. An unlock lasts 15 minutes by default; "Lock now" (Settings > Parental controls, "Lock parental controls now" in the command palette, Ctrl+K, or Ctrl+Alt+L) ends it.
+Settings > Parental controls: set a 4 to 8 digit PIN, then lock whole groups there or from a group's right-click menu, a channel from its right-click menu, and a movie or show from its page. Adult groups can be locked automatically. Locked content is either hidden everywhere until the PIN is entered, or stays visible and asks for the PIN before it opens. An unlock lasts 15 minutes by default; "Lock now" (Settings > Parental controls, "Lock parental controls now" in the command palette, Ctrl+K, or Ctrl+Alt+L) ends it. A forgotten PIN can't be reset, so keep it somewhere safe.
 
 ## Remote control
 
-Settings > Remote turns on a small web remote served at `http://127.0.0.1:7310/` (the port is configurable). Open it in another browser tab or window on the same machine to change channels, type a number, set volume, seek back 10 s or forward 30 s, and play, pause or stop. It lists the channels of the source you last opened in Live TV, also right after the app starts. The remote page is in English only. By default it binds to 127.0.0.1 only and rejects requests whose `Host` or `Origin` is not loopback, so other devices on the network cannot use it.
+Settings > Remote control turns on a small web remote served at `http://127.0.0.1:7310/` (the port is configurable). Open it in another browser tab or window on the same machine to change channels, type a number, set volume, seek back 10 s or forward 30 s, and play, pause or stop. It lists the channels of the source you last opened in Live TV, also right after the app starts. The remote page is in English only. By default it binds to 127.0.0.1 only and rejects requests whose `Host` or `Origin` is not loopback, so other devices on the network cannot use it.
 
-To use a phone, turn on "Allow phones on this network" under Settings > Remote (desktop app only, off by default). The app then also listens on this computer's private network addresses (home Wi-Fi or Ethernet, never public ones). Click Show pairing code and scan the QR code with the phone's camera; the code works once, expires after 5 minutes, and is hidden again after use. Each paired phone appears in the list below the code, where you can revoke it, and Reset pairing signs out every phone. Unpaired devices on the network see a "Not paired" page and cannot control playback. Windows may ask to allow access on private networks the first time; choose Allow. In server mode this option is hidden.
+To use a phone, turn on "Allow phones on this network" under Settings > Remote control (desktop app only, off by default). The app then also listens on this computer's private network addresses (home Wi-Fi or Ethernet, never public ones). Press "Show pairing code" and scan the QR code with the phone's camera; the code works once, expires after 5 minutes, and is hidden again after use. Each paired phone appears in the list below the code, where you can revoke it, and "Reset pairing" signs out every phone. Unpaired devices on the network see a "Not paired" page and cannot control playback. Windows may ask to allow access on private networks the first time; choose Allow. In server mode this option is hidden.
 
 ## Phones and touch screens
 
@@ -340,15 +356,17 @@ Below 640 px the places are in a tab bar at the bottom: Home, Live (the source y
 In a window that is narrow but not a phone, the top bar closes up step by step: first its spacing, then only the place you are in keeps its name and the others show their icons. Point at an icon for its name.
 
 - The strip of what plays sits above the tab bar, with the picture, the name, play and Close. A tap opens the page of what plays, and a swipe down closes the player.
-- In the player, a tap shows or hides the controls instead of pausing; use the play button to pause. A double tap goes fullscreen. Mouse clicks still pause.
+- In the player, a tap shows or hides the controls instead of pausing; use the play button to pause. A double tap in the middle goes fullscreen, and one near the left or right edge goes 10 seconds back or ahead. Mouse clicks still pause.
 - A long press opens the menu that a right-click opens with a mouse.
+- Settings starts with the list of its sections. Press one to open it; Back returns to the list.
 
 ## Appearance, language and startup
 
-- Settings > Appearance: light, dark or system theme, OLED black for the dark theme, seven accent colours, a compact density, and an interface size from 90 to 125 %.
+- Settings opens on Everyday, the few settings most people change (on a phone, on the list of its sections). The other sections have the rest, and "Search settings" finds one by name.
+- Settings > Look: a dark or light theme, or the one your device uses, and "True black" for the dark theme. "Color" is "From the picture", so the app takes the colour of what is on screen, or one of six colours that stay. "Spacing" can be compact, "Text and button size" goes from 90 to 125 %, and you choose the size of posters and what Home shows.
 - The UI ships in 19 languages (Settings > General > Language; English is the fallback). English is bundled with the app; every other locale is loaded when you pick it or on start-up, and the first frame waits for it, so there is no English flash.
-- Settings > General > English only hides channels, movies and series whose name or category marks another language. Anything without a clear language still shows.
-- By default the app returns to the screen you last used (Settings > General > On startup). A fresh install opens the dashboard.
+- Settings > General > "English only" hides channels, movies and shows whose name or group marks another language. Anything without a clear language still shows.
+- By default the app returns to the screen you last used (Settings > General > "When the app opens"). A fresh install opens Home.
 - The window reopens at its last size and position. If that spot is no longer on any monitor (for example, a screen was unplugged), it is moved back onto one. To always open maximized or fullscreen instead, use Settings > General > Window at startup (desktop app). F11 leaves a fullscreen start.
 - Posters, channel logos and backdrops are cached on disk the first time they show, so pages you have seen fill in at once, also offline. Settings > Backup and storage > Image cache shows how much it holds, clears it, and sets its limit (250 MB to 5 GB, default 500 MB); past the limit the pictures used longest ago are dropped. In the browser the server keeps the cache.
 - Settings > Backup and storage > "Reset settings" puts every setting back to its default, including language, theme, player paths and the image cache limit. Sources, favorites, history, downloads, the added guide addresses and the TMDB API key stay, and the tour and What's new do not show again. In the browser the player and folder paths also stay, because only the desktop app can change them.
@@ -364,17 +382,18 @@ Press `?` in the app for the full list. The main ones:
 | Ctrl+R | Recently watched (desktop app; in a browser it reloads the page) |
 | Ctrl+Shift+L | Switch light / dark theme |
 | Ctrl+Alt+L | Lock parental controls now (while an unlock is running) |
-| Alt+Shift+S | Open Streaming (while it is in the side rail; see [Streaming page](#streaming-page) for its own keys) |
+| Alt+Shift+S | Open Streaming (while the top bar shows it; see [Streaming page](#streaming-page) for its own keys) |
 | F8 | Move focus to notifications |
 | F11 | Fullscreen: the player while something plays, otherwise the whole app |
 | ? | Shortcut help |
-| Ctrl+B | Toggle the live TV group sidebar |
+| Ctrl+B | Open or close the groups (live TV) |
 | T | Jump to a date and time (TV guide) |
-| 0-9 | Type a channel number to zap; Enter zaps at once instead of waiting |
+| 0-9 | Type a channel's number to switch to it, in live TV or over any page that live TV covers; Enter switches at once instead of waiting. In the TV guide, go to that channel's row |
 | Page Up / Page Down | Previous / next channel (live TV; from a custom list, the list's order) |
 | Shift+Page Up / Shift+Page Down | Page through the focused channel list (plain Page Up / Page Down change the channel while live TV plays) |
 | Space or K | Play / pause |
 | F | Fullscreen (in picture-in-picture: back to the full window) |
+| Shift+F | Fill the window with the player, or go back to the page |
 | Left / Right | Seek 10 s |
 | Shift+Left / Shift+Right | Seek 30 s |
 | N | Play the next episode in the queue |
@@ -387,7 +406,7 @@ Press `?` in the app for the full list. The main ones:
 | I | Show or hide stream info |
 | Up / Down | Volume 5 % |
 | M | Mute |
-| C | Captions on / off (in fullscreen live TV: the channel panel) |
+| C | Captions on / off (while live TV fills the window: the channel list) |
 | Shift+C | Subtitles menu: load a subtitle file, pick a track, change the look |
 | Z | Sleep timer: off, 15, 30, 45, 60, 90 minutes |
 | S | Take a screenshot (while a video plays; in a focused live channel list S still toggles the favorite) |
@@ -397,15 +416,15 @@ Press `?` in the app for the full list. The main ones:
 | F2 | Rename the focused channel (live TV, list pages) |
 | Shift+Delete | Hide the focused channel (live TV, list pages) |
 | Alt+Up / Alt+Down | Move the focused source, favorite, title, list or list channel up / down (Sources, Favorites, My List, and the Manage lists and Edit channels dialogs) |
-| W | Mark the focused movie watched or unwatched (My List), or the title under the cursor (movie and series grids) |
-| Shift+W | Hide or show watched titles (movie and series grids) |
+| W | Mark the focused movie watched or unwatched (My List), or the title under the cursor (a category of movies or shows, an actor's page) |
+| Shift+W | Hide or show watched titles (Movies, Shows and their categories) |
 | 7 / 3 | Show the last 7 / 30 days (Watch stats) |
-| S | Add or remove the title under the cursor in My List (movie and series groups) |
-| Shift+F10 or the context-menu key | Open the poster menu for the title under the cursor (movie and series groups) |
+| S | Add or remove the title under the cursor in My List (the rows and categories of Movies and Shows, an actor's page) |
+| Shift+F10 or the context-menu key | Open the menu of the poster under the cursor (the rows and categories of Movies and Shows, an actor's page) |
 | Delete | Remove the focused title (My List), favorite (Favorites), item (Recently watched), or episode (a title's page in My videos; the My videos grid has no Delete) |
 | P / R / X / Delete / O | Pause or resume / retry / cancel / remove / show in its folder the focused download (Downloads; O in the desktop app) |
 | Backspace | Back to My videos from a video's page |
-| Esc | Close the open dialog or overlay; leave picture-in-picture; on a movie or series page, go back to where you came from (a grid returns to the title you opened) |
+| Esc | Close the open dialog or overlay; leave fullscreen, then the full window; leave picture-in-picture; in a category, and on the page of a movie, show or actor, go back to where you came from (a grid returns to the title you opened) |
 
 Space, the arrows and Page Up / Page Down control the player while it fills the window, in fullscreen, in picture-in-picture, on a video's page in My videos, or while focus is on the strip. While what plays is in the strip and focus is on the page, they scroll the page and move through its lists and radio buttons as usual; only on Live and on a channel list do Page Up and Page Down still change the channel. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, Ctrl+Alt+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
 
@@ -440,9 +459,9 @@ Space, the arrows and Page Up / Page Down control the player while it fills the 
 | S | Add or remove the focused title in My List (See all, Search and My List grids) |
 | Esc | On Home, Series, Movies and My List: leave the tab for the page you came from. On Search and See all: go back inside the tab. On a title page: go back to where you were in the tab. In the search field, the first Esc leaves the field |
 
-## Movie and series details from TMDB
+## Movie and show details from TMDB
 
-Movie and series pages can show plots, cast, trailers, ratings, artwork, similar titles, and actor pages from TMDB. This is off by default. Turn it on in Settings > Posters and details and enter your own API key there, or put `TMDB_API_KEY=...` in a `.env` file in the app data folder or the working directory (see `.env.example`). A key saved in Settings wins over the `.env` file. Results are cached in SQLite.
+Movies and shows can have plots, cast, trailers, ratings, artwork, similar titles, and actor pages from TMDB. This is off by default. Turn it on in Settings > Posters and details and enter your own API key there, or put `TMDB_API_KEY=...` in a `.env` file in the app data folder or the working directory (see `.env.example`). A key saved in Settings wins over the `.env` file. Results are cached in SQLite.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
@@ -489,7 +508,7 @@ Use "Cancel import" on the source card, or Cancel in the Add source dialog. For 
 
 ### The TV guide is empty after an update
 
-This version clears the saved guide once on its first start (database migration 0007) and the next EPG refresh, which starts within a minute of start-up, downloads every guide again. Settings > Guide > "Refresh all guides" starts it at once.
+This version clears the saved guide once on its first start (database migration 0007) and the next EPG refresh, which starts within a minute of start-up, downloads every guide again. Settings > TV guide > "Refresh all guides" starts it at once.
 
 ### A source fails to load
 

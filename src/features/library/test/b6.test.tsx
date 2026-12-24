@@ -6,7 +6,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { RecentEntry, Source } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { moveInRail } from '../components/ContinueRail';
 import { DialProgress } from '../components/DownloadRow';
 import { reinsertFavorite } from '../lib/favorites';
 import { collectHistory, restoreHistory, RECENT_LIST_MAX, type RecentAddArgs } from '../lib/recent';
@@ -304,13 +303,15 @@ describe('MyVideoDetailPage follows the series when its URL episode is removed (
     expect(lastToast()?.title).toBe('3 episodes of Dark are queued to download again');
   });
 
-  it('a series card names its missing files (D14)', async () => {
+  it("a show's line says how many of its files are missing (D14)", async () => {
     rpc.handlers['myvideos.list'] = () => [
       makeEpisode('s1', 'Severance', 'S01E01 Good News', { id: 5, fileAvailable: false }),
       makeEpisode('s1', 'Severance', 'S01E02 Half Loop', { id: 6 }),
     ];
     renderAt('/my-videos', [{ path: '/my-videos', element: <MyVideosPage /> }]);
-    expect(await screen.findByRole('listitem', { name: 'Severance, 2 episodes, 1 episode file is missing' })).toBeTruthy();
+    const line = await screen.findByRole('link', { name: /^Severance/ });
+    expect(line.textContent).toContain('2 episodes');
+    expect(line.textContent).toContain('1 episode file is missing');
   });
 });
 
@@ -446,36 +447,6 @@ describe('continue watching (D18, series queue)', () => {
     await forget('Continue m1');
     await waitFor(() => expect(rpc.callsOf('positions.remove')).toEqual([{ ref: movie.ref }]));
     expect(rpc.callsOf('positions.forSeries')).toEqual([]);
-  });
-
-  it('arrow keys, Home and End move between cards in a row of them (My Videos recordings)', () => {
-    render(
-      <ul>
-        {['a', 'b', 'c'].map((id) => (
-          <li key={id}>
-            <button
-              type="button"
-              data-card=""
-              onKeyDown={(e) => {
-                if (moveInRail(e.currentTarget, e.key, '[data-card]')) e.preventDefault();
-              }}
-            >
-              {`Continue ${id}`}
-            </button>
-          </li>
-        ))}
-      </ul>,
-    );
-    const cards = screen.getAllByRole('button', { name: /^Continue / });
-    act(() => cards[0]!.focus());
-    fireEvent.keyDown(cards[0]!, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(cards[1]);
-    fireEvent.keyDown(cards[1]!, { key: 'End' });
-    expect(document.activeElement).toBe(cards[2]);
-    fireEvent.keyDown(cards[2]!, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(cards[2]);
-    fireEvent.keyDown(cards[2]!, { key: 'Home' });
-    expect(document.activeElement).toBe(cards[0]);
   });
 });
 

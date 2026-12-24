@@ -170,7 +170,7 @@ export function CategoryGridPage({ kind }: { kind: VodKind }) {
   const wall = useWall({ sourceKind, resume, itemAt, openTitle, shown: gridShown });
   const focusGrid = () => wall.listbox()?.focus();
   const placeholder = all ? (kind === 'movie' ? t('searchAllMovies') : t('searchAllSeries')) : t('searchInCategory');
-  const findable = (ownCount || Infinity) >= FEW_TITLES || draft !== '';
+  const findable = !categoryMissing && ((ownCount || Infinity) >= FEW_TITLES || draft !== '');
   usePageHeader(
     {
       title: pageTitle,

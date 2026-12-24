@@ -4,7 +4,6 @@
   "sourceCount_many": "{{count, number}} fontes",
   "sourceCount_other": "{{count, number}} fontes",
   "listLabel": "Suas fontes",
-  "add": "Adicionar fonte",
   "addSource": "Adicionar uma fonte",
   "noSourcesAdd": "Adicionar uma fonte",
   "addSourceSubmit": "Adicionar fonte",
@@ -197,8 +196,6 @@
   "statChannels_many": "canais",
   "statChannels_other": "canais",
 
-  "removeTitle": "Remover {{name}}?",
-  "removeBody": "Os canais, favoritos, histórico e títulos da Minha lista desta fonte também serão removidos. Você pode adicioná-la novamente depois.",
   "removedTitle": "{{name}} removida",
   "removeFailed": "Não foi possível remover {{name}}",
 

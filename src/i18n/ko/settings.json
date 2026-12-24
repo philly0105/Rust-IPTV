@@ -333,6 +333,7 @@
   "errorRequired": "필수 항목입니다.",
   "errorUrlInvalid": "전체 주소를 입력하세요. 예: http://example.com/guide.xml",
   "errorUrlScheme": "http 및 https 주소만 사용할 수 있습니다.",
+  "errorUrlSpaces": "주소에는 공백을 넣을 수 없습니다. 링크를 다시 복사하세요.",
   "errorEpgDuplicate": "이미 목록에 있는 URL입니다.",
   "errorPortNumber": "정수를 입력하세요.",
   "errorPortRange": "1024에서 65535 사이의 포트를 사용하세요.",

@@ -3,7 +3,7 @@
  * it, in a grid it stays from one category to the next, a service is its one category or a page of its
  * own, and the "…" menu has the search, Hide watched and Manage categories, which their keys do too.
  */
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Category, PageQuery, ServiceGroup, ServiceId, Settings, VodItem } from '@/api/types';
@@ -13,7 +13,18 @@ import { forgetSpots } from '../hooks/useScrollMemory';
 import { forgetLeadsForTests } from '../lib/lead';
 import { CategoryGridPage } from '../pages/CategoryGridPage';
 import { VodLandingPage } from '../pages/VodLandingPage';
-import { createRpcMock, currentLocation, findListLink, installDomStubs, makeSource, openToolsMenu, pickTool, renderAt, settings } from './harness';
+import {
+  createRpcMock,
+  currentLocation,
+  fakeResizeObservers,
+  findListLink,
+  installDomStubs,
+  makeSource,
+  openToolsMenu,
+  pickTool,
+  renderAt,
+  settings,
+} from './harness';
 
 const rpcMock = createRpcMock();
 vi.mock('@/api/transport', async (orig) => ({
@@ -126,6 +137,34 @@ describe('from one category to the next', () => {
     await waitFor(() => expect(currentLocation).toBe(`${LANDING}/c/c4`));
     fireEvent.keyDown(document.body, { key: 'Escape' });
     await waitFor(() => expect(currentLocation).toBe(LANDING));
+  });
+});
+
+describe('the row of categories', () => {
+  it('keeps the chip of the one on show in view, also when a pick that comes later takes room beside it', async () => {
+    const sizes = fakeResizeObservers();
+    try {
+      let known: (list: ReturnType<typeof summary>[]) => void = () => undefined;
+      rpcMock.handlers['services.list'] = () => new Promise((resolve) => (known = resolve));
+      open(`${LANDING}/c/c4`);
+      const on = await chip('HBO Max');
+      const row = screen.getByTestId('vod-category-chips');
+      // The chip ends at 560 px of the row, which shows 600 of its 800 until the services are known.
+      let width = 600;
+      const box = (left: number, w: number) => ({ left, right: left + w, width: w }) as DOMRect;
+      Object.defineProperties(row, { clientWidth: { get: () => width }, scrollWidth: { get: () => 800 } });
+      row.getBoundingClientRect = () => box(0, width);
+      on.getBoundingClientRect = () => box(480 - row.scrollLeft, 80);
+      act(() => sizes.layOut());
+      expect(row.scrollLeft).toBe(0);
+      width = 400;
+      known([summary('netflix'), summary('hbo-max')]);
+      await screen.findByRole('combobox', { name: 'Streaming service' });
+      act(() => sizes.layOut());
+      expect(on.getBoundingClientRect().right).toBeLessThan(400);
+    } finally {
+      sizes.restore();
+    }
   });
 });
 

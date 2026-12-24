@@ -334,6 +334,7 @@
   "errorRequired": "Zorunlu.",
   "errorUrlInvalid": "Tam bir adres girin, örneğin http://example.com/guide.xml.",
   "errorUrlScheme": "Burada yalnızca http ve https adresleri çalışır.",
+  "errorUrlSpaces": "Adreslerde boşluk olamaz. Bağlantıyı yeniden kopyalayın.",
   "errorEpgDuplicate": "Bu URL zaten listede.",
   "errorPortNumber": "Bir tam sayı girin.",
   "errorPortRange": "1024 ile 65535 arasında bir bağlantı noktası kullanın.",

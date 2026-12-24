@@ -123,8 +123,8 @@ describe('Shortcuts section matches the ? overlay', () => {
   });
 });
 
-describe('Dashboard rails', () => {
-  it('explains why the rail switches are disabled while the dashboard is off', async () => {
+describe('The rows of Home', () => {
+  it('say why they cannot be switched while Home is off', async () => {
     current = { ...current, showDashboard: false };
     renderAt(settingsRoutes, '/settings/appearance');
     await screen.findByTestId('settings-appearance');

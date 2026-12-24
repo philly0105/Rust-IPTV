@@ -7,7 +7,6 @@
   "sourceCount_many": "{{count, number}} مصدر",
   "sourceCount_other": "{{count, number}} مصدر",
   "listLabel": "المصادر ديالك",
-  "add": "زيد مصدر",
   "addSource": "زيد مصدر",
   "noSourcesAdd": "زيد مصدر",
   "addSourceSubmit": "زيد المصدر",
@@ -221,8 +220,6 @@
   "statChannels_many": "قناة",
   "statChannels_other": "قنوات",
 
-  "removeTitle": "تحيد {{name}}؟",
-  "removeBody": "القنوات ديالو، المفضلة، سجل المشاهدة والعناوين ديالو فالليستة ديالي غادي يتحيدو معاه. تقدر تزيد المصدر مرة أخرى من بعد.",
   "removedTitle": "تحيّد {{name}}",
   "removeFailed": "ما قدرناش نحيدو {{name}}",
 

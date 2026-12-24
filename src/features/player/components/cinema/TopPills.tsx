@@ -2,6 +2,7 @@ import { ChevronLeft, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useInRouterContext, useNavigate } from 'react-router';
 
+import { TOUCH_BAND } from '@/ui/Button';
 import { Tooltip } from '@/ui/Tooltip';
 
 import { cn } from '../../cn';
@@ -9,7 +10,7 @@ import { pressKeepsFocus } from '../../format';
 import { usePlayerStore } from '../../store';
 import { leaveFullWindow } from '../../windowHistory';
 
-const PART = 'inline-flex h-full items-center gap-2 rounded-control px-4.5 text-ui font-medium text-fg-muted hover:bg-white/10 hover:text-fg active:bg-white/16 motion-safe:transition-colors';
+const PART = cn('inline-flex h-full items-center gap-2 rounded-control px-4.5 text-ui font-medium text-fg-muted hover:bg-white/10 hover:text-fg active:bg-white/16 motion-safe:transition-colors', TOUCH_BAND);
 
 /** To a page of the app, with what plays going on in the strip along its foot. */
 function Pages() {

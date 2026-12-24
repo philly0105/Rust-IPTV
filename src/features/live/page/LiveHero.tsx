@@ -8,7 +8,7 @@ import { ProgramActionsView, useProgramActionsShared, type RecordDialogs } from 
 import { channelQuality } from '@/lib/channelQuality';
 import { Hero, HeroActions, HeroPlay, HeroText } from '@/shell/Hero';
 import { useIsPlaying } from '@/shell/playing';
-import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, buttonClass, cn } from '@/ui';
+import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, TOUCH_BAND, buttonClass, cn } from '@/ui';
 
 import { useProgramDescription } from '../guide/programDescription';
 import { displayChannelName, plainChannelName } from '../lib/channelName';
@@ -179,7 +179,12 @@ export function LiveHero(p: LiveHeroProps) {
       {!archive && locked && <HeroText>{t('lockedGuide')}</HeroText>}
       <Facts items={facts} />
       {!radio && !on.pending && (next || cur || locked || archive) && (
-        <button type="button" onClick={p.onPrograms} className="-mt-1.5 -mb-1 flex w-fit max-w-full items-baseline gap-1.5 rounded-md text-start text-ui leading-6 text-fg-muted hover:text-fg" data-testid="live-hero-next">
+        <button
+          type="button"
+          onClick={p.onPrograms}
+          className={cn('-mt-1.5 -mb-1 flex w-fit max-w-full items-baseline gap-1.5 rounded-md text-start text-ui leading-6 text-fg-muted hover:text-fg', TOUCH_BAND)}
+          data-testid="live-hero-next"
+        >
           {next ? (
             <NextAt t={t} language={i18n.language} programme={next} titleClassName="font-medium text-fg" />
           ) : (
@@ -216,8 +221,16 @@ export function LiveHero(p: LiveHeroProps) {
             </Button>
           )
         )}
-        <Button size="lg" icon={<Heart aria-hidden size={18} className={cn(favorite && 'fill-current')} />} aria-pressed={favorite} onClick={p.onFavorite} data-testid="live-hero-favorite">
-          {w.favorite}
+        <Button
+          size="lg"
+          icon={<Heart aria-hidden size={18} className={cn(favorite && 'fill-current')} />}
+          aria-pressed={favorite}
+          onClick={p.onFavorite}
+          // Next to the first button, it leaves its word out on a phone, where "…" would else get a line of its own.
+          className="max-sm:nth-2:aspect-square max-sm:nth-2:px-0"
+          data-testid="live-hero-favorite"
+        >
+          <span className="max-sm:in-[button:nth-child(2)]:sr-only">{w.favorite}</span>
         </Button>
         <IconButton
           variant="secondary"

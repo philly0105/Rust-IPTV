@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next';
 import type { ItemRef, ItemSnapshot } from '@/api/types';
 import { useShortcut } from '@/shell/shortcuts';
 
-import { entryAtFocus, menuAtFocus } from '../lib/entryFocus';
+import { entryAtFocus } from '../lib/entryFocus';
 import { addEntryToList } from '../lib/entryMenu';
+import { useMenuKeys } from './useMenuKeys';
 
 /**
  * The keys of a page of saved entries, on the one the keyboard is at, be it a tile, a poster or a line:
@@ -29,15 +30,8 @@ export function useEntryKeys<T extends { ref: ItemRef; snapshot: ItemSnapshot }>
     const key = entryAtFocus();
     return key === undefined ? undefined : find(key);
   };
-  const when = () => focused() !== undefined;
-  const openMenu = () => {
-    const entry = focused();
-    const pos = menuAtFocus();
-    if (entry && pos) menu(entry, pos);
-  };
-  useShortcut('delete', () => remove(focused()!), { description: removeText, area, when });
-  useShortcut('shift+f10', openMenu, { description: t('vod:shortcutPosterMenu'), area, when });
-  useShortcut('contextmenu', openMenu, { description: t('vod:shortcutPosterMenu'), area, when });
+  useShortcut('delete', () => remove(focused()!), { description: removeText, area, when: () => focused() !== undefined });
+  useMenuKeys({ area, has: (key) => find(key) !== undefined, open: (key, pos) => menu(find(key)!, pos) });
   useShortcut('l', () => addEntryToList(focused()!.ref, focused()!.snapshot), {
     description: t('lists:shortcutAddToList'),
     area,

@@ -1,5 +1,5 @@
 import { ListPlus, ListVideo } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -29,6 +29,8 @@ export interface ListViewProps extends ListShared {
   /** Plays, and makes channel up and down walk the list. */
   playListed(channel: Channel, nowNext: EpgNowNext | undefined): void;
   countLabel(count: number): string;
+  /** A line over the list, when it has something in it. */
+  note?: ReactNode;
   onListMenu(pos: { x: number; y: number }, list: CustomList): void;
 }
 

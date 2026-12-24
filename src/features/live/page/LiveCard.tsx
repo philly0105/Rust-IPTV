@@ -23,7 +23,7 @@ export interface LiveCardProps extends ChannelViewProps {
 }
 
 /** The colour a channel lends the room while its card is open. */
-export function channelArt(channel: Channel, programme: EpgProgram | undefined): RoomArt {
+function channelArt(channel: Channel, programme: EpgProgram | undefined): RoomArt {
   return { url: programme?.icon ?? channel.logoUrl ?? null, sourceId: channel.ref.sourceId, name: channel.name };
 }
 

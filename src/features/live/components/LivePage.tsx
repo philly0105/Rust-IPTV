@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
 
-import { categoriesArgs } from '@/api/bootPrefetch';
+import { categoriesArgs, channelPageArgs } from '@/api/bootPrefetch';
 import { rpcKey, useRpcQuery } from '@/api/query';
 import { rpc } from '@/api/transport';
 import { itemKey, sameRef, type Category, type Channel, type ContentType, type EpgNowNext, type EpgProgram, type ItemRef, type PlayerSource, type Source } from '@/api/types';
@@ -19,7 +19,7 @@ import { useRecordDialogs } from '@/features/recording';
 import { intlLocale, listSeparator, numberFormat } from '@/lib/intl';
 import { registerCommands, useShellHeader, useShortcut } from '@/shell';
 import { useVisibleSources } from '@/shell/useVisibleSources';
-import { EmptyState, ErrorState, TEXT_LINK, TOUCH_TARGET, buttonClass, cn, errorDescription, motionOff, useToast } from '@/ui';
+import { EmptyState, ErrorState, buttonClass, cn, errorDescription, motionOff, useToast } from '@/ui';
 
 import { rememberGuideSource } from '../guide/lastSource';
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs';
@@ -28,10 +28,11 @@ import { useNow } from '../hooks/useNow';
 import { useParentalLocksState } from '../hooks/useParentalLocks';
 import { useRemoteBridge } from '../hooks/useRemoteBridge';
 import { useShortEpgEnabled } from '../hooks/useShortEpg';
+import { useStalkerPreviews } from '../hooks/useStalkerPreviews';
 import { displayChannelName, plainChannelName } from '../lib/channelName';
 import { canCatchUp } from '../lib/epgTime';
-import { groupRegions, readRegion, regionLabel, writeRegion } from '../lib/groupRegion';
 import { filterByName } from '../lib/groupFilter';
+import { groupRegions, readRegion, regionLabel, writeRegion } from '../lib/groupRegion';
 import { playCatchup, playChannel } from '../lib/playback';
 import { channelAt, type LiveShared } from '../page/channelView';
 import { EmptyList, type EmptyReason } from '../page/EmptyList';
@@ -53,9 +54,11 @@ import { useNumberZap } from '../page/useNumberZap';
 import { DigitOsd } from './DigitOsd';
 import { EpgMappingDialog } from './EpgMappingDialog';
 import { ManageCategoriesDialog } from './ManageCategoriesDialog';
+import { PageNote } from './PageNote';
 import { QualityFilterBar, useLiveQuality } from './QualityFilterButton';
 
 const NO_REF: ItemRef = { sourceId: '', contentType: 'live', itemId: '' };
+const NO_REFS: readonly ItemRef[] = [];
 const NO_GROUPS: readonly Category[] = [];
 const NO_LISTS: readonly never[] = [];
 
@@ -141,6 +144,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     [regionScope],
   );
   const inRegion = useMemo(() => (groups ? filterByName(groups, (c) => c.name, '', region, (c) => c.id === groupId) : undefined), [groups, region, groupId]);
+  const filled = useMemo(() => inRegion?.filter((c) => c.itemCount > 0), [inRegion]);
   // The bar's Guide opens on the source browsed here.
   useEffect(() => rememberGuideSource(sourceId), [sourceId]);
 
@@ -279,11 +283,22 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     [t, language, now, offset, strip, playingKey, settings.data?.openStreamOnDoubleClick, locksPending, locks, sourceOf, hearts, play, openChannel],
   );
   const liveFavorites = useMemo((): LiveShared => ({ ...live, play: playFavorite }), [live, playFavorite]);
+  const favorites = useMemo(() => ({ id: LIVE_VIEW_ID.favorites, title: t('favoritesGroup'), live: liveFavorites }), [t, liveFavorites]);
   const shortEpg = useShortEpgEnabled(kind);
+  // Asks for nothing itself: it hears whether the portal answers the lists, and asks again for all of them.
+  const portal = useStalkerPreviews(sourceId, kind === 'stalker', NO_REFS, now);
   const reading = useMemo((): GroupReading => ({ sourceId, radio, now, epgOffsetMinutes: offset, stalkerEpg: kind === 'stalker', shortEpg }), [sourceId, radio, now, offset, kind, shortEpg]);
   const format = numberFormat(intlLocale(language));
   const countLabel = useCallback((count: number) => t(radio ? 'stationCount' : 'channelCount', { count, formatted: format.format(count) }), [t, radio, format]);
   const seeAllLabel = useCallback((count: number) => t('seeAllCount', { total: format.format(count) }), [t, format]);
+  const onGroupMenu = useMemo(() => group && ((pos: { x: number; y: number }) => openGroup(pos, group)), [group, openGroup]);
+  const quality = useLiveQuality();
+  const filtering = !radio && quality.filtering;
+  const qualityNote = useMemo(() => (filtering ? <QualityFilterBar quality={quality} /> : null), [filtering, quality]);
+  const emptyList = useCallback(
+    (reason: EmptyReason) => <EmptyList reason={reason} sourceId={sourceId} radio={radio} allHref={hrefFor()} quality={quality} onManage={openManage} />,
+    [sourceId, radio, hrefFor, quality, openManage],
+  );
   const shared = { layout, live: view === 'favorites' ? liveFavorites : live, playingRef, playingNumber, zapKeys };
 
   // ---- the page's keys and commands --------------------------------------------
@@ -346,7 +361,13 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
   // ---- searching ----------------------------------------------------------------
   const { words } = find;
   const typedNumber = /^\d{1,5}$/.test(words) ? Number(words) : 0;
-  const numbered = useRpcQuery('catalog.channelByNumber', { sourceId, number: typedNumber, contentType }, { enabled: !!sourceId && typedNumber > 0, staleTime: 60_000 }).data ?? undefined;
+  const byNumber = useRpcQuery('catalog.channelByNumber', { sourceId, number: typedNumber, contentType }, { enabled: !!sourceId && typedNumber > 0, staleTime: 60_000 });
+  const numbered = byNumber.data ?? undefined;
+  // The first words typed wait for their channels, a moment, with the ones that were there: no placeholders flash by.
+  const [finding, setFinding] = useState(!!words);
+  const firstHits = useRpcQuery('catalog.channels', channelPageArgs({ sourceId, radio, search: words }, 0), { enabled: !!sourceId && !!words && !finding });
+  if (finding ? !words : words && !firstHits.isPending && !(typedNumber > 0 && byNumber.isPending)) setFinding(!finding);
+  const found = finding ? words : '';
   const [narrowed, setNarrowed] = useState(false);
   if (!words && narrowed) setNarrowed(false);
   const place = useMemo((): FindPlace | null => {
@@ -358,9 +379,9 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
   const toList = useRef(false);
   const focusList = useCallback(() => listArea.current?.querySelector<HTMLElement>('[data-testid="channel-list"] [data-row-index][tabindex="0"]')?.focus(), []);
   const leaveField = useCallback(() => {
-    if (find.commit()) toList.current = true;
+    if (find.commit() || find.words !== found) toList.current = true;
     else focusList();
-  }, [find, focusList]);
+  }, [find, found, focusList]);
   const typeWords = useCallback(
     (value: string) => {
       toList.current = false;
@@ -379,7 +400,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
   );
 
   // What is in the list changes under tools that are held at the top: it starts right under them.
-  const showing = `${sourceId}|${opened ?? ''}|${words}`;
+  const showing = `${sourceId}|${opened ?? ''}|${found}`;
   const showed = useRef(showing);
   useLayoutEffect(() => {
     if (showed.current === showing) return;
@@ -392,12 +413,10 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
 
   // ---- the page -------------------------------------------------------------------
   const title = radio ? t('radio') : t('liveTv');
-  const noRadio = radio && !!own && (own.radioCount ?? 0) === 0 && groups?.length === 0 && !words && !opened;
+  const noRadio = radio && !!own && (own.radioCount ?? 0) === 0 && groups?.length === 0 && !found && !opened;
   const failed = !!source.error && !own;
   const hasTop = !failed && !noRadio && (!!top.channel || top.pending);
   useShellHeader({ title, bare: hasTop }, [title, hasTop]);
-  const quality = useLiveQuality();
-  const filtering = !radio && quality.filtering;
   const parental = useParentalStatus().data;
   const locksHide = !!parental && hidesContent(parental);
   const heading = <h1 className="sr-only">{title}</h1>;
@@ -426,9 +445,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     );
   }
 
-  const filled = inRegion?.filter((c) => c.itemCount > 0);
   const sourceCount = own ? (radio ? (own.radioCount ?? 0) : own.channelCount) : 0;
-  const emptyList = (reason: EmptyReason) => <EmptyList reason={reason} sourceId={sourceId} radio={radio} allHref={hrefFor()} quality={quality} onManage={openManage} />;
   const emptySource = (): EmptyReason => {
     if (filtering && sourceCount > 0) return 'quality';
     if (allGroups.data?.some((c) => c.hidden)) return 'allHidden';
@@ -436,10 +453,12 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
   };
 
   let body;
-  let empty = false;
-  if (words) {
-    body = <FindView {...shared} live={live} reading={reading} words={words} numbered={numbered} place={place} onlyHere={narrowed} onOnlyHere={setNarrowed} countLabel={countLabel} onClear={find.clear} toList={toList} />;
+  // Whether the quality filter is named over what follows: one list does it itself, once it is known not to be empty.
+  let noted = filtering;
+  if (found) {
+    body = <FindView {...shared} live={live} reading={reading} words={found} numbered={numbered} place={place} onlyHere={narrowed} onOnlyHere={setNarrowed} countLabel={countLabel} onClear={find.clear} toList={toList} />;
   } else if (listId !== undefined) {
+    noted = false;
     body = (
       <ListView
         {...shared}
@@ -451,10 +470,12 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         quality={quality}
         playListed={playListed}
         countLabel={countLabel}
+        note={qualityNote}
         onListMenu={openList}
       />
     );
   } else if (view || groupId) {
+    noted = false;
     const gone = !!groupId && !!groups && !groups.some((c) => c.id === groupId);
     body = (
       <GroupView
@@ -467,8 +488,10 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         locked={!!groupId && locks.categoryLocked(groupId)}
         expected={group?.itemCount}
         countLabel={countLabel}
-        onMenu={group && ((pos) => openGroup(pos, group))}
-        empty={emptyList(filtering ? 'quality' : (view ?? (gone ? 'groupGone' : 'group')))}
+        onMenu={onGroupMenu}
+        note={qualityNote}
+        emptyFor={filtering ? 'quality' : (view ?? (gone ? 'groupGone' : 'group'))}
+        emptyList={emptyList}
       />
     );
   } else if (allGroups.error && !groups) {
@@ -476,18 +499,32 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
   } else if (!filled) {
     body = <LiveBlocksSkeleton layout={layout} />;
   } else if (filled.length === 0) {
-    empty = true;
+    noted = false;
     body = emptyList(emptySource());
   } else if (filled.length === 1 && !region) {
     // One group is all there is: its channels are the page's.
-    body = <GroupView {...shared} reading={reading} view={undefined} groupId={undefined} title={t(radio ? 'allStations' : 'allChannels')} expected={filled[0]!.itemCount} countLabel={countLabel} empty={emptyList(emptySource())} />;
+    noted = false;
+    body = (
+      <GroupView
+        {...shared}
+        reading={reading}
+        view={undefined}
+        groupId={undefined}
+        title={t(radio ? 'allStations' : 'allChannels')}
+        expected={filled[0]!.itemCount}
+        countLabel={countLabel}
+        note={qualityNote}
+        emptyFor={emptySource()}
+        emptyList={emptyList}
+      />
+    );
   } else {
     body = (
       <LiveBlocks
         {...shared}
         reading={reading}
         groups={filled}
-        favorites={{ id: LIVE_VIEW_ID.favorites, title: t('favoritesGroup'), live: liveFavorites }}
+        favorites={favorites}
         hrefFor={hrefFor}
         seeAllLabel={seeAllLabel}
         countLabel={countLabel}
@@ -497,6 +534,8 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     );
   }
 
+  // Named where its groups are what is on show.
+  const onlyRegion = opened || found ? null : region;
   const topLocked = !!top.channel && (locks.channelLocked(top.channel) || locksPending);
   const topFavored = !!top.channel && hearts.favorite(top.channel, (topFavorite.data?.length ?? 0) > 0);
   return (
@@ -533,7 +572,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         groups={inRegion ?? NO_GROUPS}
         lists={radio ? NO_LISTS : (lists.data ?? NO_LISTS)}
         activeId={opened}
-        searching={!!words}
+        searching={!!found}
         hrefFor={hrefFor}
         onChoose={find.clear}
         find={{ value: find.typed, ref: find.field, onChange: typeWords, onLeave: leaveField }}
@@ -564,19 +603,26 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
         }}
       />
       {/* While the tools hold at the top, or are brought there for the panel, the page stays long enough
-          for them to: a short group does not pull the hero back in. */}
-      <div ref={listArea} className={cn('min-w-0 [[data-stuck]~&]:min-h-[calc(100dvh-10rem)]', panelOpen && 'sm:min-h-[calc(100dvh-10rem)]')}>
-        {((region && !opened && !words) || (filtering && !empty)) && (
+          for them to: a short group does not pull the hero back in. Scrolled to, it starts just under them:
+          the 12px the scroller keeps clear besides (Tools) would let go of them. */}
+      <div
+        ref={listArea}
+        aria-busy={words !== found || undefined}
+        className={cn('min-w-0 -scroll-mt-[14px] motion-safe:transition-opacity [[data-stuck]~&]:min-h-[calc(100dvh-10rem)]', panelOpen && 'sm:min-h-[calc(100dvh-10rem)]', words !== found && 'opacity-60')}
+      >
+        {(onlyRegion || noted || portal.unavailable) && (
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 px-(--page-gutter) pt-3">
-            {region && !opened && !words && (
-              <p className="flex items-baseline gap-2 text-body-sm text-fg-muted" data-testid="live-region-note">
-                {t('regionOnly', { region: regionLabel(region, intlLocale(language)) })}
-                <button type="button" className={cn(TEXT_LINK, TOUCH_TARGET, 'shrink-0')} onClick={() => onRegion(null)}>
-                  {t('regionShowAll')}
-                </button>
-              </p>
+            {onlyRegion && (
+              <PageNote testId="live-region-note" action={t('regionShowAll')} onAction={() => onRegion(null)}>
+                {t('regionOnly', { region: regionLabel(onlyRegion, intlLocale(language)) })}
+              </PageNote>
             )}
-            {filtering && !empty && <QualityFilterBar quality={quality} />}
+            {noted && qualityNote}
+            {portal.unavailable && (
+              <PageNote role="status" testId="guide-unavailable" action={t('retry')} onAction={portal.retry}>
+                {t('portalGuideUnavailable')}
+              </PageNote>
+            )}
           </div>
         )}
         {body}

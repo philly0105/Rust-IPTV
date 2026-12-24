@@ -22,7 +22,7 @@ export interface LiveLineProps extends ChannelViewProps {
  * Number, logo, name over programme, time left, and what follows. The number column starts at two
  * digits and is as wide as the list's highest number (`--num-w`, set by the list).
  */
-export const LINE_GRID =
+const LINE_GRID =
   'grid h-full items-center gap-3.5 grid-cols-[max(2.125rem,var(--num-w,0px))_2.25rem_minmax(0,1fr)_4.75rem] ' +
   'data-wide:grid-cols-[max(2.125rem,var(--num-w,0px))_2.25rem_minmax(0,1.35fr)_4.75rem_minmax(0,1fr)] max-sm:gap-3 max-sm:grid-cols-[max(1.75rem,var(--num-w,0px))_2.25rem_minmax(0,1fr)_4.25rem]';
 

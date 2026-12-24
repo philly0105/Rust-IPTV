@@ -49,6 +49,8 @@ const NO_ENTRIES: readonly ChannelEntry[] = [];
 /** A channel known by its ref, with what to draw should the catalog no longer have it. */
 export interface ChannelEntry {
   ref: ItemRef;
+  /** Its row, where that is at hand: it is not asked for again. */
+  channel?: Channel;
   snapshot: { title: string; subtitle?: string | null | undefined; posterUrl?: string | null | undefined };
 }
 
@@ -126,13 +128,13 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
   const near = entries.slice(nearFrom, range.end + AROUND + 1);
   // The rows asked for together go out as one `catalog.items` call: one call per row sent about 40
   // on open and re-rendered the page once per answer.
-  const items = useQueries({ queries: near.map((e) => batchedItemQuery(e.ref, CHANNEL_STALE_MS)) });
+  const items = useQueries({ queries: near.filter((e) => !e.channel).map((e) => batchedItemQuery(e.ref, CHANNEL_STALE_MS)) });
   // A new function whenever a channel arrives, so the rows read it.
   const stamp = items.map((i) => `${i.dataUpdatedAt}:${i.errorUpdatedAt}`).join(',');
   const getChannel = useCallback(
     (index: number): Channel | undefined => {
       const e = entries[index];
-      if (!e) return undefined;
+      if (!e || e.channel) return e?.channel;
       const state = queryClient.getQueryState<RpcResult<'catalog.item'>>(rpcKey('catalog.item', { ref: e.ref }));
       if (state?.data && 'isRadio' in state.data) return state.data;
       return state?.status === 'error' ? snapshotChannel(e) : undefined;

@@ -1,8 +1,8 @@
 /**
- * The Live redesign (stage 2): one channel menu with a header and sections for every channel row
+ * The Live redesign (stage 2): one channel menu with a header and sections for every channel
  * (LG-13, LG-16), the group menu with "Add all to list…" (LG-13), Favorites and Recently watched
- * pinned above the groups (LG-12), the scope picker (LG-11), station rows and recent stations on
- * Radio, and the menu's tidy rules and type-ahead.
+ * beside the groups (LG-12), the scope picker (LG-11), station rows and recent stations on Radio,
+ * and the menu's tidy rules and type-ahead.
  */
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
@@ -11,7 +11,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, Page, PageQuery } from '@/api/types';
 import { useListsDialogs } from '@/features/lists/store';
 
-import { resetChannelListMemory } from '../components/ChannelList';
 import { ChannelRow } from '../components/ChannelRow';
 import { ContextMenu, tidyEntries, type MenuEntry } from '../components/ContextMenu';
 import { LivePage } from '../components/LivePage';
@@ -21,6 +20,7 @@ import { channelMenuHeader } from '../hooks/useChannelMenuItems';
 import { LONG_PRESS_MS } from '../hooks/useLongPress';
 import { liveViewOf } from '../hooks/useLiveViewChannels';
 import { HOUR, MINUTE } from '../lib/epgTime';
+import { resetChannelGridMemory } from '../page/ChannelGrid';
 import { i18n, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
@@ -87,7 +87,7 @@ beforeEach(() => {
   h['remote.status'] = () => ({ running: false, port: 7310 });
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: { itemId: string } }).ref.itemId.slice(1)));
   h['catalog.items'] = (a) => (a as { refs: Channel['ref'][] }).refs.map((r) => ({ item: makeChannel(Number(r.itemId.slice(1))) }));
-  resetChannelListMemory();
+  resetChannelGridMemory();
   fakes.usePlayerStore.setState({ source: undefined } as never);
   useListsDialogs.setState({ dialog: null });
 });
@@ -156,8 +156,7 @@ describe("a channel menu's header", () => {
 describe("Live's channel menu (LG-13)", () => {
   it('a row opens the shared menu: the channel and what is on, then Watch, Organize and Channel', async () => {
     renderAt('/s/src1/live', LIVE);
-    const row = (await screen.findByText('Channel 2')).closest('[data-row-index]')!.parentElement!;
-    await screen.findByText('c2 show');
+    const row = (await within(await screen.findByTestId('channel-list')).findByText('c2 show')).closest('[data-row-index]')!;
     fireEvent.contextMenu(row, { clientX: 40, clientY: 40 });
     const menu = await screen.findByRole('menu', { name: 'Channel 2' });
     expect(within(menu).getByTestId('context-menu-header').textContent).toContain('c2 show');
@@ -167,16 +166,16 @@ describe("Live's channel menu (LG-13)", () => {
     expect(names[1]).toBe('Play');
     const organize = names.indexOf('Add to favorites');
     expect(names[organize - 1]).toBe('—');
-    // (This harness loads only the live strings: multi-view's and lists' entries show their keys.)
-    expect(names.slice(organize, organize + 3)).toEqual(['Add to favorites', 'menuAdd', 'addToList']);
+    expect(names.slice(organize, organize + 3)).toEqual(['Add to favorites', 'Add to multi-view', 'Add to list…']);
     expect(names[organize + 3]).toBe('—');
     expect(names).toContain('Match guide channel');
   });
 
-  it('every group has a menu: add the whole group to a list, or open it in the guide', async () => {
-    renderAt('/s/src1/live', LIVE);
-    const group = await screen.findByRole('link', { name: /^News/ });
-    fireEvent.contextMenu(group, { clientX: 20, clientY: 20 });
+  const heading = async () => within(await screen.findByTestId('live-group')).findByRole('heading', { name: 'News' });
+
+  it('every group has a menu on its heading: add the whole group to a list, or open it in the guide', async () => {
+    renderAt('/s/src1/live/g1', LIVE);
+    fireEvent.contextMenu(await heading(), { clientX: 20, clientY: 20 });
     const menu = await screen.findByRole('menu', { name: 'News' });
     expect(within(menu).getByRole('menuitem', { name: 'Open in TV guide' })).toBeTruthy();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add all to list…' }));
@@ -186,15 +185,14 @@ describe("Live's channel menu (LG-13)", () => {
     });
   });
 
-  it('a touch screen reaches the group menu by a long press or its ⋮ button; the link itself only navigates', async () => {
-    renderAt('/s/src1/live', LIVE);
-    const group = await screen.findByRole('link', { name: /^News/ });
-    // The link navigates: no popup is announced on it. The ⋮ beside it has the menu: always shown
-    // on touch, on hover or keyboard focus with a mouse (w-walkthrough-12).
-    expect(group.hasAttribute('aria-haspopup')).toBe(false);
-    const button = screen.getByRole('button', { name: 'Group options' });
+  it('a touch screen reaches the group menu by a long press or its button', async () => {
+    renderAt('/s/src1/live/g1', LIVE);
+    const group = await heading();
+    // The button beside the heading has the menu: always shown where nothing hovers, on hover or
+    // keyboard focus with a mouse (w-walkthrough-12). The Groups panel has one on each of its rows.
+    const button = screen.getByRole('button', { name: 'More actions for News' });
     expect(button.getAttribute('aria-haspopup')).toBe('menu');
-    expect(button.className).toContain('pointer-coarse:opacity-100');
+    expect(button.className).toContain('[@media(hover:none)]:opacity-100');
     fireEvent.click(button);
     expect(await screen.findByRole('menu', { name: 'News' })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('menu', { name: 'News' }), { key: 'Escape' });
@@ -217,23 +215,23 @@ describe('Favorites and Recently watched (LG-12)', () => {
     expect(liveViewOf(undefined)).toBeUndefined();
   });
 
-  it('sit above All channels, and Favorites lists the favorites with what is on, in their order', async () => {
+  it('are a press away, and Favorites lists the favorites with what is on, in their order', async () => {
     const fav = (i: number, position: number) => ({ ref: makeChannel(i).ref, position, addedAt: '', snapshot: { title: `Channel ${i}`, contentType: 'live' } });
     rpcMock.handlers['favorites.list'] = () => [fav(9, 1), fav(4, 0), { ...fav(3, 2), ref: { sourceId: 'src1', contentType: 'radio', itemId: 'r3' } }];
     renderAt('/s/src1/live/@favorites', LIVE);
-    const nav = await screen.findByRole('navigation', { name: 'Groups' });
-    await waitFor(() => expect(within(nav).getAllByRole('link').map((a) => a.textContent).slice(0, 3)).toEqual(['Favorites', 'Recently watched', 'All channels20']));
-    expect(within(nav).getByRole('link', { name: 'Favorites' }).getAttribute('aria-current')).toBe('page');
+    const chips = await screen.findByRole('group', { name: 'Groups' });
+    await waitFor(() => expect(within(chips).getAllByRole('link').map((a) => a.textContent)).toEqual(['All channels', 'Favorites', 'News', 'Recently watched']));
+    expect(within(chips).getByRole('link', { name: 'Favorites' }).getAttribute('aria-current')).toBe('page');
 
-    await screen.findByText('Channel 4');
-    const rows = [...document.querySelectorAll('[data-testid="channel-list"] [data-row-index]')].map((el) => el.textContent ?? '');
+    const list = await screen.findByTestId('channel-list');
+    expect(await within(list).findByText('c4 show')).toBeTruthy();
+    const rows = [...list.querySelectorAll('[data-row-index]')].map((el) => el.textContent ?? '');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain('Channel 4');
     expect(rows[1]).toContain('Channel 9');
-    expect(await screen.findByText('c4 show')).toBeTruthy();
     // The view pages nothing from the source.
     expect(calls('catalog.channels')).toHaveLength(0);
-    await waitFor(() => expect(fakes.lastHeader()?.subtitle).toBe('Favorites · 2 channels'));
+    expect(screen.getByTestId('live-group').querySelector('h2')!.parentElement!.textContent).toBe('Favorites2 channels');
   });
 
   it('Recently watched with nothing watched says so', async () => {
@@ -242,7 +240,7 @@ describe('Favorites and Recently watched (LG-12)', () => {
     expect(calls('recent.list')).toContainEqual({ sourceId: 'src1', limit: 100 });
   });
 
-  it("Recently watched marks the zap context for the mini player's Expand, with no group to zap through", async () => {
+  it("Recently watched marks the zap context for the way back from the player, with no group to zap through", async () => {
     renderAt('/s/src1/live/@recent', LIVE);
     await screen.findByText('Nothing watched yet');
     // '@recent' as a categoryId would reach catalog.neighbors and break channel up and down.
@@ -390,16 +388,17 @@ describe('Radio', () => {
 });
 
 describe('Live stays on its feet with the pinned views', () => {
-  it('a typed search narrows Favorites by name', async () => {
+  it('a typed search narrows Favorites by name, once asked to stay in them', async () => {
     const fav = (i: number, position: number) => ({ ref: makeChannel(i).ref, position, addedAt: '', snapshot: { title: `Channel ${i}`, contentType: 'live' } });
     rpcMock.handlers['favorites.list'] = () => [fav(4, 0), fav(12, 1)];
+    rpcMock.handlers['epg.search'] = () => [];
+    rpcMock.handlers['catalog.channelByNumber'] = () => null;
     renderAt('/s/src1/live/@favorites', LIVE);
-    await screen.findByText('Channel 12');
-    const search = screen.getByRole('searchbox', { name: 'Search channels' });
-    act(() => {
-      fireEvent.change(search, { target: { value: '12' } });
-    });
-    await waitFor(() => expect(screen.queryByText('Channel 4')).toBeNull());
-    expect(screen.getByText('Channel 12')).toBeTruthy();
+    await within(await screen.findByTestId('channel-list')).findByText('c12 show');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search channels' }), { target: { value: 'Channel 1' } });
+    const here = await screen.findByRole('button', { name: 'Only in Favorites' });
+    fireEvent.click(here);
+    const names = () => [...document.querySelectorAll('[data-testid="live-found"] [data-row-index]')].map((el) => el.getAttribute('aria-label'));
+    await waitFor(() => expect(names()).toEqual([expect.stringContaining('Channel 12')]));
   });
 });

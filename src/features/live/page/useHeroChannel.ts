@@ -68,11 +68,13 @@ export function useHeroChannel({ sourceId, contentType, playing, groups, now, ep
     now,
     epgOffsetMinutes,
   });
-  const channels = group && !first.guidePending ? first.loaded.filter(({ channel }) => !isSeparatorName(channel.name)) : [];
+  // Until its own channels are in, the hook goes on answering with those of the page before.
+  const answered = !!group && first.total !== undefined && !first.refreshing && !first.guidePending;
+  const channels = answered ? first.loaded.filter(({ channel }) => !isSeparatorName(channel.name)) : [];
   const onNow = (channels.find(({ index }) => first.getNowNext(index)?.now) ?? channels[0])?.channel;
 
   const found = lastRow.channel ?? (noLast ? favorites?.getChannel(0) : undefined) ?? onNow;
-  const none = noFavorite && !!groups && (!group || !!first.error || (first.total !== undefined && !first.guidePending && !onNow));
+  const none = noFavorite && !!groups && (!group || !!first.error || (answered && !onNow));
 
   const next = known ?? found;
   const nextKey = next && itemKey(next.ref);

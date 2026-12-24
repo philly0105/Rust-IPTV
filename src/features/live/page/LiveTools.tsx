@@ -122,7 +122,7 @@ function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, o
 }
 
 /** A custom list's id in the page's address, beside the groups' own. */
-export const listViewId = (listId: string): string => LIVE_LIST_PREFIX + listId;
+const listViewId = (listId: string): string => LIVE_LIST_PREFIX + listId;
 export const listIdOf = (id: string | undefined): string | undefined => (id?.startsWith(LIVE_LIST_PREFIX) ? id.slice(LIVE_LIST_PREFIX.length) : undefined);
 
 /** The provider whose channels are on show, where there are several. */

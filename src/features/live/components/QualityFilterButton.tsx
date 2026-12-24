@@ -15,15 +15,16 @@
 
 import { useQueryClient, type Query } from '@tanstack/react-query';
 import { Hd, SlidersHorizontal } from 'lucide-react';
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router';
 
 import type { ChannelQuality, Settings } from '@/api/types';
 import { useUpdateSettings } from '@/features/settings/lib/useUpdateSettings';
 import { useSettingsValue } from '@/shell/useSettings';
-import { Button, buttonClass, cn, EmptyState, RadioGroup, TEXT_LINK, Toggle, Tooltip, TOUCH_TARGET, TOUCH_TARGET_SQUARE } from '@/ui';
+import { Button, buttonClass, cn, EmptyState, RadioGroup, Toggle, Tooltip, TOUCH_TARGET_SQUARE } from '@/ui';
 
+import { PageNote } from './PageNote';
 import { ToolPanel } from './ToolPanel';
 
 /** What the filter writes: `liveMinQuality: null` turns it off. */
@@ -98,7 +99,8 @@ export function useLiveQuality(): LiveQuality {
     [queryClient, route, update, updateSettings],
   );
   const clearing = clearingAt === route;
-  return { min, hideUntagged, update, loosen, clearing, filtering: min !== null || clearing };
+  // The same object while nothing about it changes: Live's lists draw again with it.
+  return useMemo(() => ({ min, hideUntagged, update, loosen, clearing, filtering: min !== null || clearing }), [min, hideUntagged, update, loosen, clearing]);
 }
 
 /** The panel's width at 100 % UI scale. */
@@ -203,26 +205,19 @@ export function QualityEmptyState({ quality }: { quality: LiveQuality }) {
 }
 
 /**
- * The line over Live's channels while a minimum is set and some are left (walkthrough-02): the filter is a setting every page and device shares, and a press of a chip on
- * Sports could set it, so the list says it is filtered in words, with one press to show every
- * channel again. An emptied list says so in QualityEmptyState instead.
+ * The line over Live's channels while a minimum is set and some are left (walkthrough-02): the
+ * filter is a setting every page and device shares, and a press of a chip on Sports could set it, so
+ * the list says it is filtered in words, with one press to show every channel again. An emptied list
+ * says so in QualityEmptyState instead.
  */
 export function QualityFilterBar({ quality }: { quality: LiveQuality }) {
   const { t } = useTranslation('live');
   if (!quality.min) return null;
   const short = CHOICES.find((c) => c.value === quality.min)?.short;
   return (
-    <div className="flex items-baseline gap-2 text-body-sm text-fg-muted" data-testid="live-quality-bar">
-      <span className="min-w-0 truncate">{t('qualityNote', { quality: short ? t(short) : quality.min.toUpperCase() })}</span>
-      <button
-        type="button"
-        className={cn(TEXT_LINK, TOUCH_TARGET, 'shrink-0')}
-        onClick={() => quality.loosen({ liveMinQuality: null })}
-        data-testid="live-quality-bar-show-all"
-      >
-        {t('qualityShowAll')}
-      </button>
-    </div>
+    <PageNote testId="live-quality-bar" action={t('qualityShowAll')} actionTestId="live-quality-bar-show-all" onAction={() => quality.loosen({ liveMinQuality: null })}>
+      {t('qualityNote', { quality: short ? t(short) : quality.min.toUpperCase() })}
+    </PageNote>
   );
 }
 

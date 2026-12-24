@@ -155,7 +155,7 @@ function HeadTabs({ label, links, current }: { label: string; links: readonly Na
 }
 
 /** The head's tabs for the page on show: Library's pages, or Sources and Settings; null for any other. */
-function useHeadTabs(): { title: string | null; tabs: ReactNode } | null {
+function useHeadTabs(phone: boolean): { title: string | null; tabs: ReactNode } | null {
   const { t } = useTranslation('shell');
   const { pathname, search } = useLocation();
   const library = libraryLink(pathname);
@@ -168,6 +168,8 @@ function useHeadTabs(): { title: string | null; tabs: ReactNode } | null {
   const setup = SETUP_LINKS.find((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));
   // With no sources, Live TV and the others lead to the Sources page: it is their first step then.
   if (!setup || sourcesFor(pathname, search)) return null;
+  // On a phone a section of Settings opens over their list, with a name of its own and a way back.
+  if (phone && pathname !== setup.to) return null;
   return { title: null, tabs: <HeadTabs label={t('sourcesAndSettings')} links={SETUP_LINKS} current={setup.to} /> };
 }
 
@@ -182,7 +184,7 @@ function useHeadTabs(): { title: string | null; tabs: ReactNode } | null {
  */
 export const PageHead = memo(function PageHead({ phone }: { phone: boolean }) {
   const header = useShellStore((s) => s.header);
-  const shared = useHeadTabs();
+  const shared = useHeadTabs(phone);
   if (!header || header.bare) return null;
   if (phone) return shared ? <div className="shrink-0 px-(--page-gutter) pt-1 pb-4">{shared.tabs}</div> : null;
   const title = shared?.title ?? header.title;

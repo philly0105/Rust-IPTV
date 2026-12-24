@@ -43,7 +43,7 @@ export { VirtualList } from './VirtualList';
 export type { VirtualItemState, VirtualListProps } from './VirtualList';
 export { VirtualGrid, aspectRatio, gridLayout } from './VirtualGrid';
 export { useListVirtualizer } from './virtualizer';
-export { scrollerOf, usePageScroll } from './pageScroll';
+export { PAGE_SCROLLER, scrollerOf, usePageScroll } from './pageScroll';
 export type { PageScroll } from './pageScroll';
 export type { GridAspect, VirtualGridProps } from './VirtualGrid';
 export { ToastViewport, dismissToast, focusToasts, toast, useToast, useToastStore } from './Toast';

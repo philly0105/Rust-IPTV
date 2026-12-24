@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 
 import { ensureSource, resetApp } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
+import { guideHourPx } from './helpers/guide';
 
 // Screenshot tracing can dominate WebKit frame time; use the optional CPU/timeline profiles below.
 test.use({ serviceWorkers: 'block', video: 'off', trace: 'off' });
@@ -47,8 +48,11 @@ async function openDenseGuide(page: Page, request: APIRequestContext, step = 15 
   return { grid, requests: () => calls };
 }
 
-test('dragging a guide cell pans both axes without opening it, while clicks still work', async ({ page, request }) => {
+test('dragging a guide cell pans both axes without choosing it, while clicks still work', async ({ page, request }) => {
   const { grid } = await openDenseGuide(page, request);
+  const chosen = page.getByTestId('guide-top-title');
+  await expect(chosen).toHaveText(/^Programme \d+/);
+  const before = (await chosen.textContent())!;
   const cellPoint = () => grid.evaluate((el) => {
     const viewport = el.getBoundingClientRect();
     const cell = [...el.querySelectorAll<HTMLElement>('button[data-start]')].find((node) => {
@@ -80,7 +84,8 @@ test('dragging a guide cell pans both axes without opening it, while clicks stil
     await page.mouse.move(x - 90, y - 85, { steps: 4 });
     await expect.poll(() => grid.evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual([(rtl ? -1000 : 1000) + 90, 485]);
     await page.mouse.up();
-    await expect(page.getByTestId('program-popover')).toHaveCount(0);
+    await expect(chosen).toHaveText(before);
+    await expect(grid.locator('button[data-chosen]')).toHaveCount(0);
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('');
   }
 
@@ -92,10 +97,13 @@ test('dragging a guide cell pans both axes without opening it, while clicks stil
   await page.mouse.move(x + 15, y);
   await page.mouse.move(x, y);
   await page.mouse.up();
-  await expect(page.getByTestId('program-popover')).toHaveCount(0);
+  await expect(chosen).toHaveText(before);
+  await expect(grid.locator('button[data-chosen]')).toHaveCount(0);
   const click = (await cellPoint())!;
   await page.mouse.click(click.x, click.y);
-  await expect(page.getByTestId('program-popover')).toBeVisible();
+  await expect(grid.locator('button[data-chosen]')).toHaveCount(1);
+  await expect(chosen).toHaveText((await grid.locator('button[data-chosen]').getAttribute('title'))!);
+  await expect(chosen).not.toHaveText(before);
 });
 
 test('a densely populated guide keeps the mounted time range bounded before the first drag', async ({ page, request }) => {
@@ -185,14 +193,17 @@ test('time-navigation mounts target archive tiles while replenishing the offscre
   const { grid } = await openDenseGuide(page, request, 15 * 60_000, at, true);
   // Exclude startup work and warm the neighbouring slices, including the reverse journey.
   await page.waitForTimeout(6500);
+  // Whole half hours that leave at least one of what was on screen: two hours at this width.
+  const step = 2;
+  const distance = step * (await guideHourPx(grid));
   const reports = [];
   for (let i = 0; i < 8; i++) {
     const earlier = i < 4;
-    const result = await page.getByRole('button', { name: earlier ? '3 hours earlier' : '3 hours later', exact: true }).evaluate(async (button, earlier) => {
+    const result = await page.getByRole('button', { name: earlier ? 'Earlier' : 'Later', exact: true }).evaluate(async (button, hours) => {
       const root = document.querySelector<HTMLElement>('[data-testid="epg-grid"]')!;
       const before = root.scrollLeft;
       const previousAt = Number(root.dataset.viewAt);
-      const target = previousAt + (earlier ? -3 : 3) * 60 * 60_000;
+      const target = previousAt + hours * 60 * 60_000;
       const targetSelector = `button[data-cell-row="0"][data-start="${new Date(target).toISOString()}"]`;
       let added = 0;
       let maxBatch = 0;
@@ -238,8 +249,8 @@ test('time-navigation mounts target archive tiles while replenishing the offscre
         targetVisible,
         actualAt: Number(root.dataset.viewAt), target,
       };
-    }, earlier);
-    expect(result.immediateDelta).toBe(earlier ? -900 : 900);
+    }, earlier ? -step : step);
+    expect(result.immediateDelta).toBe(earlier ? -distance : distance);
     expect(result.actualAt).toBe(result.target);
     expect(result.targetVisible).toBe(true);
     expect(result.kept).toBe(true);
@@ -263,7 +274,7 @@ test('horizontal buffer population keeps visible tiles ready and bounds each DOM
     await cdp.send('Profiler.start');
   }
   if (process.env.EPG_TRACE && cdp) await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink,cc', transferMode: 'ReturnAsStream' });
-  const report = await grid.evaluate(async (root) => {
+  const report = await grid.evaluate(async (root, hour) => {
     const initial = root.scrollLeft;
     const initialAt = Number(root.dataset.viewAt);
     const frames: number[] = [];
@@ -298,7 +309,7 @@ test('horizontal buffer population keeps visible tiles ready and bounds each DOM
       if (measuring) requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
-    // Thirty hours left and back, with pauses that include replenishment after wheel input.
+    // A day left and back, with pauses that include replenishment after wheel input.
     for (let leg = 0; leg < 4; leg++) {
       const base = root.scrollLeft;
       moving = true;
@@ -306,7 +317,7 @@ test('horizontal buffer population keeps visible tiles ready and bounds each DOM
         let i = 0;
         const move = () => {
           if (i % 5 === 0) {
-            const time = initialAt + (root.scrollLeft - initial) / 5 * 60_000 + 60_000;
+            const time = initialAt + (root.scrollLeft - initial) / hour * 60 * 60_000 + 60_000;
             const start = new Date(Math.floor(time / (15 * 60_000)) * 15 * 60_000).toISOString();
             if (!root.querySelector(`button[data-cell-row="0"][data-start="${start}"]`)) missingVisible++;
           }
@@ -328,7 +339,7 @@ test('horizontal buffer population keeps visible tiles ready and bounds each DOM
       initial, final: root.scrollLeft, p95FrameMs: sorted[Math.floor(sorted.length * .95)],
       maxFrameMs: Math.max(...sorted), framesOver50ms: sorted.filter((ms) => ms > 50).length,
       rows: root.querySelectorAll('[data-channel-row]').length, cells: root.querySelectorAll('button[data-start]').length };
-  });
+  }, await guideHourPx(grid));
   if (process.env.EPG_PROFILE && cdp) {
     const { profile } = await cdp.send('Profiler.stop');
     await writeFile(testInfo.outputPath('population.cpuprofile'), JSON.stringify(profile));
@@ -530,7 +541,7 @@ test('clipped programme titles remain inside their cells in LTR and RTL', async 
     // requestAnimationFrame based transform would still show the old position here.
     expect(await grid.evaluate((el, rtl) => {
       const x = Math.abs(el.scrollLeft);
-      const text = [...el.querySelectorAll<HTMLElement>('[data-pad-left]')].find((node) =>
+      const text = [...el.querySelectorAll<HTMLElement>('button[data-start] [data-pad-left]')].find((node) =>
         Number(node.dataset.padLeft) < x && Number(node.dataset.padLeft) + Number(node.dataset.padWidth) > x);
       if (!text || getComputedStyle(text).position !== 'sticky') return false;
       const before = text.getBoundingClientRect();
@@ -543,7 +554,7 @@ test('clipped programme titles remain inside their cells in LTR and RTL', async 
     }, rtl)).toBe(true);
     expect(await grid.evaluate((el, rtl) => {
       const x = Math.abs(el.scrollLeft);
-      const text = [...el.querySelectorAll<HTMLElement>('[data-pad-left]')].find((node) =>
+      const text = [...el.querySelectorAll<HTMLElement>('button[data-start] [data-pad-left]')].find((node) =>
         Number(node.dataset.padLeft) < x && Number(node.dataset.padLeft) + Number(node.dataset.padWidth) > x);
       if (!text) return false;
       el.scrollLeft = (rtl ? -1 : 1) * (Number(text.dataset.padLeft) + Number(text.dataset.padWidth) - 30);

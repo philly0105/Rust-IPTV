@@ -233,8 +233,12 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
     path: live,
     ready: async (p) => {
       await watchLive(p);
-      await fullWindow(p).locator(`[data-ctl="${key}"]`).click();
-      await shown('player-panel')(p);
+      // For half a second after Watch the player takes a press for the second click of a double click.
+      const panel = p.getByTestId('player-panel');
+      await expect(async () => {
+        if (!(await panel.isVisible())) await fullWindow(p).locator(`[data-ctl="${key}"]`).click({ timeout: 3000 });
+        await expect(panel).toBeVisible({ timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
     },
     leave: async (p) => {
       await p.keyboard.press('Escape');
@@ -429,5 +433,10 @@ function trackImages(page: Page): { settled(): Promise<void> } {
   const done = (r: Request) => inFlight.delete(r);
   page.on('requestfinished', done);
   page.on('requestfailed', done);
-  return { settled: () => expect.poll(() => inFlight.size, { timeout: 15_000, message: 'pictures still loading' }).toBe(0) };
+  /** Nor does one always whose picture has left the page: the page itself says what it still waits for. */
+  const awaited = () =>
+    inFlight.size === 0
+      ? 0
+      : page.evaluate((asked) => [...document.images].filter((img) => !img.complete && asked.includes(img.currentSrc)).length, [...inFlight].map((r) => r.url()));
+  return { settled: () => expect.poll(awaited, { timeout: 15_000, message: 'pictures still loading' }).toBe(0) };
 }

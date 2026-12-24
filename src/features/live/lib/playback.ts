@@ -6,6 +6,7 @@ import { playItem, playSource } from '@/features/player';
 import { parseClearKey } from '@/features/player/clearKey';
 // The gate module itself, not the parental barrel (which pulls in the settings section and dialogs).
 import { ensureUnlocked } from '@/features/parental/gate';
+import { swallowDoubleClick } from '@/shell/playFromShell';
 import { type CatchupChannel, m3uCatchupEnds, resolveM3uCatchupUrl } from './catchup';
 import { durationMinutes, ms } from './epgTime';
 
@@ -83,11 +84,13 @@ export async function openCatchupSource(
 }
 
 /**
- * A press on Watch: the channel plays in the full window.
+ * A press on Watch: the channel plays in the full window. Called on the press itself, so a double click
+ * opens the stream once: a second one counts against the connections the provider allows.
  * `displayName`: the name the live views show (`settings.stripCountryPrefix`); it titles the player and history.
  * The row goes along, so an M3U channel with its URL plays without a `catalog.item` lookup.
  */
 export function playChannel(channel: Channel, kind: SourceKind, nowTitle?: string, displayName: string = channel.name): Promise<void> {
+  swallowDoubleClick();
   return playItem({
     ref: channel.ref,
     title: displayName || channel.name,
@@ -163,6 +166,7 @@ async function catchupPlaybackSource(channel: Channel, kind: SourceKind, program
 
 /**
  * Plays an archived programme in the full window: the portal's timeshift link, or the M3U `catchup` URL.
+ * Called on the press, as {@link playChannel} is.
  * `displayName` (the name the live views show) titles the player when given.
  */
 export async function playCatchup(
@@ -173,6 +177,7 @@ export async function playCatchup(
   displayName?: string,
   resumeSeconds?: number,
 ): Promise<void> {
+  swallowDoubleClick();
   const src = await catchupPlaybackSource(channel, kind, program, now, displayName);
   await playSource({ ...src, ...(resumeSeconds !== undefined ? { resumeSeconds } : {}) }, { fill: true });
 }

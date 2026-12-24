@@ -1,4 +1,4 @@
-import { CalendarX2, History, Play, RotateCcw, SearchX } from 'lucide-react';
+import { CalendarX2, History, Lock, Play, RotateCcw, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router';
@@ -7,6 +7,7 @@ import { invalidate, useRpcQuery } from '@/api/query';
 import { rpc } from '@/api/transport';
 import { itemKey, sameRef, type Channel, type EpgProgram, type ItemRef, type SourceKind } from '@/api/types';
 import { downloadToastId } from '@/features/library/lib/queue';
+import { ensureUnlocked } from '@/features/parental/gate';
 import { usePlayerStore } from '@/features/player';
 import { ProgramActionsView, useProgramActionsShared } from '@/features/recording';
 import { timeLeftText } from '@/lib/timeLeft';
@@ -19,6 +20,7 @@ import { Billing, Button, EmptyState, ErrorState, Facts, Skeleton, Tabs, errorDe
 import { useArchiveDay } from '../hooks/useArchiveDay';
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs';
 import { useNow } from '../hooks/useNow';
+import { useParentalLocksState } from '../hooks/useParentalLocks';
 import { useShortEpgEnabled } from '../hooks/useShortEpg';
 import { archiveDayCount, archiveDays, archiveHourSlots, archiveProgramState, canBrowseArchive, dayRange, dayStart, programsInDay, type ArchiveProgramState } from '../lib/archive';
 import { displayChannelName, plainChannelName } from '../lib/channelName';
@@ -43,13 +45,16 @@ export function ArchivePage() {
   const kind = source.data?.kind;
   const plain = channel ? plainChannelName(channel.name, prefs.stripCountryPrefix) : '';
   const browsable = !!channel && !!kind && canBrowseArchive(channel, kind);
-  const pending = item.isPending || source.isPending;
+  const { locks, pending: locksPending } = useParentalLocksState(sourceId || undefined, 'live');
+  const locked = locks.channelLocked(channel);
+  const pending = item.isPending || source.isPending || (browsable && locksPending);
 
   const title = plain || t('archiveTitle');
   const reach = browsable ? t('archiveDays', { count: archiveDayCount(channel) }) : '';
   const subtitle = [reach, source.data?.name ?? ''].filter(Boolean).join(' · ') || undefined;
   const back = useArchiveBack(sourceId);
-  useShellHeader({ title, subtitle, back, bare: pending || browsable }, [title, subtitle, back, pending || browsable]);
+  const hasTop = pending || (browsable && !locked);
+  useShellHeader({ title, subtitle, back, bare: hasTop }, [title, subtitle, back, hasTop]);
 
   let body;
   if (pending) {
@@ -63,6 +68,18 @@ export function ArchivePage() {
     body = <EmptyState icon={<SearchX size={24} />} title={t('archiveNotFound')} description={t('archiveNotFoundHint')} />;
   } else if (item.error || source.error) {
     body = <ErrorState error={item.error ?? source.error} onRetry={() => void Promise.all([item.refetch(), source.refetch()])} />;
+  } else if (browsable && locked) {
+    body = (
+      <EmptyState
+        icon={<Lock size={24} />}
+        title={t('lockedGuide')}
+        action={
+          <Button variant="primary" onClick={() => void ensureUnlocked([{ ref, categoryId: channel.categoryId, title: plain }])}>
+            {t('unlock')}
+          </Button>
+        }
+      />
+    );
   } else if (browsable) {
     body = <ArchiveBrowser channel={channel} kind={kind} plain={plain} sourceName={source.data?.name} reach={reach} />;
   } else {

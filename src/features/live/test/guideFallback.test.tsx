@@ -142,7 +142,7 @@ describe('LivePage short-EPG fallback and archive entry', () => {
   it('offers "Browse catch-up" only on archive channels and opens the archive route', async () => {
     renderAt('/s/src1/live', LIVE);
     await screen.findByText('Channel 5');
-    const row = (i: number) => document.querySelector<HTMLElement>(`[data-testid="channel-list"] [data-row-index="${i}"]`)!.parentElement!;
+    const row = (i: number) => document.querySelector<HTMLElement>(`[data-testid="channel-list"] button[data-row-index="${i}"]`)!;
     fireEvent.contextMenu(row(5), { clientX: 40, clientY: 40 });
     expect(within(await screen.findByRole('menu')).queryByRole('menuitem', { name: 'Browse catch-up' })).toBeNull();
     fireEvent.keyDown(within(screen.getByRole('menu')).getAllByRole('menuitem')[0]!, { key: 'Escape' });

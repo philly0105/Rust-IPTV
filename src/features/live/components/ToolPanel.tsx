@@ -12,6 +12,8 @@ const GAP = 8;
 const MARGIN = 8;
 /** With less room than this under the button, and more above it, the panel opens upward. */
 const ENOUGH = 300;
+/** Outside the panel and yet a part of it: a dialog or a menu opened from it, and a notification, whose Undo takes back what was done here. */
+const PART = '[data-dialog-layer], [role="menu"], [data-toast-viewport]';
 
 export interface ToolPanelProps {
   open: boolean;
@@ -93,8 +95,7 @@ function Floating({ open, onClose, anchor, title, width: baseWidth, room = 0, ma
     measure();
     const onDown = (e: MouseEvent) => {
       if (!(e.target instanceof Node) || panel.current?.contains(e.target) || anchor.current?.contains(e.target)) return;
-      // A dialog or a menu opened from the panel is a part of it.
-      if (e.target instanceof Element && e.target.closest('[data-dialog-layer], [role="menu"]')) return;
+      if (e.target instanceof Element && e.target.closest(PART)) return;
       close.current();
     };
     const onMove = (e: Event) => {
@@ -145,7 +146,7 @@ function Floating({ open, onClose, anchor, title, width: baseWidth, room = 0, ma
   const onBlur = (e: FocusEvent<HTMLDivElement>) => {
     const to = e.relatedTarget;
     if (!open || !own(e.target) || !(to instanceof Element) || own(to) || anchor.current?.contains(to)) return;
-    if (!to.closest('[data-dialog-layer], [role="menu"]')) onClose();
+    if (!to.closest(PART)) onClose();
   };
 
   if (!present || !place) return null;

@@ -30,8 +30,8 @@ export interface LiveHeroProps {
   /** What is on it now; nothing while it is locked. */
   on: Pick<ChannelNow, 'nowNext' | 'pending'>;
   archive: HeroArchive | undefined;
-  /** A catch-up programme left half-way, and how to say where. */
-  resume: { title: string; label: string } | undefined;
+  /** A catch-up programme left half-way: how to say where, and its title where that may be seen. */
+  resume: { title: string | undefined; label: string } | undefined;
   favorite: boolean;
   locked: boolean;
   now: number;

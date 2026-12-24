@@ -93,6 +93,20 @@ describe('the Groups button', () => {
     expect(isOpen()).toBe(false);
   });
 
+  it("stays while a notification's button is pressed: its Undo takes back what was done in the panel", async () => {
+    openLive();
+    await screen.findAllByText('Channel 0');
+    const notes = document.createElement('div');
+    notes.setAttribute('data-toast-viewport', '');
+    const undo = notes.appendChild(document.createElement('button'));
+    document.body.append(notes);
+    open();
+    fireEvent.mouseDown(undo);
+    undo.focus();
+    expect(isOpen()).toBe(true);
+    notes.remove();
+  });
+
   it('has a key, Ctrl+B, which opens the panel and closes it from anywhere in it', async () => {
     groups = Array.from({ length: 12 }, (_, i) => group(`g${i + 1}`, `Group ${i + 1}`, 5));
     openLive();

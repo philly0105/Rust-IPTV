@@ -182,6 +182,18 @@ export function ChannelGrid(props: ChannelGridProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Focus that goes to something else on the page has left the list. What is pressed in the bar leaves the
+  // page, and Back finds the keyboard where it was on it.
+  useEffect(() => {
+    const outlet = root.current?.closest('main');
+    if (!outlet) return;
+    const onFocusIn = (e: FocusEvent) => {
+      if (!(e.target instanceof Node && root.current?.contains(e.target))) remember(id, { focused: false });
+    };
+    outlet.addEventListener('focusin', onFocusIn);
+    return () => outlet.removeEventListener('focusin', onFocusIn);
+  }, [id]);
+
   const activeChannel = paged.getChannel(active);
   const onHeading = !!activeChannel && isSeparatorName(activeChannel.name);
   useEffect(() => {
@@ -384,7 +396,6 @@ export function ChannelGrid(props: ChannelGridProps) {
         if (!(to instanceof Node && e.currentTarget.contains(to)) && e.target.isConnected) {
           // Left on purpose. What a new drawing takes away blurs inside React's commit, which sends no events.
           lastFocused.current = null;
-          if (to) remember(id, { focused: false });
         }
         opening.handlers.onBlur(e);
       }}

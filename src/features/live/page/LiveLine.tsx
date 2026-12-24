@@ -158,7 +158,7 @@ export const LiveLine = memo(function LiveLine(p: LiveLineProps) {
         variant="ghost"
         tabIndex={-1}
         label={t('shell:moreActionsFor', { title: plainChannelName(name, p.strip) })}
-        tooltip={t('common:moreActions')}
+        tooltip={w.more}
         icon={<Ellipsis aria-hidden size={18} />}
         aria-haspopup="menu"
         onClick={(e) => p.onMenu(underButton(e.currentTarget), index)}

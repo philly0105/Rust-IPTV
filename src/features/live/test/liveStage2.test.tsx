@@ -220,7 +220,7 @@ describe('Favorites and Recently watched (LG-12)', () => {
     rpcMock.handlers['favorites.list'] = () => [fav(9, 1), fav(4, 0), { ...fav(3, 2), ref: { sourceId: 'src1', contentType: 'radio', itemId: 'r3' } }];
     renderAt('/s/src1/live/@favorites', LIVE);
     const chips = await screen.findByRole('group', { name: 'Groups' });
-    await waitFor(() => expect(within(chips).getAllByRole('link').map((a) => a.textContent)).toEqual(['All channels', 'Favorites', 'News', 'Recently watched']));
+    await waitFor(() => expect(within(chips).getAllByRole('link').map((a) => a.textContent)).toEqual(['All channels', 'Favorites', 'Recently watched']));
     expect(within(chips).getByRole('link', { name: 'Favorites' }).getAttribute('aria-current')).toBe('page');
 
     const list = await screen.findByTestId('channel-list');

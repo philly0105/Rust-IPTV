@@ -1,19 +1,19 @@
 /**
  * Campaign loop 1 (cross-area): the channel menus of the Live list and the guide say "Locked with
- * its group" when the channel's group is locked, and the Live header's guide link keeps its name
- * while its label hides on a phone (so the page title is not squeezed at 390 px).
+ * its group" when the channel's group is locked, and the guide opens on the source browsed on Live,
+ * and from a channel's or a group's menu on that channel or group.
  */
-import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, configure, fireEvent, screen, within } from '@testing-library/react';
+import { useLocation } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, ItemRef, Page, PageQuery, ParentalLock } from '@/api/types';
-import parental from '@/i18n/en/parental.json';
-import { buttonClass } from '@/ui';
 
-import { resetChannelListMemory } from '../components/ChannelList';
 import { EpgGridPage } from '../components/EpgGridPage';
 import { LivePage } from '../components/LivePage';
-import { i18n, installDomStubs, makeChannel, renderAt, settings } from './harness';
+import { __resetGuideSourceForTests, defaultGuideSource } from '../guide/lastSource';
+import { resetChannelGridMemory } from '../page/ChannelGrid';
+import { installDomStubs, makeChannel, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -76,14 +76,13 @@ function baseHandlers() {
 
 vi.setConfig({ testTimeout: 20_000 });
 beforeAll(() => {
-  // The harness loads only the live strings; the lock entries come from the parental ones.
-  i18n.addResourceBundle('en', 'parental', parental, true, true);
   configure({ asyncUtilTimeout: 4000 });
   installDomStubs();
 });
 beforeEach(() => {
   baseHandlers();
-  resetChannelListMemory();
+  resetChannelGridMemory();
+  __resetGuideSourceForTests();
   fakes.usePlayerStore.setState({ source: undefined, zapContext: undefined });
 });
 afterEach(() => {
@@ -101,9 +100,7 @@ async function expectLockedWithGroup() {
 describe('channel menus in a locked group', () => {
   it('the Live list says "Locked with its group"', async () => {
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
-    const row = document.querySelector<HTMLElement>('[data-testid="channel-list"] [data-row-index="0"]')!.parentElement!;
-    fireEvent.contextMenu(row, { clientX: 40, clientY: 40 });
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /^1, Channel 0/ }), { clientX: 40, clientY: 40 });
     await expectLockedWithGroup();
   });
 
@@ -115,39 +112,31 @@ describe('channel menus in a locked group', () => {
   });
 });
 
-describe('Live header guide link', () => {
-  it('keeps its name while the label hides on a phone', async () => {
+describe('the way to the guide', () => {
+  function Guide() {
+    return <p>Guide at {useLocation().search}</p>;
+  }
+  const guideFrom = async (menuButton: () => Promise<Element>) => {
+    renderAt('/s/src1/live/g1', [
+      { path: '/s/:sourceId/live/:categoryId', element: <LivePage /> },
+      { path: '/epg', element: <Guide /> },
+    ]);
+    fireEvent.contextMenu(await menuButton(), { clientX: 40, clientY: 40 });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Open in TV guide' }));
+    return (await screen.findByText(/^Guide at/)).textContent;
+  };
+
+  it('leads to the source that is browsed', async () => {
+    const sources = [{ id: 'src0' }, { id: 'src1' }];
+    expect(defaultGuideSource(sources)).toBe('src0');
     renderAt('/s/src1/live', LIVE);
-    await waitFor(() => expect(fakes.lastHeader()?.actions).toBeTruthy());
-    const actions = fakes.lastHeader()!.actions;
-    cleanup();
-    renderAt('/', [{ path: '/', element: <>{actions}</> }]);
-    const link = screen.getByRole('link', { name: 'TV guide' });
-    expect(link.getAttribute('aria-label')).toBe('TV guide');
-    expect(within(link).getByText('TV guide').className).toContain('max-sm:sr-only');
-    // Built as the kit's small ghost button, like the other pages' header actions, not a muted
-    // hand-built link; on a phone it keeps an icon button's 44 px touch square.
-    for (const c of buttonClass('ghost', 'sm').split(' ')) expect(link.classList.contains(c), c).toBe(true);
-    expect(link.className).toContain('max-sm:pointer-coarse:min-w-[calc(44rem/15)]');
+    await screen.findByRole('button', { name: /^1, Channel 0/ });
+    expect(defaultGuideSource(sources)).toBe('src1');
   });
 
-  it('on a phone while a channel plays, the header steps aside and its guide link moves onto the toolbar', async () => {
-    const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ ...original(query), matches: query === '(max-width: 639px)' })) as typeof window.matchMedia;
-    try {
-      renderAt('/s/src1/live', LIVE);
-      await screen.findByText('Channel 0');
-      expect(fakes.lastHeader()?.stepAside).toBe(false);
-      expect(screen.queryByTestId('live-toolbar-guide')).toBeNull();
-      fakes.usePlayerStore.setState({
-        source: { url: 'http://x/c0.ts', kind: 'direct', title: 'Channel 0', ref: { sourceId: 'src1', contentType: 'live', itemId: 'c0' }, isLive: true, isRadio: false },
-      } as never);
-      await waitFor(() => expect(fakes.lastHeader()?.stepAside).toBe(true));
-      const link = await screen.findByTestId('live-toolbar-guide');
-      expect(link.getAttribute('aria-label')).toBe('TV guide');
-      expect(link.getAttribute('href')).toBe((fakes.lastHeader()!.actions as { props: { to: string } }).props.to);
-    } finally {
-      window.matchMedia = original;
-    }
+  it("opens from a menu on the channel in its group, or on the group", async () => {
+    expect(await guideFrom(() => screen.findByRole('button', { name: /^3, Channel 2/ }))).toBe('Guide at ?source=src1&category=g1&focus=c2');
+    cleanup();
+    expect(await guideFrom(() => screen.findByRole('link', { name: /News/ }))).toBe('Guide at ?source=src1&category=g1');
   });
 });

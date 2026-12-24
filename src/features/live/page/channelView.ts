@@ -96,6 +96,7 @@ interface Words {
   noGuide: string;
   guideDown: string;
   archive: string;
+  more: string;
   counted: Map<string, string>;
 }
 
@@ -113,6 +114,7 @@ export function words(t: TFunction<'live'>): Words {
       noGuide: t('noGuideShort'),
       guideDown: t('guideNotAnswering'),
       archive: t('archive'),
+      more: t('common:moreActions'),
       counted: new Map(),
     };
     wordsOf.set(t, w);

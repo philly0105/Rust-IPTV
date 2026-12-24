@@ -125,11 +125,6 @@ describe('Live list: place kept on return', () => {
   });
 
   it('restores the scroll offset, so the same channels are on screen', async () => {
-    // What is in the outlet moves with it, as in a browser: the list reads there where it begins.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const top = -(this.parentElement?.closest('[data-shell-outlet]')?.scrollTop ?? 0);
-      return { x: 0, y: top, top, bottom: top, left: 0, right: 0, width: 0, height: 0, toJSON: () => ({}) };
-    });
     openLive();
     await inList('Channel 0');
     await scrollPage(LINE * 200);

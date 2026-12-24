@@ -68,6 +68,17 @@ export function playerOwnsPageKeys(e: KeyboardEvent): boolean {
   return target instanceof Element && target.closest('[data-player-mini], [data-player-host], [data-pip-layer]') !== null;
 }
 
+/** Live, its radio page, and a channel list. */
+const CHANNELS_PAGE = /^\/(?:s\/[^/]+\/(?:live|radio)|lists\/[^/]+)(?:\/|$)/;
+
+/**
+ * Page Up and Page Down are channel up and down on the pages of channels as well, wherever the
+ * picture is: their lists leave the two keys to the player while a channel plays (`zapKeys`).
+ */
+function playerOwnsChannelKeys(e: KeyboardEvent): boolean {
+  return playerOwnsPageKeys(e) || CHANNELS_PAGE.test(window.location.pathname);
+}
+
 /**
  * Playback shortcuts (C16: space/k, f, arrows, m; plus c, page up/down; and the player
  * slice's j/l, g/h, i, b, shift+b, shift+p, z for the sleep timer, shift+c for the
@@ -306,11 +317,13 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
   // A held key's repeats are one burst: they tell the zap, which then asks no stream ahead of them.
   useShortcut('pageup', guard('arrow', (e) => void zap('up', { held: e.repeat }).catch(() => undefined)), {
     ...pageKeys,
+    when: playerOwnsChannelKeys,
     enabled: active && zappable,
     description: t('shortcutChannelUp'),
   });
   useShortcut('pagedown', guard('arrow', (e) => void zap('down', { held: e.repeat }).catch(() => undefined)), {
     ...pageKeys,
+    when: playerOwnsChannelKeys,
     enabled: active && zappable,
     description: t('shortcutChannelDown'),
   });

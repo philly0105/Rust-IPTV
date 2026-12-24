@@ -70,11 +70,12 @@ test.describe.serial('changes of channel and the sleep timer', () => {
     await page.keyboard.press('f');
     await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(false);
 
-    // Back on the page, the strip names the channel, and its number while a change is new.
+    // Back on the page, the strip names the channel, and its number while a change is new. On Live
+    // Page Down goes to the next channel wherever the focus is.
     await page.keyboard.press('Escape');
     const strip = playerStrip(page);
     await expect(strip).toContainText('BBC News');
-    await strip.getByRole('button', { name: 'Pause', exact: true }).focus();
+    await blurFocus(page);
     await page.keyboard.press('PageDown');
     await expect(strip.getByTestId('zap-number')).toHaveText('3', { timeout: 8_000 });
     await expect(strip).toContainText('CNN International');

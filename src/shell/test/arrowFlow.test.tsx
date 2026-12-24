@@ -507,7 +507,9 @@ describe('leaving a list whose rows take no focus of their own', () => {
   it('goes to what is above it, else to the bar', () => {
     render(
       <Fixture>
-        <div role="listbox" aria-label="Channels" tabIndex={0} data-at="0 600 1000 200" onKeyDown={(e) => e.key === 'ArrowUp' && leaveUp(e)} />
+        <div role="listbox" aria-label="Channels" tabIndex={0} data-at="0 600 1000 200" onKeyDown={(e) => e.key === 'ArrowUp' && leaveUp(e)}>
+          <div role="option" id="first" aria-selected data-at="0 600 200 200" />
+        </div>
       </Fixture>,
     );
     const list = screen.getByRole('listbox');
@@ -515,6 +517,12 @@ describe('leaving a list whose rows take no focus of their own', () => {
     expect(fireEvent.keyDown(list, { key: 'ArrowUp' })).toBe(false);
     // Straight above its middle.
     expect(document.activeElement?.textContent).toBe('Card 3');
+    // With a cursor, straight above that.
+    list.setAttribute('aria-activedescendant', 'first');
+    list.focus();
+    fireEvent.keyDown(list, { key: 'ArrowUp' });
+    expect(document.activeElement?.textContent).toBe('Card 1');
+    list.removeAttribute('aria-activedescendant');
     document.querySelectorAll('main > :not([role="listbox"])').forEach((el) => el.remove());
     list.focus();
     fireEvent.keyDown(list, { key: 'ArrowUp' });

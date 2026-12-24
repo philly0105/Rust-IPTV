@@ -255,12 +255,17 @@ export function arrowMoveIn(root: Element, e: Pick<KeyboardEvent, 'key' | 'defau
   return to ? () => go(to) : null;
 }
 
-/** For a list whose rows take no focus of their own (`onLeaveTop`): on up from its first row. */
+/** Up from an element at the top of a list or a row: to what stands above it in the page, else to the bar. */
+export function goUp(from: HTMLElement): void {
+  const to = arrowTarget(from, 'up');
+  if (to) go(to);
+  else focusBar();
+}
+
+/** For a list whose rows take no focus of their own (`onLeaveTop`): on up from its first row, from the row or card its cursor is on. */
 export function leaveUp(e: { preventDefault(): void; currentTarget: EventTarget | null }): void {
   const list = e.currentTarget;
   if (!(list instanceof HTMLElement)) return;
   e.preventDefault();
-  const to = arrowTarget(list, 'up');
-  if (to) go(to);
-  else focusBar();
+  goUp(document.getElementById(list.getAttribute('aria-activedescendant') ?? '') ?? list);
 }

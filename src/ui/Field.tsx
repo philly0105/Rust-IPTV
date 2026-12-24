@@ -34,7 +34,8 @@ export function fieldClass(size: 'sm' | 'md' = 'md', className?: string): string
  * is what identifies the control).
  */
 const pillField =
-  'w-full rounded-control border border-transparent pill-dark text-fg placeholder:text-fg-subtle hover:pill-dark-hover ' +
+  // The fill stops inside the border, which shows only for focus and errors: else it ran 1 px past the pill's own edge.
+  'w-full rounded-control border border-transparent bg-clip-padding pill-dark text-fg placeholder:text-fg-subtle hover:pill-dark-hover ' +
   'focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_1px_var(--color-focus)] disabled:cursor-not-allowed disabled:opacity-42 ' +
   'aria-[invalid=true]:border-danger motion-safe:transition-[background-color,box-shadow,border-color] forced-colors:border-[CanvasText] ' +
   TOUCH_TARGET;
@@ -168,6 +169,11 @@ export interface SelectProps extends Omit<ComponentPropsWithRef<'select'>, 'chil
   options: SelectOption[];
   onValueChange?: (value: string) => void;
   wrapperClassName?: string;
+  /**
+   * On a phone the select is this icon in a round button, beside tabs that need the room: the list it
+   * opens says the rest. Pale while anything but the first option is chosen. Needs an accessible name.
+   */
+  phoneIcon?: ReactNode;
 }
 
 /**
@@ -185,11 +191,14 @@ export function Select({
   onChange,
   onValueChange,
   onKeyDown,
+  phoneIcon,
   ...rest
 }: SelectProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
-  const selectClass = cn(pillField, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className);
+  // As the round button it is there, and seen through.
+  const selectClass = cn(pillField, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className, phoneIcon && 'max-sm:h-11 max-sm:w-11 max-sm:opacity-0');
+  const chosen = rest.value !== undefined && rest.value !== options[0]?.value;
   // `w-auto` asks for a select as wide as its longest option. Chrome's own width for an
   // `appearance: none` select falls a few px short at some UI scales and densities, which cut
   // "Recently added" to "Recently adde" (L1-visual-20). An invisible copy of every label, with
@@ -197,7 +206,19 @@ export function Select({
   const fit = selectClass.split(' ').includes('w-auto');
   return (
     <FieldFrame id={id} label={label} hint={hint} error={error} className={wrapperClassName}>
-      <div className={cn('relative', fit && 'grid', !label && !hint && !error && wrapperClassName)}>
+      <div
+        className={cn(
+          'relative',
+          fit && 'grid',
+          phoneIcon && 'max-sm:size-11 max-sm:shrink-0 max-sm:rounded-control max-sm:has-[select:focus-visible]:outline-2 max-sm:has-[select:focus-visible]:outline-offset-2 max-sm:has-[select:focus-visible]:outline-focus',
+          !label && !hint && !error && wrapperClassName,
+        )}
+      >
+        {phoneIcon && (
+          <span aria-hidden className={cn('absolute inset-0 grid place-items-center rounded-control sm:hidden', chosen ? 'on-pale' : 'pill-dark text-fg')}>
+            {phoneIcon}
+          </span>
+        )}
         {fit && (
           <span
             aria-hidden
@@ -205,6 +226,7 @@ export function Select({
             className={cn(
               selectClass,
               'pointer-events-none invisible col-start-1 row-start-1 flex h-0 min-h-0 flex-col overflow-hidden border-transparent py-0 whitespace-nowrap pointer-coarse:min-h-0',
+              phoneIcon && 'max-sm:hidden',
             )}
           >
             {options.map((o) => (
@@ -239,7 +261,7 @@ export function Select({
         <ChevronDown
           aria-hidden
           size={16}
-          className="pointer-events-none absolute top-1/2 end-4 -translate-y-1/2 text-fg-muted"
+          className={cn('pointer-events-none absolute top-1/2 end-4 -translate-y-1/2 text-fg-muted', phoneIcon && 'max-sm:hidden')}
         />
       </div>
     </FieldFrame>
@@ -561,7 +583,7 @@ export interface SearchInputProps extends Omit<ComponentPropsWithRef<'input'>, '
   onSubmit?: (value: string) => void;
   /** Accessible name when there is no visible label. Defaults to the placeholder. */
   label?: string;
-  /** `lg` is a page of its own: the Search page's field. */
+  /** `lg` is the main thing on its page (Search): it stands out before it is pressed, with a light ring of its own. */
   size?: 'sm' | 'md' | 'lg';
   /**
    * The key that focuses the field (`mod+f`), drawn as compact caps at its end while it rests
@@ -573,7 +595,9 @@ export interface SearchInputProps extends Omit<ComponentPropsWithRef<'input'>, '
 const SEARCH_SIZES = {
   sm: 'h-9 text-sm',
   md: 'h-11 text-ui',
-  lg: 'h-17 ps-16 pe-18 text-title font-semibold placeholder:font-semibold pointer-coarse:pe-18',
+  lg:
+    'h-17 ps-18 pe-17 text-[1.625rem] font-semibold tracking-[-0.025em] placeholder:font-medium pointer-coarse:pe-17 max-sm:h-14 max-sm:ps-15 max-sm:text-title-sm ' +
+    'shadow-[inset_0_0_0_0.125rem_color-mix(in_srgb,var(--color-fg)_85%,transparent)] hover:shadow-[inset_0_0_0_0.125rem_var(--color-fg)] focus-visible:shadow-[inset_0_0_0_0.125rem_var(--color-fg)]',
 } as const;
 
 export function SearchInput({
@@ -594,7 +618,11 @@ export function SearchInput({
   const mergedRef = useMergedRef(ref, input);
   return (
     <div className={cn('relative flex items-center', className)}>
-      <Search aria-hidden size={size === 'lg' ? 24 : 16} className={cn('pointer-events-none absolute z-1 text-fg-muted', size === 'lg' ? 'start-6' : 'start-4')} />
+      <Search
+        aria-hidden
+        size={size === 'lg' ? 28 : 16}
+        className={cn('pointer-events-none absolute z-1', size === 'lg' ? 'start-6.5 text-fg max-sm:start-5 max-sm:size-6' : 'start-4 text-fg-muted')}
+      />
       <input
         ref={mergedRef}
         type="search"
@@ -643,10 +671,10 @@ export function SearchInput({
           // the input's end padding grows with it (pointer-coarse:pe-12).
           className={cn(
             'absolute inline-flex size-[calc(28rem/15)] items-center justify-center rounded-control text-fg-muted hover:bg-active hover:text-fg active:bg-pressed motion-safe:transition-colors pointer-coarse:size-[calc(36rem/15)] pointer-coarse:after:absolute pointer-coarse:after:-inset-[calc(4rem/15)] pointer-coarse:after:content-[\'\']',
-            size === 'lg' ? 'end-4 size-11' : 'end-1.5',
+            size === 'lg' ? 'end-3 size-11 text-fg pointer-coarse:size-11 max-sm:end-1.5' : 'end-1.5',
           )}
         >
-          <X aria-hidden size={size === 'lg' ? 20 : 14} />
+          <X aria-hidden size={size === 'lg' ? 22 : 14} />
         </button>
       )}
     </div>

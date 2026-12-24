@@ -10,9 +10,9 @@ import { useNearViewport } from '../hooks/useNearViewport';
 import { useWatchedKeys } from '../hooks/useWatched';
 import { useTitleLinks } from '../lib/titleLinks';
 import { EmptyState, buttonClass, whenIdle } from '@/ui';
+import { titleOf, useOpenTitles } from './OpenTitle';
 import { myListTarget, PosterCard } from './PosterCard';
 import { PosterRail } from './PosterRail';
-import { TmdbAttribution } from './TmdbAttribution';
 import { TmdbErrorState } from './TmdbErrorState';
 
 /** No scroller of its own: the window's viewport. */
@@ -21,8 +21,8 @@ const VIEWPORT: RefObject<Element | null> = { current: null };
 /**
  * "More like this" on the detail pages. TMDB names the titles; only the ones this source has are
  * shown, each opening its own detail page (VL-tmdb-deadend), so no card leads to an empty search.
- * With no TMDB key it shows how to add one instead of claiming TMDB found nothing; the TMDB notice
- * shows only when something on the page came from TMDB.
+ * With no TMDB key it shows how to add one instead of claiming TMDB found nothing. The page shows
+ * TMDB's notice at its foot (TmdbAttribution).
  */
 export function SimilarSection({
   items,
@@ -33,7 +33,6 @@ export function SimilarSection({
   error,
   onRetry,
   keyMissing,
-  enriched,
   rootRef,
 }: {
   items: TmdbBrief[];
@@ -46,8 +45,6 @@ export function SimilarSection({
   error: unknown;
   onRetry: () => void;
   keyMissing: boolean;
-  /** True when any TMDB data took part in the page. */
-  enriched: boolean;
   /** The page's scroller: the catalog lookups wait until the section nears its view (default: the window). */
   rootRef?: RefObject<Element | null>;
 }) {
@@ -62,6 +59,7 @@ export function SimilarSection({
   const lookups = !keyMissing && !error && sourceKind !== 'stalker';
   const matches = useCatalogMatches(items, sourceId, kind, lookups && idle);
   const watched = useWatchedKeys(matches.items);
+  const open = useOpenTitles<VodItem | SeriesItem>({ title: titleOf, sourceKind: () => sourceKind });
   if (keyMissing) {
     return (
       <section aria-label={t('similar')} data-testid="vod-tmdb-key-missing" className="relative">
@@ -80,13 +78,14 @@ export function SimilarSection({
     );
   }
   return (
-    <div ref={nearRef} className="relative flex flex-col gap-4">
+    <div ref={nearRef} className="relative">
       <PosterRail<VodItem | SeriesItem>
         title={t('similar')}
         items={matches.items}
         loading={loading || (items.length > 0 && lookups && (!idle || matches.pending))}
         bleed
         myList={myListTarget}
+        open={open}
         empty={
           error ? (
             <TmdbErrorState size="inline" title={t('tmdbUnavailable')} error={error} onRetry={onRetry} />
@@ -111,7 +110,6 @@ export function SimilarSection({
           />
         )}
       />
-      {(enriched || items.length > 0) && <TmdbAttribution />}
     </div>
   );
 }

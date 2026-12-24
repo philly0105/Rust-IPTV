@@ -13,6 +13,8 @@ export interface PageHeader {
   back?: HeaderBack;
   /** What the header names until the page's own title scrolls away (HeaderState.section). */
   section?: string;
+  /** The page draws its own top, a picture that goes up behind the bar (HeaderState.bare). */
+  bare?: boolean;
 }
 
 /**
@@ -34,6 +36,7 @@ export function usePageHeader(header: PageHeader, deps: readonly unknown[]): voi
     if (h.search) out.search = h.search;
     if (h.back) out.back = { ...h.back, onClick: () => headerRef.current.back?.onClick() };
     if (h.section) out.section = h.section;
+    if (h.bare) out.bare = true;
     shell.setHeader(out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shell, ...deps]);

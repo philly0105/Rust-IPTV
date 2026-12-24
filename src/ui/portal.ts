@@ -18,7 +18,11 @@ function target(): HTMLElement {
   return windowFill?.isConnected ? windowFill : document.body;
 }
 
-function place(): void {
+/**
+ * Moves what is open to the layer on show. Full screen tells by itself; whoever shows or hides the
+ * player's window layer calls it, or a toast would go with a layer that is hidden.
+ */
+export function placePortals(): void {
   if (!host) return;
   const to = target();
   if (host.parentNode === to) return;
@@ -37,8 +41,8 @@ export function portalContainer(): HTMLElement {
     host.style.display = 'contents';
     // The wall hides an idle pointer with cursor: none; a toast or menu over it needs one.
     host.style.cursor = 'auto';
-    document.addEventListener('fullscreenchange', place);
+    document.addEventListener('fullscreenchange', placePortals);
   }
-  place();
+  placePortals();
   return host;
 }

@@ -1,7 +1,6 @@
 /**
- * LG-12: Live's two pinned groups, Favorites and Recently watched, as `PagedChannels`, so the
- * same `ChannelList` shows them with what is on, progress, the ribbon and the stage. They used to
- * be separate pages with an "Added 3 days ago" column and no programme at all.
+ * Live's two pinned groups, Favorites and Recently watched (LG-12), as `PagedChannels`, so the
+ * same lists show them, with what is on.
  *
  * The route names them like a group (`/s/:id/live/@favorites`, `?category=@recent` on Radio).
  * Both come from the core as refs (`favorites.list` in the user's order, `recent.list` newest

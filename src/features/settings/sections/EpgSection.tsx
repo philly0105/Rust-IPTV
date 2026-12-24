@@ -6,12 +6,12 @@ import { useTranslation } from 'react-i18next';
 import { onAppEvent } from '@/api/events';
 import { invalidate, queryClient, rpcKey, useRpcQuery } from '@/api/query';
 import { rpc, rpcRaw } from '@/api/transport';
-import type { EpgProgressEvent, EpgSourceStatus, EpgViewMode, Settings } from '@/api/types';
+import type { EpgProgressEvent, EpgSourceStatus, Settings } from '@/api/types';
 
 import { Badge, Button, Dialog, ErrorState, IconButton, Input, MetaLine, SkeletonList, Switch, Tooltip, cn, useToast, errorDescription, type BadgeVariant } from '@/ui';
 import { absoluteTime, formatCount, relativeTime } from '../../sources/lib/format';
 import { redactText, redactUrl } from '../../sources/lib/redact';
-import { CommitInput, SETTINGS_ROW, Segmented, SettingsBlock, SettingsGroup, SettingsRow, SettingsSection, SwitchRow } from '../components';
+import { CommitInput, SETTINGS_ROW, SettingsBlock, SettingsGroup, SettingsRow, SettingsSection, SwitchRow } from '../components';
 import { epgErrorText } from '../lib/epgError';
 import { addEpgUrl, EPG_OFFSET_MAX, validateEpgOffset } from '../lib/patch';
 import { parity, type SectionProps } from './types';
@@ -236,23 +236,9 @@ export function EpgSection({ settings, update }: SectionProps) {
 
   return (
     <SettingsSection title={t('sectionEpg')} testId="settings-epg">
-      {/* settings-06: what people come here for first (layout, time shift), then each guide's
+      {/* settings-06: what people come here for first (the time shift), then each guide's
           state, then the extra XMLTV addresses most never need, then the danger zone. */}
       <SettingsGroup title={t('epgDisplayGroup')}>
-        <SettingsRow label={t('epgViewMode')} description={t('epgViewModeHint')}>
-          {({ id }) => (
-            <Segmented<EpgViewMode>
-              id={id}
-              label={t('epgViewMode')}
-              value={settings.epgViewMode}
-              options={[
-                { value: 'timeline', label: t('epgViewTimeline') },
-                { value: 'list', label: t('epgViewList') },
-              ]}
-              onChange={(epgViewMode) => void update({ epgViewMode })}
-            />
-          )}
-        </SettingsRow>
         <SettingsRow label={t('epgOffset')} description={t('epgOffsetHint')} error={offsetError ? t(offsetError) : null}>
           {({ id, describedBy, invalid }) => (
             // Half an hour at a time beside the field: guides are off by an hour or a half, and most

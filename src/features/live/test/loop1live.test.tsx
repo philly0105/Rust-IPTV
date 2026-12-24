@@ -1,15 +1,13 @@
 /**
- * Campaign loop 1 (live area): a ribbon whose height never changes (L1-live-3, L1-sources-home-12),
- * no second player on the radio page (L1-live-6), the number readout leaving the channel name to the
- * zap banner (L1-live-12), Ask-mode lock marks with programme titles kept back (L1-live-13,
- * L1-settings-4) and focus back on the channel after a round trip (L1-live-18).
+ * Campaign loop 1 (live area): no second player on the radio page (L1-live-6), the number readout
+ * leaving the channel name to the zap banner (L1-live-12), Ask-mode lock marks with programme titles
+ * kept back (L1-live-13, L1-settings-4) and focus back on the channel after a round trip (L1-live-18).
  */
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, Page, PageQuery, ParentalLock } from '@/api/types';
 
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { MINUTE } from '../lib/epgTime';
 import { resetChannelGridMemory } from '../page/ChannelGrid';
@@ -110,60 +108,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ribbon = (channel?: Channel) => (
-  <EpgRibbon channel={channel} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} />
-);
-
-describe('guide ribbon keeps one height (L1-live-3, L1-sources-home-12)', () => {
-  it('uses the same body height with a guide, without one, while loading and with no channel', async () => {
-    const now = Date.now();
-    rpcMock.handlers['epg.programs'] = (a) =>
-      (a as { ref: { itemId: string } }).ref.itemId === 'c1' ? [program('Morning Show', now - 30 * MINUTE, now + 30 * MINUTE)] : [];
-    const heights: string[] = [];
-    const body = () => screen.getByTestId('ribbon-body').className;
-
-    const view = renderAt('/', [{ path: '/', element: ribbon(undefined) }]);
-    heights.push(body());
-
-    cleanup();
-    renderAt('/', [{ path: '/', element: ribbon(makeChannel(1)) }]);
-    await screen.findAllByText('Morning Show');
-    heights.push(body());
-
-    cleanup();
-    renderAt('/', [{ path: '/', element: ribbon(makeChannel(2)) }]);
-    const note = await screen.findByTestId('ribbon-no-guide');
-    heights.push(body());
-    // One compact line with the fix inline; the name is the heading above it, not repeated.
-    expect(note.textContent).toContain('No guide data');
-    expect(note.textContent).not.toContain('Channel 2');
-    expect(within(note).getByRole('button', { name: 'Match guide channel' })).toBeTruthy();
-    expect(screen.getByTestId('ribbon-channel-name').textContent).toBe('Channel 2');
-
-    cleanup();
-    rpcMock.handlers['epg.programs'] = () => new Promise(() => undefined);
-    renderAt('/', [{ path: '/', element: ribbon(makeChannel(3)) }]);
-    await screen.findByLabelText('Loading guide');
-    heights.push(body());
-
-    expect(new Set(heights)).toEqual(new Set(['h-[104px] overflow-hidden']));
-    void view;
-  });
-});
-
 describe('parental Ask mode marks what is locked (L1-live-13, L1-settings-4)', () => {
-  it('keeps a locked channel’s programmes out of the ribbon until the PIN', async () => {
-    const now = Date.now();
-    askMode([lock('item', 'c5')]);
-    rpcMock.handlers['epg.programs'] = () => [program('Secret Film', now - 30 * MINUTE, now + 30 * MINUTE)];
-    renderAt('/', [{ path: '/', element: ribbon(makeChannel(5)) }]);
-    const locked = await screen.findByTestId('ribbon-locked');
-    expect(locked.textContent).toContain('Locked. Enter the PIN to see what is on.');
-    expect(within(locked).getByRole('button', { name: 'Unlock' })).toBeTruthy();
-    expect(screen.getByTestId('ribbon-body').className).toContain('h-[104px]');
-    expect(screen.queryByText('Secret Film')).toBeNull();
-  });
-
   it('marks locked groups and the channels in them, without their programme titles', async () => {
     const now = Date.now();
     askMode([lock('category', 'g1')]);

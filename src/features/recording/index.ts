@@ -1,7 +1,6 @@
 /** Public surface of the recording feature: guide reminders and scheduled recordings. */
 
 export { ProgramActions, ProgramActionsView, useProgramActionsShared, type ProgramActionsShared } from './components/ProgramActions';
-export { RibbonActions } from './components/RibbonActions';
 export { ScheduleMark, ScheduleMarkView } from './components/ScheduleMark';
 export { RecordingWatcher } from './components/RecordingWatcher';
 export { useCanRecord, useRecordDialogs, type RecordDialogs, type RecordTarget } from './components/RecordDialog';

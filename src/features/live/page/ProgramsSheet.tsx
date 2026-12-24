@@ -259,6 +259,11 @@ function Programs({ channel, kind, locked, now, strip, guideHref, from: backTo, 
           <CalendarClock aria-hidden size={16} />
           {t('openGuide')}
         </Link>
+        {programs.some((p) => p.fromProvider) && (
+          <span className="ms-auto self-center px-4.5 text-caption text-fg-subtle" data-testid="programs-from-provider">
+            {t('fromProvider')}
+          </span>
+        )}
       </div>
     </>
   );

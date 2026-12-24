@@ -217,11 +217,7 @@
   "epgRefreshAll": "حدّث كل الأدلة",
   "epgRefreshFailed": "ما قدرناش نحدّثو الدليل",
   "epgUnreadable": "ما تقراش جزء من هاد الدليل: {{skipped}} من {{seen}} برنامج الوقت ديالهم بفورما ما معروفاش. شوف الرابط ولا سول المزوّد ديالك.",
-  "epgViewMode": "شكل الدليل",
   "epgDisplayGroup": "العرض",
-  "epgViewModeHint": "كيفاش كيورّي الدليل البرامج ديال القناة.",
-  "epgViewList": "لائحة",
-  "epgViewTimeline": "الخط الزمني",
 
   "tmdbEnabled": "جيب البوسترات والتفاصيل من TMDB",
   "tmdbEnabledHint": "كيصيفط عناوين الأفلام والسلاسل لـ TMDB باش يقلّب على البوسترات والتفاصيل.",

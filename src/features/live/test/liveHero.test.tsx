@@ -137,6 +137,26 @@ describe('what it says and does', () => {
     expect((await hero()).className).not.toContain(WORDS_AT_ONCE);
   });
 
+  it('between two programmes names the channel, and says what comes next; the line opens its programmes', async () => {
+    guide({ c7: { next: program('Pregame', NOW + 45 * MINUTE, NOW + 2 * HOUR) } });
+    handlers['recent.list'] = () => [watched(7)];
+    // Named as the lists do it, the place after the name.
+    const named = { ...makeChannel(7), name: 'US| ESPN HD' };
+    handlers['catalog.items'] = () => [{ item: named }];
+    handlers['catalog.item'] = () => named;
+    openLive();
+    expect(await title()).toBe('ESPN HD (US)');
+    const next = within(await hero()).getByTestId('live-hero-next');
+    expect(next.textContent).toMatch(/^Next at .+: Pregame$/);
+    // Too long for its line, the title loses its own end, whichever way it reads; the time stays whole.
+    expect(within(next).getByText('Pregame').getAttribute('dir')).toBe('auto');
+    expect(within(next).getByText('Pregame').className.split(' ')).toContain('truncate');
+    expect((await hero()).textContent).not.toMatch(/ left/);
+    handlers['epg.programs'] = () => [program('Pregame', NOW + 45 * MINUTE, NOW + 2 * HOUR)];
+    fireEvent.click(next);
+    expect(await within(await screen.findByRole('dialog', { name: 'Programmes on ESPN HD (US)' })).findByText('Pregame')).toBeTruthy();
+  });
+
   it('starts the programme over from the archive, where the channel has one', async () => {
     guide({ c1: show('Quiz'), c7: show('Midday Report') });
     handlers['xtream.catchupUrl'] = () => ({ url: 'http://arc/x.ts', kind: 'direct' });

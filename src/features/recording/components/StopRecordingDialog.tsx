@@ -1,8 +1,8 @@
 /**
  * Asks before stopping a recording that is writing now: a stopped recording
  * cannot be resumed, so this is the one recording action that confirms. The
- * file written so far is kept. Used by the Scheduled page, the programme
- * dialog and the ribbon's record menu.
+ * file written so far is kept. Used by the Scheduled page, a programme's
+ * actions and a channel's menu.
  */
 
 import { Square } from 'lucide-react';

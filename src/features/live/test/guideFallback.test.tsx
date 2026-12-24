@@ -5,13 +5,13 @@ import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
 import { EpgGridPage } from '../components/EpgGridPage';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { openDetails } from '../guide/test/harness';
 import { HOUR, MINUTE } from '../lib/epgTime';
+import { ProgramsSheet } from '../page/ProgramsSheet';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
-// Guide slice: the Xtream short-EPG fallback in the ribbon, the channel rows and the guide grid,
+// Guide slice: the Xtream short-EPG fallback in a channel's programmes, the channel rows and the guide grid,
 // and the "Browse catch-up" entry points of the live context menu and the programme dialog.
 
 configure({ asyncUtilTimeout: 10_000 });
@@ -87,32 +87,52 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ribbon = (channel = makeChannel(0)) => (
-  <EpgRibbon channel={channel} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} />
-);
+/** The programmes of channel 0, opened. */
+async function programmes() {
+  const now = Date.now();
+  renderAt('/', [
+    {
+      path: '/',
+      element: (
+        <ProgramsSheet
+          channel={makeChannel(0)}
+          kind="xtream"
+          locked={false}
+          now={now}
+          guideHref="/epg"
+          from="/s/src1/live"
+          onClose={() => undefined}
+          onWatch={() => undefined}
+          onMapGuide={() => undefined}
+        />
+      ),
+    },
+  ]);
+  return screen.findByRole('dialog', { name: 'Programmes on Channel 0' });
+}
 
-describe('EpgRibbon short-EPG fallback', () => {
-  it("shows the provider's now and next when XMLTV has nothing airing, and says where it came from", async () => {
-    renderAt('/', [{ path: '/', element: ribbon() }]);
-    expect(await screen.findByRole('button', { name: /^Provider c0,.*on now/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Provider next c0,/ })).toBeTruthy();
-    expect(screen.getByTestId('ribbon-from-provider').textContent).toBe("From the provider's guide");
-    expect(shortCalls()[0]?.args).toEqual({ ref: makeChannel(0).ref, limit: 6 });
+describe('the programmes of a channel, short-EPG fallback', () => {
+  it("are the provider's now and next when XMLTV has nothing airing, and say where they came from", async () => {
+    const sheet = await programmes();
+    expect((await within(sheet).findByText('Provider c0')).closest('[data-when]')!.getAttribute('data-when')).toBe('now');
+    expect(within(sheet).getByText('Provider next c0').closest('[data-when]')!.getAttribute('data-when')).toBe('future');
+    expect(within(sheet).getByTestId('programs-from-provider').textContent).toBe("From the provider's guide");
+    expect(shortCalls().map((c) => c.args)).toEqual([{ ref: makeChannel(0).ref, limit: 6 }]);
   });
 
-  it('keeps XMLTV and never asks the provider when XMLTV has the airing programme', async () => {
+  it('are the ones of XMLTV, and the provider is never asked, when XMLTV has the airing programme', async () => {
     const now = Date.now();
     rpcMock.handlers['epg.programs'] = () => [program('Xml now', now - 10 * MINUTE, now + 20 * MINUTE)];
-    renderAt('/', [{ path: '/', element: ribbon() }]);
-    expect(await screen.findByRole('button', { name: /^Xml now,/ })).toBeTruthy();
+    const sheet = await programmes();
+    expect(await within(sheet).findByText('Xml now')).toBeTruthy();
     expect(shortCalls()).toHaveLength(0);
-    expect(screen.queryByTestId('ribbon-from-provider')).toBeNull();
+    expect(within(sheet).queryByTestId('programs-from-provider')).toBeNull();
   });
 
-  it('stays off when the setting is off', async () => {
+  it('stay without the provider when the setting is off', async () => {
     handlers(false);
-    renderAt('/', [{ path: '/', element: ribbon() }]);
-    await screen.findByText(/No guide data/);
+    const sheet = await programmes();
+    await within(sheet).findByText(/No guide data/);
     expect(shortCalls()).toHaveLength(0);
   });
 });

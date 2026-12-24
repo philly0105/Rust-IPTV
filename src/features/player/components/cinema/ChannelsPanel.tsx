@@ -11,7 +11,7 @@ import { timeLeftText } from '@/lib/timeLeft';
 import { NowTile } from '@/shell/NowTile';
 import { Button } from '@/ui/Button';
 import { ChipRow } from '@/ui/ChipRow';
-import { SearchInput } from '@/ui/Field';
+import { SearchInput } from '@/ui/SearchInput';
 import { chipClass } from '@/ui/Misc';
 import { useRowHeight, useScaledPx } from '@/ui/scale';
 import { useListVirtualizer } from '@/ui/virtualizer';

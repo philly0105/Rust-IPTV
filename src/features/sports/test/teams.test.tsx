@@ -76,7 +76,9 @@ describe('the view of their teams', () => {
 
   it('shows a team on a day it does not play, from the last game it was seen in', async () => {
     const yesterday = strip()[6]!;
-    setDay([h.game('1')]);
+    // Today's in the East, whatever the hour the tests run at.
+    const next = h.game('1', { etDate: strip()[7]! });
+    setDay([next]);
     setDay([bearsGame('2', { startMs: Date.now() - 24 * h.HOUR, etDate: yesterday })], yesterday);
     await openReady();
     act(() => setFollowed('nba:BOS', true, h.CELTICS));
@@ -88,7 +90,7 @@ describe('the view of their teams', () => {
     expect(within(screen.getByRole('list', { name: 'My teams' })).getByText('Celtics')).toBeTruthy();
     expect(screen.getByText('None of your teams play on this day')).toBeTruthy();
     // When they play next is a press away, and opens that day on their game.
-    data.days[strip()[7]!] = [h.game('1')];
+    data.days[strip()[7]!] = [next];
     fireEvent.click(within(screen.getByTestId('sports-day-panel')).getByTestId('sports-search-week'));
     const found = await screen.findAllByTestId('sports-week-game');
     expect(found.map((b) => b.textContent)).toEqual([expect.stringContaining('Boston Celtics at New York Knicks')]);

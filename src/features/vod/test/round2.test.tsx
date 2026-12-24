@@ -287,7 +287,7 @@ describe('"More like this" lookups', () => {
     { tmdbId: 2, mediaType: 'movie', title: 'Arrival' },
   ];
   const similar = (sourceKind: 'xtream' | 'stalker') => (
-    <SimilarSection items={briefs} loading={false} sourceId="src1" sourceKind={sourceKind} error={undefined} onRetry={() => undefined} keyMissing={false} enriched />
+    <SimilarSection items={briefs} loading={false} sourceId="src1" sourceKind={sourceKind} error={undefined} onRetry={() => undefined} keyMissing={false} />
   );
 
   it('wait until the section nears the screen, then ask once per title', async () => {

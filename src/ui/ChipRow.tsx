@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useState, type ComponentPropsWithRef, type CSSProperties, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type CSSProperties, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 
 import { cn } from './cn';
@@ -71,6 +71,37 @@ function fadeMask(edges: { left: boolean; right: boolean }): CSSProperties | und
 /** How far a selected chip is kept from an end that hides more, in px: the row's own scroll padding. */
 export function chipFadePx(list: HTMLElement): number {
   return parseFloat(getComputedStyle(list).scrollPaddingInlineStart) || 24;
+}
+
+/**
+ * Keeps the chosen chip of a row whole and clear of the fades: when a page opens on a later one, when
+ * a cut one is pressed, under the arrow keys. `find` gets it from the row; `chosen` changes with it.
+ */
+export function useChipInView(list: HTMLElement | null, chosen: string | undefined, find: (list: HTMLElement) => HTMLElement | null | undefined): void {
+  const finder = useRef(find);
+  finder.current = find;
+  useLayoutEffect(() => {
+    if (!list || chosen === undefined) return;
+    const reveal = () => {
+      const chip = finder.current(list);
+      if (!chip || list.scrollWidth - list.clientWidth <= 1) return;
+      const box = list.getBoundingClientRect();
+      const r = chip.getBoundingClientRect();
+      if (box.width <= 0) return;
+      const fade = chipFadePx(list);
+      if (r.left < box.left + fade) list.scrollLeft -= box.left + fade - r.left;
+      else if (r.right > box.right - fade) list.scrollLeft += r.right - (box.right - fade);
+    };
+    // P2-RAILS-5: from a one-shot observer, whose callback comes after the browser's layout and
+    // before paint, so the chip is in view in the first frame and the commit reads no layout.
+    if (typeof ResizeObserver === 'undefined') return reveal();
+    const ro = new ResizeObserver(() => {
+      ro.disconnect();
+      reveal();
+    });
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [list, chosen]);
 }
 
 const ARROW =

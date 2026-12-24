@@ -68,6 +68,7 @@ export const RELEASE_NOTES: readonly ReleaseNotes[] = [
     items: [
       { key: 'noteRooms', icon: Palette },
       { key: 'noteKeepWatching', icon: PanelBottom },
+      { key: 'noteGameDay', icon: Trophy },
       { key: 'notePasteSource', icon: ClipboardPaste },
       { key: 'noteStreaming', icon: MonitorPlay },
       { key: 'noteFastDownloads', icon: Download },

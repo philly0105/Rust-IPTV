@@ -1,5 +1,5 @@
 import { Ellipsis, GripVertical } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { useId, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { buttonMenuAnchor } from '@/shell/dashboard/cards';
@@ -41,6 +41,10 @@ export interface SavedLineProps {
   action?: ReactNode;
   /** What a press on the line does, when that is not opening the title: "Play BBC One". */
   openLabel?: string | undefined;
+  /** It takes a double click (`settings.openStreamOnDoubleClick`); one click only puts the keyboard there. */
+  twice?: boolean | undefined;
+  /** This is what plays. */
+  current?: boolean | undefined;
   busy?: boolean;
   /** Set where lines can be moved with the mouse. */
   drag?: DragHandlers | undefined;
@@ -52,18 +56,23 @@ export interface SavedLineProps {
   contentType: string;
 }
 
+/** What a press does: `twice` takes a double click, or the keyboard's Enter, whose click counts no presses. */
+export function openHandlers(onOpen: () => void, twice: boolean | undefined) {
+  return twice ? { onClick: (e: MouseEvent) => e.detail === 0 && onOpen(), onDoubleClick: onOpen } : { onClick: onOpen };
+}
+
 /**
  * One saved title or channel in a list that puts each on a line: its picture, its name with a line of
  * facts, how far it was watched, one button and a menu with the rest. A press anywhere else opens it.
  *
  * The line around it (VirtualRows) is what the keyboard stops at, so nothing in it is in the Tab order.
  */
-export function SavedLine({ entryKey, name, title, picture, facts, progress, left, airing, place, action, openLabel, busy, drag, held, drop, onOpen, onMenu, testId, contentType }: SavedLineProps) {
+export function SavedLine({ entryKey, name, title, picture, facts, progress, left, airing, place, action, openLabel, twice, current, busy, drag, held, drop, onOpen, onMenu, testId, contentType }: SavedLineProps) {
   const { t } = useTranslation('library');
   const id = useId();
   return (
     <div
-      className={cn(ROW, 'h-full in-focus-visible:bg-hover max-sm:flex-nowrap max-sm:gap-x-2', held && 'opacity-40', busy && 'opacity-60')}
+      className={cn(ROW, 'h-full in-focus-visible:bg-hover max-sm:flex-nowrap max-sm:gap-x-2', current && 'bg-active', held && 'opacity-40', busy && 'opacity-60')}
       data-entry-key={entryKey}
       data-testid={testId}
       data-content-type={contentType}
@@ -103,7 +112,8 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
       <button
         type="button"
         tabIndex={-1}
-        onClick={onOpen}
+        {...openHandlers(onOpen, twice)}
+        aria-current={current ? 'true' : undefined}
         aria-label={openLabel}
         // With a name of its own the button no longer says the words in it.
         aria-describedby={openLabel && `${id}-facts ${id}-left`}

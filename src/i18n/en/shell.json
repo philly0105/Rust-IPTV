@@ -190,7 +190,7 @@
   "importCancelled": "Import of {{name}} cancelled",
   "trayShow": "Show Tsrust IPTV",
   "trayQuit": "Quit",
-  "dashboardLoadFailed": "Couldn't load your dashboard",
+  "dashboardLoadFailed": "Couldn't load Home",
   "dashboardLocalDataHint": "Your history, favorites and library are stored on this computer. Try again; if it keeps failing, restart the app.",
   "accountAlertsLabel": "Subscription alerts",
   "accountAlertExpiredTitle": "{{name}} has expired",

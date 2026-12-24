@@ -25,7 +25,7 @@ import { displayChannelName, plainChannelName } from '../lib/channelName';
 import { formatClock, formatDay, HOUR, minutesLeft, ms } from '../lib/epgTime';
 import { canDownloadCatchup, catchupDownloadArgs, playCatchup, playChannel } from '../lib/playback';
 import { ArchiveRow } from '../page/ArchiveRow';
-import { LiveHeroSkeleton } from '../page/LiveHero';
+import { LiveHeroSkeleton, WORDS_AT_ONCE } from '../page/LiveHero';
 
 function isChannel(item: { ref: ItemRef } | undefined): item is Channel {
   return !!item && item.ref.contentType === 'live' && 'isRadio' in item && 'name' in item;
@@ -273,6 +273,7 @@ function ArchiveBrowser({ channel, kind, plain, sourceName, reach }: { channel: 
   return (
     <>
       <Hero
+        className={WORDS_AT_ONCE}
         size="live"
         art={{
           id: itemKey(channel.ref),

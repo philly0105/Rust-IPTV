@@ -7,7 +7,7 @@ import { ChannelLogo, ChannelName } from '../components/ChannelLogo';
 import { useLongPress } from '../hooks/useLongPress';
 import { displayChannelName, isSeparatorName, plainChannelName, separatorLabel } from '../lib/channelName';
 import { formatClock, ms } from '../lib/epgTime';
-import { archiveText, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
+import { archiveText, awaitsGuide, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
 import { underButton } from './LiveCard';
 
 /** 2.25rem, on the 15 px root. */
@@ -111,6 +111,10 @@ export const LiveLine = memo(function LiveLine(p: LiveLineProps) {
             ) : next ? (
               <span dir="auto" title={next.title} data-testid="row-next">
                 {t('player:nextAt', { time: formatClock(ms(next.start), language), title: next.title })}
+              </span>
+            ) : awaitsGuide(p, channel) ? (
+              <span className="flex h-5 items-center" data-testid="row-guide-pending">
+                <Skeleton className="h-3 w-2/5 opacity-70" />
               </span>
             ) : (
               <span dir="auto" data-testid="row-no-guide">

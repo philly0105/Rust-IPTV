@@ -422,6 +422,7 @@ export function ChannelGrid(props: ChannelGridProps) {
                   strip,
                   kind: channel && live.kind(channel),
                   group: groups ? channel?.categoryName && plainChannelName(channel.categoryName, false) : undefined,
+                  guidePending: !nowNext && (live.locksPending || !!paged.guidePendingAt?.(index)),
                   guideDown: paged.guideUnavailable,
                   onActivate: presses.activate,
                   onFavorite: presses.onFavorite,

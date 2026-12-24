@@ -183,6 +183,7 @@ export function LiveShelf({ id, title, provided, locked, onMenu, paged, live, si
       offset: live.offset,
       strip: live.strip,
       kind: channel && live.kind(channel),
+      guidePending: !nowNext && (live.locksPending || !!paged.guidePendingAt?.(index)),
       guideDown: paged.guideUnavailable,
       onActivate: presses.activate,
       onFavorite: presses.onFavorite,

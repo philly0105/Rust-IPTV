@@ -12,7 +12,7 @@ import { useLongPress } from '../hooks/useLongPress';
 import { displayChannelName, isSeparatorName, plainChannelName, separatorLabel } from '../lib/channelName';
 import { formatClock, MINUTE, ms } from '../lib/epgTime';
 import { documentIsRtl } from '../lib/rtl';
-import { channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
+import { awaitsGuide, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
 
 /** 2rem, on the 15 px root. */
 const LOGO_PX = 30;
@@ -80,6 +80,7 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
   const w = words(t);
   const { cur, next, progress, left } = onAir(p.nowNext, p.now, p.offset, p.locked);
   const { ref, name, logoUrl, number } = channel;
+  const waiting = awaitsGuide(p, channel);
   return (
     <div data-open-art="" className="group/wide relative h-full min-w-0 touch-manipulation">
       <button
@@ -112,6 +113,11 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
           <span dir="auto" className="mt-2.5 block truncate text-match-parent text-ui leading-5 font-semibold text-fg" data-testid="row-now-title">
             {cur.title}
           </span>
+        ) : waiting ? (
+          // The programme's place, with the channel under it already, so nothing moves when it comes.
+          <span className="mt-2.5 flex h-5 items-center" data-testid="row-guide-pending">
+            <Skeleton className="h-3.5 w-3/5" />
+          </span>
         ) : (
           <ChannelName name={name} strip={p.strip} className="mt-2.5 block truncate text-match-parent text-ui leading-5 font-semibold text-fg" />
         )}
@@ -119,7 +125,7 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
           <span className="flex min-w-0 items-center gap-1.25">
             {p.playing ? (
               <LivePill size="sm" dot="still" label={w.onNow} className="min-w-0 text-caption" />
-            ) : cur ? (
+            ) : cur || waiting ? (
               <ChannelName name={name} strip={p.strip} className="truncate text-match-parent" />
             ) : (
               <span dir="auto" className="truncate text-match-parent" data-testid="row-no-guide">

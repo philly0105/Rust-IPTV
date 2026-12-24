@@ -179,7 +179,16 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
     if ([nnA.data, nnB.data].some((m) => m && Object.values(m).some(ended))) refreshNowNext(queryClient, now);
   }, [queryClient, now, offsetMinutes, nnA.data, nnB.data]);
 
-  const guidePending = (refsA.length > 0 && nnA.isPending) || (refsB.length > 0 && nnB.isPending);
+  const pendingA = refsA.length > 0 && nnA.isPending;
+  const pendingB = refsB.length > 0 && nnB.isPending;
+  const guidePending = pendingA || pendingB;
+  const guidePendingAt = useCallback(
+    (index: number) => {
+      const chunk = Math.floor(index / CHUNK);
+      return chunk === a ? pendingA : chunk === b ? pendingB : true;
+    },
+    [a, b, pendingA, pendingB],
+  );
   return useMemo(() => {
     const loaded: { index: number; channel: Channel }[] = [];
     for (let i = nearFrom; i < nearFrom + near.length; i++) {
@@ -199,10 +208,11 @@ export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryCh
       loaded,
       pageSize: CHUNK,
       guidePending,
+      guidePendingAt,
       guideUnavailable: false,
       retryGuide: () => undefined,
     };
     // `near` follows `entries` and the range.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [known, isLoading, error, entries, nearFrom, near.length, getChannel, getNowNext, isFavorite, setVisibleRange, guidePending, retry]);
+  }, [known, isLoading, error, entries, nearFrom, near.length, getChannel, getNowNext, isFavorite, setVisibleRange, guidePending, guidePendingAt, retry]);
 }

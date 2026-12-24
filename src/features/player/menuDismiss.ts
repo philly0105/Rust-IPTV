@@ -27,25 +27,7 @@ export function consumeMenuDismiss(target: EventTarget | null): boolean {
   return n.target === target || (target instanceof Node && n.target instanceof Node && target.contains(n.target));
 }
 
-/** When an Escape last closed a player menu. */
-let escapeAt = Number.NEGATIVE_INFINITY;
-
-/** Escape closed a player menu. */
-export function noteMenuEscape(): void {
-  escapeAt = Date.now();
-}
-
-/**
- * True right after Escape closed a player menu. A page-level Escape (close the player) lets such
- * a key go: a held or doubled Escape must not run on from closing the menu into stopping playback.
- * Pages ask this, so it stays in a module without the controls.
- */
-export function playerMenuJustClosed(withinMs = 600): boolean {
-  return Date.now() - escapeAt < withinMs;
-}
-
 /** Testing only. */
 export function __resetMenuDismissForTests(): void {
   noted = null;
-  escapeAt = Number.NEGATIVE_INFINITY;
 }

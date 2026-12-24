@@ -2582,12 +2582,13 @@ export function zap(direction: 'up' | 'down', opts?: { held?: boolean }): Promis
   return step.then((b) => (b ? b.done : undefined));
 }
 
+/** The source a typed channel number belongs to: a list spans sources, so there it is the playing channel's own. */
+export function numberSource({ zapContext, source }: Pick<PlayerState, 'zapContext' | 'source'>): string | undefined {
+  return zapContext?.listId ? (source?.ref?.sourceId ?? zapContext.sourceId) : (zapContext?.sourceId ?? source?.ref?.sourceId);
+}
+
 export async function zapToNumber(n: number): Promise<Channel | undefined> {
-  const { zapContext, source } = usePlayerStore.getState();
-  // A list spans sources: digits follow the playing channel's own source, not the list's first.
-  const sourceId = zapContext?.listId
-    ? (source?.ref?.sourceId ?? zapContext.sourceId)
-    : (zapContext?.sourceId ?? source?.ref?.sourceId);
+  const sourceId = numberSource(usePlayerStore.getState());
   if (!sourceId || !Number.isFinite(n)) return undefined;
   const ch = await rpc('catalog.channelByNumber', { sourceId, number: n });
   if (ch) await playChannel(ch);

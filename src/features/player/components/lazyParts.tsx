@@ -70,6 +70,8 @@ export const ItemActions = lazyPart(() => import('./cinema/ItemActions').then((m
 export const StartOverLive = lazyPart(() => import('./cinema/ItemActions').then((m) => m.StartOverLive));
 /** The full window's panels: the channels, the guide of this one, episodes, titles like it, sound, and the rest. */
 export const PanelSheet = lazyPart(() => import('./cinema/PanelSheet').then((m) => m.PanelSheet));
+/** Channel numbers typed in the full window; Live's digit entry comes with it. */
+export const NumberEntry = lazyPart(() => import('./cinema/NumberEntry').then((m) => m.NumberEntry));
 /** The tuner's info banner (C5); mounted with every surface, so it loads right after the player. */
 export const ZapBanner = lazyPart(() => import('./ZapBanner').then((m) => m.ZapBanner));
 export const ZapAnnouncer = lazyPart(() => import('./ZapBanner').then((m) => m.ZapAnnouncer));

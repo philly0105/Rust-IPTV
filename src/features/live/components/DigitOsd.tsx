@@ -19,6 +19,8 @@ export function DigitOsd({ state }: { state: ZapFeedback | null }) {
       role="status"
       aria-live="assertive"
       data-testid="digit-osd"
+      // Cut out of mpv's own picture, which lies over the page.
+      data-mpv-overlay=""
       // The floating boxes' look: this and the banner that follows it come to the same corner.
       className="pointer-events-none fixed top-[calc(var(--top-bar)+0.5rem)] end-(--page-gutter) z-[70] flex min-w-28 flex-col items-end rounded-xl bg-deep px-5 py-3.5 text-fg shadow-2"
     >

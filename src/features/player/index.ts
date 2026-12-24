@@ -4,6 +4,7 @@ export {
   playItem,
   playSource,
   playOnceResolved,
+  keepInStrip,
   restorePlayback,
   type PlayerMode,
   type PlayerState,

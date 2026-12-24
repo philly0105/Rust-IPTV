@@ -6,14 +6,14 @@
  * The shell restores the last playback after a reload, which can land a moment after this
  * page mounts: for a short grace period any in-app playback that starts is stopped too.
  * After that, playback the user starts on purpose (remote, command palette) wins: it keeps
- * playing, the wall goes quiet (`mainPlaying`) and the page offers to stop it. Putting the
- * first tile on an empty wall is a fresh request to watch the wall, so it stops the main
- * player again.
+ * playing, in the strip, the wall goes quiet (`mainPlaying`) and the page offers to stop it.
+ * Putting the first tile on an empty wall is a fresh request to watch the wall, so it stops the
+ * main player again.
  */
 
 import { useCallback, useEffect } from 'react';
 
-import { usePlayerStore } from './deps';
+import { keepInStrip, usePlayerStore } from './deps';
 
 export const RESTORE_GRACE_MS = 5_000;
 
@@ -42,7 +42,9 @@ export function useMainPlayerHandoff(hasTiles: boolean): { mainPlaying: boolean;
 
   // The first tile going up on an empty wall.
   useEffect(() => {
-    if (hasTiles) stopInAppPlayback();
+    if (!hasTiles) return;
+    stopInAppPlayback();
+    return keepInStrip();
   }, [hasTiles]);
 
   const stopMain = useCallback(() => stopInAppPlayback(), []);

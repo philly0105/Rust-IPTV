@@ -1322,9 +1322,26 @@ export interface PlayItemArgs {
   fill?: boolean;
 }
 
+let stripPages = 0;
+
+/**
+ * For a page with streams of its own (Multi-view), while it is up: what is started over it, from the
+ * command palette say, plays in the strip. Over the whole window it would hide them while they stream
+ * on, and the page's offer to stop one of the two. Returns the release.
+ */
+export function keepInStrip(): () => void {
+  stripPages++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    stripPages--;
+  };
+}
+
 /** Whether a start asked for with `fill` can have the whole window. Fullscreen is more than that already. */
 function fillsWindow(fill: boolean | undefined, source: Pick<PlayerSource, 'isLive' | 'isRadio' | 'catchupProgramStart' | 'drm'>): boolean {
-  if (!fill || source.isRadio || usePlayerStore.getState().isFullscreen) return false;
+  if (!fill || source.isRadio || stripPages > 0 || usePlayerStore.getState().isFullscreen) return false;
   return modeForSettings(playerForSource(peekSettings(), source), source) !== 'external';
 }
 

@@ -701,6 +701,24 @@ describe('a start that takes the window (fill)', () => {
     expect(usePlayerStore.getState()).toMatchObject({ isFullscreen: false, isWindowFilled: false });
   });
 
+  it('is in the strip over a page with streams of its own (Multi-view), until that has gone', async () => {
+    const release = store.keepInStrip();
+    await playItem(news);
+    expect(usePlayerStore.getState()).toMatchObject({ isWindowFilled: false, dock: 'mini' });
+    // Asked for again while it plays, it stays there too.
+    await playItem(news);
+    await playSource(vod('7'), { fill: true });
+    expect(filled()).toBe(false);
+    // The strip's own button is another matter: whoever presses it wants the picture large.
+    usePlayerStore.getState().toggleWindowFill();
+    expect(filled()).toBe(true);
+    usePlayerStore.getState().toggleWindowFill();
+    release();
+    release();
+    await playItem(news);
+    expect(filled()).toBe(true);
+  });
+
   it('Retry after a failed one keeps the size the player has by then', async () => {
     const answer = handlers['xtream.streamUrl']!;
     handlers['xtream.streamUrl'] = () => {

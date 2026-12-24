@@ -209,11 +209,7 @@
   "epgRefreshAll": "Odśwież wszystkie przewodniki",
   "epgRefreshFailed": "Nie udało się odświeżyć przewodnika",
   "epgUnreadable": "Części tego przewodnika nie udało się odczytać: {{skipped}} z {{seen}} programów ma czas w nieznanym formacie. Sprawdź adres URL lub zapytaj dostawcę.",
-  "epgViewMode": "Układ przewodnika",
   "epgDisplayGroup": "Wyświetlanie",
-  "epgViewModeHint": "Jak przewodnik pokazuje programy kanału.",
-  "epgViewList": "Lista",
-  "epgViewTimeline": "Oś czasu",
 
   "tmdbEnabled": "Pobieraj plakaty i szczegóły z TMDB",
   "tmdbEnabledHint": "Wysyła tytuły filmów i seriali do TMDB, aby wyszukać plakaty i szczegóły.",

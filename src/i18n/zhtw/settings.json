@@ -200,11 +200,7 @@
   "epgRefreshAll": "重新整理所有節目表",
   "epgRefreshFailed": "無法重新整理節目表",
   "epgUnreadable": "此節目表有一部分無法讀取：{{seen}} 個節目中有 {{skipped}} 個的時間格式無法辨識。請檢查 URL 或詢問你的服務供應商。",
-  "epgViewMode": "節目表版面",
   "epgDisplayGroup": "顯示",
-  "epgViewModeHint": "節目表顯示頻道節目的方式。",
-  "epgViewList": "清單",
-  "epgViewTimeline": "時間軸",
 
   "tmdbEnabled": "從 TMDB 擷取海報與詳細資料",
   "tmdbEnabledHint": "將電影與影集標題傳送至 TMDB，以查詢海報與詳細資訊。",

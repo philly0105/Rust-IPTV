@@ -124,8 +124,8 @@ describe('settings words (L3-app-8)', () => {
     ['xmltv', 'epg'],
     ['hotkeys', 'shortcuts'],
     // Words people use for what a section holds, not only its own terms.
-    ['subtitles', 'playback'],
-    ['captions', 'playback'],
+    ['subtitles', 'subtitles'],
+    ['captions', 'subtitles'],
     ['autoplay', 'playback'],
     ['dark mode', 'appearance'],
     ['font size', 'appearance'],
@@ -432,8 +432,8 @@ describe('palette selection while answers arrive', () => {
     const start = Date.now() + 3_600_000;
     rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId: string }).sourceId === 's1' ? [programme(start)] : []);
     const { palette } = await openPaletteWith('nba');
-    // "Sports" answers at once (its keywords hold "nba"), the guide after a pause.
-    await within(palette).findByText('Sports');
+    // Game Day answers at once (its keywords hold "nba"), the guide after a pause.
+    await within(palette).findByText('Game Day');
     await within(palette).findByText('Inside the NBA');
     await waitFor(() => {
       const first = palette.querySelector('[cmdk-item]');
@@ -447,7 +447,7 @@ describe('palette selection while answers arrive', () => {
     let answer: (hits: unknown[]) => void = () => undefined;
     rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId: string }).sourceId === 's1' ? new Promise((r) => (answer = r)) : []);
     const { palette, input } = await openPaletteWith('nba');
-    await within(palette).findByText('Sports');
+    await within(palette).findByText('Game Day');
     await waitFor(() => expect(rpcMock.calls.some((c) => c.cmd === 'epg.search')).toBe(true));
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     const picked = palette.querySelector('[cmdk-item][data-selected="true"]')?.textContent;
@@ -492,8 +492,8 @@ describe('palette programmes on several channels', () => {
 describe('single settings, numbers and pending answers (search lane, 2026-11-16)', () => {
   it("lists a setting by its own name with its section, and opens the group that holds it", async () => {
     const { palette, router } = await openPaletteWith('font size');
-    const row = (await within(palette).findByText('Interface size')).closest('[cmdk-item]') as HTMLElement;
-    expect(within(row).getByText('Settings: Appearance')).toBeTruthy();
+    const row = (await within(palette).findByText('Text and button size')).closest('[cmdk-item]') as HTMLElement;
+    expect(within(row).getByText('Settings: Look')).toBeTruthy();
     fireEvent.click(row);
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/appearance'));
     expect(router.state.location.hash).toBe('#interface-size');
@@ -503,7 +503,7 @@ describe('single settings, numbers and pending answers (search lane, 2026-11-16)
     const { palette, input } = await openPaletteWith('password');
     await within(palette).findByText('Include Xtream and Stalker passwords and keys');
     fireEvent.change(input, { target: { value: 'quality' } });
-    await within(palette).findByText('Stream format');
+    await within(palette).findByText('Live stream format');
   });
 
   it('a typed channel number finds the channel at that number first among the channels', async () => {

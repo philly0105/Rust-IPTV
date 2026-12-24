@@ -15,6 +15,7 @@ import { useRecentlyAdded, useSource } from '@/features/vod/hooks/queries';
 
 import {
   CHANNEL_PAGE_SIZE,
+  SHELF_CHANNELS,
   categoriesArgs,
   channelPageArgs,
   homeContinueArgs,
@@ -39,6 +40,7 @@ const sources = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   /** The channels every `catalog.channels` page answers with. */
   channels: [] as unknown[],
+  groups: [] as unknown[],
 }));
 
 vi.mock('./transport', async (importOriginal) => ({
@@ -49,7 +51,8 @@ vi.mock('./transport', async (importOriginal) => ({
     if (cmd === 'catalog.channels') return { items: sources.channels, total: sources.channels.length, offset: 0, limit: CHANNEL_PAGE_SIZE };
     if (cmd === 'epg.nowNext') return {};
     if (cmd === 'favorites.contains') return [];
-    if (cmd === 'catalog.categories' || cmd === 'catalog.recentlyAdded') return [];
+    if (cmd === 'catalog.categories') return sources.groups;
+    if (cmd === 'catalog.recentlyAdded') return [];
     if (cmd === 'favorites.list' || cmd === 'recent.list' || cmd === 'lists.items') return [];
     return {};
   }),
@@ -65,21 +68,47 @@ afterEach(() => {
   sources.list = [];
   sources.settings = {};
   sources.channels = [];
+  sources.groups = [];
 });
 
 const channel = (i: number) => ({ ref: { sourceId: 's1', contentType: 'live' as const, itemId: `c${i}` }, name: `Channel ${i}`, categoryId: 'c9', categoryName: 'News', isRadio: false });
 const refs = (n: number) => Array.from({ length: n }, (_, i) => channel(i).ref);
 
 describe('prefetchScreenData', () => {
-  it('asks for a live list: the source, all its live groups and the first channel page', async () => {
+  it('asks for a live list: the source, all its live groups, what was watched last and the first channel page', async () => {
     prefetchScreenData('/s/s1/live/c9');
-    await waitFor(() => expect(raw).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(raw).toHaveBeenCalledTimes(4));
+    expect(calls('recent.list')).toEqual([liveRecentArgs('s1')]);
     expect(calls('sources.get')).toEqual([{ id: 's1' }]);
     expect(calls('catalog.categories')).toEqual([{ sourceId: 's1', contentType: 'live', includeHidden: true }]);
     expect(calls('catalog.channels')).toEqual([
       { sourceId: 's1', categoryId: 'c9', radio: undefined, query: { offset: 0, limit: CHANNEL_PAGE_SIZE, search: undefined } },
     ]);
     expect(queryClient.getQueryState(rpcKey('catalog.channels', channelPageArgs({ sourceId: 's1', categoryId: 'c9' }, 0)))).toBeDefined();
+  });
+
+  it('asks for All channels as the page shows them: the favorites and the first group that has channels', async () => {
+    const group = (id: string, itemCount: number, hidden = false) => ({ id, name: id, contentType: 'live', itemCount, hidden });
+    sources.groups = [group('empty', 0), group('hidden', 9, true), group('news', 30), group('sport', 12)];
+    sources.channels = [channel(0)];
+    prefetchScreenData('/s/s1/live');
+    await waitFor(() => expect(calls('epg.nowNext')).toEqual([nowNextArgs(refs(1), 0)]));
+    expect(calls('favorites.list')).toEqual([liveFavoritesArgs('s1')]);
+    expect(calls('catalog.channels')).toEqual([channelPageArgs({ sourceId: 's1', categoryId: 'news' }, 0, SHELF_CHANNELS)]);
+    // A source's only group is shown as a whole.
+    queryClient.clear();
+    raw.mockClear();
+    sources.groups = [group('empty', 0), group('news', 30)];
+    prefetchScreenData('/s/s1/live');
+    await waitFor(() => expect(calls('catalog.channels')).toEqual([channelPageArgs({ sourceId: 's1' }, 0)]));
+  });
+
+  it("asks for a custom list opened in Live by its entries, not as a group's channel page", async () => {
+    prefetchScreenData('/s/s1/live/%40list%3AL7');
+    await waitFor(() => expect(calls('lists.items')).toEqual([{ id: 'L7' }]));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls('catalog.channels')).toEqual([]);
+    expect(calls('favorites.list')).toEqual([]);
   });
 
   it("chains the first page's now/next and favourite flags, under the page's arguments and the guide offset", async () => {
@@ -94,14 +123,14 @@ describe('prefetchScreenData', () => {
 
   it('reads the radio group from the query string', async () => {
     prefetchScreenData('/s/s1/radio?category=r2');
-    await waitFor(() => expect(raw).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(raw).toHaveBeenCalledTimes(4));
     expect(calls('catalog.categories')).toEqual([categoriesArgs('s1', 'radio')]);
     expect(calls('catalog.channels')).toEqual([channelPageArgs({ sourceId: 's1', categoryId: 'r2', radio: true }, 0)]);
   });
 
   it("asks for Live's Favorites and Recently watched by their lists, not as a group's channel page", async () => {
     prefetchScreenData('/s/s1/live/@favorites');
-    await waitFor(() => expect(raw).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(raw).toHaveBeenCalledTimes(4));
     expect(calls('favorites.list')).toEqual([{ sourceId: 's1' }]);
     expect(calls('catalog.channels')).toEqual([]);
     expect(calls('sources.get')).toEqual([{ id: 's1' }]);
@@ -117,13 +146,13 @@ describe('prefetchScreenData', () => {
   it('reads ids the way the router does: decoded, as the links encode them', async () => {
     // The sidebar's links and the address bar encode the ids: `@` and spaces included.
     prefetchScreenData('/s/s1/live/%40favorites');
-    await waitFor(() => expect(raw).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(raw).toHaveBeenCalledTimes(4));
     expect(calls('favorites.list')).toEqual([liveFavoritesArgs('s1')]);
     expect(calls('catalog.channels')).toEqual([]);
     queryClient.clear();
     raw.mockClear();
     prefetchScreenData('/s/s1/live/News%20%26%20Sport%2FUK');
-    await waitFor(() => expect(raw).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(raw).toHaveBeenCalledTimes(4));
     expect(calls('catalog.channels')).toEqual([channelPageArgs({ sourceId: 's1', categoryId: 'News & Sport/UK' }, 0)]);
   });
 

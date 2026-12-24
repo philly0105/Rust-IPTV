@@ -3,6 +3,7 @@ import { memo, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
+import { LIVE_LIST_PREFIX } from '@/api/bootPrefetch';
 import type { Category, CustomList, Source } from '@/api/types';
 import { useRouteIntent } from '@/shell/routeIntent';
 import { KEEP_SCROLL } from '@/shell/scrollMemory';
@@ -120,10 +121,9 @@ function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, o
   );
 }
 
-const LIST_PREFIX = '@list:';
 /** A custom list's id in the page's address, beside the groups' own. */
-export const listViewId = (listId: string): string => LIST_PREFIX + listId;
-export const listIdOf = (id: string | undefined): string | undefined => (id?.startsWith(LIST_PREFIX) ? id.slice(LIST_PREFIX.length) : undefined);
+export const listViewId = (listId: string): string => LIVE_LIST_PREFIX + listId;
+export const listIdOf = (id: string | undefined): string | undefined => (id?.startsWith(LIVE_LIST_PREFIX) ? id.slice(LIVE_LIST_PREFIX.length) : undefined);
 
 /** The provider whose channels are on show, where there are several. */
 function SourcePicker({ sources, sourceId, radio }: { sources: readonly Source[]; sourceId: string; radio: boolean }) {

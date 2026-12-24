@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 
-import { liveRecentArgs } from '@/api/bootPrefetch';
+import { SHELF_CHANNELS, liveRecentArgs } from '@/api/bootPrefetch';
 import { useRpcQuery } from '@/api/query';
 import { itemKey, sameRef, type Category, type Channel, type ItemRef } from '@/api/types';
 
 import { useLiveViewChannels } from '../hooks/useLiveViewChannels';
 import { usePagedChannels } from '../hooks/usePagedChannels';
 import { isSeparatorName } from '../lib/channelName';
-import { SHELF_CHANNELS } from './LiveShelf';
 
 const NO_REF: ItemRef = { sourceId: '', contentType: 'live', itemId: '' };
 const ROW_STALE_MS = 5 * 60_000;

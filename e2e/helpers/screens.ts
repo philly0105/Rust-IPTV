@@ -233,16 +233,20 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
     path: live,
     ready: async (p) => {
       await watchLive(p);
-      // For half a second after Watch the player takes a press for the second click of a double click.
       const panel = p.getByTestId('player-panel');
+      // For half a second after Watch the player takes a press for the second click of a double click.
       await expect(async () => {
         if (!(await panel.isVisible())) await fullWindow(p).locator(`[data-ctl="${key}"]`).click({ timeout: 3000 });
         await expect(panel).toBeVisible({ timeout: 1000 });
       }).toPass({ timeout: 15_000 });
     },
     leave: async (p) => {
-      await p.keyboard.press('Escape');
-      await expect(p.getByTestId('player-panel')).toBeHidden();
+      const panel = p.getByTestId('player-panel');
+      // The pointer rests where the key was: a tooltip it brought up there takes the first Escape.
+      await expect(async () => {
+        if (await panel.isVisible()) await p.keyboard.press('Escape');
+        await expect(panel).toBeHidden({ timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
       await closePlayer(p);
     },
   });

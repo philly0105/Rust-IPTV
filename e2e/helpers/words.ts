@@ -23,7 +23,7 @@ interface Word {
  * The words on screen that are hard to read, against what is really behind them: a picture, a shade over it,
  * a running video. The window is captured as drawn and once more without its words, so this sees what axe
  * can only call incomplete, for the whole window at once. Words of a control that is off are left out, as
- * WCAG does, and so are those under a dialog, a menu or an open card.
+ * WCAG does, and so are those under a menu or an open card and those behind a dialog that has the page to itself.
  */
 export async function faintWords(page: Page, decoder: Page): Promise<string[]> {
   const words = await page.evaluate((): Word[] => {
@@ -54,6 +54,9 @@ export async function faintWords(page: Page, decoder: Page): Promise<string[]> {
       }
       return false;
     };
+    /** The page behind it is darkened and out of reach. What a dialog opens over itself comes after it in the document. */
+    const modal = [...document.querySelectorAll('[aria-modal="true"]')].filter((d) => d.checkVisibility()).at(-1);
+    const outOfReach = (el: Element) => !!modal && !modal.contains(el) && !(modal.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
     // What takes no presses is told apart from what lies over it too. Gone before the next frame.
     const reachAll = document.createElement('style');
     reachAll.textContent = '* { pointer-events: auto !important; }';
@@ -63,7 +66,7 @@ export async function faintWords(page: Page, decoder: Page): Promise<string[]> {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const el = node.parentElement;
       const text = (node.textContent ?? '').trim();
-      if (!el || !text || el.closest('script, style, noscript, option, svg') || off(el)) continue;
+      if (!el || !text || el.closest('script, style, noscript, option, svg') || off(el) || outOfReach(el)) continue;
       if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const range = document.createRange();
       range.selectNodeContents(node);

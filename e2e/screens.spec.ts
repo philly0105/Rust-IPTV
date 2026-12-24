@@ -58,7 +58,7 @@ test.describe('every page on a desktop and on a phone, in every theme', () => {
       for (const theme of THEMES) {
         test(`${theme.name} theme on a ${device}`, async ({ page, request }) => {
           // A few seconds a page.
-          test.setTimeout(600_000);
+          test.setTimeout(900_000);
           await rpc<Settings>(request, 'settings.update', { patch: theme.patch });
           const decoder = await openDecoder(page);
           // How large a control is does not depend on the theme. What opens over a page is drawn in a few

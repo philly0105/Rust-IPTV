@@ -68,7 +68,7 @@ export const DOCUMENTED_SHORTCUTS: readonly { combo: string; descKey: string; ar
   { combo: 'alt+arrowup', descKey: 'scListsDialogMoveUp', area: 'Lists' },
   { combo: 'alt+arrowdown', descKey: 'scListsDialogMoveDown', area: 'Lists' },
   // Multi-view page (MultiviewPage.tsx); the focused-slot keys are bound by the wall (useWallKeyboard.ts).
-  { combo: 'digit', descKey: 'multiview:shortcutSound', area: 'Multi-view' },
+  { combo: '1-4', descKey: 'multiview:shortcutSound', area: 'Multi-view' },
   { combo: 'f', descKey: 'multiview:shortcutFullscreen', area: 'Multi-view' },
   { combo: 'm', descKey: 'multiview:shortcutMute', area: 'Multi-view' },
   { combo: 'l', descKey: 'multiview:shortcutLayout', area: 'Multi-view' },

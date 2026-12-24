@@ -18,6 +18,7 @@ import { ChannelLogo } from '../components/ChannelLogo';
 import { LivePage, shownGroups } from '../components/LivePage';
 import { DIGIT_COMMIT_MS, useDigitEntry } from '../hooks/useDigitEntry';
 import type { PagedChannels } from '../hooks/usePagedChannels';
+import { resetChannelGridMemory } from '../page/ChannelGrid';
 import { installDomStubs, makeChannel, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {

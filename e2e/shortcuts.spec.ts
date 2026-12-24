@@ -62,6 +62,8 @@ test.describe.serial('keyboard shortcuts', () => {
   test('mod+k opens the command palette; Escape closes it', async ({ page }) => {
     await page.goto('/dashboard');
     await expect(page.getByTestId('dashboard')).toBeVisible();
+    // The window has its title once the page's first effects ran, the shell's keys among them.
+    await expect(page).toHaveTitle(/^Home/);
     const palette = page.getByRole('dialog', { name: 'Command palette' });
     await page.keyboard.press(`${MOD}+k`);
     await expect(palette).toBeVisible();

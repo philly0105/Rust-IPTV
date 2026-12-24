@@ -17,8 +17,9 @@ export function Middle({ game }: { game: Game }) {
   const { t, i18n } = useTranslation('sports');
   if (game.phase !== 'scheduled') return <span className="px-2 text-body font-medium text-white/80">{matchUpParts(t)[1]?.trim()}</span>;
   return (
-    <span className="z-1 inline-flex h-9 max-w-36 items-center rounded-control bg-black/45 px-3.5 text-ui font-semibold text-white tabular" data-testid="sports-start">
-      <span className="truncate">{startLabel(game, i18n.language, t)}</span>
+    // Never cut: a day and a time that do not fit beside each other between the emblems stand on two lines.
+    <span className="z-1 mx-1.5 inline-flex min-h-9 items-center rounded-control bg-black/45 px-3.5 py-1.5 text-center text-ui leading-5 font-semibold break-keep text-white tabular" data-testid="sports-start">
+      {startLabel(game, i18n.language, t)}
     </span>
   );
 }

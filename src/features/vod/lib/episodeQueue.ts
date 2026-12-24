@@ -263,6 +263,11 @@ export function stopEpisodeQueue(): void {
   unsubscribe = null;
 }
 
+/** The series `ref` with every episode it has, while its queue is the one that plays: the player lists them from here. */
+export function queuedSeries(ref: ItemRef | undefined): EpisodeQueueContext | undefined {
+  return active && ref && sameRef(active.ctx.ref, ref) ? active.ctx : undefined;
+}
+
 /** Test hook. */
 export function episodeQueueActive(): boolean {
   return active !== null;

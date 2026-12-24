@@ -118,7 +118,7 @@ The filter applies wherever live channels appear: Live TV and its groups with th
 - Press a programme to bring it to the top. Press it again to watch what is on now, to play a finished one from catch-up, or to open the details of a later one. On a phone the first press opens the details.
 - The arrow keys move between programmes and channels, the top follows them, and Enter is the second press.
 - With a mouse, a programme has its own button at its end while the pointer is on it: "Watch", "Record", or "Remind me" where recording is not available.
-- While the channel at the top plays, its moving picture is the picture of the page. Choose another programme and what plays moves to a small picture in the corner; press that to fill the window.
+- While the programme at the top plays, its moving picture is the picture of the page, and the white button is "Full window" instead of "Watch live" or "Play from catch-up". Choose another programme and what plays moves to a small picture in the corner; press that to fill the window.
 - "Yesterday", "Now", "Tonight", "Tomorrow" and the two days after it are a press away in the row over the channels, and the arrows at its end ("Earlier" and "Later") go one to three hours at a time, as much as the window shows.
 - The time window is part of the URL, so Back and Forward step through it and a link opens the same window. T, or the day beside the arrows, jumps to a date and time. On a phone, "Jump to date and time" is in "More actions" at the top.
 - The search (the magnifier in the row over the channels, / or Ctrl+F; on a phone, the search icon at the top) finds channels by name and searches programme titles for the next 14 days, grouped by day; picking a hit moves the grid to it and marks the channel. The Search page (Ctrl+F on a page without a search box of its own) and the command palette find programmes too, and open the guide at the one you pick.
@@ -127,7 +127,7 @@ The filter applies wherever live channels appear: Live TV and its groups with th
 - "Filter by genre" picks out movies, sports, news, programmes for kids, or series and shows, and fades the rest.
 - "More actions" has "Previous day" and "Next day", "Zoom in" and "Zoom out" (or Ctrl+scroll over the grid), which change the time scale, "Guide settings", and "Go to playing" while the row of the channel that plays is out of sight.
 - A channel's right-click menu has "Match guide channel" and the favorite toggle; "…" at the top opens the same menu for the channel shown there.
-- When an Xtream channel has nothing in the XMLTV guide, the app shows the provider's own now and next, marked "From the provider's guide" in a programme's details. Turn it off in Settings > TV guide.
+- When an Xtream channel has nothing in the XMLTV guide, the app shows the provider's own now and next, marked "From the provider's guide" in a programme's details. Settings > TV guide > "Fill gaps from the provider" turns it off.
 - A guide that runs early or late can be shifted per source (Edit dialog, Guide tab, in minutes) and per channel ("Match guide channel", Time shift for this channel). Both come on top of the global shift in Settings > TV guide; a channel's own shift replaces the playlist's `tvg-shift`.
 
 ## Catch-up

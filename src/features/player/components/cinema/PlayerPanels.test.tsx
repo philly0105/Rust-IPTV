@@ -437,7 +437,7 @@ describe('Episodes', () => {
     const router = mount(false);
     open('episodes');
     await frame();
-    expect(panel().textContent).toContain('The list of episodes is on the series page.');
+    expect(panel().textContent).toContain("The list of episodes is on the show's page.");
     expect(providerCalls()).toEqual([]);
     fireEvent.click(within(panel()).getByRole('button', { name: 'Open details' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/s/s1/series/9'));

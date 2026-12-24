@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { itemKey, type Source, type WatchlistEntry } from '@/api/types';
 import { titleOfEntry } from '@/lib/title';
 
-import { Button, LINE_POSTER, Poster, PosterCellWidthContext, SavedLine, cn, usePosterWidthBox, useScaledPx, type DragHandlers, type DropSide } from '../deps';
+import { LINE_POSTER, LineButton, Poster, PosterCellWidthContext, SavedLine, cn, usePosterWidthBox, useScaledPx, type DragHandlers, type DropSide } from '../deps';
 
 /** The poster's width in px at 100 %: 12 spacing steps. */
 const POSTER_PX = 45;
@@ -80,18 +80,16 @@ export const MyListRow = memo(function MyListRow({ entry, rank, source, added, a
       onMenu={(pos) => onMenu(entry, pos)}
       action={
         onPlay && (
-          <Button
-            size="sm"
-            tabIndex={-1}
+          <LineButton
             icon={<Play aria-hidden size={14} className="fill-current" />}
             aria-label={started ? t('resumeTitle', { title }) : t('playTitle', { title })}
             onClick={() => onPlay(entry)}
-            // A phone's line has room for the icon alone, and only what was started is worth it there.
-            className={cn('max-sm:size-10 max-sm:p-0', !started && 'max-sm:hidden')}
+            // On a phone only what was started is worth the room.
+            className={cn(!started && 'max-sm:hidden')}
             data-action="play"
           >
-            <span className="max-sm:sr-only">{started ? t('library:rowResume') : t('vod:play')}</span>
-          </Button>
+            {started ? t('library:rowResume') : t('vod:play')}
+          </LineButton>
         )
       }
     />

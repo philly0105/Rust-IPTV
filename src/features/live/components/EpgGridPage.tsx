@@ -491,6 +491,8 @@ export function EpgGridPage() {
   // ---- what plays, the genre filter --------------------------------------------
   // Subscribe to the source itself: switching catch-up programmes on one channel must update its cell.
   const playingSource = usePlayerStore((s) => s.source);
+  // Not in another app, and not an error: its picture can have the window.
+  const playsHere = usePlayerStore((s) => s.mode !== 'external' && s.status !== 'error');
   const playingRef = playingSource?.ref;
   const playingKey = playingRef && playingRef.contentType === 'live' ? itemKey(playingRef) : null;
   // Its catalog row says whether a group on screen holds it and gives "Go to playing" its number,
@@ -2048,7 +2050,7 @@ export function EpgGridPage() {
   });
   /** What plays now is this programme (or its channel, live): its picture is the moving one. */
   const playingAs = ({ channel, program }: GuideSubject): 'live' | 'archive' | null => {
-    if (!playingSource || playingKey !== itemKey(channel.ref)) return null;
+    if (!playingSource || !playsHere || playingKey !== itemKey(channel.ref)) return null;
     if (playingSource.isLive) return !program || programWhen(program, now) === 'now' ? 'live' : null;
     return program && playingSource.catchupProgramStart === program.start ? 'archive' : null;
   };
@@ -2056,7 +2058,7 @@ export function EpgGridPage() {
   const activate = useStable((channel: Channel, program?: EpgProgram) => {
     // What plays from the archive already is only given the window: its link again would open a second
     // stream. For a live channel the player sees to that itself.
-    if (playingAs({ channel, program }) === 'archive' && usePlayerStore.getState().status !== 'error') return void openPlayer();
+    if (playingAs({ channel, program }) === 'archive') return void openPlayer();
     const when = program ? programWhen(program, now) : 'now';
     if (when === 'now') playLive(channel);
     else if (program && when === 'past' && canCatchUp(program, channel, ownKind(channel), now)) catchup(channel, program);
@@ -2287,7 +2289,7 @@ export function EpgGridPage() {
         {paged.error ? (
           <ErrorState error={paged.error} title={t('guideGridLoadFailed')} onRetry={paged.retry} />
         ) : paged.isLoading || !sourceId ? (
-          <div className="min-h-0 flex-1 overflow-hidden" style={{ paddingTop: headerH }} aria-busy="true" aria-label={t('loadingGuide')}>
+          <div className="min-h-0 flex-1 overflow-hidden" style={{ paddingTop: headerH }} role="status" aria-busy="true" aria-label={t('loadingGuide')}>
             {Array.from({ length: 12 }, (_, i) => (
               <div key={i} className="flex items-center" style={{ height: rowH }}>
                 <span className="flex shrink-0 items-center gap-3 ps-(--page-gutter) pe-3" style={{ width: channelCol }}>

@@ -399,7 +399,7 @@ describe('Mark series watched', () => {
       return null;
     };
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
-    await pickHeroAction('Mark series watched');
+    await pickHeroAction('Mark show watched');
     // The episodes first, then the item-level row that ticks the poster.
     await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(2));
     expect(callsOf('userstate.setWatched').map((c) => c.args)).toEqual([
@@ -407,7 +407,7 @@ describe('Mark series watched', () => {
       { ref: sref, watched: true },
     ]);
     expect((await screen.findByTestId('vod-watched-fact')).textContent).toBe('Watched');
-    expect(within(await openHeroMenu()).getByRole('menuitem', { name: 'Mark series unwatched' })).toBeTruthy();
+    expect(within(await openHeroMenu()).getByRole('menuitem', { name: 'Mark show unwatched' })).toBeTruthy();
   });
 });
 

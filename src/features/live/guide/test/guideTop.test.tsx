@@ -215,7 +215,10 @@ describe('the programme the page is about', () => {
     await waitFor(() => expect(title()).toBe('c1 P-1'));
     press(past);
     expect(shell.openPlayer).toHaveBeenCalledTimes(1);
-    fireEvent.click(top().getByRole('button', { name: 'Play from catch-up' }));
+    // The white button of what plays already offers the whole window instead of starting it again.
+    const main = top().getByTestId('guide-catchup');
+    expect(main.textContent).not.toBe('Play from catch-up');
+    fireEvent.click(main);
     expect(shell.openPlayer).toHaveBeenCalledTimes(2);
     expect(rpc.of('xtream.catchupUrl')).toEqual([]);
   });

@@ -113,7 +113,7 @@ describe('SeriesDetailPage watched marks (L1-vod-1, L1-vod-14)', () => {
   it('Mark series watched also marks every episode, and names the series in one toast', async () => {
     rpcMock.handlers['positions.forSeries'] = () => [pos('e11', true)];
     renderAt('/s/src1/series/s1', seriesRoute);
-    await pickHeroAction('Mark series watched');
+    await pickHeroAction('Mark show watched');
     await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(3));
     expect(callsOf('userstate.setWatched')).toEqual([
       { ref: sref, episodeId: 'e12', watched: true },

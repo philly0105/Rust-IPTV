@@ -134,7 +134,7 @@ describe("Home's rows", () => {
       'New movies and shows',
       'My List',
       'Recently watched channels',
-      'Favorite movies and series',
+      'Favorite movies and shows',
       'Trending this week',
       'Your sources',
     ]);

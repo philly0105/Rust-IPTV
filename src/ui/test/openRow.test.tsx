@@ -305,6 +305,34 @@ describe('with the keyboard', () => {
     }
   });
 
+  it('leaves Escape to a menu that came up over it, not to the dialog it stands in', () => {
+    render(
+      <>
+        <Row />
+        <div role="menu">
+          <button type="button" role="menuitem">
+            Add to list
+          </button>
+        </div>
+      </>,
+    );
+    point('Night Train');
+    wait(OPEN_REST_MS);
+    expect(fireEvent.keyDown(screen.getByRole('menuitem'), { key: 'Escape' })).toBe(true);
+    expect(opened()).toEqual(['Play Night Train']);
+    cleanup();
+    render(
+      <div role="dialog" aria-label="Pick one">
+        <button type="button">Close</button>
+        <Row />
+      </div>,
+    );
+    point('Night Train');
+    wait(OPEN_REST_MS);
+    expect(fireEvent.keyDown(screen.getByRole('button', { name: 'Close' }), { key: 'Escape' })).toBe(false);
+    expect(opened()).toEqual([]);
+  });
+
   it('gives the focus on one of its buttons back to the card as it goes, and stays shut', () => {
     const view = render(<Row resetKey="a" />);
     const toButton = () => {

@@ -152,10 +152,14 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
   useLayoutEffect(() => {
     if (!ready) return;
     const previous = document.activeElement as HTMLElement | null;
+    const fullWindow = previous?.closest('[data-player-window-layer]');
     primaryRef.current?.focus({ preventScroll: true });
     return () => {
       closingRef.current = true;
-      if (previous && previous !== document.body && document.contains(previous)) previous.focus({ preventScroll: true });
+      // A player that went to its strip meanwhile took its focus along: back in it, the arrow keys
+      // would seek instead of walking the page.
+      const there = previous && previous !== document.body && document.contains(previous) && (!fullWindow || fullWindow.contains(previous));
+      if (there) previous.focus({ preventScroll: true });
       else document.getElementById('main')?.focus({ preventScroll: true });
     };
   }, [ready]);

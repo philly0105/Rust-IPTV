@@ -62,6 +62,8 @@ export interface LiveShared {
   kind(channel: Channel): SourceKind | undefined;
   /** The heart as it stands: a press that is on its way wins over what was read. */
   favorite(channel: Channel, stored: boolean): boolean;
+  /** The list is the favorites: a heart on every line would tell none from another. */
+  allFavorites?: boolean;
   play(channel: Channel, nowNext: EpgNowNext | undefined): void;
   toggleFavorite(channel: Channel, favorite: boolean): void;
   openMenu(pos: { x: number; y: number }, at: ChannelAt): void;

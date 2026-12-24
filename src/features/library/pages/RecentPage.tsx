@@ -23,7 +23,7 @@ import { BrowseAction, ConfirmDialog } from '../components/bits';
 import { EntryLine, type EntryResume } from '../components/EntryLine';
 import { KindTabs, useKinds } from '../components/KindTabs';
 import { LinesSkeleton } from '../components/LinesSkeleton';
-import { LINE_COLUMN, LINE_HEIGHT, LINE_SPACING } from '../components/SavedLine';
+import { LINE_COLUMN } from '../components/SavedLine';
 import { SourceSelect } from '../components/SourceSelect';
 import { VirtualRows } from '../components/VirtualRows';
 import {
@@ -39,13 +39,13 @@ import {
   useLiveQuality,
   useNoSourcesAdding,
   usePlayerStore,
-  useRowHeight,
   useToast,
 } from '../deps';
 import { useEntryKeys } from '../hooks/useEntryKeys';
 import { useEntryMenus } from '../hooks/useEntryMenus';
 import { useFocusWhenEmptied } from '../hooks/useFocusWhenEmptied';
 import { usePending, useSourcesById } from '../hooks/useLibraryData';
+import { useLineHeights } from '../hooks/useLineHeights';
 import { useNowOn } from '../hooks/useNowOn';
 import { useUrlSearch } from '../hooks/useUrlSearch';
 import { groupOf } from '../lib/favorites';
@@ -71,10 +71,6 @@ const positionCalls: PositionCalls = {
   remove: (a) => rpc('positions.remove', a),
   set: (a) => rpc('positions.set', a),
 };
-
-/** A day's heading: with room above it, or at the top of the list. */
-const HEADING_HEIGHT = 60;
-const FIRST_HEADING_HEIGHT = 44;
 
 const RECENT_LIMIT = 500;
 /**
@@ -299,9 +295,7 @@ export function RecentPage() {
   });
 
   useFocusWhenEmptied(query.isSuccess ? count : undefined);
-  const lineHeight = useRowHeight(LINE_HEIGHT, LINE_SPACING);
-  const headingHeight = useRowHeight(HEADING_HEIGHT, HEADING_HEIGHT - 24);
-  const firstHeadingHeight = useRowHeight(FIRST_HEADING_HEIGHT, FIRST_HEADING_HEIGHT - 24);
+  const height = useLineHeights();
 
   const renderRow = (row: RecentRow) => {
     if (row.kind === 'header') return <SectionHeader title={t(k('bucket', row.bucket))} className="h-full items-end px-2 pb-1.5" />;
@@ -360,7 +354,7 @@ export function RecentPage() {
       <VirtualRows
         rows={rows}
         label={title}
-        rowHeight={(r) => (r.kind === 'header' ? (r === rows[0] ? firstHeadingHeight : headingHeight) : lineHeight)}
+        rowHeight={(r) => height(r.kind !== 'header' ? 'line' : r === rows[0] ? 'first' : 'heading')}
         columnWidth={LINE_COLUMN}
         isFocusable={(r) => r.kind === 'item'}
         renderRow={renderRow}

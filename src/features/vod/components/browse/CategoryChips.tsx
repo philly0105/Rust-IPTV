@@ -43,10 +43,14 @@ export const CategoryChips = memo(function CategoryChips({ kind, categories, loa
     const chosen = categories.slice(CHIPS_MAX).find((c) => c.id === current);
     return chosen ? [...first, chosen] : first;
   }, [categories, current]);
-  // It is in view, on arrival and when it was chosen elsewhere. Only the row moves.
+  // It is in view, on arrival and when it was chosen elsewhere. Only the row moves. It starts at the
+  // chip for all of them, so where that one is on at first nothing is measured while the page mounts.
+  const arrived = useRef(false);
   useLayoutEffect(() => {
+    const atStart = current === undefined || (current === ALL_CATEGORIES && !arrived.current);
+    arrived.current = true;
     const list = row.current;
-    const chip = list?.querySelector<HTMLElement>('[aria-current]');
+    const chip = atStart ? null : list?.querySelector<HTMLElement>('[aria-current]');
     if (!list || !chip) return;
     const edge = chipFadePx(list);
     const l = list.getBoundingClientRect();

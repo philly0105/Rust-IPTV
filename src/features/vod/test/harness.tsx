@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { vi } from 'vitest';
 import { create } from 'zustand';
 
-import type { ItemRef, Settings, Source } from '@/api/types';
+import type { Category, ItemRef, Settings, Source } from '@/api/types';
 import { DEFAULT_SETTINGS } from '@/api/types';
 import common from '@/i18n/en/common.json';
 // The pages borrow words from their neighbours: the bar's Back, a menu's entries, the list button.
@@ -21,6 +21,8 @@ import shell from '@/i18n/en/shell.json';
 import vod from '@/i18n/en/vod.json';
 import { PageHead } from '@/shell/PageHead';
 import { useOutletScrollMemory } from '@/shell/scrollMemory';
+
+import type { Categories } from '../hooks/useCategories';
 
 export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
@@ -104,10 +106,10 @@ export function installDomStubs(): void {
 }
 
 /**
- * A ResizeObserver the test drives (P2-RAILS). The rails, the edge fades and the landing's
- * viewport height read their sizes in its callback, after the browser's layout, and jsdom never
- * lays out: `layOut()` stands in for that layout and delivers each watched element's first
- * callback, as an observer reports a new target once and then only when its size changes.
+ * A ResizeObserver the test drives (P2-RAILS). The rails and the edge fades read their sizes in its
+ * callback, after the browser's layout, and jsdom never lays out: `layOut()` stands in for that
+ * layout and delivers each watched element's first callback, as an observer reports a new target
+ * once and then only when its size changes.
  * Install before rendering; `restore()` puts the previous global back.
  */
 export function fakeResizeObservers(): { layOut: () => void; restore: () => void } {
@@ -251,6 +253,22 @@ export function makeSource(id: string, kind: Source['kind'], name: string): Sour
     movieCount: 5000,
     seriesCount: 40,
   } as Source;
+}
+
+/** What a page knows about its categories (useCategories), for the parts of it that are rendered alone. */
+export function categoriesOf(list: readonly Category[] | undefined, patch: Partial<Categories> = {}): Categories {
+  const shown = list?.filter((c) => !c.hidden);
+  return {
+    query: { isPending: list === undefined, isError: false, error: null, refetch: async () => undefined } as unknown as Categories['query'],
+    shown,
+    hiddenCount: (list?.length ?? 0) - (shown?.length ?? 0),
+    titles: shown?.reduce((n, c) => n + c.itemCount, 0),
+    regions: [],
+    region: null,
+    pickRegion: () => undefined,
+    picked: shown,
+    ...patch,
+  };
 }
 
 /** Opens the "…" menu of a title's page (favorite, watched, download, other sources, the lock) and returns it. */

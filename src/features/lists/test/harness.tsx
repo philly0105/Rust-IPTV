@@ -22,6 +22,7 @@ import type { RefWithSnapshot } from '@/api/rpc';
 import common from '@/i18n/en/common.json';
 import lists from '@/i18n/en/lists.json';
 import live from '@/i18n/en/live.json';
+import player from '@/i18n/en/player.json';
 import shell from '@/i18n/en/shell.json';
 import { hasLineBreak, isBlankName, trimName } from '@/lib/names';
 import { shortcutRegistry } from '@/shell/shortcuts';
@@ -35,9 +36,9 @@ export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['lists', 'common', 'live', 'shell'],
+  ns: ['lists', 'common', 'live', 'player', 'shell'],
   defaultNS: 'lists',
-  resources: { en: { lists, common, live, shell } },
+  resources: { en: { lists, common, live, player, shell } },
   interpolation: { escapeValue: false },
   initAsync: false,
 });

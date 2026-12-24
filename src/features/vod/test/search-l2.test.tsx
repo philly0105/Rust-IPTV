@@ -11,6 +11,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, SeriesItem, Source, VodItem } from '@/api/types';
 import { arrowTarget } from '@/shell/arrowFlow';
+import { SEARCH_FIELD } from '@/shell/focusSearch';
+import { useShellStore } from '@/shell/store';
 
 import { SearchPage } from '../pages/SearchPage';
 import { forgetSpots } from '../hooks/useScrollMemory';
@@ -130,6 +132,15 @@ function place(el: HTMLElement, top: number, height: number): void {
 }
 
 describe('L1-vod-3: search focus and keyboard', () => {
+  it("the field is the page's top: one of its own, whole on a phone too, where the search keys find it", async () => {
+    renderApp('/search?q=movie');
+    await screen.findByTestId('vod-search-results');
+    // The head draws neither a title nor a second field over it (v-shell-home-10).
+    expect(useShellStore.getState().header).toEqual({ title: 'Search', subtitle: undefined, bare: true });
+    expect(field().matches(SEARCH_FIELD)).toBe(true);
+    expect(field().parentElement!.className).toContain('w-full');
+  });
+
   it('opened from a link, the field takes focus even from the link that opened it', async () => {
     renderApp('/start');
     const rail = screen.getByRole('link', { name: 'Rail search' });

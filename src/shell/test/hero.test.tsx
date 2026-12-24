@@ -13,7 +13,7 @@ import { forgetImageFailures } from '@/api/images';
 const asked = vi.hoisted(() => ({ rooms: [] as unknown[], opened: 0, seeds: new Map<string, { c: number; h: number } | null>() }));
 vi.mock('../ambient', async (orig) => ({ ...(await orig<typeof import('../ambient')>()), useRoom: (art: unknown) => void asked.rooms.push(art) }));
 vi.mock('../playFromShell', () => ({ openPlayer: async () => void asked.opened++, playFromShell: async () => undefined }));
-vi.mock('@/features/player/components/HeroStage', () => ({ default: ({ live }: { live: boolean }) => <div data-testid="moving" data-live={live} /> }));
+vi.mock('@/features/player/components/HeroStage', () => ({ default: ({ melt }: { melt: string }) => <div data-testid="moving" data-melt={melt} /> }));
 vi.mock('@/ui/artSeed', async (orig) => ({ ...(await orig<typeof import('@/ui/artSeed')>()), useArtSeed: (src?: string | null) => (src ? asked.seeds.get(src) : null) }));
 vi.mock('react-i18next', async (orig) => ({ ...(await orig<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
@@ -164,6 +164,24 @@ describe('the picture', () => {
     );
     expect(document.querySelector('[data-ident]')).toBeNull();
   });
+
+  it('a drawing of the page itself in place of that card, with the colour it lends the room', () => {
+    const tint = { c: 0.1, h: 250 };
+    const page = (art: Partial<Art>) => (
+      <Hero size="sports" art={{ id: 'game', name: 'Gales at Harbors', live: true, backdrop: <i data-testid="drawn" />, tint, ...art }}>
+        <h1>a</h1>
+      </Hero>
+    );
+    const view = render(page({}));
+    expect(document.querySelector('[data-hero-art]')!.contains(screen.getByTestId('drawn'))).toBe(true);
+    expect(document.querySelector('[data-ident]')).toBeNull();
+    expect(asked.rooms.at(-1)).toMatchObject({ name: 'Gales at Harbors', fallback: tint });
+    // A still of it has the picture, and the drawing is only there when none loads.
+    view.rerender(page({ id: 'still', wide: WIDE }));
+    load(pictures()[0]!);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByTestId('drawn')).toBeNull();
+  });
 });
 
 describe('what plays', () => {
@@ -177,7 +195,7 @@ describe('what plays', () => {
     vi.useRealTimers();
     usePlaying.setState({ movable: true });
     const view = render(page(true));
-    expect((await screen.findByTestId('moving')).dataset['live']).toBe('true');
+    expect((await screen.findByTestId('moving')).dataset['melt']).toBe('tv');
     const still = () => document.querySelector('[data-hero-art] > div')!.className;
     expect(still()).not.toContain('opacity-0');
     act(() => usePlaying.setState({ inHero: true }));

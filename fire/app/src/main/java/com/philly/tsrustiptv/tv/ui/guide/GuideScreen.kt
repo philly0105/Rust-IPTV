@@ -311,6 +311,9 @@ private fun GuideGrid(state: GuideState, focus: FocusRequester, storeStamp: Long
         )
         for (k in 0 until 4) {
             val t = view.viewStart + k * Epg.SLOT
+            // The time of now stands over a label it meets (the pill is 32 dp to each side of now).
+            val gap = GuideDims.width(view.now - t)
+            if (view.nowInView && gap > (-32).dp && gap < 100.dp) continue
             Text(
                 clockText(t, use24h), Modifier.offset(GuideDims.timeX + GuideDims.width(k * Epg.SLOT) + 10.dp, 1.dp), style = Tsr.type.caption,
                 fontWeight = FontWeight.Medium, color = if (t + Epg.SLOT <= view.now) colors.fgSubtle else colors.fgMuted, maxLines = 1,
@@ -319,7 +322,7 @@ private fun GuideGrid(state: GuideState, focus: FocusRequester, storeStamp: Long
 
         // The now line, behind the cells so it never crosses their text: it shows on the ruler and
         // between rows, and an airing programme's progress bar marks it inside its cell. The time
-        // stands on it in a white pill, over the ruler's label where they meet.
+        // stands on it in a white pill, in place of the ruler's label where they meet.
         val first = state.rowTop
         val last = minOf(first + EpgGuide.ROWS, channels.size) - 1
         if (view.nowInView) {

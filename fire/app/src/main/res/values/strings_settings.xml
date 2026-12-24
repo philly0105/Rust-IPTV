@@ -38,7 +38,7 @@
     <string name="settings_clock_12">12-hour (9:30 PM)</string>
     <string name="settings_clock_24">24-hour (21:30)</string>
     <string name="settings_accent">Accent color</string>
-    <string name="settings_accent_desc">The color of the room: taken from the picture on the page, or always the one you choose.</string>
+    <string name="settings_accent_desc">The color of every screen. Picture takes it from what is on the page.</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_desc">How bright every screen is. Video and the player stay dark in every theme.</string>
     <string name="settings_theme_blurb_dark">The room with the lights down.</string>

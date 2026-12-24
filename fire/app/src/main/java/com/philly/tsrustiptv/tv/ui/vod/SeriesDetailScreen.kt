@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -623,9 +622,12 @@ private fun SeasonTabs(
     LaunchedEffect(selected, want) {
         if (state.layoutInfo.visibleItemsInfo.none { it.index == selected }) state.scrollToItem(selected)
     }
+    // RowPad wider at both ends than the page's text, for the ring of the first and last tab.
     LazyRow(
         Modifier
-            .fillMaxWidth()
+            .offset(x = -RowPad)
+            .wrapContentWidth(Alignment.Start, unbounded = true)
+            .width(Tsr.layout.screenW - Tsr.layout.safeX * 2 + RowPad * 2)
             .height(if (look == null) ChipH else 30.dp)
             .onFocusChanged { if (it.hasFocus) onFocus() }
             .onKeys { key ->
@@ -643,6 +645,7 @@ private fun SeasonTabs(
                 }
             },
         state = state,
+        contentPadding = PaddingValues(horizontal = RowPad),
         horizontalArrangement = Arrangement.spacedBy(if (look == null) ChipGap else 8.dp),
     ) {
         itemsIndexed(seasons, key = { index, _ -> index }) { index, s ->

@@ -45,8 +45,8 @@ import com.philly.tsrustiptv.tv.ui.widgets.focusLift
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 
 /** A wall tile's size: 16:9, four to a line with 16 dp between them. */
-internal val TILE_W: Dp = 196.dp
-internal val TILE_H: Dp = 110.dp
+internal val TILE_W: Dp = 204.dp
+internal val TILE_H: Dp = 115.dp
 
 /** Room kept clear around the wordmark: it never runs into the tile's edge or its count. */
 private val MARK_SIDE: Dp = 20.dp

@@ -259,7 +259,7 @@ object Tsr {
     val layout = TsrLayout()
 
     /** The accent choices in Settings order. The first follows the picture; the others fix the room's hue. */
-    val accents: List<Accent> = listOf(accentOf(Room.FOLLOW, "From the picture", null)) +
+    val accents: List<Accent> = listOf(accentOf(Room.FOLLOW, "Picture", null)) +
         Room.accents.map { (id, seed) -> accentOf(id, id.replaceFirstChar(Char::uppercase), seed) }
 
     private fun accentOf(id: String, name: String, seed: RoomSeed?): Accent =

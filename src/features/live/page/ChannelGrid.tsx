@@ -162,9 +162,12 @@ export function ChannelGrid(props: ChannelGridProps) {
     focusPending.current = null;
     setActive(places.get(id)?.active ?? 0);
   }, [id, setActive]);
-  // A list that shrank (channels removed, a refresh) keeps its cursor on a channel.
+  // A list that shrank (channels removed, a refresh) keeps its cursor on a channel, and the focus with it.
   useEffect(() => {
-    if (total !== undefined && cursor.current > total - 1) setActive(Math.max(0, total - 1));
+    if (total === undefined || cursor.current <= total - 1) return;
+    const end = Math.max(0, total - 1);
+    if (focusPending.current !== null) focusPending.current = end;
+    setActive(end);
   }, [total, setActive]);
   useEffect(() => remember(id, { active }), [id, active]);
 
@@ -443,7 +446,7 @@ export function ChannelGrid(props: ChannelGridProps) {
                 const open = cards ? opening.at(index) : undefined;
                 return (
                   <div key={index} role="listitem" aria-setsize={count} aria-posinset={index + 1} data-open-cell={cards ? index : undefined} className="relative min-w-0">
-                    {cards ? <LiveCard {...shared} width={cell} /> : <LiveLine {...shared} wide={next} />}
+                    {cards ? <LiveCard {...shared} width={cell} /> : <LiveLine {...shared} wide={next} hearts={!live.allFavorites} />}
                     {open && channel && !isSeparatorName(channel.name) && (
                       <OpenLiveCard
                         at={open}

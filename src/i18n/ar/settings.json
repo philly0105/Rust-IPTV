@@ -217,11 +217,7 @@
   "epgRefreshAll": "تحديث كل الأدلة",
   "epgRefreshFailed": "تعذّر تحديث الدليل",
   "epgUnreadable": "تعذّرت قراءة جزء من هذا الدليل: {{skipped}} من أصل {{seen}} برنامجًا وقتها بتنسيق غير معروف. تحقّق من الرابط أو اسأل مزوّد الخدمة.",
-  "epgViewMode": "تخطيط الدليل",
   "epgDisplayGroup": "العرض",
-  "epgViewModeHint": "طريقة عرض الدليل لبرامج القناة.",
-  "epgViewList": "قائمة",
-  "epgViewTimeline": "الجدول الزمني",
 
   "tmdbEnabled": "جلب الملصقات والتفاصيل من TMDB",
   "tmdbEnabledHint": "يرسل عناوين الأفلام والمسلسلات إلى TMDB للبحث عن الملصقات والتفاصيل.",

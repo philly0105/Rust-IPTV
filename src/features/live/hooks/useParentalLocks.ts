@@ -47,7 +47,7 @@ export interface ParentalLocksState {
 
 /**
  * What the parental gate will ask the PIN for in one source's live or radio list (C2), so rows,
- * groups and the guide ribbon can mark it and keep its programme titles back before the prompt.
+ * groups and a channel's own programmes can mark it and keep its programme titles back before the prompt.
  * It reads the same lock list as the lock menu (`parental.locks`, refreshed on every lock change
  * and `parental.changed`) plus the adult groups. Nothing is marked outside Ask mode: Hide mode
  * leaves locked things out of the lists altogether, and a session unlock lets everything play.

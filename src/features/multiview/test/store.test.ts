@@ -70,8 +70,15 @@ describe('useMultiviewStore: adding', () => {
 });
 
 describe('useMultiviewStore: layout', () => {
+  it('has one large until another layout is chosen', () => {
+    expect(store().layout).toBe('1+3');
+    for (let i = 1; i <= 4; i++) store().add(input(i));
+    expect(store().layout).toBe('1+3');
+  });
+
   it('cannot choose 1x2 while more than two tiles are up', () => {
     for (let i = 1; i <= 3; i++) store().add(input(i));
+    store().setLayout('2x2');
     store().setLayout('1x2');
     expect(store().layout).toBe('2x2');
     store().setLayout('1+3');
@@ -79,6 +86,7 @@ describe('useMultiviewStore: layout', () => {
   });
 
   it('ignores an unknown layout', () => {
+    store().setLayout('2x2');
     store().setLayout('3x3' as never);
     expect(store().layout).toBe('2x2');
   });

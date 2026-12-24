@@ -205,11 +205,7 @@
   "epgRefreshAll": "Aggiorna tutte le guide",
   "epgRefreshFailed": "Impossibile aggiornare la guida",
   "epgUnreadable": "Parte di questa guida non è leggibile: {{skipped}} programmi su {{seen}} hanno un orario in un formato sconosciuto. Controlla l’URL o chiedi al tuo provider.",
-  "epgViewMode": "Layout della guida",
   "epgDisplayGroup": "Visualizzazione",
-  "epgViewModeHint": "Come la guida mostra i programmi di un canale.",
-  "epgViewList": "Elenco",
-  "epgViewTimeline": "Griglia oraria",
 
   "tmdbEnabled": "Scarica locandine e dettagli da TMDB",
   "tmdbEnabledHint": "Invia i titoli di film e serie a TMDB per cercare locandine e dettagli.",

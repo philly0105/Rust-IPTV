@@ -201,11 +201,7 @@
   "epgRefreshAll": "Alle gidsen vernieuwen",
   "epgRefreshFailed": "Kan de gids niet vernieuwen",
   "epgUnreadable": "Een deel van deze gids kon niet worden gelezen: {{skipped}} van {{seen}} programma’s hebben een tijd in een onbekende notatie. Controleer de URL of vraag het je provider.",
-  "epgViewMode": "Gidsindeling",
   "epgDisplayGroup": "Weergave",
-  "epgViewModeHint": "Hoe de gids de programma's van een kanaal toont.",
-  "epgViewList": "Lijst",
-  "epgViewTimeline": "Tijdlijn",
 
   "tmdbEnabled": "Posters en details ophalen van TMDB",
   "tmdbEnabledHint": "Stuurt titels van films en series naar TMDB om posters en details op te zoeken.",

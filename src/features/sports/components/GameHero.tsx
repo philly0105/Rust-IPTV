@@ -29,6 +29,7 @@ import {
   formatClock,
   ms,
   openPlayer,
+  playsHere,
   type HeroArt,
 } from '../deps';
 import { setFollowed, teamKey, useFollowedTeams } from '../hooks/useFollowedTeams';
@@ -181,7 +182,7 @@ export function GameHero({ game, strip, streams, streamsLoading, showStreams, ct
   };
 
   let main: ReactNode = null;
-  if (plays) {
+  if (plays && playsHere(ctx.playing)) {
     main = (
       <Button variant="primary" size="lg" icon={<Maximize2 aria-hidden size={18} />} onClick={() => void openPlayer()} data-testid="sports-hero-main">
         {t('player:windowFill')}

@@ -6,6 +6,8 @@ import { usePlayerStore } from '@/features/player';
 export interface WatchState {
   /** This title plays in the app (not in an external player). */
   active: boolean;
+  /** Its picture can have the whole window: it plays, and did not fail. */
+  openable: boolean;
   /** The episode that plays. */
   episodeId?: string;
   /** It has played to its end (paused at the duration). */
@@ -19,8 +21,10 @@ export function useWatchState(ref: ItemRef): WatchState {
       const current = !!s.source && sameRef(s.source.ref, ref);
       const inApp = s.mode === 'inline' || s.mode === 'embedded-mpv';
       const duration = s.durationSeconds ?? 0;
+      const active = current && inApp && s.status !== 'idle';
       const out: WatchState = {
-        active: current && inApp && s.status !== 'idle',
+        active,
+        openable: active && s.status !== 'error',
         ended: current && s.status === 'paused' && duration > 0 && s.positionSeconds >= duration - 1,
       };
       if (current && s.source?.episodeId) out.episodeId = s.source.episodeId;

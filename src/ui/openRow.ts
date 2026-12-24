@@ -284,19 +284,22 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
     } else if (over.current.index < 0) close();
   }, [cursor, enabled, want, close]);
 
-  // Escape puts away what hover or focus brought up, before anything else hears it.
+  // Escape puts away what hover or focus brought up, before anything else hears it. Only a menu or a
+  // dialog that is over the card goes before it.
   const isOpen = open !== null;
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      const over = e.target instanceof Element ? e.target.closest('[role="menu"], [role="dialog"], [role="alertdialog"]') : null;
+      if (over && !over.contains(root.current)) return;
       e.preventDefault();
       e.stopPropagation();
       close();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [isOpen, close]);
+  }, [root, isOpen, close]);
 
   // Leaving the page gives the room its colour back.
   useEffect(

@@ -6,7 +6,6 @@ import type { Channel, Page, PageQuery } from '@/api/types';
 import { EpgGridPage } from '../components/EpgGridPage';
 import { GRID_TRACK_BEFORE, guideColumn, NOW_LEAD_MIN } from '../guide/layout';
 import { PX_PER_MIN } from '../guide/test/harness';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { HOUR, MINUTE } from '../lib/epgTime';
 import { inlineStart, scrollLeftFor, scrollStart, timeStep } from '../lib/rtl';
 import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
@@ -220,72 +219,5 @@ describe('EpgGridPage End key (F4)', () => {
     act(() => channelBtn.focus());
     fireEvent.keyDown(channelBtn, { key: 'End' });
     await waitFor(() => expect(document.activeElement).toBe(document.querySelector('[data-channel-row="0"]')));
-  });
-});
-
-describe('EpgRibbon RTL (F3) and header layout (F15)', () => {
-  function renderRibbon(now: number) {
-    rpcMock.handlers['epg.programs'] = () => [
-      { ...program('Morning News', now - 2 * HOUR, now - 30 * MINUTE), category: 'News' },
-      { ...program('Midday Report', now - 30 * MINUTE, now + 30 * MINUTE), category: 'News' },
-      { ...program('Evening Film', now + 30 * MINUTE, now + 2 * HOUR), category: 'Film' },
-    ];
-    renderAt('/', [
-      { path: '/', element: <EpgRibbon channel={makeChannel(0)} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> },
-    ]);
-  }
-
-  it('positions blocks, ticks and the now marker from the right and scrolls negative in RTL', async () => {
-    document.documentElement.dir = 'rtl';
-    const now = Date.now();
-    renderRibbon(now);
-    const block = await screen.findByRole('button', { name: /Midday Report.*on now/ });
-    expect(block.style.left).toBe('');
-    expect(px(block.style.right)).toBeGreaterThan(0);
-    const line = screen.getByTestId('ribbon-now-line');
-    expect(line.style.left).toBe('');
-    expect(px(line.style.right)).toBeGreaterThan(0);
-    // the progress fill of the airing block grows from the inline start
-    expect(block.querySelector('span[aria-hidden]')?.className).toContain('start-0');
-
-    // scrolled to now: scrollTo got a negative left, and the block window is computed from |scrollLeft|
-    const scroller = screen.getByRole('group', { name: 'Timeline' });
-    const call = scrollToCalls.filter((c) => c.el === scroller).at(-1);
-    expect(call?.left).toBeLessThan(0);
-    const blockRight = px(block.style.right);
-    expect(-call!.left!).toBeLessThan(blockRight + px(block.style.width));
-    // Every programme stays in the DOM after a scroll event reports the negative position.
-    fireEvent.scroll(scroller);
-    expect(screen.getByRole('button', { name: /Evening Film/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Morning News/ })).toBeTruthy();
-    // tick labels hang off the inline start of their line
-    const tick = scroller.querySelector<HTMLElement>('div.absolute.top-0.bottom-0');
-    expect(tick?.style.left).toBe('');
-    expect(px(tick!.style.right)).toBeGreaterThan(0);
-    // the Jump-to-now chip (if shown) sits at the inline end
-    expect(scroller.parentElement?.querySelector('.right-3')).toBeNull();
-  });
-
-  it('uses the same offsets on the left in LTR', async () => {
-    const now = Date.now();
-    renderRibbon(now);
-    const block = await screen.findByRole('button', { name: /Midday Report.*on now/ });
-    expect(block.style.right).toBe('');
-    expect(px(screen.getByTestId('ribbon-now-line').style.left)).toBeGreaterThan(0);
-    const scroller = screen.getByRole('group', { name: 'Timeline' });
-    expect(scrollToCalls.filter((c) => c.el === scroller).at(-1)?.left).toBeGreaterThan(0);
-  });
-
-  it('keeps the time range and remaining time on one line, whole, and drops the category in a narrow pane', async () => {
-    renderRibbon(Date.now());
-    const time = await screen.findByTestId('ribbon-time');
-    expect(time.className).toContain('whitespace-nowrap');
-    const remaining = screen.getByTestId('ribbon-remaining');
-    expect(remaining.className.split(' ')).toEqual(expect.arrayContaining(['whitespace-nowrap', 'shrink-0']));
-    // A narrow pane gets the short form ("27m"), a wide one the words: never a cut number.
-    expect(remaining.children).toHaveLength(2);
-    expect(remaining.children[0]!.className).toContain('@[22rem]/ribbon:hidden');
-    const category = screen.getByTestId('ribbon-category');
-    expect(category.className.split(' ')).toEqual(expect.arrayContaining(['hidden', '@[30rem]/ribbon:block', 'truncate']));
   });
 });

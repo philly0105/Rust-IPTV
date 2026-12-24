@@ -1,77 +1,18 @@
 /**
- * Review round 4, Live: calmer channel rows (no rule under each, a hairline track) and the
- * provider's country tag drawn after the name, quiet, with the raw name kept for assistive tech.
+ * Review round 4, Live: the provider's country tag drawn after the name, quiet, with the cleaned name
+ * for assistive tech.
  */
 
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { I18nextProvider } from 'react-i18next';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { ChannelName } from '../components/ChannelLogo';
-import { ChannelRow } from '../components/ChannelRow';
-import { StageIdle } from '../components/StageIdle';
-import { MINUTE } from '../lib/epgTime';
-import { i18n, installDomStubs, makeChannel, program } from './harness';
+import { installDomStubs } from './harness';
 
 beforeAll(installDomStubs);
 afterEach(cleanup);
 
-function row(over: Partial<Parameters<typeof ChannelRow>[0]> = {}) {
-  const now = Date.now();
-  return render(
-    <I18nextProvider i18n={i18n}>
-      <ChannelRow
-        index={0}
-        channel={{ ...makeChannel(0), name: 'US| ESPN HD' }}
-        nowNext={{ now: program('Morning Mix', now - 10 * MINUTE, now + 50 * MINUTE) }}
-        favorite={false}
-        playing={false}
-        active={false}
-        now={now}
-        onActivate={() => undefined}
-        onToggleFavorite={() => undefined}
-        onContextMenu={() => undefined}
-        {...over}
-      />
-    </I18nextProvider>,
-  );
-}
-
-describe('channel rows without ruled lines (review round 4)', () => {
-  it('draws no divider under a row and a hairline track with a neutral fill', () => {
-    const { container } = row();
-    expect((container.firstElementChild as HTMLElement).className).not.toMatch(/\bborder-b\b/);
-    const track = screen.getByTestId('channel-progress-track');
-    expect(track.className).toContain('h-0.5');
-    expect(track.className).toContain('bg-fg/7');
-    expect(screen.getByTestId('channel-progress').className).toContain('bg-fg-subtle/50');
-  });
-
-  it('keeps the firmer accent bar on the playing row', () => {
-    row({ playing: true });
-    const track = screen.getByTestId('channel-progress-track');
-    expect(track.className).toContain('h-[3px]');
-    expect(track.className).not.toContain('h-0.5');
-    expect(screen.getByTestId('channel-progress').className).toContain('bg-accent-mark');
-  });
-});
-
 describe('the country tag after the name (review round 4)', () => {
-  it('draws the name first and the tag as a quiet suffix, and reads it so: "ESPN HD (US)" (w-a11y-03)', () => {
-    row();
-    const button = screen.getByRole('button', { name: /ESPN HD \(US\)/ });
-    const tag = within(button).getByTestId('channel-name-tag');
-    expect(tag.textContent).toBe('US');
-    expect(tag.className).toContain('text-fg-subtle');
-    expect(tag.className).toContain('text-caption');
-    // The drawn name and tag are hidden from assistive tech; the cleaned name is there instead.
-    const drawn = tag.parentElement!;
-    expect(drawn.getAttribute('aria-hidden')).toBe('true');
-    expect(drawn.textContent).toBe('ESPN HDUS');
-    expect(drawn.firstChild?.textContent).toBe('ESPN HD');
-    expect(within(button).getByText('ESPN HD (US)').className).toContain('sr-only');
-  });
-
   it('names "US| ESPN HD" "ESPN HD (US)" for a screen reader, once (w-a11y-03)', () => {
     render(
       <button type="button">
@@ -80,16 +21,6 @@ describe('the country tag after the name (review round 4)', () => {
     );
     const button = screen.getByRole('button');
     expect(screen.getByRole('button', { name: 'ESPN HD (US)' })).toBe(button);
-  });
-
-  it('leaves the tag out with the strip setting on, and draws a name without a tag as plain text', () => {
-    row({ stripPrefix: true });
-    expect(screen.queryByTestId('channel-name-tag')).toBeNull();
-    expect(screen.getByRole('button', { name: /^1, ESPN HD/ })).toBeTruthy();
-    cleanup();
-    render(<ChannelName name="NCIS: LA" testId="n" />);
-    expect(screen.getByTestId('n').textContent).toBe('NCIS: LA');
-    expect(screen.queryByTestId('channel-name-tag')).toBeNull();
   });
 
   it('drops the tag first, whole, so an ellipsis only shows when the name itself is cut', () => {
@@ -125,51 +56,5 @@ describe('the country tag after the name (review round 4)', () => {
     const tag = screen.getByTestId('channel-name-tag');
     expect(tag.className).toContain('text-on-glass-muted');
     expect(tag.className).not.toContain('text-fg-subtle');
-  });
-});
-
-describe('channel rows on touch (review round 4)', () => {
-  it('steps the name and the programme up a size under a coarse pointer and keeps the number quiet', () => {
-    row();
-    const button = screen.getByRole('button', { name: /ESPN HD \(US\)/ });
-    const drawnName = within(button).getByTestId('channel-name-tag').parentElement!.parentElement!;
-    expect(drawnName.className).toContain('text-body-sm');
-    expect(drawnName.className).toContain('pointer-coarse:text-body');
-    expect(screen.getByTestId('row-now').className).toContain('pointer-coarse:text-body-sm');
-    expect(within(button).getByText('1').className).toContain('text-fg-subtle');
-  });
-
-  it('keeps the playing row number in the text colour', () => {
-    row({ playing: true });
-    const number = within(screen.getByRole('button', { name: /ESPN HD \(US\)/ })).getByText('1');
-    expect(number.className).toMatch(/\btext-fg\b(?!-)/);
-  });
-});
-
-describe('the idle stage names its channel in its own direction (review round 4)', () => {
-  function idle(name: string) {
-    const now = Date.now();
-    return render(
-      <I18nextProvider i18n={i18n}>
-        <StageIdle kind="live" now={now} last={{ channel: { ...makeChannel(2), name }, nowNext: {} }} />
-      </I18nextProvider>,
-    );
-  }
-
-  it('truncates on the dir="auto" span, so an RTL name gets its ellipsis at its own end', () => {
-    idle('قناة الرياضية');
-    const name = screen.getByText('قناة الرياضية');
-    expect(name.getAttribute('dir')).toBe('auto');
-    expect(name.className).toContain('truncate');
-    cleanup();
-    idle('US| ESPN HD');
-    const tag = screen.getByTestId('channel-name-tag');
-    expect(tag.textContent).toBe('US');
-    // The parts keep the page's order (an RTL name no longer puts its tag first); the station's
-    // name takes its own direction.
-    const outer = tag.parentElement!.parentElement!;
-    expect(outer.getAttribute('dir')).toBeNull();
-    expect(outer.className).toContain('truncate');
-    expect(screen.getByText('ESPN').getAttribute('dir')).toBe('auto');
   });
 });

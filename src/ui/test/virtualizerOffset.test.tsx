@@ -1,22 +1,19 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
-import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CategoryIndex } from '@/features/vod/components/CategoryIndex';
-
-import { useListVirtualizer } from '..';
+import { useListVirtualizer, VirtualGrid } from '..';
 
 /**
- * A virtualized list that mounts inside a page that is already scrolled (the VOD landing's
- * category index opened from the bottom of the page) must not move the page. react-virtual
- * starts from `initialOffset`, 0 by default, and scrolls its element there on mount: opening
- * Browse all categories sent the user to the top of the page.
+ * A virtualized list that mounts inside a page that is already scrolled (a category's titles, which
+ * come once the page under its picture and tools has been scrolled) must not move the page.
+ * react-virtual starts from `initialOffset`, 0 by default, and scrolls its element there on mount:
+ * the list sent the user to the top of the page.
  *
- * A list that mounts in the same commit as its page (the landing opened with the categories
- * cached and the index remembered open, or Back from a category) must still learn how far down
- * the page it starts. Its layout effects run before React attaches the page's ref, and the
- * margin stayed 0: the index rendered rows thousands of pixels away from the ones on screen.
+ * A list that mounts in the same commit as its page (Back to a category whose titles are still in
+ * memory) must still learn how far down the page it starts. Its layout effects run before React
+ * attaches the page's ref, and the margin stayed 0: the list drew rows thousands of pixels away from
+ * the ones on screen.
  */
 
 let scrolls: { el: Element; top: number | undefined }[] = [];
@@ -64,7 +61,7 @@ function Page({ children }: { children: (ref: RefObject<HTMLDivElement | null>) 
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   return (
-    <div ref={ref} data-testid="scroller" style={{ height: 800, overflow: 'auto' }}>
+    <div ref={ref} data-shell-outlet="" data-testid="scroller" style={{ height: 800, overflow: 'auto' }}>
       <button type="button" onClick={() => setOpen(true)}>
         open
       </button>
@@ -74,7 +71,7 @@ function Page({ children }: { children: (ref: RefObject<HTMLDivElement | null>) 
 }
 
 function openAt(ui: (ref: RefObject<HTMLDivElement | null>) => ReactNode) {
-  const view = render(<MemoryRouter>{<Page>{ui}</Page>}</MemoryRouter>);
+  const view = render(<Page>{ui}</Page>);
   const scroller = view.getByTestId('scroller');
   scroller.scrollTop = SCROLLED;
   act(() => view.getByRole('button', { name: 'open' }).click());
@@ -100,48 +97,47 @@ describe('useListVirtualizer on a scrolled page', () => {
     expect(Number(view.getByTestId('rows').dataset['first'])).toBeGreaterThan(0);
   });
 
-  it('the category index opened at the bottom of the landing leaves the page where it was', () => {
-    const entries = Array.from({ length: 444 }, (_, i) => ({ id: `c${i}`, name: `Category ${i}`, count: i + 1 }));
-    const { view, scroller } = openAt((ref) => <CategoryIndex entries={entries} hrefFor={(id) => `/c/${id}`} scrollRef={ref} label="Categories" />);
+  it("a category's titles that come into a scrolled page leave it where it was", () => {
+    const { view, scroller } = openAt(() => <Titles />);
     expect(scroller.scrollTop).toBe(SCROLLED);
     expect(scrolls.filter((s) => s.el === scroller && s.top === 0)).toEqual([]);
-    expect(view.getAllByRole('listitem').length).toBeGreaterThan(0);
+    expect(view.getAllByRole('option').length).toBeGreaterThan(0);
   });
 });
 
-describe('category index mounted with its page', () => {
+const TITLES = Array.from({ length: 444 }, (_, i) => `Title ${i}`);
+
+/** The grid Movies and Shows have, part of the page: found from the grid itself, it gets no ref. */
+function Titles() {
+  return <VirtualGrid items={TITLES} minColumnWidth={180} aspect="poster" gap={16} captionHeight={0} label="Movies" scroll="page" render={(t) => <span>{t}</span>} />;
+}
+
+describe('titles drawn together with their page', () => {
   const LIST_TOP = 4980;
 
-  it('measures its offset once the page ref is attached and renders the rows on screen', async () => {
+  it('know where they start once the page is there, and are the ones on screen', async () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const top = this.getAttribute('role') === 'list' ? LIST_TOP - (this.closest('[data-testid="scroller"]')?.scrollTop ?? 0) : 0;
+      const top = this.getAttribute('role') === 'listbox' ? LIST_TOP - (this.closest('[data-testid="scroller"]')?.scrollTop ?? 0) : 0;
       return { top, bottom: top + 800, left: 0, right: 1280, width: 1280, height: 800, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
     });
-    const entries = Array.from({ length: 444 }, (_, i) => ({ id: `c${i}`, name: `Category ${i}`, count: i + 1 }));
-    function Landing() {
-      const ref = useRef<HTMLDivElement>(null);
-      // The index is in the page's first commit, as on a cached revisit.
-      return (
-        <div ref={ref} data-testid="scroller" style={{ height: 800, overflow: 'auto' }}>
-          <div>
-            <CategoryIndex entries={entries} hrefFor={(id) => `/c/${id}`} scrollRef={ref} label="Categories" />
-          </div>
-        </div>
-      );
-    }
     const view = render(
-      <MemoryRouter>
-        <Landing />
-      </MemoryRouter>,
+      <div data-shell-outlet="" data-testid="scroller" style={{ height: 800, overflow: 'auto' }}>
+        <div>
+          <Titles />
+        </div>
+      </div>,
     );
     await act(async () => {});
+    const list = view.getByRole('listbox', { name: 'Movies' });
+    const columns = Number(list.dataset['columns']);
+    // Every row is as tall as the next: the whole list's height over its rows.
+    const row = parseFloat((list.firstElementChild as HTMLElement).style.height) / Math.ceil(TITLES.length / columns);
     const scroller = view.getByTestId('scroller');
-    // Down to row 50 of the index.
+    // Down to the 20th row of titles.
     await act(async () => {
-      scroller.scrollTop = LIST_TOP + 50 * 48;
+      scroller.scrollTop = LIST_TOP + 20 * row;
       fireEvent.scroll(scroller);
     });
-    const rows = [...view.container.querySelectorAll<HTMLElement>('[role="list"] > div')].map((r) => Math.round(parseFloat(r.style.top) / 48));
-    expect(rows).toContain(50);
+    expect(view.getAllByRole('option').map((o) => o.textContent)).toContain(`Title ${20 * columns}`);
   });
 });

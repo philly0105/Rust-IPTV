@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, EpgNowNext, ItemRef } from '@/api/types';
 import { CATCHUP_RESUME_KEY } from '@/features/player/catchupResume';
+import { usePlaying } from '@/shell/playing';
 
 import { HOUR, MINUTE } from '../lib/epgTime';
 import { WORDS_AT_ONCE } from '../page/LiveHero';
@@ -136,6 +137,26 @@ describe('what it says and does', () => {
     expect((await hero()).className).not.toContain(WORDS_AT_ONCE);
   });
 
+  it('between two programmes names the channel, and says what comes next; the line opens its programmes', async () => {
+    guide({ c7: { next: program('Pregame', NOW + 45 * MINUTE, NOW + 2 * HOUR) } });
+    handlers['recent.list'] = () => [watched(7)];
+    // Named as the lists do it, the place after the name.
+    const named = { ...makeChannel(7), name: 'US| ESPN HD' };
+    handlers['catalog.items'] = () => [{ item: named }];
+    handlers['catalog.item'] = () => named;
+    openLive();
+    expect(await title()).toBe('ESPN HD (US)');
+    const next = within(await hero()).getByTestId('live-hero-next');
+    expect(next.textContent).toMatch(/^Next at .+: Pregame$/);
+    // Too long for its line, the title loses its own end, whichever way it reads; the time stays whole.
+    expect(within(next).getByText('Pregame').getAttribute('dir')).toBe('auto');
+    expect(within(next).getByText('Pregame').className.split(' ')).toContain('truncate');
+    expect((await hero()).textContent).not.toMatch(/ left/);
+    handlers['epg.programs'] = () => [program('Pregame', NOW + 45 * MINUTE, NOW + 2 * HOUR)];
+    fireEvent.click(next);
+    expect(await within(await screen.findByRole('dialog', { name: 'Programmes on ESPN HD (US)' })).findByText('Pregame')).toBeTruthy();
+  });
+
   it('starts the programme over from the archive, where the channel has one', async () => {
     guide({ c1: show('Quiz'), c7: show('Midday Report') });
     handlers['xtream.catchupUrl'] = () => ({ url: 'http://arc/x.ts', kind: 'direct' });
@@ -237,6 +258,23 @@ describe('while a channel plays', () => {
     expect(await title()).toBe('Early Film');
     playing(makeChannel(4));
     await waitFor(async () => expect(await title()).toBe('Quiz'));
+  });
+
+  it('its button gives it the whole window and starts no second stream', async () => {
+    guide({ c4: show('Quiz') });
+    openLive();
+    playing(makeChannel(4));
+    await waitFor(async () => expect(await title()).toBe('Quiz'));
+    expect(within(await hero()).getByTestId('live-hero-watch').textContent).toBe('Watch live');
+    // The player says so (features/player/playing.ts).
+    act(() => usePlaying.setState({ item: { ref: makeChannel(4).ref, isLive: true, title: 'Channel 4' } }));
+    expect(within(await hero()).getByTestId('live-hero-watch').textContent).toBe('Full window');
+    const toggleWindowFill = vi.fn();
+    usePlayerStore.setState({ isWindowFilled: false, toggleWindowFill } as never);
+    await press('watch');
+    await waitFor(() => expect(toggleWindowFill).toHaveBeenCalledTimes(1));
+    expect(recorded.playItem).toEqual([]);
+    act(() => usePlaying.setState({ item: null }));
   });
 
   it('the page of another source has its own channel at the top at once, which plays as that source does', async () => {

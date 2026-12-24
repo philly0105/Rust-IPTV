@@ -381,7 +381,7 @@ export function SportsPage() {
   if (weekSearch !== null && weekSearch !== question && !(weekSearch.startsWith('?') && question?.startsWith('?'))) setWeekSearch(null);
   const dayAt = days.indexOf(day);
   const weekDays = useMemo(() => days.slice(dayAt + 1, dayAt + 8), [days, dayAt]);
-  const ahead = useMemo(() => days.filter((d) => d > today), [days, today]);
+  const ahead = useMemo(() => days.filter((d) => d >= today), [days, today]);
   const inQuestion = useCallback((g: Game) => (search !== '' ? gameMatchesQuery(g, search) : followsGame(followed, g)), [search, followed]);
   const openWeekGame = (g: Game) => {
     backToStart();

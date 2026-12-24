@@ -11,7 +11,7 @@ import { hasAiring, markFromProvider } from '../lib/shortEpg';
 
 const EMPTY_REF: ItemRef = { sourceId: '', contentType: 'live', itemId: '' };
 /** `stalker.epg` caps its answer at 50 programmes. */
-export const STALKER_RIBBON_LIMIT = 50;
+export const PORTAL_EPG_LIMIT = 50;
 
 export interface ChannelPrograms {
   /** Start-ordered programmes inside [from, to). */
@@ -23,7 +23,7 @@ export interface ChannelPrograms {
 }
 
 /**
- * Programmes for one channel's guide ribbon.
+ * The programmes of one channel.
  * - xtream / m3u: the XMLTV guide (`epg.programs`).
  * - stalker: the portal's own guide (`stalker.epg`: the airing programme onwards, plus the
  *   archived programmes since `from` for a channel with an archive), merged with the XMLTV guide
@@ -46,11 +46,11 @@ export function useChannelPrograms(
     { ref, from: new Date(from).toISOString(), to: new Date(to).toISOString() },
     { enabled: !!channel, staleTime: 5 * 60_000 },
   );
-  // `from` is the ribbon's floored window start, so the query key stays stable between renders.
+  // `from` is floored by the caller, so the query key stays the same between renders.
   const past = channel?.archive?.enabled ? { from: new Date(from).toISOString() } : {};
   // Not retried on the client: a silent portal already took 20-40 s to time out. With XMLTV the
-  // ribbon keeps showing that; without, it shows the error and its retry button.
-  const portal = usePortalEpg({ ref, limit: STALKER_RIBBON_LIMIT, ...past }, { enabled: !!channel && isStalker, staleTime: 5 * 60_000 });
+  // list keeps showing that; without, it shows the error and its retry button.
+  const portal = usePortalEpg({ ref, limit: PORTAL_EPG_LIMIT, ...past }, { enabled: !!channel && isStalker, staleTime: 5 * 60_000 });
 
   // guide: Xtream short-EPG fallback, asked only once XMLTV answered without an airing programme.
   const wantShort = kind === 'xtream' && !!shortEpg?.enabled && !!xmltv.data && !hasAiring(xmltv.data, shortEpg.guideNow);

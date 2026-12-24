@@ -189,7 +189,7 @@ export function LiveShelf({ id, title, provided, locked, onMenu, paged, live, si
       onFavorite: presses.onFavorite,
       onMenu: presses.onMenu,
     };
-    if (plain) return <LiveLine {...shared} wide={next} />;
+    if (plain) return <LiveLine {...shared} wide={next} hearts={!live.allFavorites} />;
     const at = opening.at(index);
     return (
       <>

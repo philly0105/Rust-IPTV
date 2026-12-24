@@ -108,7 +108,7 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
     if (!timed || !source) return;
     swallowDoubleClick();
     void import('@/features/live/lib/playback')
-      .then((m) => m.playCatchup(channel, source.kind, timed, Date.now(), displayChannelName(pick.name, strip)))
+      .then((m) => m.playCatchup(channel, source.kind, timed, Date.now(), displayChannelName(pick.name, strip), 0))
       .catch((err: unknown) => toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }));
   };
   const toggle = () => {

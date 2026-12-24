@@ -12,7 +12,7 @@ vi.mock('@/api/transport', () => ({
   isDesktop: false,
   proxiedUrl: (s: PlayerSource) => `/api/proxy?url=${encodeURIComponent(s.url)}`,
 }));
-vi.mock('@/features/player', () => ({ playItem: async () => undefined, playSource: async () => undefined }));
+vi.mock('@/features/player', () => ({ playItem: async () => undefined, playOnceResolved: async () => undefined }));
 
 const { catchupSource } = await import('./playback');
 const { tsSeekerFor } = await import('@/features/player/tsSeek');

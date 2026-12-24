@@ -83,6 +83,7 @@ beforeEach(() => {
   usePlayerStore.setState({ source: undefined, zapContext: undefined });
   useToastStore.setState({ toasts: [] });
   recorded.playSource.length = 0;
+  recorded.wentOn.length = 0;
   watched.length = 0;
   mapped.length = 0;
   gate.asked.length = 0;
@@ -176,6 +177,26 @@ describe('from the sheet', () => {
     fireEvent.click(within(await row(sheet, 'Evening News')).getByRole('button', { name: 'Watch live' }));
     expect(watched.map((c) => c.name)).toEqual(['Channel 1']);
     await closed();
+  });
+
+  it('what plays from the archive goes on, without another link; Start over asks for one', async () => {
+    const plays = (hour: number, minute = 0) => {
+      const start = new Date(at(hour, minute)).toISOString();
+      usePlayerStore.setState({ source: { url: 'x', kind: 'direct', title: 'Channel 1', ref: refOf('c1'), isLive: false, isRadio: false, catchupProgramStart: start } });
+    };
+    plays(18, 30);
+    let sheet = await open(ARCHIVED);
+    fireEvent.click(within(await row(sheet, 'The quiz')).getByRole('button', { name: 'Watch: The quiz' }));
+    await waitFor(() => expect(recorded.wentOn).toEqual([expect.objectContaining({ subtitle: 'The quiz' })]));
+    await closed();
+    cleanup();
+    expect(asked('xtream.catchupUrl')).toEqual([]);
+
+    plays(20);
+    sheet = await open(ARCHIVED);
+    fireEvent.click(within(await row(sheet, 'Evening News')).getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(recorded.playSource).toEqual([expect.objectContaining({ subtitle: 'Evening News' })]));
+    expect(asked('xtream.catchupUrl')).toHaveLength(1);
   });
 
   it('a programme that cannot be played says so', async () => {

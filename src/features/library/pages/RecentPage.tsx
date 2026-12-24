@@ -297,7 +297,7 @@ export function RecentPage() {
     menu: openMenu,
   });
 
-  useFocusWhenEmptied(query.isSuccess ? count : undefined);
+  useFocusWhenEmptied(query.isSuccess ? rows.length : undefined);
   const height = useLineHeights();
 
   const renderRow = (row: RecentRow) => {

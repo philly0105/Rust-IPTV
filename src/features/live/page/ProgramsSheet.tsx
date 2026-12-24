@@ -98,10 +98,10 @@ function Programs({ channel, kind, locked, now, strip, guideHref, from: backTo, 
     if (sheet && document.activeElement === sheet) sheet.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
   }, [programs.length]);
 
-  const watch = (p: EpgProgram) => {
+  const watch = (p: EpgProgram, from?: number) => {
     if (!kind) return;
     onClose();
-    playCatchup(channel, kind, p, undefined, name).catch((err: unknown) => toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }));
+    playCatchup(channel, kind, p, undefined, name, from).catch((err: unknown) => toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }));
   };
 
   if (locked) {
@@ -237,7 +237,7 @@ function Programs({ channel, kind, locked, now, strip, guideHref, from: backTo, 
                     </Button>
                   )}
                   {when === 'now' && again && (
-                    <Button size="sm" icon={<RotateCcw aria-hidden size={14} />} onClick={() => watch(p)} data-testid="programs-restart">
+                    <Button size="sm" icon={<RotateCcw aria-hidden size={14} />} onClick={() => watch(p, 0)} data-testid="programs-restart">
                       {t('startOver')}
                     </Button>
                   )}

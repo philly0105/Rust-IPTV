@@ -58,6 +58,8 @@ describe('Start over (L1-guide-library-3)', () => {
     expect(downloadStartSeconds(watched, { fromStart: true })).toBe(0);
     expect(downloadStartSeconds(watched)).toBe(600);
     expect(downloadStartSeconds(makeDownload({ positionSeconds: 3 }))).toBe(0);
+    // Watched to its end: its button says Play, not Resume.
+    expect(downloadStartSeconds(makeDownload({ positionSeconds: 980, durationSeconds: 1000 }))).toBe(0);
   });
 
   it('overrides the resume point the core fills in', async () => {

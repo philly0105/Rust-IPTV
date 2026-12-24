@@ -12,7 +12,6 @@ import { itemKey, type Channel, type EpgProgram, type GuideSearchHit, type ItemK
 import { Button, cn, EmptyState, ErrorState, Skeleton, useListVirtualizer, useRowHeight, useScaledPx, useToast, useUiScale, errorDescription } from '@/ui';
 import { useShortcut } from '@/shell';
 import { leaveUp } from '@/shell/arrowFlow';
-import { openPlayer } from '@/shell/playFromShell';
 import { usePlayerStore } from '@/features/player';
 import { toggleFavoriteWithUndo } from '@/features/library/lib/favoriteToggle';
 import { useDigitEntry } from '../hooks/useDigitEntry';
@@ -50,6 +49,8 @@ import { QualityEmptyState, useLiveQuality } from './QualityFilterButton';
 import { EpgMappingDialog } from './EpgMappingDialog';
 // recording:
 import { usePrefetchSchedule, useScheduleIndex } from '@/features/recording';
+// parental: what Hide mode closes over while it is on show.
+import { useLockedAway } from '@/features/parental/useLockedAway';
 // sources: the state every page shows until a source exists.
 import { NoSourcesState, useNoSourcesAdding } from '@/features/sources/components/NoSourcesState';
 // guide (Run 2 C5): jump to a date and time, guide search.
@@ -1518,7 +1519,14 @@ export function EpgGridPage() {
     if (leadRow !== undefined && !cursorMoved.current) setCursor((c) => (c.row === leadRow ? c : { ...c, row: leadRow }));
   }, [leadRow]);
   const own = picked && picked.channel.ref.sourceId === sourceId ? picked : null;
-  const aboutChannel = own?.channel ?? playingRowChannel ?? (lead?.list === listKey ? lead.channel : undefined);
+  const about = own?.channel ?? playingRowChannel ?? (lead?.list === listKey ? lead.channel : undefined);
+  // Hide mode has closed over it. The next one is found once the rows are those that are left.
+  const aboutHidden = useLockedAway(about?.ref);
+  if (aboutHidden && (picked || lead) && !paged.loaded.some((l) => itemKey(l.channel.ref) === itemKey(about!.ref))) {
+    setPicked(null);
+    setLead(null);
+  }
+  const aboutChannel = aboutHidden ? undefined : about;
   // What was on when it was chosen gives way to what is on now.
   const rolls = !own || (own.live && (!own.program || programWhen(own.program, now) !== 'now'));
   const aboutKey = aboutChannel && itemKey(aboutChannel.ref);
@@ -1552,6 +1560,7 @@ export function EpgGridPage() {
   /** The programme whose details are open. */
   const [details, setDetails] = useState<ProgrammeRef | null>(null);
   const closeDetails = useCallback(() => setDetails(null), []);
+  const detailsHidden = useLockedAway(details?.channel.ref);
   const openDetails = useCallback((channel: Channel, program: EpgProgram) => setDetails({ channel, program }), []);
 
   // ---- channel row menu (C2: rename and hide from the guide, plus the Live page's other entries) ----
@@ -2041,13 +2050,15 @@ export function EpgGridPage() {
       isRadio: hit.ref.contentType === 'radio',
     }),
   );
-  const catchup = useStable((channel: Channel, program: EpgProgram) => {
+  const playArchive = (channel: Channel, program: EpgProgram, from?: number) => {
     const kind = ownKind(channel);
     if (!kind) return;
-    playCatchup(channel, kind, program, undefined, displayChannelName(channel.name, prefs.stripCountryPrefix)).catch((err: unknown) =>
+    playCatchup(channel, kind, program, undefined, displayChannelName(channel.name, prefs.stripCountryPrefix), from).catch((err: unknown) =>
       toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }),
     );
-  });
+  };
+  /** The archive's button: Start over for what is on now, Watch for what has ended. */
+  const catchup = useStable((channel: Channel, program: EpgProgram) => playArchive(channel, program, programWhen(program, now) === 'now' ? 0 : undefined));
   /** What plays is this programme (or its channel, live): its picture is the moving one. */
   const playingAs = ({ channel, program }: GuideSubject, at = now): 'live' | 'archive' | null => {
     if (!playingSource || !playsHere || playingKey !== itemKey(channel.ref)) return null;
@@ -2056,12 +2067,12 @@ export function EpgGridPage() {
   };
   /** The chosen programme pressed again: watch it, live or from the archive; one that can only be waited for shows its details. */
   const activate = useStable((channel: Channel, program?: EpgProgram) => {
-    // What plays from the archive already is only given the window: its link again would open a second
-    // stream. For a live channel the player sees to that itself.
-    if (playingAs({ channel, program }) === 'archive') return void openPlayer();
+    // What plays already only goes on and gets the window (the player sees to that), also when it is
+    // the archive of what is on now.
+    if (program && playingAs({ channel, program }) === 'archive') return playArchive(channel, program);
     const when = program ? programWhen(program, now) : 'now';
     if (when === 'now') playLive(channel);
-    else if (program && when === 'past' && canCatchUp(program, channel, ownKind(channel), now)) catchup(channel, program);
+    else if (program && when === 'past' && canCatchUp(program, channel, ownKind(channel), now)) playArchive(channel, program);
     else if (program) openDetails(channel, program);
   });
 
@@ -2481,7 +2492,7 @@ export function EpgGridPage() {
 
       <MemoJumpToDialog open={jumpOpen} onClose={closeJump} start={jumpOpen ? shownTime[0] : jumpIdleStart} now={now} guideEnd={jumpOpen ? guideEnd : undefined} onJump={goTo} onNow={toNow} />
       <GuideDetails
-        programme={details}
+        programme={detailsHidden ? null : details}
         source={details ? sourceOf(details.channel) : undefined}
         now={now}
         onWatch={playLive}

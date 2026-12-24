@@ -12,6 +12,7 @@ import { preloadChannelEditDialogs, useChannelEditShortcuts, useHiddenChannelCou
 import { useAddToListShortcut } from '@/features/lists';
 import { useLists } from '@/features/lists/hooks/useLists';
 import { hidesContent, useParentalStatus } from '@/features/parental/status';
+import { useLockedAway } from '@/features/parental/useLockedAway';
 import { useChannelZap, usePlayerStore } from '@/features/player';
 import { catchupResumeFor } from '@/features/player/catchupResume';
 import { canZap, isPendingZap, type ZapContext } from '@/features/player/store';
@@ -220,9 +221,11 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
   const playingNow = playingTop ? topNow.nowNext : undefined;
   const topArchive = useMemo(() => {
     if (!settled || settled.isLive || !playingTop) return undefined;
-    const { catchupProgramStart: start, durationSeconds, subtitle, title } = settled;
+    const { catchupProgramStart: start, durationSeconds, catchupProgramSeconds, subtitle, title } = settled;
+    // An archive that plays on into what followed has no length of its own, but the programme has.
+    const seconds = durationSeconds ?? catchupProgramSeconds;
     const program: EpgProgram | undefined =
-      start && durationSeconds ? { channelId: '', start, end: new Date(Date.parse(start) + durationSeconds * 1000).toISOString(), title: subtitle ?? title } : undefined;
+      start && seconds ? { channelId: '', start, end: new Date(Date.parse(start) + seconds * 1000).toISOString(), title: subtitle ?? title } : undefined;
     return { title: subtitle ?? title, program };
   }, [settled, playingTop]);
   const saved = !radio && !playingTop && top.channel ? catchupResumeFor(top.channel.ref) : null;
@@ -233,6 +236,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
   const topFavorite = useRpcQuery('favorites.contains', { refs: topRef ? [topRef] : [] }, { enabled: !!topRef });
   const recording = useRecordDialogs(now);
   const [programsOf, setProgramsOf] = useState<Channel | null>(null);
+  const programsHidden = useLockedAway(programsOf?.ref);
   const [mapping, setMapping] = useState<Channel | null>(null);
   const [managing, setManaging] = useState(false);
   const openManage = useCallback(() => setManaging(true), []);
@@ -565,7 +569,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
           strip={strip}
           recording={recording}
           onWatch={() => play(top.channel!, topLocked ? undefined : topNow.nowNext)}
-          onCatchUp={(program) => startCatchUp(program)}
+          onCatchUp={(program) => startCatchUp(program, 0)}
           onResume={() => resume && startCatchUp(resume.program, resume.positionSeconds)}
           onFavorite={() => hearts.toggle(top.channel!, topFavored)}
           onPrograms={() => setProgramsOf(top.channel!)}
@@ -643,7 +647,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
       <DigitOsd state={number.readout} />
       <ProgramsSheet
         // Until the lock list is in it can neither name programmes nor say that the channel is locked.
-        channel={locksPending ? null : programsOf}
+        channel={locksPending || programsHidden ? null : programsOf}
         kind={programsOf ? sourceOf(programsOf.ref.sourceId)?.kind : undefined}
         locked={!!programsOf && locks.channelLocked(programsOf)}
         now={now}

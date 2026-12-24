@@ -31,8 +31,8 @@ vi.mock('@/features/player', async () => {
       engine.items.push(args);
       usePlayerStore.setState({ source: { ref: args.ref, isLive: true } as never });
     },
-    playSource: async (src: { url: string; title?: string; subtitle?: string }) => {
-      engine.sources.push(src);
+    playOnceResolved: async (_item: unknown, resolve: () => Promise<{ url: string; title?: string; subtitle?: string }>) => {
+      engine.sources.push(await resolve());
     },
   };
 });

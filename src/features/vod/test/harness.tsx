@@ -264,6 +264,17 @@ export async function pickHeroAction(name: string | RegExp): Promise<void> {
   fireEvent.click(within(await openHeroMenu()).getByRole('menuitem', { name }));
 }
 
+/** Opens the "…" menu beside the categories (search, Hide watched, Manage categories) and returns it. */
+export async function openToolsMenu(): Promise<HTMLElement> {
+  fireEvent.click(within(await screen.findByTestId('vod-tools')).getByRole('button', { name: /^More actions/ }));
+  return screen.findByRole('menu');
+}
+
+/** Presses an entry of that menu. Its name goes on with the keys that do the same. */
+export async function pickTool(name: string): Promise<void> {
+  fireEvent.click(within(await openToolsMenu()).getByRole('menuitem', { name: new RegExp(`^${name}`) }));
+}
+
 /** Opens an episode's menu from its own button and returns it. `episode` is its code, and its title where the code is not enough: "S01E02". */
 export async function openEpisodeMenu(episode: string): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^More actions for ${episode}`) }));

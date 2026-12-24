@@ -277,6 +277,7 @@ function DashboardBody() {
     {
       playing,
       half: continueWatching.isPending ? undefined : continueRows,
+      offerHalf: halfOn,
       favorites: !liveOn ? none : favorites.isPending ? undefined : liveFavorites,
       saved: !myListOn ? none : myList.isPending ? undefined : saved,
       recent: !liveOn ? none : recentSettled ? recentLive : undefined,

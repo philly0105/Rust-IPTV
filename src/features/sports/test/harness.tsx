@@ -1,5 +1,5 @@
 /**
- * Test harness for the sports page: an i18n instance with the real English strings, an RPC
+ * Test harness for Game Day: an i18n instance with the real English strings, an RPC
  * recorder, builders for games, channels and matched streams, and a router render that exposes
  * the current URL.
  *
@@ -17,8 +17,11 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { queryClient } from '@/api/query';
 import type { Channel, Source } from '@/api/types';
 import common from '@/i18n/en/common.json';
+import lists from '@/i18n/en/lists.json';
 import live from '@/i18n/en/live.json';
 import multiview from '@/i18n/en/multiview.json';
+import player from '@/i18n/en/player.json';
+import shell from '@/i18n/en/shell.json';
 import sports from '@/i18n/en/sports.json';
 // The shared no-source state (sources feature) draws its actions in its own namespace.
 import sources from '@/i18n/en/sources.json';
@@ -34,9 +37,9 @@ export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['sports', 'common', 'live', 'multiview', 'sources'],
+  ns: ['sports', 'common', 'live', 'lists', 'multiview', 'player', 'shell', 'sources'],
   defaultNS: 'sports',
-  resources: { en: { sports, common, live, multiview, sources } },
+  resources: { en: { sports, common, live, lists, multiview, player, shell, sources } },
   interpolation: { escapeValue: false },
   initAsync: false,
 });

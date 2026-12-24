@@ -1,4 +1,4 @@
-// sportsRead: the Sports page's reads share one limit of PAGE_READS in flight, wait in the order asked, free
+// sportsRead: Game Day's reads share one limit of PAGE_READS in flight, wait in the order asked, free
 // their slot when they fail, and are never sent when their signal aborts while they wait.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

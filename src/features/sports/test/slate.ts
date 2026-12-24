@@ -1,5 +1,5 @@
 /**
- * A big account's Sports page, generated for the performance tests: a 60-game Saturday slate (42 college
+ * A big account's Game Day, generated for the performance tests: a 60-game Saturday slate (42 college
  * football, 15 NBA and 3 MLB games) and 8,000 live channels in 40 sports groups (5% network channels, 1%
  * event channels, a team channel for each NBA and MLB team that plays, the rest other sports channels from
  * around the world). Every channel has 12 guide programmes of 80 minutes over 16 hours with 300-character

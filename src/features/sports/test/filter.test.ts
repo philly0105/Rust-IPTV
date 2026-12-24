@@ -1,5 +1,5 @@
-// What the page shows of a day (lib/filter.ts): the team search, the league filter, the Live now,
-// Upcoming and Final sections, and the league counts.
+// What the page shows of a day (lib/filter.ts): the team search, the league filter, the
+// sections of what is on, to come and over, and the league counts.
 import { describe, expect, it } from 'vitest';
 
 import { filterGames, gameMatchesQuery, leagueCounts, sectionGames } from '../lib/filter';

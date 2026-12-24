@@ -66,7 +66,7 @@ const SPLIT = 'bg-[linear-gradient(106deg,var(--one)_49.85%,var(--two)_50.15%)] 
 
 function Score({ team, lost, wide }: { team: GameTeam; lost: boolean; wide: boolean }) {
   return (
-    <span className={cn('leading-none font-bold tracking-[-0.04em] text-white tabular', wide ? 'text-[1.875rem]' : 'text-[2.5rem]', lost && 'opacity-72')} data-testid="sports-score">
+    <span className={cn('font-bold tracking-[-0.04em] text-white tabular', wide ? 'text-[1.875rem]' : 'text-[2.5rem]', 'leading-none', lost && 'opacity-72')} data-testid="sports-score">
       {team.score}
     </span>
   );
@@ -83,10 +83,13 @@ export function MatchArt({ game, middle }: { game: Game; middle: ReactNode }) {
   const scored = away.score !== null && home.score !== null;
   const wide = Math.max(away.score ?? 0, home.score ?? 0) > 99;
   const lost = (team: GameTeam) => game.phase === 'final' && team.winner === false;
+  // One size for both, by the longer of the two: "OMA" beside a score of two digits is as wide as its half allows.
+  const longest = Math.max(away.abbreviation.length, home.abbreviation.length);
+  const letters = longest > 3 ? 'text-[1.625rem]' : !scored ? 'text-[1.875rem]' : longest > 2 ? 'text-[2rem]' : 'text-[2.25rem]';
   const side = (team: GameTeam) => (
     // The season hangs under the emblem, so emblems, scores and what is between them share one line.
     <span className="relative grid min-w-0 place-items-center">
-      <TeamMark team={team} className={scored || !team.record ? 'size-20' : 'size-17'} letters={team.abbreviation.length > 3 ? 'text-[1.625rem]' : scored ? 'text-[2.25rem]' : 'text-[1.875rem]'} />
+      <TeamMark team={team} className={scored || !team.record ? 'size-20' : 'size-17'} letters={letters} />
       {!scored && team.record ? (
         <span className="absolute top-full mt-1 text-caption leading-none font-medium whitespace-nowrap text-white/80 tabular" data-testid="sports-season">
           {team.record}

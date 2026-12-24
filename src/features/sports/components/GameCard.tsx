@@ -21,7 +21,7 @@ import type { Game, GameTeam } from '../lib/types';
 import { LINE, Middle, Names, StateLine, stateText } from './CardParts';
 import { LEAGUE_SHORT_KEYS } from './LeagueFilter';
 import { MatchArt } from './MatchArt';
-import { NoStreams } from './StreamList';
+import { NoStreams, noStreamsText } from './StreamList';
 
 /** A star over a team's corner of the picture. */
 function FollowCorner({ game, team, followed, start }: { game: Game; team: GameTeam; followed: boolean; start: boolean }) {
@@ -112,6 +112,7 @@ export const GameCard = memo(function GameCard({ game, streams, streamsLoading, 
   const reminded = !!best && !!remind && !!ctx.reminderFor(best.channel.ref, remind);
   const recording = !!best && !!record && ctx.isRecording(best.channel.ref, record);
   const asked = [reminded ? t('reminderOn') : null, recording ? t('recordingSet') : null];
+  const spokenWhere = where ? [where] : [showLeague ? league : null, playable ? noStreamsText(streamsLoading, ctx, t) : networks];
   return (
     <li className="group/wide relative min-w-0" data-testid="sports-game" data-game={game.key} data-phase={game.phase}>
       <h3>
@@ -122,7 +123,7 @@ export const GameCard = memo(function GameCard({ game, streams, streamsLoading, 
           {...longPress}
           aria-busy={busy || undefined}
           aria-current={current || undefined}
-          aria-label={[verb, spokenGame(game, lang, t), mine.length > 0 ? t('myTeams') : null, stateText(game, playing, lang, t), where, ...asked].filter(Boolean).join(listSeparator(lang))}
+          aria-label={[verb, spokenGame(game, lang, t), mine.length > 0 ? t('myTeams') : null, stateText(game, playing, lang, t), ...spokenWhere, ...asked].filter(Boolean).join(listSeparator(lang))}
           title={title}
           className={cn(CARD_ROOT, 'block w-full rounded-lg text-start font-normal pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]')}
           data-testid="sports-card"

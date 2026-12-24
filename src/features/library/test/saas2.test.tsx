@@ -214,7 +214,7 @@ describe('Downloads names a source only when the queue mixes them', () => {
     rpc.handlers['downloads.list'] = () => [makeDownload({ id: 1, status: 'downloading', totalBytes: 100, bytesDownloaded: 10 }), makeDownload({ id: 2, status: 'queued' })];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
     await screen.findAllByTestId('download-row');
-    expect(screen.queryAllByTestId('source-badge')).toHaveLength(0);
+    expect(screen.queryAllByTestId('download-source')).toHaveLength(0);
     cleanup();
 
     rpc.handlers['downloads.list'] = () => [
@@ -223,11 +223,10 @@ describe('Downloads names a source only when the queue mixes them', () => {
     ];
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
     await screen.findAllByTestId('download-row');
-    // The name beside the source's monogram (the monogram's initials are decorative).
-    await waitFor(() => expect(screen.getAllByTestId('source-badge').map((b) => b.querySelector('.truncate')?.textContent)).toEqual(['Northwind', 'Harbor Lights']));
+    await waitFor(() => expect(screen.getAllByTestId('download-source').map((b) => b.textContent)).toEqual(['Northwind', 'Harbor Lights']));
   });
 
-  it('draws a paused row neutral, with its glyph, and only the running row in the accent', async () => {
+  it('says a paused row is paused, and draws only the running row in the accent', async () => {
     rpc.handlers['downloads.list'] = () => [
       makeDownload({ id: 1, status: 'downloading', totalBytes: 100, bytesDownloaded: 10 }),
       makeDownload({ id: 2, status: 'paused', totalBytes: 100, bytesDownloaded: 40 }),
@@ -235,9 +234,9 @@ describe('Downloads names a source only when the queue mixes them', () => {
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
     const rows = await screen.findAllByTestId('download-row');
     const paused = rows.find((r) => r.dataset['status'] === 'paused')!;
-    const badge = paused.querySelector<HTMLElement>('[data-status="paused"]:not([data-testid])')!;
-    expect(badge.className).not.toContain('text-warning');
-    expect(badge.querySelector('svg')).not.toBeNull();
+    const said = within(paused).getByTestId('download-detail');
+    expect(said.textContent).toMatch(/^Paused/);
+    expect(said.className).not.toMatch(/warning|danger/);
     expect(within(paused).getByTestId('dial-fill').className).toContain('bg-fg-subtle/50');
     const running = rows.find((r) => r.dataset['status'] === 'downloading')!;
     expect(within(running).getByTestId('dial-fill').className).toContain('bg-accent');

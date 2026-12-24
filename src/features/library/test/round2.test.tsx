@@ -20,7 +20,7 @@ import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
 import { RecentPage } from '../pages/RecentPage';
 import { makeDownload, makeFavorite, makeRecent } from './fixtures';
-import { favoritesAsLines, i18n, installDomStubs, renderAt } from './harness';
+import { atWidth, favoritesAsLines, i18n, installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -130,19 +130,19 @@ describe('download rows', () => {
     render(
       <QueryClientProvider client={queryClient}>
         <I18nextProvider i18n={i18n}>
-          <DownloadRow download={d} source={undefined} actions={actions} busy={false} onAction={() => undefined} />
+          <DownloadRow download={d} source={undefined} actions={actions} busy={false} onAction={() => undefined} onMenu={() => undefined} />
         </I18nextProvider>
       </QueryClientProvider>,
     );
 
-  it('keep Retry and Remove on screen for a failed download, and hide a waiting row\'s until hover', () => {
-    row(makeDownload({ id: 1, status: 'failed', errorMessage: 'HTTP 503' }), ['retry', 'remove']);
-    const failed = screen.getByTestId('download-actions');
-    expect(failed.className).not.toContain('pointer-fine:opacity-0');
-    expect(within(failed).getAllByRole('button')).toHaveLength(2);
-    cleanup();
-    row(makeDownload({ id: 2, status: 'queued' }), ['pause', 'cancel']);
-    expect(screen.getByTestId('download-actions').className).toContain('pointer-fine:opacity-0');
+  it('keep their action and their menu on screen, without waiting for the pointer', () => {
+    for (const [status, first] of [['failed', 'retry'], ['queued', 'pause'], ['paused', 'resume']] as const) {
+      row(makeDownload({ id: 1, status, title: 'Long Film' }), [first, 'remove']);
+      const buttons = screen.getAllByRole('button');
+      expect(buttons.map((b) => b.dataset['action'])).toEqual([first, 'menu']);
+      for (const b of buttons) expect(b.closest('[class*="opacity-0"]')).toBeNull();
+      cleanup();
+    }
   });
 
   it('say what a queued row waits for: its turn, playback, or a free connection on its source', () => {
@@ -174,47 +174,26 @@ describe('download rows', () => {
     expect(screen.getByTestId('download-detail').textContent).not.toContain('connections');
   });
 
-  it('on a phone keep the first action as a button and put the rest in the row\'s menu', () => {
-    const before = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener() {},
-      removeEventListener() {},
-      addListener() {},
-      removeListener() {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
+  it('on a phone show the action as its icon, and give the detail two lines', () => {
+    const undo = atWidth(390);
     try {
-      render(
-        <QueryClientProvider client={queryClient}>
-          <I18nextProvider i18n={i18n}>
-            <DownloadRow
-              download={makeDownload({ id: 4, status: 'queued', title: 'Long Film' })}
-              source={undefined}
-              actions={['pause', 'cancel', 'next']}
-              busy={false}
-              onAction={() => undefined}
-              onSpeedLimit={() => undefined}
-            />
-          </I18nextProvider>
-        </QueryClientProvider>,
-      );
-      const column = screen.getByTestId('download-actions');
-      expect(within(column).getAllByRole('button').map((b) => b.dataset['action'] ?? b.getAttribute('aria-haspopup'))).toEqual(['pause', 'menu']);
-      fireEvent.click(within(column).getByRole('button', { name: 'Actions for Long Film' }));
-      expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Cancel download', 'Download next', 'Download speed']);
-      // The detail line may wrap to a second line instead of cutting the waiting reason to a word.
-      expect(screen.getByTestId('download-detail').className).toContain('line-clamp-2');
+      row(makeDownload({ id: 4, status: 'queued', title: 'Long Film' }), ['pause', 'cancel', 'next']);
+      // Its words are there for whoever cannot see the icon.
+      expect(within(screen.getByRole('button', { name: 'Pause Long Film' })).getByText('Pause').className).toContain('max-sm:sr-only');
+      // The waiting reason may wrap instead of being cut to a word.
+      expect(screen.getByTestId('download-detail').closest('.line-clamp-2')).not.toBeNull();
     } finally {
-      window.matchMedia = before;
+      undo();
     }
   });
 
-  it('reserve the widest row\'s actions column on every row, so bars and badges end on one line', () => {
+  it('give Pause and Resume one width, so that bars end on one line and nothing moves between the two', () => {
     row(makeDownload({ id: 3, status: 'paused' }), ['resume', 'remove']);
-    expect(screen.getByTestId('download-actions').className).toContain('pointer-fine:w-[calc(5*2rem+4*0.125rem)]');
+    const resume = screen.getByRole('button', { name: /^Resume/ }).className;
+    cleanup();
+    row(makeDownload({ id: 3, status: 'downloading' }), ['pause', 'cancel']);
+    expect(screen.getByRole('button', { name: /^Pause/ }).className).toBe(resume);
+    expect(resume).toContain('sm:min-w-28');
   });
 });
 

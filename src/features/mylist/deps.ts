@@ -17,7 +17,7 @@ export { LibraryPage } from '@/shell/LibraryPage';
 export { ContinueRow } from '@/shell/dashboard/ContinueRow';
 export { DashboardRail } from '@/shell/dashboard/DashboardRail';
 export { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';
-export { LINE_HEIGHT, LINE_POSTER, LINE_SPACING, SavedLine } from '@/features/library/components/SavedLine';
+export { LINE_HEIGHT, LINE_POSTER, LINE_SPACING, LineButton, SavedLine } from '@/features/library/components/SavedLine';
 export { LinesSkeleton } from '@/features/library/components/LinesSkeleton';
 export { TitleGrid, type TitleLook } from '@/features/library/components/TitleGrid';
 export { ViewSwitch } from '@/features/library/components/ViewSwitch';

@@ -567,8 +567,8 @@ export function MultiviewPage() {
             }}
             data-testid="multiview-overlay"
             className={cn(
-              'pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-start gap-2 px-3 pt-3 pb-12',
-              'bg-[linear-gradient(to_bottom,rgb(0_0_0/0.72),rgb(0_0_0/0.4)_55%,transparent)]',
+              // Each control has its own dark ground, so nothing shades the tiles beside them.
+              'pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-start gap-2 px-3 pt-3',
               // In a short window the shell's round Menu button has the corner.
               !fsActive && 'ps-[calc(env(safe-area-inset-left,0px)+4rem)] pt-2',
               'motion-safe:transition-opacity motion-safe:duration-(--duration-base)',

@@ -78,7 +78,7 @@ describe('Playback groups (settings-01)', () => {
     }
     expect(groupOf(screen.getByTestId('toggle-playerAmbientMode'))).toBe('picture');
     expect(screen.queryByTestId('toggle-showCaptions')).toBeNull();
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Player', 'Live TV', 'Movies and series', 'Picture']);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Player', 'Live TV', 'Movies and shows', 'Picture']);
     cleanup();
     renderAt(settingsRoutes, '/settings/subtitles');
     const captions = await screen.findByTestId('toggle-showCaptions');

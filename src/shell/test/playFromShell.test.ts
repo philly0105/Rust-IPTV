@@ -23,10 +23,12 @@ beforeEach(() => {
   under.addEventListener('click', () => reached.push('click'));
   under.addEventListener('dblclick', () => reached.push('dblclick'));
 });
-afterEach(() => {
+afterEach(async () => {
   vi.runOnlyPendingTimers();
   vi.useRealTimers();
   under.remove();
+  // A press not waited for is still loading the player: not past the end of the tests.
+  await vi.dynamicImportSettled();
 });
 
 describe('playing from Home and the palette', () => {

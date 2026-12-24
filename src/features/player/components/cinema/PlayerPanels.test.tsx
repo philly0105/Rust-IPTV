@@ -24,6 +24,8 @@ vi.mock('../../parentalHook', () => ({ ensurePlaybackAllowed: async () => true }
 vi.mock('../InlinePlayer', async (orig) => ({ ...(await orig<typeof import('../InlinePlayer')>()), InlinePlayer: () => null }));
 
 const { queryClient } = await import('@/api/query');
+const { shortcutRegistry } = await import('@/shell/shortcuts');
+const { OVERLAY_SELECTOR } = await import('../../mpvBounds');
 const { usePlayerStore, __resetPlayerForTests, setController, setSettingsCache } = await import('../../store');
 const { useMediaStore, resetMedia, setMediaCommands } = await import('../../media');
 const { __resetHistoryForTests } = await import('../../history');
@@ -39,6 +41,7 @@ const { STACKED_QUERY } = await import('../useNarrow');
 // Loaded apart from the controls in the app; here at once.
 await import('./PanelSheet');
 await import('./ItemActions');
+await import('./NumberEntry');
 
 const MIN = 60_000;
 const ref = (itemId: string, contentType: ItemRef['contentType'] = 'live'): ItemRef => ({ sourceId: 's1', contentType, itemId });
@@ -262,6 +265,48 @@ describe("the window's start edge", () => {
   });
 });
 
+describe("a channel's number", () => {
+  const type = (...keys: string[]) => keys.forEach((key) => fireEvent.keyDown(window, { key }));
+  beforeEach(() => {
+    rpcMock.handlers['catalog.channelByNumber'] = ({ number }: { number: number }) =>
+      number === 22 ? { ref: ref('22'), name: 'Grandstand', number, isRadio: false, url: 'http://h/22.m3u8' } : null;
+    // The source's highest number: more digits could follow "22".
+    rpcMock.handlers['catalog.channels'] = () => ({ items: [{ ref: ref('300'), name: 'Last one', number: 300, isRadio: false }], total: 1, offset: 0, limit: 1 });
+  });
+
+  it('typed while a channel has the window tunes it there, whatever page is underneath', async () => {
+    play(channel);
+    mount();
+    const page = vi.fn();
+    undo.push(shortcutRegistry.register('digit', page, { description: 'a page of its own digits', area: 'x' }));
+    type('2', '2');
+    expect((await screen.findByTestId('digit-osd')).textContent).toContain('22');
+    // Over mpv's own picture too.
+    expect(screen.getByTestId('digit-osd').matches(OVERLAY_SELECTOR)).toBe(true);
+    type('Enter');
+    await waitFor(() => expect(usePlayerStore.getState().source?.title).toBe('Grandstand'));
+    expect(usePlayerStore.getState().isWindowFilled).toBe(true);
+    expect(asked('catalog.channelByNumber')).toEqual([{ sourceId: 's1', number: 22, contentType: 'live' }]);
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('that no channel has says so, and what plays goes on', async () => {
+    play(channel);
+    mount();
+    type('4', '4', 'Enter');
+    await waitFor(() => expect(screen.getByTestId('digit-osd').textContent).toContain('No channel 44'));
+    expect(usePlayerStore.getState().source?.title).toBe('Meridian News HD');
+  });
+
+  it('is nothing to a film', () => {
+    play(film);
+    mount();
+    type('2', '2', 'Enter');
+    expect(screen.queryByTestId('digit-osd')).toBeNull();
+    expect(asked('catalog.channelByNumber')).toEqual([]);
+  });
+});
+
 describe('the tabs', () => {
   it('follow what plays, and a panel it has nothing for gives way to its first', async () => {
     play(channel);
@@ -392,7 +437,7 @@ describe('Episodes', () => {
     const router = mount(false);
     open('episodes');
     await frame();
-    expect(panel().textContent).toContain('The list of episodes is on the series page.');
+    expect(panel().textContent).toContain("The list of episodes is on the show's page.");
     expect(providerCalls()).toEqual([]);
     fireEvent.click(within(panel()).getByRole('button', { name: 'Open details' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/s/s1/series/9'));

@@ -23,12 +23,12 @@ describe('progress steps', () => {
     ['fetching', 'account', 'Checking the account'],
     ['fetching', 'live', 'Live channels'],
     ['parsing', 'movies', 'Movies'],
-    ['parsing', 'series', 'Series'],
+    ['parsing', 'series', 'Shows'],
     ['fetching', 'Connecting to the portal', 'Connecting to the portal'],
     ['fetching', 'Loading channel categories', 'Loading channel groups'],
     ['fetching', 'Loading channels', 'Loading channels'],
     ['fetching', 'Loading radio', 'Loading radio'],
-    ['fetching', 'Loading movie and series categories', 'Loading movie and series groups'],
+    ['fetching', 'Loading movie and series categories', 'Loading movie and show groups'],
     ['done', 'unchanged', 'Nothing changed since the last refresh'],
   ] as const)('%s "%s" reads "%s"', (phase, message, text) => {
     show(phase, message);

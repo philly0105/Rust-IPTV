@@ -160,13 +160,14 @@ export function usePlaybackShortcuts(opts: { channelPanelAvailable: boolean }): 
     description: t('shortcutWindowFill'),
     when: () => !usePipStore.getState().active,
   });
-  // One step out at a time: an open panel, full screen (a browser leaves it by itself), the full window.
+  // One step out with each press, however long it is held: an open panel, full screen (a browser
+  // leaves it by itself), the full window.
   const stepOut = (): void => {
     if (closePanel()) return;
     if (s().isFullscreen) s().toggleFullscreen();
     else s().toggleWindowFill();
   };
-  useShortcut('escape', stepOut, {
+  useShortcut('escape', once(stepOut), {
     ...base,
     enabled: active && covers,
     description: t('exitWindowFill'),

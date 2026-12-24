@@ -394,6 +394,7 @@ describe('the line', () => {
     expect(text('time-left')).toBe('50m left');
     expect(within(screen.getByTestId('cine-scrub-row')).queryByRole('slider')).toBeNull();
     expect(screen.getByTestId('time-elapsed').classList.contains('cine-start-aside')).toBe(true);
+    expect(screen.getByTestId('cine-scrub-row').querySelector('.cine-left-clock')?.textContent).toBe('-50:00');
     rpcMock.handlers['catalog.item'] = () => ({ ref: ref('1'), name: 'Meridian News HD', url: 'http://h/live.m3u8', isRadio: false });
     fireEvent.click(button('Watch live'));
     await waitFor(() => expect(usePlayerStore.getState().source).toMatchObject({ isLive: true, ref: ref('1') }));

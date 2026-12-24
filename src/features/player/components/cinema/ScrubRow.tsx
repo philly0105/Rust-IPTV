@@ -74,8 +74,9 @@ function Scrub({ label, valueText, spans, ...options }: ScrubOptions & { label(a
 
 /**
  * Back to what is on air, and how far behind it this is: white, because behind live it is the one
- * thing to do here. On a phone held upright its words may take two lines and the label at the
- * line's start steps aside for it (player.css), so there is a line left to aim at in every language.
+ * thing to do here. On a phone held upright its words may take two lines, the label at the line's
+ * start steps aside and the time left is a clock (player.css), so there is a line left to aim at in
+ * every language.
  */
 function BackToLive({ id, label, behind, onClick }: { id: string; label: string; behind?: number; onClick(): void }) {
   return (
@@ -200,11 +201,20 @@ function TitleScrub({ shown }: { shown: boolean }) {
         </span>
       )}
       {leftText && (
-        <span data-testid="time-left" title={formatTime(length)} className={cn(TIME, 'text-end')}>
+        <span data-testid="time-left" title={formatTime(length)} className={cn(TIME, 'text-end', archive && 'cine-left-words')}>
           {leftText}
         </span>
       )}
-      {archive && <BackToLive id="watchlive" label={t('watchLive')} onClick={watchLive} />}
+      {archive && (
+        <>
+          {left !== undefined && (
+            <span aria-hidden className={cn(TIME, 'cine-left-clock')}>
+              -{formatTime(left)}
+            </span>
+          )}
+          <BackToLive id="watchlive" label={t('watchLive')} onClick={watchLive} />
+        </>
+      )}
     </div>
   );
 }

@@ -472,6 +472,9 @@ html[data-reduced-motion='true'] .player-osd {
   align-items: center;
   gap: 1rem;
 }
+.cine-left-clock {
+  display: none;
+}
 .cine-keys {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -572,7 +575,10 @@ html[data-reduced-motion='true'] .player-osd {
     line-height: 1.15;
     text-wrap: balance;
   }
-  [data-cinema]:not([data-low]) .cine-start-aside {
+  [data-cinema]:not([data-low]) .cine-left-clock {
+    display: inline;
+  }
+  [data-cinema]:not([data-low]) :is(.cine-start-aside, .cine-left-words) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -593,6 +599,12 @@ html[data-reduced-motion='true'] .player-osd {
   }
   :is(.cine-keys-start, .cine-keys-end) {
     gap: 0.5rem;
+  }
+}
+/* The narrowest phones: Back, Guide and Search stay within the margins in the longest languages too. */
+@container cinema (width < 24rem) {
+  .cine-top [data-ctl] {
+    padding-inline: 0.8125rem;
   }
 }
 /* A phone on its side: everything in one line each, the picture above it. */

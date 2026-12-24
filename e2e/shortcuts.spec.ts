@@ -9,6 +9,8 @@ import { blurFocus, expectWatching, fullWindow, gotoLive, playerStrip } from './
 // overlay and does what it says.
 
 const NAME = 'Shortcut Xtream';
+/** The mock's one radio station (crates/iptv-mock/src/catalog.rs). */
+const STATION = 'Classic FM';
 const MOD = 'ControlOrMeta';
 
 /**
@@ -110,6 +112,50 @@ test.describe.serial('keyboard shortcuts', () => {
     // Channel 3 on the mock Xtream portal.
     await expectWatching(page, 'CNN International');
     await expectPlaying(page, { advance: 1 });
+  });
+
+  test('full screen from the page lasts through a change of channel, and gives the page back', async ({ page }) => {
+    const fullScreen = () => page.evaluate(() => document.fullscreenElement !== null);
+    await gotoLive(page, sourceId);
+    await blurFocus(page);
+    await page.keyboard.press('3');
+    await expectWatching(page, 'CNN International');
+    await expectPlaying(page, { advance: 0.5 });
+    // The channel goes on at the top of the page, and f shows it full screen from there.
+    await page.keyboard.press('Escape');
+    await expect(fullWindow(page).locator('video')).toHaveCount(0);
+    await page.keyboard.press('f');
+    await expect.poll(fullScreen).toBe(true);
+    // The next channel: another one on the page's top now, under a picture that stays full screen.
+    await page.keyboard.press('PageDown');
+    await expectWatching(page, 'Sky News');
+    await expectPlaying(page, { advance: 1 });
+    expect(await fullScreen()).toBe(true);
+    await page.keyboard.press('f');
+    await expect.poll(fullScreen).toBe(false);
+    await expect(fullWindow(page).locator('video')).toHaveCount(0);
+    await expect(playerStrip(page)).toContainText('Sky News');
+  });
+
+  test('a radio station plays in the strip: the page pauses it, and shift+f gives it no window', async ({ page }) => {
+    await page.goto(`/s/${sourceId}/radio`);
+    const watch = page.getByTestId('live-hero').getByTestId('live-hero-watch');
+    await expect(watch).toHaveText('Play');
+    await watch.click();
+    await expect(playerStrip(page)).toContainText(STATION);
+    await expectPlaying(page, { advance: 0.5 });
+    await expect(fullWindow(page)).toBeHidden();
+    // It plays, so the button at the top of the page is its Pause, not a way into the window.
+    await expect(watch).toHaveText('Pause');
+    await watch.click();
+    await expect.poll(async () => (await mediaState(page))?.paused).toBe(true);
+    await expect(watch).toHaveText('Play');
+    await watch.click();
+    await expectPlaying(page, { advance: 0.5 });
+    await blurFocus(page);
+    await page.keyboard.press('Shift+F');
+    await expect(watch).toHaveText('Pause');
+    await expect(fullWindow(page)).toBeHidden();
   });
 
   test('playback keys: space/k, arrows, m, f', async ({ page }) => {

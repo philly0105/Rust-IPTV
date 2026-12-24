@@ -1,4 +1,4 @@
-/** The search fields Ctrl+F and the header's "Search everything" button land in. */
+/** The search fields Ctrl+F lands in. */
 export const SEARCH_FIELD = '[data-page-search], [data-shell-search]';
 
 /**

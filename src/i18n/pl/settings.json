@@ -350,6 +350,7 @@
   "errorRequired": "Pole wymagane.",
   "errorUrlInvalid": "Podaj pełny adres, np. http://example.com/guide.xml.",
   "errorUrlScheme": "Działają tu tylko adresy http i https.",
+  "errorUrlSpaces": "Adres nie może zawierać spacji. Skopiuj link jeszcze raz.",
   "errorEpgDuplicate": "Ten URL jest już na liście.",
   "errorPortNumber": "Podaj liczbę całkowitą.",
   "errorPortRange": "Użyj portu od 1024 do 65535.",

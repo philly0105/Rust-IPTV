@@ -102,7 +102,7 @@ describe('Settings patch shape', () => {
     await waitFor(() => expect(rpcMock.callsOf('settings.update')).toEqual([{ patch: { showCaptions: true } }]));
   });
 
-  it('a dashboard rail sends the whole dashboardRails object', async () => {
+  it('a row of Home sends the whole dashboardRails object', async () => {
     renderAt(settingsRoutes, '/settings/appearance');
     await screen.findByTestId('settings-appearance');
     fireEvent.click(screen.getByTestId('toggle-rail-hero'));

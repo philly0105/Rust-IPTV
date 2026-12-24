@@ -5,7 +5,6 @@
   "sourceCount_many": "{{count, number}} источников",
   "sourceCount_other": "{{count, number}} источника",
   "listLabel": "Ваши источники",
-  "add": "Добавить источник",
   "addSource": "Добавление источника",
   "noSourcesAdd": "Добавить источник",
   "addSourceSubmit": "Добавить источник",
@@ -205,8 +204,6 @@
   "statChannels_many": "каналов",
   "statChannels_other": "канала",
 
-  "removeTitle": "Удалить {{name}}?",
-  "removeBody": "Вместе с источником удалятся его каналы, избранное, история просмотра и названия из моего списка. Источник можно будет добавить снова.",
   "removedTitle": "{{name}}: источник удалён",
   "removeFailed": "Не удалось удалить {{name}}",
 

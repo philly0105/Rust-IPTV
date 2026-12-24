@@ -3,7 +3,6 @@
   "sourceCount_one": "{{count, number}} kaynak",
   "sourceCount_other": "{{count, number}} kaynak",
   "listLabel": "Kaynaklarınız",
-  "add": "Kaynak ekle",
   "addSource": "Kaynak ekle",
   "noSourcesAdd": "Kaynak ekle",
   "addSourceSubmit": "Kaynağı ekle",
@@ -189,8 +188,6 @@
   "statChannels_one": "kanal",
   "statChannels_other": "kanal",
 
-  "removeTitle": "{{name}} kaldırılsın mı?",
-  "removeBody": "Kanalları, favorileri, izleme geçmişi ve Listemdeki başlıkları da silinir. Kaynağı daha sonra yeniden ekleyebilirsiniz.",
   "removedTitle": "{{name}} kaldırıldı",
   "removeFailed": "{{name}} kaldırılamadı",
 

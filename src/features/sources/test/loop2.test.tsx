@@ -117,7 +117,7 @@ describe('return after a first add (L2-sources-home-12)', () => {
     expect(router.state.location.pathname).toBe('/s/new/live');
   });
 
-  it('opens the first source added on the Sources page itself, on the section whose rail row led there', async () => {
+  it('opens the first source added on the Sources page itself, on the section whose place in the bar led there', async () => {
     const plain = await addSample('/sources?add=&kind=m3u');
     expect(await screen.findByText('live page')).toBeTruthy();
     expect(plain.router.state.location.pathname).toBe('/s/new/live');
@@ -130,7 +130,7 @@ describe('return after a first add (L2-sources-home-12)', () => {
     expect(series.router.state.location.pathname).toBe('/s/new/series');
   });
 
-  it('says which section needs the source when a rail row led to the empty page', async () => {
+  it('says which section needs the source when its place in the bar led to the empty page', async () => {
     rpcMock.handlers['sources.list'] = () => [];
     renderAt(routes(), '/sources?for=live');
     await screen.findByTestId('sources-onboarding');

@@ -7,7 +7,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Category, Channel, Page, PageQuery } from '@/api/types';
 
-import { defaultStart, EpgGridPage } from '../components/EpgGridPage';
+import { EpgGridPage } from '../components/EpgGridPage';
+import { defaultStart } from '../guide/layout';
 import { createRpcMock, installDomStubs, makeChannel, renderGuide, settings } from '../guide/test/harness';
 import { HeaderSlot } from './fakes';
 

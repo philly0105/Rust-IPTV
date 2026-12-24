@@ -6,7 +6,7 @@
  * navigate are exposed, and an RPC double shared by the test files.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -23,7 +23,17 @@ import parental from '@/i18n/en/parental.json';
 import shell from '@/i18n/en/shell.json';
 import vod from '@/i18n/en/vod.json';
 
+import { GRID_SLOT_MIN, guideStep } from '../layout';
+import { GUIDE_ZOOM_DEFAULT, GUIDE_ZOOM_SLOT_PX } from '../zoom';
+
 export { installDomStubs, makeChannel, program, settings } from '../../test/harness';
+
+/** Px per minute at the zoom the guide opens with (the interface scale is 1 in tests). */
+export const PX_PER_MIN = GUIDE_ZOOM_SLOT_PX[GUIDE_ZOOM_DEFAULT]! / GRID_SLOT_MIN;
+/** How far Earlier and Later go on a page without a width, as jsdom's is. */
+export const STEP = guideStep(0);
+/** The grid's own cells and rows: what is chosen in it is named at the top of the page too. */
+export const findGrid = async () => within(await screen.findByRole('grid'));
 
 export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({

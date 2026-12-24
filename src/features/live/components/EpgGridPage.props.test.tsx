@@ -20,7 +20,8 @@ import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import * as fakes from '../test/fakes';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from '../guide/test/harness';
 import { floorLocal, HOUR, MINUTE } from '../lib/epgTime';
-import { defaultStart, EpgGridPage, GRID_DATA_STEP, guideDataLength, guideDataStart, PREVIEW_HOVER_MS } from './EpgGridPage';
+import { EpgGridPage, PREVIEW_HOVER_MS } from './EpgGridPage';
+import { defaultStart, GRID_DATA_STEP, guideDataLength, guideDataStart } from '../guide/layout';
 import { preloadScopePickerList } from './ScopePicker';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('../guide/test/harness')['createRpcMock']> }));

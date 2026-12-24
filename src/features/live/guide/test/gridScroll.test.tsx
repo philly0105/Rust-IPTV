@@ -11,7 +11,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, GRID_DATA_BEFORE, GRID_DATA_STEP, GRID_SLOT_PX, GRID_TRACK_BEFORE, guideDataLength, guideDataStart, liveViewAt, nowScroll, rulerLabelCovered, visibleGuideTime } from '../../components/EpgGridPage';
+import { EpgGridPage, GRID_SLOT_PX } from '../../components/EpgGridPage';
+import { defaultStart, GRID_DATA_BEFORE, GRID_DATA_STEP, GRID_TRACK_BEFORE, guideDataLength, guideDataStart, liveViewAt, nowScroll, rulerLabelCovered, visibleGuideTime } from '../layout';
 import { floorLocal, HOUR, MINUTE } from '../../lib/epgTime';
 import { __resetGuideSourceForTests, rememberGuideSource } from '../lastSource';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from './harness';

@@ -11,7 +11,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Category, Channel, CustomListEntry, FavoriteEntry, ItemRef, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, WHEEL_ZOOM_MS } from '../../components/EpgGridPage';
+import { EpgGridPage, WHEEL_ZOOM_MS } from '../../components/EpgGridPage';
+import { defaultStart } from '../layout';
 import { preloadScopePickerList } from '../../components/ScopePicker';
 import { guideHitLink } from '../programmeSearch';
 import { GUIDE_ZOOM_SLOT_PX } from '../zoom';

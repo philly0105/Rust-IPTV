@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { buildScheduleIndex } from '@/features/recording/lib/schedule';
 
-import { defaultStart, GRID_ROW } from '../../components/EpgGridPage';
+import { defaultStart, GRID_ROW } from '../layout';
 import { HOUR, MINUTE } from '../../lib/epgTime';
 import { createStickyTitleManager, GuideRow, type GuideRowProps } from '../GuideRow';
 import { createRpcMock, i18n, installDomStubs, makeChannel, program, renderGuide } from './harness';

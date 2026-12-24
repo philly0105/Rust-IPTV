@@ -4,7 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, ItemRef, Page, PageQuery, Settings, SourceKind } from '@/api/types';
 import { useToastStore } from '@/ui/Toast';
 
-import { EpgGridPage, GRID_DATA_LENGTH, guideDataStart } from '../components/EpgGridPage';
+import { EpgGridPage } from '../components/EpgGridPage';
+import { GRID_DATA_LENGTH, guideDataStart } from '../guide/layout';
 import { LivePage } from '../components/LivePage';
 import { HOUR, MINUTE, ms } from '../lib/epgTime';
 import { StalkerPreviewQueue, resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';

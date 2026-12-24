@@ -3,7 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 
-import { EpgGridPage, GRID_DATA_STEP, GRID_ROW, guideDataStart, stalkerArchiveQuery } from '../components/EpgGridPage';
+import { EpgGridPage, stalkerArchiveQuery } from '../components/EpgGridPage';
+import { GRID_DATA_STEP, GRID_ROW, guideDataStart } from '../guide/layout';
 import { DAY, floorLocal, HOUR, MINUTE } from '../lib/epgTime';
 import { StalkerPreviewQueue } from '../lib/stalkerPreviewQueue';
 import { findCell, installDomStubs, makeChannel, program, renderAt, settings } from './harness';

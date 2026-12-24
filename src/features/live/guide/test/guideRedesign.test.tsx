@@ -15,7 +15,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, PREVIEW_HOVER_MS, slotLabels } from '../../components/EpgGridPage';
+import { EpgGridPage, PREVIEW_HOVER_MS } from '../../components/EpgGridPage';
+import { defaultStart, slotLabels } from '../layout';
 import { preloadScopePickerList } from '../../components/ScopePicker';
 import { formatClock, HOUR, MINUTE } from '../../lib/epgTime';
 import { genreOf } from '../genre';

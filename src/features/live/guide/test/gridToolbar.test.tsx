@@ -11,7 +11,8 @@ import type { Category, Channel, Page, PageQuery } from '@/api/types';
 import { registerRenameHost, useRenameStore } from '@/features/channeledit/store';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, shortDay } from '../../components/EpgGridPage';
+import { EpgGridPage, shortDay } from '../../components/EpgGridPage';
+import { defaultStart } from '../layout';
 import { preloadScopePickerList } from '../../components/ScopePicker';
 import { formatClockBare, formatDay } from '../../lib/epgTime';
 import { HeaderSlot, lastHeader } from '../../test/fakes';

@@ -4,7 +4,7 @@
  * window move leaves alone, window moves that show at once and reach the URL once they pause,
  * wheel distance kept across window moves, chunk fetches that wait for a fast scroll to settle, no
  * wasted guide request before the page is measured, and the now line under the sticky channel
- * column and the cells' text.
+ * column and behind the cells' words.
  */
 import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -16,11 +16,12 @@ import { buildScheduleIndex } from '@/features/recording/lib/schedule';
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, GRID_CHUNK, GRID_DATA_LENGTH, GRID_DATA_STEP, GRID_HORIZONTAL_IDLE_MS, GRID_ROW, guideDataLength, guideDataStart } from '../../components/EpgGridPage';
+import { EpgGridPage, GRID_CHUNK, GRID_HORIZONTAL_IDLE_MS } from '../../components/EpgGridPage';
+import { defaultStart, GRID_DATA_LENGTH, GRID_DATA_STEP, GRID_ROW, guideColumn, guideDataLength, guideDataStart } from '../layout';
 import { floorLocal, HOUR, MINUTE, layoutBlocks } from '../../lib/epgTime';
 import * as guideClock from '../../hooks/useNow';
 import { cellTextPadPx, createStickyTitleManager, GRID_NOW_VAR, GuideRow, type GuideRowProps } from '../GuideRow';
-import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from './harness';
+import { createRpcMock, installDomStubs, makeChannel, program, PX_PER_MIN, renderGuide, router, settings, STEP } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -206,15 +207,15 @@ describe('cell text of a clipped cell (L2-guide-library-2, L3-perf-ui-4)', () =>
     const [a, b] = row.querySelectorAll<HTMLElement>('span');
     const fitter = createStickyTitleManager();
     const unregister = fitter.register(row, 100);
-    // 300 - 100 - 17 px of the cut cell show its text; the next cell is untouched.
-    expect([a!.style.maxWidth, a!.style.visibility, b!.style.maxWidth]).toEqual(['183px', '', '']);
+    // 300 - 100 px of the cut cell show, less the gap to the next one, which is untouched.
+    expect([a!.style.maxWidth, a!.style.visibility, b!.style.maxWidth]).toEqual(['196px', '', '']);
     fitter.update(270);
-    expect([a!.style.maxWidth, a!.style.visibility]).toEqual(['13px', 'hidden']);
+    expect([a!.style.maxWidth, a!.style.visibility]).toEqual(['26px', 'hidden']);
     // Motion leaves the titles to native sticky; rest narrows the one the edge cuts again.
     fitter.setMoving(true, 270);
     expect([a!.style.maxWidth, a!.style.visibility]).toEqual(['', '']);
     fitter.setMoving(false, 350);
-    expect([a!.style.maxWidth, b!.style.maxWidth]).toEqual(['', '233px']);
+    expect([a!.style.maxWidth, b!.style.maxWidth]).toEqual(['', '246px']);
     unregister();
     expect(b!.style.maxWidth).toBe('');
   });
@@ -371,7 +372,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
       for (const callback of frames.splice(0)) callback(performance.now());
     });
     expect(readsDuringGesture).toEqual([false, true]);
-    expect(Number(grid.dataset.viewAt)).toBe(at + 48 * MINUTE);
+    expect(Number(grid.dataset.viewAt)).toBe(at + (240 / PX_PER_MIN) * MINUTE);
     expect(grid.hasAttribute('data-guide-scrolling')).toBe(true);
     expect(title.classList.contains('sticky')).toBe(true);
     expect(title.style.transform).toBe('');
@@ -383,15 +384,15 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID });
     const cell = await screen.findByRole('button', { name: /^c1 P0,/ });
     const grid = screen.getByTestId('epg-grid');
-    const earlier = screen.getByRole('button', { name: '3 hours earlier' });
+    const earlier = screen.getByRole('button', { name: 'Earlier' });
     const initial = grid.scrollLeft;
     vi.mocked(layoutBlocks).mockClear();
     rpc.calls.length = 0;
     // Assertions inside the event's task: React has not committed its batched updates yet.
     act(() => {
       earlier.click();
-      expect(grid.scrollLeft).toBe(initial - 900);
-      expect(Number(grid.dataset.viewAt)).toBe(at - 3 * HOUR);
+      expect(grid.scrollLeft).toBe(initial - (STEP / MINUTE) * PX_PER_MIN);
+      expect(Number(grid.dataset.viewAt)).toBe(at - STEP);
       expect(grid.hasAttribute('data-guide-scrolling')).toBe(false);
       expect(cell.isConnected).toBe(true);
       expect(layoutBlocks).not.toHaveBeenCalled();
@@ -403,7 +404,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     expect(grid.hasAttribute('data-guide-scrolling')).toBe(true);
     expect(cell.isConnected).toBe(true);
     // Prepare the next six hours while retaining the programme that was already visible.
-    const nextFrom = new Date(guideDataStart(at - 3 * HOUR)).toISOString();
+    const nextFrom = new Date(guideDataStart(at - STEP)).toISOString();
     await waitFor(() => expect((rpc.of('epg.grid') as { from: string }[]).some((a) => a.from === nextFrom)).toBe(true));
   });
 
@@ -423,7 +424,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     rpc.handlers['epg.grid'] = () => new Promise(() => undefined);
     rpc.calls.length = 0;
     vi.mocked(layoutBlocks).mockClear();
-    fireEvent.click(screen.getByRole('button', { name: '3 hours earlier' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
     await act(async () => new Promise((resolve) => setTimeout(resolve, GRID_HORIZONTAL_IDLE_MS + 80)));
     expect(screen.getByRole('button', { name: /^c1 P0,/ })).toBe(cell);
     // Only the keyboard cursor's row may change readiness while the new query is pending.
@@ -446,7 +447,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
       const start = Date.parse(tile.dataset.start!);
       return start >= at && start < at + 3 * HOUR;
     });
-    const nextFrom = new Date(guideDataStart(at - 96 * MINUTE)).toISOString();
+    const nextFrom = new Date(guideDataStart(at - (480 / PX_PER_MIN) * MINUTE)).toISOString();
     let requestedDuringGesture = false;
     const answer = hourlyWindow(at);
     rpc.handlers['epg.grid'] = (args) => {
@@ -489,7 +490,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     const cell = await screen.findByRole('button', { name: /^c1 P0,/ });
     const grid = screen.getByTestId('epg-grid');
     const initial = Number(grid.dataset.viewAt);
-    act(() => { grid.scrollLeft += 150; fireEvent.scroll(grid); });
+    act(() => { grid.scrollLeft += 30 * PX_PER_MIN; fireEvent.scroll(grid); });
     await waitFor(() => expect(Number(grid.dataset.viewAt)).toBe(initial + 30 * MINUTE));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 180)));
     expect(screen.getByRole('button', { name: /^c1 P0,/ })).toBe(cell);
@@ -567,7 +568,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
       return answer(args);
     };
     const grid = screen.getByTestId('epg-grid');
-    act(() => { grid.scrollLeft -= 15 * HOUR / MINUTE * 5; fireEvent.scroll(grid); });
+    act(() => { grid.scrollLeft -= 15 * HOUR / MINUTE * PX_PER_MIN; fireEvent.scroll(grid); });
     await screen.findByRole('button', { name: /^c1 P-15,/ });
     expect((rpc.of('epg.grid') as { from: string; to: string }[]).some(({ from, to }) =>
       Date.parse(to) - Date.parse(from) < GRID_DATA_LENGTH && Date.parse(from) <= at - 15 * HOUR)).toBe(true);
@@ -589,7 +590,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
       expect(callsFor(later)).toBe(1);
     });
 
-    act(() => { grid.scrollLeft += 6 * HOUR / MINUTE * 5; fireEvent.scroll(grid); });
+    act(() => { grid.scrollLeft += 6 * HOUR / MINUTE * PX_PER_MIN; fireEvent.scroll(grid); });
     await waitFor(() => expect(Number(grid.dataset.viewAt)).toBe(at + 6 * HOUR));
     await screen.findByRole('button', { name: /^c1 P6,/ });
     expect(callsFor(later)).toBe(1);
@@ -616,7 +617,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
     rpc.handlers['epg.grid'] = () => new Promise(() => undefined);
     const grid = screen.getByTestId('epg-grid');
-    act(() => { grid.scrollLeft -= 15 * HOUR / MINUTE * 5; fireEvent.scroll(grid); });
+    act(() => { grid.scrollLeft -= 15 * HOUR / MINUTE * PX_PER_MIN; fireEvent.scroll(grid); });
     await waitFor(() => expect(Number(grid.dataset.viewAt)).toBe(at - 15 * HOUR));
     await screen.findByRole('button', { name: /^c1 P-15,/ });
     expect(screen.queryByTestId('row-guide-pending')).toBeNull();
@@ -688,8 +689,9 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     rpc.handlers['epg.grid'] = () => new Promise(() => undefined);
 
     const initial = grid.scrollLeft;
-    act(() => { grid.scrollLeft += 900; fireEvent.scroll(grid); });
-    expect(grid.scrollLeft).toBe(initial + 900);
+    const moved = 3 * HOUR / MINUTE * PX_PER_MIN;
+    act(() => { grid.scrollLeft += moved; fireEvent.scroll(grid); });
+    expect(grid.scrollLeft).toBe(initial + moved);
     expect(content.style.width).toBe(width);
     const visible = await screen.findByRole('button', { name: /^c2 P4,/ });
     expect(cellTrackLeft(visible)).toBeGreaterThan(0);
@@ -702,7 +704,7 @@ describe('memoised rows (L2-perf-ui-1)', () => {
     const live = await screen.findByRole('button', { name: /^c1 P0,/ });
     act(() => live.focus());
     const grid = screen.getByTestId('epg-grid');
-    const target = grid.scrollLeft - 6300;
+    const target = grid.scrollLeft - 21 * HOUR / MINUTE * PX_PER_MIN;
     act(() => { grid.scrollLeft = target; fireEvent.scroll(grid); });
     await waitFor(() => expect(screen.queryByRole('button', { name: /^c1 P0,/ })).toBeNull());
     await waitFor(() => expect(Number(grid.dataset.viewAt)).toBe(at - 21 * HOUR));
@@ -747,8 +749,8 @@ describe('clock ticks (LV-8)', () => {
     const current = markers[0]!.style.getPropertyValue(GRID_NOW_VAR);
     expect(Number.parseFloat(current)).toBeGreaterThan(Number.parseFloat(previous));
     expect(markers.every((marker) => marker.isConnected && marker.style.getPropertyValue(GRID_NOW_VAR) === current)).toBe(true);
-    // The clock value belongs to the empty marker spans (the elapsed shade, the foot's progress
-    // and the now stub), never to an ancestor of tiles.
+    // The clock value belongs to parts of the airing cells (the shade of what has aired, the box of
+    // the words), never to an ancestor of tiles.
     const clockOwners = [...grid.querySelectorAll<HTMLElement>('*')].filter((el) => el.style.getPropertyValue(GRID_NOW_VAR));
     expect(clockOwners).toEqual(markers);
     expect(grid.style.getPropertyValue(GRID_NOW_VAR)).toBe('');
@@ -766,6 +768,7 @@ describe('clock ticks (LV-8)', () => {
       now: at + 10 * MINUTE,
       pxPerMin: 4,
       channelCol: 200,
+      logoSize: 40,
       compact: false,
       rtl: false,
       kind: 'm3u',
@@ -773,12 +776,13 @@ describe('clock ticks (LV-8)', () => {
       playing: false,
       genreFilter: null,
       genreNames: { movie: 'Movies', sports: 'Sports', news: 'News', kids: 'Kids', series: 'Series & shows' },
-      labels: { onNow: 'On now', archive: 'Archive', playingNow: 'Playing now', noGuideShort: 'No guide', playChannel: (name) => `Play ${name}` },
+      labels: { onNow: 'On now', archive: 'Archive', playingNow: 'Playing now', playing: 'Playing', noGuideShort: 'No guide', playChannel: (name) => `Play ${name}` },
       cursorStart: null,
+      chosenStart: null,
       lang: 'en',
       stripCountryPrefix: false,
       schedule: buildScheduleIndex(),
-      handlers: { play: vi.fn(), open: vi.fn(), focusCell: vi.fn(), menu: vi.fn(), trackTitles: vi.fn(), press: vi.fn(), hover: vi.fn() },
+      handlers: { play: vi.fn(), press: vi.fn(), focusCell: vi.fn(), menu: vi.fn(), trackTitles: vi.fn(), aim: vi.fn(), hover: vi.fn() },
     };
     let setNow: (n: number) => void = () => undefined;
     function Host() {
@@ -860,10 +864,11 @@ describe('window moves (L2-perf-ui-4, L2-guide-library-5)', () => {
     await screen.findByRole('button', { name: /^c1 P0,/ });
     const grid = screen.getByTestId('epg-grid');
     Object.defineProperty(grid, 'clientWidth', { configurable: true, value: 800 });
-    act(() => { grid.scrollLeft += 900; fireEvent.scroll(grid); });
-    act(() => { grid.scrollLeft += 900; fireEvent.scroll(grid); });
+    const step = 3 * HOUR / MINUTE * PX_PER_MIN;
+    act(() => { grid.scrollLeft += step; fireEvent.scroll(grid); });
+    act(() => { grid.scrollLeft += step; fireEvent.scroll(grid); });
     expect(Number(grid.dataset.viewAt)).toBe(at + 6 * HOUR);
-    expect(grid.scrollLeft).toBeGreaterThan(1800);
+    expect(grid.scrollLeft).toBeGreaterThan(2 * step);
     await waitFor(() => expect(atParam()).toBe(at + 6 * HOUR));
   });
 });
@@ -886,8 +891,7 @@ describe('guide requests', () => {
     fireEvent.scroll(grid);
     await screen.findByRole('button', { name: /^c1 P0,/ });
     // A window nothing is cached for.
-    fireEvent.click(screen.getByRole('button', { name: '3 hours later' }));
-    fireEvent.click(screen.getByRole('button', { name: '3 hours later' }));
+    for (let t = 0; t < 6 * HOUR; t += STEP) fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     await screen.findByRole('button', { name: /^c1 P6,/ });
     await new Promise((r) => setTimeout(r, 300));
     rpc.calls.length = 0;
@@ -928,16 +932,16 @@ describe('guide requests', () => {
     renderGuide({ path: `/epg?source=src1&at=${at}`, routes: GRID }, client);
     await screen.findByRole('button', { name: /^c1 P0,/ });
     await new Promise((r) => setTimeout(r, 100));
-    const span = guideDataLength((1600 - 220) / 5 * MINUTE);
+    const span = guideDataLength((1600 - guideColumn(1600, 15, false)) / PX_PER_MIN * MINUTE);
     for (const a of rpc.of('epg.grid') as { from: string; to: string }[]) {
       expect(Date.parse(a.to) - Date.parse(a.from)).toBe(span);
     }
     client.clear();
   });
 
-  // The view of a guide opened on now lands on now's half hour, half an hour after its default
-  // start. Just after a 6-hour data block line those two are in different blocks: the page must
-  // ask for the block the view lands in, once, not for the default start's and then again.
+  // The view of a guide opened on now lands a little before now, later than its default start. Just
+  // after a 6-hour data block line those two are in different blocks: the page must ask for the
+  // block the view lands in, once, not for the default start's and then again.
   it.each([
     ['10 minutes after', 10],
     ['10 minutes before', -10],
@@ -976,58 +980,54 @@ describe('guide requests', () => {
 });
 
 describe('the now line (L2-guide-library-6, L3-visual-3)', () => {
-  // It used to sit over the cells (z-[5]) and strike through the airing title and time; later it
-  // showed through a see-through airing cell, in every glyph gap. It is drawn first, with no
-  // z-index: under the sticky channel column (z-10) and under the cells, which are opaque, so it
-  // shows only in the gutters. The airing cell carries its stub at the foot.
-  it('passes under the sticky channel column and the opaque cells, with a stub at the airing cell foot', async () => {
+  const classes = (el: Element) => el.className.split(/\s+/);
+
+  // Struck through by the line, or with it showing in every gap between the letters, the title and
+  // times of what is on could not be read. The words start after the line, and where the programme
+  // is too near its end for that they lie over it, with an edge that hides it behind them.
+  it('never strikes through the words of a cell, and passes under the channel column', async () => {
     rpc.handlers['epg.grid'] = hourly(defaultStart(Date.now()));
     renderGuide({ path: '/epg?source=src1', routes: GRID });
     const line = await screen.findByTestId('epg-now-line');
     const cell = await screen.findByRole('button', { name: /^c1 P0,/ });
-    expect(line.className).not.toMatch(/(^|\s)z-/);
-    expect(line.compareDocumentPosition(cell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const words = within(cell).getByTestId('cell-words');
+    expect(words.contains(within(cell).getByTestId('cell-text'))).toBe(true);
+    // The box of the words follows the clock: `--grid-now` past the cell's start, or the start itself.
+    expect(words.style.insetInlineStart).toContain(`var(${GRID_NOW_VAR}, 0px)`);
+    expect(words.style.getPropertyValue(GRID_NOW_VAR)).toMatch(/px$/);
+    expect(classes(line)).toContain('z-[2]');
+    expect(classes(words)).toContain('z-[3]');
+    expect(words.className).toContain('text-shadow:');
+    // Neither the cell nor anything around it up to the grid makes a layer of its own that would put
+    // its words under the line again.
+    for (let el: HTMLElement | null = cell; el && el.getAttribute('role') !== 'grid'; el = el.parentElement) expect(el.className).not.toMatch(/(^|\s)(z-|isolate)/);
     expect(document.querySelector('[role="rowheader"]')!.className).toContain('z-10');
-    // An opaque fill: the raised cell (white in light, the raised fill in dark), no state layer.
-    expect(cell.className.split(/\s+/)).toEqual(expect.arrayContaining(['bg-surface', 'dark:bg-raised', 'shadow-2']));
-    expect(cell.className).not.toMatch(/(^|\s)bg-(active|hover|selected)(\s|$)/);
-    expect(cell.className).not.toMatch(/(^|\s)(dark:)?bg-[\w-]+\/\d+(\s|$)/);
-    const tick = within(cell).getByTestId('cell-now-tick');
-    // The line, its stubs and the pill that heads them share one red (guide-23).
-    expect(tick.className.split(/\s+/)).toContain('bg-live-solid');
-    expect(line.className.split(/\s+/)).toContain('bg-live-solid');
-    // Future cells are opaque too, and so is a cell another genre filter steps back.
-    const later = await screen.findByRole('button', { name: /^c1 P1,/ });
-    expect(later.className).not.toMatch(/(^|\s)(dark:)?bg-[\w-]+\/\d+(\s|$)/);
-    expect(within(later).queryByTestId('cell-now-tick')).toBeNull();
+    // A programme that is not on has no line to clear.
+    expect(within(await screen.findByRole('button', { name: /^c1 P1,/ })).queryByTestId('cell-words')).toBeNull();
   });
 
-  // Round 4: the airing column is a band. Later cells sit one surface step under the airing
-  // cell in both themes (they shared the white in light), its title is semibold, and every
-  // time line is the quiet tone: the airing times used to be the loud ones. Later and ended
-  // cells take surface-2 in dark too: dark:bg-surface is the page's own black under OLED, and
-  // an ended cell with no fill left catch-up hours as loose text.
-  it('sets the airing cells apart from later ones as a band', async () => {
+  // The eye finds what is on by its light: ended, later and airing cells are three steps of white,
+  // and only the airing title is semibold among the ended ones.
+  it('sets the airing cells apart from later and ended ones', async () => {
     rpc.handlers['epg.grid'] = hourly(defaultStart(Date.now()));
     renderGuide({ path: '/epg?source=src1', routes: GRID });
+    // c0 is the first channel, so the page's top is about it and its cell is the pale one.
     const cell = await screen.findByRole('button', { name: /^c1 P0,/ });
     const later = await screen.findByRole('button', { name: /^c1 P1,/ });
     const ended = await screen.findByRole('button', { name: /^c1 P-1,/ });
-    const fill = ['bg-surface-2', 'hover:bg-surface-3', 'dark:bg-surface-2', 'dark:hover:bg-surface-3'];
-    expect(later.className.split(/\s+/)).toEqual(expect.arrayContaining(fill));
-    expect(later.className.split(/\s+/)).not.toContain('shadow-2');
-    // An ended cell keeps the later cells' block and steps back by its text tone only.
-    expect(ended.className.split(/\s+/)).toEqual(expect.arrayContaining([...fill, 'text-fg-subtle']));
-    expect(ended.className.split(/\s+/)).not.toContain('bg-bg');
-    // Light: surface-2 is 1.05:1 on the page, so later and ended cells draw an inset edge; dark's
-    // steps separate without one (guide-09).
-    for (const c of [later, ended]) expect(c.className.split(/\s+/)).toEqual(expect.arrayContaining(['inset-ring', 'inset-ring-edge', 'dark:inset-ring-0']));
-    const [title, time] = within(cell).getByTestId('cell-text').children as unknown as HTMLElement[];
-    expect(title!.className).toContain('font-semibold');
-    expect(time!.className).toContain('text-fg-muted');
-    const [laterTitle, laterTime] = within(later).getByTestId('cell-text').children as unknown as HTMLElement[];
-    expect(laterTitle!.className).toContain('font-medium');
-    expect(laterTitle!.className).not.toContain('font-semibold');
-    expect(laterTime!.className).toContain('text-fg-muted');
+    const veil = (el: Element) => Number(classes(el).find((c) => /^bg-fg\/\d+$/.test(c))!.split('/')[1]);
+    expect(veil(ended)).toBeLessThan(veil(later));
+    expect(veil(later)).toBeLessThan(veil(cell));
+    expect([ended, later, cell].map((el) => el.getAttribute('data-when'))).toEqual(['past', 'future', 'now']);
+    // What has aired of it is a shade lighter again, up to now.
+    expect(within(cell).getByTestId('cell-elapsed').style.width).toContain(GRID_NOW_VAR);
+    expect(within(later).queryByTestId('cell-elapsed')).toBeNull();
+    const title = (el: HTMLElement) => within(el).getByText(/^c1 P/).parentElement!;
+    expect(classes(title(cell))).toContain('font-semibold');
+    expect(classes(title(ended))).toContain('font-medium');
+    // The one the page's top is about is the pale one, whatever its time.
+    const chosen = await screen.findByRole('button', { name: /^c0 P0,/ });
+    expect(classes(chosen)).toContain('on-pale');
+    expect(classes(cell)).not.toContain('on-pale');
   });
 });

@@ -9,7 +9,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, GRID_ROW, SHORT_EPG_REACH_MS, SHORT_EPG_SETTLE_MS, shortEpgReaches } from '../../components/EpgGridPage';
+import { EpgGridPage, SHORT_EPG_REACH_MS, SHORT_EPG_SETTLE_MS, shortEpgReaches } from '../../components/EpgGridPage';
+import { defaultStart, GRID_ROW } from '../layout';
 import { DAY, HOUR, MINUTE } from '../../lib/epgTime';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
 

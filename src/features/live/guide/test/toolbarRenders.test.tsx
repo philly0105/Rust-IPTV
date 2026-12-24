@@ -9,7 +9,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { Channel, EpgProgram, Page, PageQuery } from '@/api/types';
 
-import { defaultStart, EpgGridPage, refsSignature } from '../../components/EpgGridPage';
+import { EpgGridPage, refsSignature } from '../../components/EpgGridPage';
+import { defaultStart } from '../layout';
 import { HOUR } from '../../lib/epgTime';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, settings } from './harness';
 

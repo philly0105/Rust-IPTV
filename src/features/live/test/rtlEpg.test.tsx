@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import type { Channel, Page, PageQuery } from '@/api/types';
 
-import { EpgGridPage, GRID_SLOT_MIN, GRID_SLOT_PX, GRID_TRACK_BEFORE } from '../components/EpgGridPage';
+import { EpgGridPage, GRID_SLOT_PX } from '../components/EpgGridPage';
+import { GRID_SLOT_MIN, GRID_TRACK_BEFORE } from '../guide/layout';
 import { EpgRibbon } from '../components/EpgRibbon';
 import { floorLocal, HOUR, MINUTE } from '../lib/epgTime';
 import { inlineStart, scrollLeftFor, scrollStart, timeStep } from '../lib/rtl';

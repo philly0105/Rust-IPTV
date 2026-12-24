@@ -3,7 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, EpgProgram, ItemRef, Page, PageQuery } from '@/api/types';
 
-import { defaultStart, EpgGridPage, GRID_ROW, SHORT_EPG_SETTLE_MS } from '../../components/EpgGridPage';
+import { EpgGridPage, SHORT_EPG_SETTLE_MS } from '../../components/EpgGridPage';
+import { defaultStart, GRID_ROW } from '../layout';
 import { DAY, HOUR, MINUTE } from '../../lib/epgTime';
 import { hasGuideGap } from '../../lib/guideCoverage';
 import { resetStalkerPreviewSources, StalkerPreviewQueue } from '../../lib/stalkerPreviewQueue';

@@ -12,7 +12,8 @@ import { itemKey, type Category, type Channel, type EpgProgram, type GuideSearch
 import { SEARCH_FIELD } from '@/shell/focusSearch';
 import { useToastStore } from '@/ui';
 
-import { defaultStart, EpgGridPage, GRID_SLOT_MIN, GRID_TRACK_BEFORE, guideDataStart, HIGHLIGHT_MS } from '../../components/EpgGridPage';
+import { EpgGridPage, HIGHLIGHT_MS } from '../../components/EpgGridPage';
+import { defaultStart, GRID_SLOT_MIN, GRID_TRACK_BEFORE, guideDataStart } from '../layout';
 import { addLocalDays, floorLocal, formatClockBare, formatDay, HOUR, MINUTE } from '../../lib/epgTime';
 import { findChannelIndex, LOCATE_PAGE } from '../search';
 import { createRpcMock, installDomStubs, makeChannel, program, renderGuide, router, settings } from './harness';

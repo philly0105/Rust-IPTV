@@ -19,6 +19,9 @@ import { Button, LivePill, ROW, ROW_ACTIONS, ROW_GRID, ROW_HIT, ROW_LINE, ROW_PI
 
 import { programmesByDay, type ProgrammeRow } from '../../lib/searchAnswer';
 
+/** Where the buttons leave a row's words little room, what is on where and when wraps rather than losing its end. */
+const LINE = cn(ROW_LINE, '@max-[36rem]/row:line-clamp-2 @max-[36rem]/row:whitespace-normal');
+
 /** Other channels a row names before "Show all". */
 const ALSO_SHOWN = 4;
 
@@ -38,7 +41,9 @@ export interface ProgrammeKit {
   sourceKind(id: string): SourceKind | undefined;
   /** The channel as it is said in a line of text: "ESPN HD (US)". */
   channel(hit: GuideSearchHit): string;
-  /** The channel, and its source where several are searched. */
+  /** The name of its source, where several are searched. */
+  source(hit: GuideSearchHit): string | undefined;
+  /** Both. */
   channelIn(hit: GuideSearchHit): string;
   /** The guide, at the programme. */
   open(hit: GuideSearchHit): void;
@@ -66,15 +71,14 @@ export function useProgrammeKit({ sources, showSource, strip, onWatch }: Program
   const byId = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
   const kit = useMemo<ProgrammeKit>(() => {
     const channel = (hit: GuideSearchHit) => plainChannelName(hit.channelName, strip);
+    const source = (hit: GuideSearchHit) => (showSource ? byId.get(hit.ref.sourceId)?.name : undefined);
     return {
       now,
       schedule,
       sourceKind: (id) => byId.get(id)?.kind,
       channel,
-      channelIn: (hit) => {
-        const source = showSource ? byId.get(hit.ref.sourceId)?.name : undefined;
-        return source ? `${channel(hit)} · ${source}` : channel(hit);
-      },
+      source,
+      channelIn: (hit) => [channel(hit), source(hit)].filter(Boolean).join(' · '),
       open: (hit) => {
         const link = guideHitLink(hit);
         void navigate(link.to, { state: link.state });
@@ -213,7 +217,7 @@ export const ProgrammeRowItem = memo(function ProgrammeRowItem({ row, kit, solo 
           <span dir="auto" className={ROW_TITLE}>
             {hit.program.title}
           </span>
-          <span className={ROW_LINE} data-testid="search-programme-line">
+          <span className={LINE} data-testid="search-programme-line">
             <ProgrammeLine row={row} kit={kit} solo={solo} />
           </span>
         </span>
@@ -272,7 +276,7 @@ export const ProgrammeDays = memo(function ProgrammeDays({ rows, kit }: { rows: 
                           <span dir="auto" className={ROW_TITLE}>
                             {hit.program.title}
                           </span>
-                          <span className={cn(ROW_LINE, 'tabular')}>
+                          <span className={cn(LINE, 'tabular')}>
                             {airing ? (
                               <LivePill dot="still" label={t('guide:airingNow')} className="text-[length:inherit]" />
                             ) : (
@@ -288,7 +292,9 @@ export const ProgrammeDays = memo(function ProgrammeDays({ rows, kit }: { rows: 
                               </>
                             ) : null}
                             <span dir="auto" data-testid="search-programme-channel">
-                              {kit.channelIn(hit)}
+                              {kit.channel(hit)}
+                              {/* A narrow line keeps the channel whole. */}
+                              {kit.source(hit) && <span className="@max-[36rem]/row:hidden"> · {kit.source(hit)}</span>}
                             </span>
                           </span>
                         </span>
@@ -298,11 +304,12 @@ export const ProgrammeDays = memo(function ProgrammeDays({ rows, kit }: { rows: 
                       </span>
                     </div>
                     {also.length > 0 && (
-                      // Under the row's words, whose edge the links' own padding is taken back to.
+                      // Under the row's words, whose edge the links' own padding is taken back to. As pills, for a
+                      // finger, they need the row's whole width on a phone.
                       <div
                         role="group"
                         aria-label={hit.program.title}
-                        className="-mt-1 mb-1.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 ps-32.5 pe-3 text-caption text-fg-subtle max-sm:ps-25.5"
+                        className="-mt-1 mb-1.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 ps-33.5 pe-3 text-caption text-fg-subtle max-sm:ps-25.5 pointer-coarse:mt-0 pointer-coarse:gap-1.5 pointer-coarse:ps-36 pointer-coarse:max-sm:ps-2"
                         data-testid="search-programme-also"
                       >
                         {(all ? also : also.slice(0, ALSO_SHOWN)).map((a) => (
@@ -317,7 +324,8 @@ export const ProgrammeDays = memo(function ProgrammeDays({ rows, kit }: { rows: 
                               TOUCH_TARGET,
                             )}
                           >
-                            <span className="truncate">{kit.channelIn(a.hit)}</span>
+                            {/* From another source than the row's own, it says so. */}
+                            <span className="truncate">{a.hit.ref.sourceId === hit.ref.sourceId ? kit.channel(a.hit) : kit.channelIn(a.hit)}</span>
                           </button>
                         ))}
                         {also.length > ALSO_SHOWN && (

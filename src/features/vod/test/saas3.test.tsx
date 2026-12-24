@@ -359,10 +359,11 @@ describe('search programmes on several channels', () => {
       const start = Date.now() + minutes * 60_000;
       return { ...hit, program: { ...hit.program, start: new Date(start).toISOString(), end: new Date(start + 3_600_000).toISOString() } };
     };
-    // On the air now on three channels (one start), and later on a fourth.
+    // On the air now on three channels (one start), one of them another source's, and later on a fourth.
     const now = at(1, -10);
-    const airing = [now, { ...at(2, 0), program: { ...now.program, channelId: 'c2' } }, { ...at(3, 0), program: { ...now.program, channelId: 'c3' } }];
-    rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId?: string }).sourceId === 'src2' ? [] : [...airing, at(4, 120)]);
+    const airing = [now, { ...at(2, 0), program: { ...now.program, channelId: 'c2' } }];
+    const third = { ...at(3, 0), ref: { ...at(3, 0).ref, sourceId: 'src2' }, program: { ...now.program, channelId: 'c3' } };
+    rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId?: string }).sourceId === 'src2' ? [third] : [...airing, at(4, 120)]);
     renderAt('/search?q=harbor&type=programmes', [
       { path: '/search', element: <SearchPage /> },
       { path: '/epg', element: <p>guide page</p> },
@@ -370,10 +371,13 @@ describe('search programmes on several channels', () => {
     const list = await screen.findByTestId('search-programmes');
     await waitFor(() => expect(within(list).getAllByTestId('search-programme')).toHaveLength(2));
     const [first, second] = within(list).getAllByTestId('search-programme');
-    // The first channel names the row; the others are links under it (with their source, as there are two).
+    // The first channel names the row, with its source, as there are two; the others are links under
+    // it, which name their source where it is another.
     expect(within(first!).getByTestId('search-programme-channel').textContent).toBe('Starling 1 · Northwind');
     const also = within(first!).getByTestId('search-programme-also');
-    expect(within(also).getAllByRole('button').map((b) => b.textContent)).toEqual(['Starling 2 · Northwind', 'Starling 3 · Northwind']);
+    const others = within(also).getAllByRole('button').map((b) => b.textContent!);
+    expect(others[0]).toBe('Starling 2');
+    expect(others.slice(1)).toEqual([expect.stringMatching(/^Starling 3 · (?!Northwind)./)]);
     // On the air now, said where a later airing has its time.
     expect(first!.querySelector('[data-live-pill]')).toBeTruthy();
     expect(within(first!).queryByTestId('search-programme-time')).toBeNull();
@@ -381,14 +385,14 @@ describe('search programmes on several channels', () => {
     expect(second!.querySelector('[data-live-pill]')).toBeNull();
     // Under a finger each channel link is a full touch target, not a line of small text.
     for (const link of within(also).getAllByRole('button')) expect(link.className).toContain('pointer-coarse:min-h-');
-    // Each link is named by its channel and source as the line reads, and all of them by the programme.
-    expect(within(also).getByRole('button', { name: 'Starling 2 · Northwind' })).toBeTruthy();
+    // Each link is named as it reads, and all of them by the programme.
+    expect(within(also).getByRole('button', { name: 'Starling 2' })).toBeTruthy();
     expect(also.getAttribute('aria-label')).toBe('Glass Harbor Blues');
     // Past a few other channels the rest wait behind Show all (covered below).
     expect(within(also).queryByRole('button', { name: /Show all/ })).toBeNull();
-    fireEvent.click(within(also).getByRole('button', { name: 'Starling 3 · Northwind' }));
+    fireEvent.click(within(also).getByRole('button', { name: /^Starling 3/ }));
     await screen.findByText('guide page');
-    expect(currentLocation).toBe(`/epg?source=src1&at=${Date.parse(now.program.start)}`);
+    expect(currentLocation).toBe(`/epg?source=src2&at=${Date.parse(now.program.start)}`);
   });
 });
 
@@ -422,11 +426,11 @@ describe('a show on many channels', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Open search' }));
     const also = await screen.findByTestId('search-programme-also');
     fireEvent.click(within(also).getByRole('button', { name: 'Show all (12)' }));
-    const hidden = within(also).getByRole('button', { name: 'Starling 11 · Northwind' });
+    const hidden = within(also).getByRole('button', { name: 'Starling 11' });
     fireEvent.click(hidden);
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
     await screen.findByTestId('search-programme-also');
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Starling 11 · Northwind'));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Starling 11'));
     expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true');
   });
 });

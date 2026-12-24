@@ -1,4 +1,4 @@
-import { RotateCw, Search, TriangleAlert } from 'lucide-react';
+import { ListFilter, RotateCw, Search, TriangleAlert } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
@@ -492,10 +492,10 @@ function ResultTabs({
   const pickSource = source ? sources.length > 1 : facets.length > 1;
   if (!tabs && !pickSource) return null;
   return (
-    <div className="mb-3 flex min-w-0 items-center justify-end gap-3 max-sm:flex-wrap">
+    <div className="mb-3 flex min-w-0 items-center justify-end gap-3 max-sm:gap-2">
       {tabs && (
         <Tabs
-          className="min-w-0 flex-1 max-sm:basis-full"
+          className="min-w-0 flex-1"
           label={t('search')}
           panelIdPrefix="search-results"
           value={view}
@@ -517,6 +517,7 @@ function ResultTabs({
           options={options}
           value={source ?? ''}
           onValueChange={(id) => onSource(id || undefined)}
+          phoneIcon={<ListFilter aria-hidden size={18} />}
           className="h-9 w-auto max-w-72 truncate text-sm"
         />
       )}

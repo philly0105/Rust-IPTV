@@ -1,8 +1,11 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
-/** The element that scrolls `el`: the page's own scroller (ShellLayout's main), else the nearest one. */
+/** What a page scrolls with: ShellLayout's main, or a frame inside it that scrolls by itself (a title page in a Streaming tab). */
+export const PAGE_SCROLLER = '[data-page-scroller], [data-shell-outlet]';
+
+/** The element that scrolls `el`: the page's own scroller, else the nearest one. */
 export function scrollerOf(el: HTMLElement): HTMLElement | null {
-  const page = el.parentElement?.closest<HTMLElement>('[data-shell-outlet]');
+  const page = el.parentElement?.closest<HTMLElement>(PAGE_SCROLLER);
   if (page) return page;
   for (let cur = el.parentElement; cur; cur = cur.parentElement) {
     if (/(auto|scroll)/.test(getComputedStyle(cur).overflowY)) return cur;

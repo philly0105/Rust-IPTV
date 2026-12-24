@@ -39,6 +39,13 @@ export function openShift(at: { left: number; width: number; wide: number; lo: n
   return Math.round(left - to);
 }
 
+/** Takes back what opening a card set on a cell. Its other styles are the page's own (a shelf's card width). */
+function release(cell: HTMLElement): void {
+  cell.style.transition = '';
+  cell.style.transform = '';
+  cell.style.zIndex = '';
+}
+
 /** How far a cell is moved right now, an unfinished movement included. */
 function movedBy(cell: HTMLElement): number {
   const { transform } = getComputedStyle(cell);
@@ -195,9 +202,7 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
       () => {
         for (const cell of moved.current) {
           if (at.has(cell)) continue;
-          cell.style.transition = '';
-          cell.style.transform = '';
-          cell.style.zIndex = '';
+          release(cell);
           moved.current.delete(cell);
         }
         setState((s) => (s.closing.length === 0 ? s : { ...s, closing: [] }));
@@ -214,7 +219,8 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
     shown.current = resetKey;
     cancel();
     over.current.index = -1;
-    for (const cell of moved.current) cell.removeAttribute('style');
+    for (const cell of moved.current) release(cell);
+    moved.current.clear();
     if (openRef.current) tell.current?.(null);
     openRef.current = null;
     setState((s) => (s.open || s.closing.length > 0 ? { open: null, closing: [] } : s));

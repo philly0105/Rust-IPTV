@@ -108,7 +108,7 @@ export const SEE_ALL_LINK =
 export function SectionHeader({ title, count, meta, seeAll, action, as: Heading = 'h2', id, className }: SectionHeaderProps) {
   const { t } = useTranslation('common');
   return (
-    <div className={cn('flex min-h-11 items-center gap-2', className)}>
+    <div data-arrow-loose="" className={cn('flex min-h-11 items-center gap-2', className)}>
       <Heading id={id} dir="auto" className={cn('flex min-w-0 items-baseline gap-2.5 text-fg', Heading === 'h2' ? 'text-title' : 'text-title-sm')}>
         <span className="truncate">{title}</span>
         {count !== undefined && count !== null && <span className="shrink-0 text-ui font-normal tracking-normal text-fg-subtle tabular">{count}</span>}

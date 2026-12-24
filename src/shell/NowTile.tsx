@@ -1,16 +1,18 @@
-import type { ComponentPropsWithRef } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 
 import { cn, ProgressBar, useScaledPx } from '@/ui';
 
 import { Shot } from './Ident';
 
 export interface NowTileProps extends Omit<ComponentPropsWithRef<'button'>, 'title' | 'children' | 'name'> {
-  /** The programme on air; without a guide, the channel. */
-  title: string;
+  /** The programme on air; without a guide, or where the channel is what was looked for, the channel. */
+  title: ReactNode;
   /** Under it: the channel, or what stands in for the guide. */
-  line?: string | undefined;
+  line?: ReactNode;
   /** "19 min left". */
   left?: string | undefined;
+  /** A quieter line under that, for what tells two channels of one name apart. In place of `progress`. */
+  meta?: ReactNode;
   /** 0..1 of the programme gone by. */
   progress?: number | undefined;
   /** This is what plays. */
@@ -27,7 +29,7 @@ export interface NowTileProps extends Omit<ComponentPropsWithRef<'button'>, 'tit
  * What a channel airs, small enough that a window shows two dozen of them: the picture, the programme,
  * the channel and how long is left. The whole tile is one button.
  */
-export function NowTile({ title, line, left, progress, current, still, name, logo, number, sourceId, className, ...rest }: NowTileProps) {
+export function NowTile({ title, line, left, meta, progress, current, still, name, logo, number, sourceId, className, ...rest }: NowTileProps) {
   // 6.75rem, on the 15 px root.
   const width = useScaledPx(101);
   return (
@@ -53,6 +55,7 @@ export function NowTile({ title, line, left, progress, current, still, name, log
           </span>
           {left && <span className="shrink-0 tabular">{left}</span>}
         </span>
+        {meta && <span className="flex min-w-0 gap-1.5 text-caption text-fg-subtle">{meta}</span>}
         {progress !== undefined && <ProgressBar decorative value={progress} max={1} size="xs" className="mt-1.25" />}
       </span>
     </button>

@@ -3,12 +3,20 @@
  * is next to it on the screen. Widgets that use the arrows themselves (a row of cards, a list, the
  * guide's grid, a slider, the player) handle them first; this gets what they leave.
  *
- * - Up and down go to the nearest row, and in it to what is straight above or below, so a short row is
- *   never jumped over. Left and right stay in the row.
+ * - Up and down go to the nearest row, and in it to what is straight above or below: a short row is
+ *   never jumped over, however far to the side it stands. The links in a section's heading
+ *   (`data-arrow-loose`) are no row of their own: they are on the way for what stands near them.
+ *   Left and right stay in the row.
+ * - Of two columns side by side (`data-arrow-column`: the sections of Settings, and the one that is
+ *   open) each keeps up and down to itself, and left and right lead from one to the other.
+ * - A row of tools that holds under the bar while the page scrolls (Tools.tsx) counts where it stands
+ *   in the page, or it would lie between any two sections further down.
  * - Above a page's first row is the bar, at the place the page belongs to. Down from the bar goes to the
  *   page's main button, or its first item. In the strip of what plays the arrows are the player's.
  * - Only while the focus shows: after a press with the mouse the arrows scroll the page, as anywhere.
  */
+
+import { PAGE_SCROLLER } from '@/ui/pageScroll';
 
 export type ArrowDir = 'up' | 'down' | 'left' | 'right';
 
@@ -26,40 +34,56 @@ const SLACK = 8;
 /** How far apart two stretches are; 0 when they share any of their length. */
 const apart = (a1: number, a2: number, b1: number, b2: number) => Math.max(0, b1 - a2, a1 - b2);
 
-/** Which of `boxes` is next to `from` in a direction: its index, or -1. Exported for tests. */
-export function nextBox(from: Box, boxes: readonly Box[], dir: ArrowDir): number {
+/** How far on `b` begins, seen from `from`; negative for what lies beside or behind it. */
+function gapTo(from: Box, b: Box, dir: ArrowDir): number {
+  if (dir === 'down') return b.top - from.bottom;
+  if (dir === 'up') return from.top - b.bottom;
+  return dir === 'right' ? b.left - from.right : from.left - b.right;
+}
+
+/**
+ * Which of `boxes` is next to `from` in a direction: its index, or -1. `loose` ones make no row for up
+ * and down: one is taken when it comes before the nearest row and is nearer than anything in it.
+ * Exported for tests.
+ */
+export function nextBox(from: Box, boxes: readonly Box[], dir: ArrowDir, loose: (index: number) => boolean = () => false): number {
+  const across = dir === 'left' || dir === 'right';
+  const ahead = boxes.flatMap((b, i) => {
+    const gap = gapTo(from, b, dir);
+    return gap < -SLACK || (across && apart(from.top, from.bottom, b.top, b.bottom) > 0) ? [] : [{ b, i, gap, loose: !across && loose(i) }];
+  });
+  // The nearest row: whatever shares some of the height of the nearest thing in it.
+  const near = across ? undefined : ahead.filter((a) => !a.loose).reduce<(typeof ahead)[number] | undefined>((n, a) => (n && n.gap <= a.gap ? n : a), undefined);
   let best = -1;
   let score = Infinity;
-  boxes.forEach((b, i) => {
-    let cost: number;
-    if (dir === 'up' || dir === 'down') {
-      const gap = dir === 'down' ? b.top - from.bottom : from.top - b.bottom;
-      if (gap < -SLACK) return;
-      // Straight above or below first; then the nearest, a long way sideways counting less than another row.
-      cost = Math.max(0, gap) + apart(from.left, from.right, b.left, b.right) * 0.3 + Math.abs((from.left + from.right) / 2 - (b.left + b.right) / 2) * 0.02;
-    } else {
-      const gap = dir === 'right' ? b.left - from.right : from.left - b.right;
-      if (gap < -SLACK || apart(from.top, from.bottom, b.top, b.bottom) > 0) return;
-      cost = Math.max(0, gap) + Math.abs((from.top + from.bottom) / 2 - (b.top + b.bottom) / 2) * 0.5;
-    }
+  for (const a of ahead) {
+    const { b, gap } = a;
+    if (near && a !== near && (a.loose ? gap > near.gap : Math.min(b.bottom, near.b.bottom) - Math.max(b.top, near.b.top) <= SLACK)) continue;
+    const cost = across
+      ? Math.max(0, gap) + Math.abs((from.top + from.bottom) / 2 - (b.top + b.bottom) / 2) * 0.5
+      : // Straight above or below first, then the nearest to the side.
+        Math.max(0, gap) + apart(from.left, from.right, b.left, b.right) * 0.3 + Math.abs((from.left + from.right) / 2 - (b.left + b.right) / 2) * 0.02;
     if (cost < score) {
       score = cost;
-      best = i;
+      best = a.i;
     }
-  });
+  }
   return best;
 }
 
 /** Everything that can take focus, a row's cards that are out of the Tab order included. */
-const TAKES_FOCUS = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]';
+const TAKES_FOCUS = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]';
 
 function stops(root: Element | null): HTMLElement[] {
   if (!root) return [];
   return [...root.querySelectorAll<HTMLElement>(TAKES_FOCUS)].filter(
     (el) =>
+      !el.matches(':disabled') &&
       !el.closest('[inert], [aria-hidden="true"], [data-arrow-skip]') &&
       // Into a row of tabs or radios at the chosen one: the others are its own arrow keys' business.
       !el.matches(':is([role="tab"], [role="radio"])[tabindex="-1"]') &&
+      // A list or grid that takes the focus itself moves a cursor through its rows: they, and the buttons in them, are its own.
+      !el.parentElement?.closest(':is([role="listbox"], [role="grid"])[tabindex]') &&
       el.id !== 'main' &&
       el.getClientRects().length > 0 &&
       getComputedStyle(el).visibility !== 'hidden',
@@ -69,7 +93,7 @@ function stops(root: Element | null): HTMLElement[] {
 /** Focus, and as much scrolling as it takes; to the very top for what belongs to the page's picture. */
 function go(el: HTMLElement): void {
   el.focus({ preventScroll: true });
-  const page = el.closest<HTMLElement>('[data-shell-outlet]');
+  const page = el.closest<HTMLElement>(PAGE_SCROLLER);
   if (page && el.closest('[data-hero]')) page.scrollTop = 0;
   else el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -117,12 +141,51 @@ export function enterPage(): void {
   if (first) go(first);
 }
 
+/** A row of tools (Tools.tsx) that holds under the bar while the page scrolls beneath it. */
+const HELD = '[data-page-tools][data-stuck]';
+
+/**
+ * Where something stands in the page. One of a held row's stands where the row began, which the mark
+ * before it keeps: the way up leads through what is hidden behind the row first.
+ */
+function placeOf(el: HTMLElement): Box {
+  const r = el.getBoundingClientRect();
+  const held = el.closest(HELD);
+  const mark = held?.previousElementSibling;
+  if (!held || !mark) return r;
+  const by = held.getBoundingClientRect().top - mark.getBoundingClientRect().top;
+  return { left: r.left, right: r.right, top: r.top - by, bottom: r.bottom - by };
+}
+
+const COLUMN = '[data-arrow-column]';
+
 /** Where an arrow leads from `from`, or null: then the key is the browser's. */
 export function arrowTarget(from: HTMLElement, dir: ArrowDir): HTMLElement | null {
   const main = document.getElementById('main');
   if (!main?.contains(from)) return null;
-  const others = stops(main).filter((el) => el !== from && !el.contains(from) && !from.contains(el));
-  return others[nextBox(from.getBoundingClientRect(), others.map((el) => el.getBoundingClientRect()), dir)] ?? null;
+  const at = from.getBoundingClientRect();
+  const others = (root: Element) => stops(root).filter((el) => el !== from && !el.contains(from) && !from.contains(el));
+  const column = from.closest<HTMLElement>(COLUMN);
+  // From a held row itself down is what shows under it, and above it is only the bar.
+  const held = from.closest<HTMLElement>(HELD);
+  for (const root of held && dir === 'up' ? [held] : column ? [column, main] : [main]) {
+    const all = others(root);
+    const to = all[nextBox(at, all.map((el) => (held ? el.getBoundingClientRect() : placeOf(el))), dir, (i) => !!all[i]!.closest('[data-arrow-loose]'))];
+    if (to) return to;
+  }
+  if (!column || dir === 'up' || dir === 'down') return null;
+  // The other column has nothing at this height: what is nearest to it there.
+  let best: HTMLElement | null = null;
+  let score = Infinity;
+  for (const el of others(main)) {
+    const other = el.closest<HTMLElement>(COLUMN);
+    const b = el.getBoundingClientRect();
+    const off = apart(at.top, at.bottom, b.top, b.bottom);
+    if (!other || other === column || gapTo(at, b, dir) < -SLACK || off >= score) continue;
+    score = off;
+    best = el;
+  }
+  return best;
 }
 
 const DIRS: Record<string, ArrowDir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };

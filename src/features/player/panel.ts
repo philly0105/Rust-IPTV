@@ -1,5 +1,6 @@
+import { dropRepeats } from './followUp';
 import { useMediaStore } from './media';
-import { usePlayerStore } from './store';
+import { DOUBLE_CLICK_MS, usePlayerStore } from './store';
 
 /*
  * The full window's panels (components/cinema): the channels, what comes next, episodes, subtitles
@@ -28,4 +29,19 @@ export function closePanel(): boolean {
 export function togglePanel(panel: PlayerPanel): void {
   if (useMediaStore.getState().panel === panel) closePanel();
   else openPanel(panel);
+}
+
+/**
+ * The player's size, its panel and the card for the next episode each put other controls under a
+ * pointer that has not moved: what is left of the press that changed them stays off those.
+ */
+export function bindPressGuard(): () => void {
+  const guard = (changed: boolean): void => {
+    if (changed) dropRepeats(DOUBLE_CLICK_MS);
+  };
+  const offs = [
+    usePlayerStore.subscribe((s, before) => guard(s.isFullscreen !== before.isFullscreen || s.isWindowFilled !== before.isWindowFilled)),
+    useMediaStore.subscribe((s, before) => guard(s.panel !== before.panel || !s.upNext !== !before.upNext)),
+  ];
+  return () => offs.forEach((off) => off());
 }

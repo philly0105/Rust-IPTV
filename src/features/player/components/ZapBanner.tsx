@@ -102,7 +102,7 @@ function LockTile({ compact, chip = false, box: boxClass }: { compact: boolean; 
 function Progress({ share, className, testId = 'zap-progress' }: { share: number; className?: string; testId?: string }) {
   return (
     <div className={cn('h-[3px] overflow-hidden rounded-full bg-white/15', className)} aria-hidden>
-      <div data-testid={testId} className="h-full rounded-full bg-accent" style={{ width: `${Math.round(share * 1000) / 10}%` }} />
+      <div data-testid={testId} className="h-full rounded-full bg-accent-mark" style={{ width: `${Math.round(share * 1000) / 10}%` }} />
     </div>
   );
 }
@@ -262,7 +262,7 @@ function ZapChip({
       </div>
       {current && (
         <div className="absolute inset-x-0 bottom-0 h-0.5 bg-white/10" aria-hidden>
-          <div data-testid="zap-progress" className="h-full bg-accent" style={{ width: `${Math.round(airedShare(current, now) * 1000) / 10}%` }} />
+          <div data-testid="zap-progress" className="h-full bg-accent-mark" style={{ width: `${Math.round(airedShare(current, now) * 1000) / 10}%` }} />
         </div>
       )}
     </>

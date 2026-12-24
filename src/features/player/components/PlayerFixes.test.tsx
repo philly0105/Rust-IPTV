@@ -122,6 +122,14 @@ describe('PL-MENU-OUTSIDE-CLICK: a click on the picture with a menu open', () =>
     expect(ctl.pause).toHaveBeenCalledTimes(1);
   });
 
+  it('a double click that began on something else, gone by its second click, is not one on the picture', () => {
+    render(<PlayerSurface compact={false} channelPanelAvailable={false} />);
+    fireEvent.click(surface(), { detail: 2 });
+    fireEvent.doubleClick(surface(), { detail: 2 });
+    expect(ctl.pause).not.toHaveBeenCalled();
+    expect(usePlayerStore.getState().isFullscreen).toBe(false);
+  });
+
   it('a press outside the player closes it too, and does not swallow a later click on the picture', () => {
     render(
       <>

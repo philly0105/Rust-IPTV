@@ -245,7 +245,7 @@ function UpNextCard({ variant = 'overlay', compact = false, short = false }: { v
       }}
     >
       <div className="h-0.5 bg-white/10">
-        <div className="h-full bg-accent motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${progress * 100}%` }} />
+        <div className="h-full bg-accent-mark motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${progress * 100}%` }} />
       </div>
       <div className={variant === 'overlay' && !tight && !topStrip ? 'p-3.5' : 'flex items-center gap-3 px-3 py-2'}>
         <div className="min-w-0 flex-1">
@@ -935,6 +935,8 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   const focusPin = useKeyboardFocusPin();
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClick = useRef<{ at: number; wasPaused: boolean } | null>(null);
+  /** When the picture had the first click of a double click: one that began on a button gone since is not the picture's. */
+  const firstClickAt = useRef(0);
   /** The press behind the coming click was a touch: whether the chrome showed before it. */
   const touchPress = useRef<{ chromeWasVisible: boolean } | null>(null);
   /** The last touch tap, for a double tap on the left or right third (PL-TOUCH-ERGONOMICS). */
@@ -1134,6 +1136,7 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   // toggles fullscreen (C6). Waiting out the double-click time instead made clicks feel slow,
   // and any wait shorter than the system's (500 ms on Windows) both paused and went fullscreen.
   const onSurfaceClick = (e: MouseEvent): void => {
+    if (e.detail <= 1) firstClickAt.current = Date.now();
     const touch = touchPress.current;
     touchPress.current = null;
     // The press only closed a menu (PL-MENU-OUTSIDE-CLICK): nothing else happens, and the
@@ -1174,7 +1177,8 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
     st.togglePlay();
   };
   const onSurfaceDouble = (): void => {
-    if (Date.now() < swallowDoubleUntil.current) return;
+    const whole = Date.now() - firstClickAt.current < DOUBLE_CLICK_MS;
+    if (!whole || Date.now() < swallowDoubleUntil.current) return;
     if (replayTimer.current) clearTimeout(replayTimer.current);
     replayTimer.current = null;
     const lc = lastClick.current;

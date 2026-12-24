@@ -32,7 +32,7 @@ function SignalMeter({ active }: { active: boolean }) {
       {[0.45, 0.8, 0.6, 1, 0.7].map((h, i) => (
         <span
           key={i}
-          className={cn('w-[3px] origin-bottom rounded-full bg-accent', active && 'player-radio-bar')}
+          className={cn('w-[3px] origin-bottom rounded-full bg-accent-mark', active && 'player-radio-bar')}
           style={{ height: `${h * 100}%`, animationDelay: `${i * 0.13}s` }}
         />
       ))}

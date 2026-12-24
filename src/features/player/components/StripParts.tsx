@@ -258,7 +258,7 @@ function StripProgressLine() {
   const share = usePlayerStore((s) => (s.durationSeconds ? Math.round((s.positionSeconds / s.durationSeconds) * 1000) / 10 : 0));
   return (
     <div aria-hidden dir="ltr" data-testid="strip-progress" className="absolute inset-x-0 top-0 h-0.5 bg-track">
-      <div className="h-full bg-accent" style={{ width: `${Math.min(100, Math.max(0, share))}%` }} />
+      <div className="h-full bg-accent-mark" style={{ width: `${Math.min(100, Math.max(0, share))}%` }} />
     </div>
   );
 }

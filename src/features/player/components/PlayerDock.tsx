@@ -23,7 +23,7 @@ import { bindLiveProgramme } from '../nowNext';
 import { bindRemote } from '../remote';
 import { bindParentalGuard } from '../parentalGuard';
 import { lockLandscapeForVideo, unlockOrientation } from '../fullscreen';
-import { closePanel } from '../panel';
+import { bindPressGuard, closePanel } from '../panel';
 import { exitPip, usePipStore } from '../pip';
 import { bindPlaying, pictureMoves } from '../playing';
 import { expandPath, noteStageShown, setRehome, useHeroTarget, useStageTarget } from '../stage';
@@ -205,6 +205,8 @@ export const PlayerDock = memo(function PlayerDock() {
   useEffect(() => bindPlaying(), []);
   // Back closes the full window before it leaves the page.
   useEffect(() => bindWindowHistory(), []);
+  // The second click of a double click on Full window is not one on what came up there.
+  useEffect(() => bindPressGuard(), []);
 
   // Synchronous move out of a stage or a hero that is about to unmount.
   useEffect(() => {

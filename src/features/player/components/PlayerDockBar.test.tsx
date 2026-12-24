@@ -14,6 +14,8 @@ import { focusableIn } from '@/ui/focus';
 
 vi.mock('@/api/transport', () => ({
   rpc: vi.fn(() => Promise.reject(new Error('offline'))),
+  rpcRaw: vi.fn(() => Promise.reject(new Error('offline'))),
+  RpcError: class RpcError extends Error {},
   isDesktop: false,
   proxiedUrl: (s: { url: string }) => s.url,
 }));
@@ -25,9 +27,12 @@ vi.mock('./InlinePlayer', () => ({ InlinePlayer: () => null }));
 vi.mock('../reconnect', async (orig) => ({ ...(await orig<typeof import('../reconnect')>()), bindRecovery: () => () => undefined }));
 
 const { usePlayerStore, __resetPlayerForTests } = await import('../store');
-const { resetMedia } = await import('../media');
+const { resetMedia, useMediaStore } = await import('../media');
+const { __forgetFollowUpsForTests } = await import('../followUp');
 const { PlayerDock, PLAYER_BAR_HEIGHT, LANDSCAPE_PHONE_QUERY } = await import('./PlayerDock');
 const { PlayerStage } = await import('./PlayerStage');
+// Loaded apart from the player in the app; here at once.
+await import('./cinema/PanelSheet');
 
 const movie = (itemId: string): PlayerSource => ({
   url: `http://h/m${itemId}.mp4`,
@@ -74,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  __forgetFollowUpsForTests();
   if (realMatchMedia) window.matchMedia = realMatchMedia;
   else delete (window as { matchMedia?: unknown }).matchMedia;
   __resetPlayerForTests();
@@ -100,6 +106,56 @@ describe('the full window', () => {
     expect(usePlayerStore.getState().isWindowFilled).toBe(false);
     expect(stage.contains(host)).toBe(true);
     expect(layer.hasAttribute('hidden')).toBe(true);
+  });
+
+  it('a double click on its button opens it, and presses nothing of what came up there', () => {
+    phone(false);
+    playing(live);
+    render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Full window' }), { detail: 1 });
+    // The second click lands on what stands under the pointer now.
+    const under = screen.getByRole('button', { name: 'Pause' });
+    fireEvent.click(under, { detail: 2 });
+    fireEvent.doubleClick(under, { detail: 2 });
+    expect(usePlayerStore.getState()).toMatchObject({ status: 'playing', isWindowFilled: true, isFullscreen: false });
+    // A press of its own goes through, however soon.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }), { detail: 1 });
+    expect(usePlayerStore.getState().isWindowFilled).toBe(false);
+  });
+
+  it('nor do the second click and a held Enter on what opens a panel', async () => {
+    phone(false);
+    playing(live);
+    render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    fireEvent.click(screen.getByRole('button', { name: 'More' }), { detail: 1 });
+    const stop = await screen.findByRole('button', { name: 'Stop' });
+    fireEvent.click(stop, { detail: 2 });
+    fireEvent.keyDown(stop, { key: 'Enter', repeat: true });
+    expect(usePlayerStore.getState().source).toBe(live);
+    fireEvent.click(stop, { detail: 1 });
+    expect(usePlayerStore.getState().source).toBeUndefined();
+  });
+
+  it('Escape closes an open panel first, then full screen, then the full window', () => {
+    phone(false);
+    playing(live);
+    render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
+    act(() => {
+      usePlayerStore.getState().toggleWindowFill();
+      usePlayerStore.getState().toggleFullscreen();
+    });
+    const open = () => {
+      const { isWindowFilled, isFullscreen } = usePlayerStore.getState();
+      return [useMediaStore.getState().panel, isFullscreen && 'screen', isWindowFilled && 'window'].filter(Boolean).join(', ');
+    };
+    fireEvent.keyDown(window, { key: 'c' });
+    const steps = [open()];
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent.keyDown(window, { key: 'Escape' });
+      steps.push(open());
+    }
+    expect(steps).toEqual(['channels, screen, window', 'screen, window', 'window', '']);
   });
 
   it('stays under full screen, so Escape goes full screen, full window, page; stopping leaves both', () => {

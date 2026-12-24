@@ -191,7 +191,7 @@ export function CtlButton({
           primary ? CTL_SIZE[scale].primary : CTL_SIZE[scale].regular,
           (pressed || popup?.expanded) && 'bg-white/12',
           // An on toggle: a short accent tick under the icon, like the rail's active mark.
-          pressed && 'after:absolute after:bottom-1.5 after:h-0.5 after:w-4 after:rounded-full after:bg-accent',
+          pressed && 'after:absolute after:bottom-1.5 after:h-0.5 after:w-4 after:rounded-full after:bg-accent-mark',
           className,
         )}
       >

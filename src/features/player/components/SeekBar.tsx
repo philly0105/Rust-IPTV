@@ -187,14 +187,14 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
         {hover && !scrubbing && (
           <div aria-hidden data-testid="seek-hover-fill" className="absolute inset-y-0 left-0 bg-white/45" style={{ width: `${pct(hover.time)}%` }} />
         )}
-        <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${pct(shown)}%` }} />
+        <div className="absolute inset-y-0 left-0 bg-accent-mark" style={{ width: `${pct(shown)}%` }} />
       </div>
       {/* The thumb: on hover, focus and while scrubbing. */}
       <div
         aria-hidden
         data-testid="seek-thumb"
         className={cn(
-          'pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-accent shadow-[0_0_0_3px_rgb(0_0_0/0.25)] group-hover/seek:scale-100 group-focus-visible/seek:scale-100 group-data-[scrubbing]/seek:scale-100 motion-safe:transition-transform motion-safe:duration-(--duration-fast) pointer-coarse:size-4',
+          'pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-accent-mark shadow-[0_0_0_3px_rgb(0_0_0/0.25)] group-hover/seek:scale-100 group-focus-visible/seek:scale-100 group-data-[scrubbing]/seek:scale-100 motion-safe:transition-transform motion-safe:duration-(--duration-fast) pointer-coarse:size-4',
           edge ? 'top-[0.1875rem]' : 'top-1/2',
         )}
         style={{ left: `${pct(shown)}%` }}

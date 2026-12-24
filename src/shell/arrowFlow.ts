@@ -15,7 +15,8 @@
  * - Above a page's first row is the bar, at the place the page belongs to. Down from the bar goes to the
  *   page's main button, or its first item. In the strip of what plays the arrows are the player's.
  * - A control that lies flat (a slider, a row of choices) uses left and right; up and down pass it, and
- *   pass a closed list too. An arrow on the way down a page of settings changes none of them.
+ *   pass a closed list too. An arrow on the way down a page of settings changes none of them. A box
+ *   for text of several lines lets go of them where its text begins and ends.
  * - Only while the focus shows: after a press with the mouse the arrows scroll the page, as anywhere.
  */
 
@@ -224,8 +225,13 @@ function keepsArrow(el: HTMLElement, dir: ArrowDir): boolean {
   if (role && OWN_ARROWS.has(role)) return true;
   // Closed, a list would take the next choice at every arrow; Enter or Space opens it.
   if (el instanceof HTMLSelectElement) return listOpen(el);
-  if (el instanceof HTMLTextAreaElement || el.isContentEditable) return true;
+  if (el.isContentEditable) return true;
   const sideways = dir === 'left' || dir === 'right';
+  if (el instanceof HTMLTextAreaElement) {
+    // Up and down take the caret through the lines, and move on where the text ends that way: an empty box holds nobody.
+    const { selectionStart: from, selectionEnd: to, value } = el;
+    return sideways || from !== to || (dir === 'up' ? from > 0 : to < value.length);
+  }
   if (el instanceof HTMLInputElement) {
     if (el.type === 'range') return sideways || el.getAttribute('aria-orientation') === 'vertical';
     if (el.type === 'number' || el.type === 'date' || el.type === 'time') return true;

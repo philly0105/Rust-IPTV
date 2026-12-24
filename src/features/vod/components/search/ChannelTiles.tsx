@@ -1,4 +1,4 @@
-import { Radio } from 'lucide-react';
+import { Lock, Radio } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,17 +17,26 @@ import { usePlayingChannel } from '@/shell/playing';
 import { cn, gridLayout, useListVirtualizer, usePageScroll, useScaledPx } from '@/ui';
 
 import { handleGridKeyDown } from '../../lib/gridNav';
+import type { SearchLocks } from '../../hooks/useSearchLocks';
 import { SEARCH_LIMIT, type SearchHit } from '../../lib/search';
 
 export type PlayChannel = (c: Channel, hit: SearchHit) => void;
 
 /**
  * What is on now on the first channel hits (one `epg.nowNext`), by `itemKey`: how a user tells "ESPN
- * HD" from "ESPN (Backup)". Null once the guide has answered that it has nothing for a channel.
+ * HD" from "ESPN (Backup)". Null once the guide has answered that it has nothing for a channel. A
+ * channel that asks for the PIN is not asked about.
  */
-export function useOnNow(hits: readonly SearchHit[]): ReadonlyMap<string, EpgProgram | null> {
+export function useOnNow(hits: readonly SearchHit[], locked: SearchLocks['locked']): ReadonlyMap<string, EpgProgram | null> {
   const { epgOffsetMinutes } = useDisplayPrefs();
-  const refs = useMemo(() => hits.slice(0, SEARCH_LIMIT).map((h) => (h.item as Channel).ref), [hits]);
+  const refs = useMemo(
+    () =>
+      hits
+        .slice(0, SEARCH_LIMIT)
+        .filter((h) => !locked(h.item))
+        .map((h) => h.ref),
+    [hits, locked],
+  );
   const q = useRpcQuery('epg.nowNext', { refs, offsetMinutes: epgOffsetMinutes }, { enabled: refs.length > 0, staleTime: 60_000 });
   return useMemo(() => {
     const on = new Map<string, EpgProgram | null>();
@@ -49,6 +58,8 @@ interface ChannelTileProps {
   strip: boolean;
   /** Undefined until the guide has answered. */
   program: EpgProgram | null | undefined;
+  /** It asks for the PIN: said in place of what is on. */
+  locked: boolean;
   now: number;
   current: boolean;
   onPlay: PlayChannel;
@@ -59,7 +70,7 @@ interface ChannelTileProps {
  * now, then what tells two channels of one name apart. Right click, a long press, Shift+F10 or the
  * menu key opens the channel's menu.
  */
-const ChannelTile = memo(function ChannelTile({ hit, index, showSource, strip, program, now, current, onPlay }: ChannelTileProps) {
+const ChannelTile = memo(function ChannelTile({ hit, index, showSource, strip, program, locked, now, current, onPlay }: ChannelTileProps) {
   const { t, i18n } = useTranslation(['live', 'common']);
   const { language } = i18n;
   const channel = hit.item as Channel;
@@ -72,12 +83,17 @@ const ChannelTile = memo(function ChannelTile({ hit, index, showSource, strip, p
     <NowTile
       data-grid-index={index}
       // Read as the tile shows it: "ESPN HD (US)", not the provider's "US| ESPN HD".
-      aria-label={joinList([plainChannelName(hit.title, strip), program?.title, left, isRadio && t('radio'), number, categoryName && plainChannelName(categoryName, false), showSource && hit.sourceName], language)}
+      aria-label={joinList([plainChannelName(hit.title, strip), program?.title, left, locked && t('locked'), isRadio && t('radio'), number, categoryName && plainChannelName(categoryName, false), showSource && hit.sourceName], language)}
       title={<ChannelName name={hit.title} strip={strip} title={hit.title} />}
       line={
         program ? (
           <span title={program.title} data-testid="search-channel-now">
             {program.title}
+          </span>
+        ) : locked ? (
+          <span className="inline-flex max-w-full items-center gap-1.5" data-testid="search-channel-locked">
+            <Lock aria-hidden size={13} className="shrink-0" />
+            <span className="truncate">{t('locked')}</span>
           </span>
         ) : (
           // A blank line meanwhile, so the tile keeps its height when the guide answers.
@@ -126,6 +142,8 @@ const GRID = '-mx-2';
 
 interface ChannelTilesProps {
   hits: readonly SearchHit[];
+  /** What asks for the PIN. */
+  locked: SearchLocks['locked'];
   showSource: boolean;
   strip: boolean;
   onPlay: PlayChannel;
@@ -139,6 +157,7 @@ const TOP_CHANNELS_NARROW = 4;
 /** The first channels of an answer: two whole rows, however wide the window is. */
 export const ChannelTilesTop = memo(function ChannelTilesTop({
   hits,
+  locked,
   showSource,
   strip,
   onPlay,
@@ -156,7 +175,7 @@ export const ChannelTilesTop = memo(function ChannelTilesTop({
         const key = itemKey((h.item as Channel).ref);
         return (
           <div key={h.key} role="listitem" className="min-w-0">
-            <ChannelTile hit={h} index={i} showSource={showSource} strip={strip} program={on.get(key)} now={now} current={playing === key} onPlay={onPlay} />
+            <ChannelTile hit={h} index={i} showSource={showSource} strip={strip} program={on.get(key)} locked={locked(h.item)} now={now} current={playing === key} onPlay={onPlay} />
           </div>
         );
       })}
@@ -181,7 +200,7 @@ function useWidth(ref: RefObject<HTMLElement | null>): number {
 }
 
 /** Every channel hit, with only the rows near the screen mounted, so a thousand of them scroll with the page. */
-export const ChannelTiles = memo(function ChannelTiles({ hits, showSource, strip, onPlay }: ChannelTilesProps) {
+export const ChannelTiles = memo(function ChannelTiles({ hits, locked, showSource, strip, onPlay }: ChannelTilesProps) {
   const ref = useRef<HTMLDivElement>(null);
   const width = useWidth(ref);
   const page = usePageScroll(ref, true);
@@ -189,7 +208,7 @@ export const ChannelTiles = memo(function ChannelTiles({ hits, showSource, strip
   const height = useScaledPx(TILE_HEIGHT);
   const gap = useScaledPx(ROW_GAP, true);
   const now = useNow();
-  const on = useOnNow(hits);
+  const on = useOnNow(hits, locked);
   const playing = usePlayingChannel();
   const virtualizer = useListVirtualizer({
     count: Math.ceil(hits.length / columns),
@@ -231,7 +250,7 @@ export const ChannelTiles = memo(function ChannelTiles({ hits, showSource, strip
             const key = itemKey((h.item as Channel).ref);
             return (
               <div key={h.key} role="listitem" aria-posinset={i + 1} aria-setsize={hits.length} className="min-w-0">
-                <ChannelTile hit={h} index={i} showSource={showSource} strip={strip} program={on.get(key)} now={now} current={playing === key} onPlay={onPlay} />
+                <ChannelTile hit={h} index={i} showSource={showSource} strip={strip} program={on.get(key)} locked={locked(h.item)} now={now} current={playing === key} onPlay={onPlay} />
               </div>
             );
           })}

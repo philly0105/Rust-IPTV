@@ -257,6 +257,45 @@ describe('around a page', () => {
     for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(press(at('More info'), key), key).toBeNull();
   });
 
+  it('after a press on an empty part of a page that is scrolled, the arrows go on scrolling it', () => {
+    render(<Fixture />);
+    const main = document.getElementById('main')!;
+    // At its top nothing is lost: they lead into the page.
+    shows = false;
+    expect(press(main, 'ArrowDown')).toBe(enterPage);
+    main.scrollTop = 600;
+    for (const key of ['ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(press(main, key), key).toBeNull();
+    // Given to it by a key (Escape out of something), or with nothing chosen at all, they do again.
+    shows = true;
+    expect(press(main, 'ArrowDown')).toBe(enterPage);
+    main.blur();
+    expect(press(null, 'ArrowDown')).toBe(enterPage);
+  });
+
+  it('passes by what only the app gives the focus to: a title, a message, a panel', () => {
+    render(
+      <Fixture>
+        <button type="button" data-at="20 900 100 40">
+          under them
+        </button>
+        <h1 tabIndex={-1} data-at="20 840 400 40">
+          The title
+        </h1>
+        <div tabIndex={-1} data-at="20 800 400 30">
+          It worked
+        </div>
+        <div role="tabpanel" tabIndex={-1} data-at="20 760 400 30">
+          The chosen part
+        </div>
+        <div role="listitem" tabIndex={-1} data-at="20 700 400 40">
+          A row
+        </div>
+      </Fixture>,
+    );
+    expect(move(at('under them'), 'ArrowUp')).toBe('A row');
+    expect(move(screen.getByText('A row'), 'ArrowDown')).toBe('under them');
+  });
+
   it('leaves alone a key something else took, any other key, and what is outside the page', () => {
     render(<Fixture />);
     at('More info').focus();

@@ -16,10 +16,12 @@ import { invalidate, useRpcQuery } from '@/api/query';
 import { rpc } from '@/api/transport';
 import { itemKey, type PlaybackPosition, type RecentEntry } from '@/api/types';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
+import { useLocked } from '@/features/parental/useLocked';
 import { snapshotTitle, titleOfEntry } from '@/lib/title';
 import { LibraryPage } from '@/shell/LibraryPage';
 
 import { BrowseAction, ConfirmDialog } from '../components/bits';
+import { lockedLook } from '../components/ChannelMarks';
 import { EntryLine, type EntryResume } from '../components/EntryLine';
 import { KindTabs, useKinds } from '../components/KindTabs';
 import { LinesSkeleton } from '../components/LinesSkeleton';
@@ -122,7 +124,8 @@ export function RecentPage() {
   const resumable = useMemo(() => new Map(continueForSource(cont.data ?? [], sourceId).map((p) => [itemKey(p.ref), p])), [cont.data, sourceId]);
   const source = sourceId ? sources.get(sourceId) : undefined;
   const count = entries.length;
-  const nowOn = useNowOn(refs);
+  const locked = useLocked(refs);
+  const nowOn = useNowOn(refs, locked);
   const manySources = !sourceId && sources.size > 1;
 
   const remove = useCallback(
@@ -306,6 +309,7 @@ export function RecentPage() {
         entryRef={e.ref}
         snapshot={e.snapshot}
         now={nowOn.get(itemKey(e.ref))}
+        {...lockedLook(locked(itemKey(e.ref)), e.ref, t)}
         strip={strip}
         source={manySources ? (sources.get(e.ref.sourceId)?.name ?? (sourcesLoading ? undefined : t('sourceRemoved'))) : undefined}
         watched={relativeTime(e.viewedAt, i18n.language)}

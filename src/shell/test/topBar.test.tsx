@@ -385,14 +385,15 @@ describe('what runs away from its page', () => {
 });
 
 describe('fitting', () => {
-  /** Lays the bar out: `room` px wide, its parts as wide as the step it is on makes them. */
-  function layOut(room: number) {
+  /** Lays the bar out: `room` px wide, its parts as wide as the step it is on makes them. Back is so much wider than the app's name. */
+  function layOut(room: number, back = 0) {
     const WIDTHS = [900, 760, 640, 560, 420];
     const proto = HTMLElement.prototype;
     vi.spyOn(proto, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
       if (!this.hasAttribute('data-bar')) return 0;
       const step = Number(this.closest<HTMLElement>('[data-fit]')?.dataset['fit'] ?? 0);
-      return this.tagName === 'NAV' ? WIDTHS[step]! : [180, 180, 44, 44, 44][step]!;
+      if (this.tagName === 'NAV') return WIDTHS[step]!;
+      return [180, 180, 44, 44, 44][step]! + (this.querySelector('[data-testid="header-back"]') ? back : 0);
     });
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
       return this.matches('[data-testid="top-bar"]') ? room : 0;
@@ -421,6 +422,27 @@ describe('fitting', () => {
       expect(BAR_TIGHTEST).toBe(4);
     } finally {
       actEnvironment(true);
+      observers.restore();
+    }
+  });
+
+  it("is worked out again when Back takes the place of the app's name, and when it gives it back", async () => {
+    const observers = fakeResizeObservers();
+    try {
+      layOut(1300, 60);
+      const { router } = renderRoutes(routes(), '/dashboard');
+      const header = await bar();
+      act(() => observers.layOut());
+      expect(header.dataset['fit']).toBe('0');
+      await act(() => router.navigate('/s/s1/movie/m1'));
+      await within(header).findByTestId('header-back');
+      act(() => observers.layOut());
+      expect(header.dataset['fit']).toBe('1');
+      await act(() => router.navigate('/dashboard'));
+      await within(header).findByTestId('bar-mark');
+      act(() => observers.layOut());
+      expect(header.dataset['fit']).toBe('0');
+    } finally {
       observers.restore();
     }
   });

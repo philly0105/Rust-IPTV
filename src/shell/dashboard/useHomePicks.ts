@@ -1,43 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useRpcQuery } from '@/api/query';
 import { itemKey, sameRef, type ItemRef } from '@/api/types';
-import { locksShown } from '@/features/live/hooks/useParentalLocks';
 import { hideFilterChangedAt, hidesContent, useParentalStatus } from '@/features/parental/status';
+import { useLocked } from '@/features/parental/useLocked';
 
 import { buildPicks, pickOnShow, type HomePick, type PicksOnShow, type PickSources } from './picks';
 import { useInCatalog } from './useInCatalog';
-
-/**
- * Which of these ask for the PIN (Ask mode with nothing unlocked), by `itemKey`; undefined for one that
- * is still being asked about. When the list grows, what is known about the rest of it stays known, so the
- * picture on show does not go out for as long as the check takes.
- */
-export function useLocked(refs: readonly ItemRef[]): (key: string) => boolean | undefined {
-  const status = useParentalStatus();
-  const ask = locksShown(status.data) && refs.length > 0;
-  const args = useMemo(() => ({ items: ask ? refs.map((ref) => ({ ref })) : [] }), [ask, refs]);
-  const check = useRpcQuery('parental.check', args, { enabled: ask, staleTime: 30_000 });
-  const [answer, setAnswer] = useState<{ args: unknown; data: unknown; asked: ReadonlySet<string>; locked: ReadonlySet<string> } | null>(null);
-  if (!ask) {
-    // Locks may change while everything is open: the next time they count, they are asked for anew.
-    if (answer) setAnswer(null);
-  } else if (check.data && (answer?.data !== check.data || answer.args !== args)) {
-    setAnswer({ args, data: check.data, asked: new Set(refs.map(itemKey)), locked: new Set(check.data.map(itemKey)) });
-  }
-  const { isPending } = status;
-  const failed = check.isError;
-  return useCallback(
-    (key) => {
-      if (isPending) return undefined;
-      if (!ask) return false;
-      if (answer?.asked.has(key)) return answer.locked.has(key);
-      // Not known counts as locked: a failed check offers nothing rather than something behind the PIN.
-      return failed ? true : undefined;
-    },
-    [isPending, ask, answer, failed],
-  );
-}
 
 const NO_REF: ItemRef = { sourceId: '', contentType: 'live', itemId: '' };
 

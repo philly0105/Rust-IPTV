@@ -20,11 +20,13 @@ import { queryClient, rpcKey, useRpcQuery } from '@/api/query';
 import { rpc } from '@/api/transport';
 import { itemKey, sameRef, type FavoriteEntry, type ItemRef } from '@/api/types';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
+import { useLocked } from '@/features/parental/useLocked';
 import { titleOfEntry } from '@/lib/title';
 import { LibraryPage } from '@/shell/LibraryPage';
 import { usePlayingChannel } from '@/shell/playing';
 
 import { BrowseAction } from '../components/bits';
+import { lockedLook } from '../components/ChannelMarks';
 import { ChannelTile, TILE_HEIGHT, TILE_WIDTH, TilesSkeleton } from '../components/ChannelTile';
 import { EntryLine } from '../components/EntryLine';
 import { KIND_TEXT, KindTabs, useKinds } from '../components/KindTabs';
@@ -73,7 +75,8 @@ export function FavoritesPage() {
   const { kind } = kinds;
   const rows = useMemo(() => buildFavoriteRows(entries, search, kind === 'all' ? undefined : kind), [entries, search, kind]);
   const items = useMemo(() => rows.filter((r): r is Item => r.kind === 'item'), [rows]);
-  const nowOn = useNowOn(refs);
+  const locked = useLocked(refs);
+  const nowOn = useNowOn(refs, locked);
   const manySources = !sourceId && sources.size > 1;
   /** Entries whose name another one of their kind has too: only these say which source they are from in the tiles and posters. */
   const twins = useMemo(() => {
@@ -230,6 +233,7 @@ export function FavoritesPage() {
         entryRef={e.ref}
         snapshot={e.snapshot}
         now={nowOn.get(itemKey(e.ref))}
+        {...lockedLook(locked(itemKey(e.ref)), e.ref, t)}
         strip={strip}
         source={manySources ? sourceName(e.ref) : undefined}
         added={t('addedAgo', { time: relativeTime(e.addedAt, language) })}
@@ -271,6 +275,7 @@ export function FavoritesPage() {
                 channel={row.entry.ref}
                 snapshot={row.entry.snapshot}
                 now={nowOn.get(itemKey(row.entry.ref))}
+                {...lockedLook(locked(itemKey(row.entry.ref)), row.entry.ref, t)}
                 source={twins.has(row.key) ? sourceName(row.entry.ref) : undefined}
                 strip={strip}
                 current={playing === itemKey(row.entry.ref)}
@@ -291,6 +296,7 @@ export function FavoritesPage() {
               meta: t(group === 'movies' ? 'typeMovie' : 'typeSeries'),
               busy: pending.has(row.key),
             })}
+            locked={locked}
             label={heading}
             testId={`favorites-${group}`}
             onOpen={(row) => open(row.entry)}

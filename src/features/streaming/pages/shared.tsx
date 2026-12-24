@@ -229,7 +229,7 @@ export function TabMarksProvider({ children }: { children: ReactNode }) {
   const resume = useResumeLookup();
   const sources = useSourceMap();
   const sourceIds = useMemo(() => [...sources.keys()], [sources]);
-  const locked = useSearchLocks(sourceIds);
+  const { locked } = useSearchLocks(sourceIds);
   const badges = useCallback(
     (facets: readonly ServiceFacet[]) => {
       if (facets.includes('dolby-vision')) return [t('badgeDolbyVision')];

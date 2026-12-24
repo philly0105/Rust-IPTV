@@ -1,5 +1,5 @@
 import i18next from 'i18next';
-import { Check } from 'lucide-react';
+import { Check, Lock } from 'lucide-react';
 import { Children, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -393,6 +393,22 @@ export function WatchedChip({ className, testId }: WatchedChipProps) {
       className={cn('inline-flex size-6 shrink-0 items-center justify-center rounded-full on-pale shadow-1', className)}
     >
       <Check aria-hidden size={13} strokeWidth={3} />
+    </span>
+  );
+}
+
+/**
+ * The one "asks for the PIN" mark on artwork, at its top-start corner. Hidden from assistive tech: the
+ * card's name says "Locked".
+ */
+export function LockedChip({ className, testId }: WatchedChipProps) {
+  return (
+    <span
+      aria-hidden
+      data-testid={testId}
+      className={cn('pointer-events-none inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-glass-strong text-on-glass', className)}
+    >
+      <Lock aria-hidden size={12} strokeWidth={2.75} />
     </span>
   );
 }

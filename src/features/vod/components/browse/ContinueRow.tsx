@@ -1,4 +1,3 @@
-import { Lock } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -56,16 +55,7 @@ export const ContinueRow = memo(function ContinueRow({ positions, sourceKind, lo
         myList={myList}
         render={(p, i, { tabIndex }) => {
           const rail = { tabIndex, 'data-rail-card': '', 'data-grid-index': i } as const;
-          return (
-            <>
-              <HalfCard position={p} rail={rail} play={play} />
-              {locked(p) && (
-                <span role="img" aria-label={t('locked')} className="pointer-events-none absolute start-2.5 top-2.5 inline-flex size-6 items-center justify-center rounded-full bg-glass-strong text-on-glass">
-                  <Lock aria-hidden size={12} strokeWidth={2.75} />
-                </span>
-              )}
-            </>
-          );
+          return <HalfCard position={p} rail={rail} locked={locked(p)} play={play} />;
         }}
       />
       <ContextMenu pos={menu?.pos ?? null} items={menu?.items ?? []} label={menu?.label ?? ''} header={menu?.header} onClose={() => setMenu(null)} />

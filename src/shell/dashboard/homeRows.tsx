@@ -8,7 +8,7 @@
 // An icon Home already shares with the shell: a lucide glyph that the player also uses (Trash2) was
 // grouped into a chunk with player code, which put the player store in Home's first render.
 import { X } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useRpcQuery } from '@/api/query';
@@ -16,6 +16,7 @@ import type { CatalogSearchResult } from '@/api/rpc';
 import { itemKey, type Channel, type EpgProgram, type FavoriteEntry, type ItemRef, type RecentEntry, type SeriesItem, type Source, type TmdbBrief, type VodItem } from '@/api/types';
 import { isDesktop } from '@/api/transport';
 import { GridMyListProvider } from '@/features/vod/components/PosterCard';
+import { useLocked } from '@/features/parental/useLocked';
 import { titleOf } from '@/features/vod/components/OpenTitle';
 import { useRailCardBase } from '@/features/vod/hooks/useRailCardWidth';
 import { timeLeftText } from '@/lib/timeLeft';
@@ -24,7 +25,7 @@ import { Button, whenIdle } from '@/ui';
 
 import { sourceBasePath } from '../railLinks';
 import { WIDE_CARD, WIDE_CARD_PHONE } from './cardWidths';
-import { ChannelCard, NameCard, REMOVE_FAVORITE_ID, RailPoster, SourceCard, TrendingPoster, useOpenPosters, type CardMenuItem } from './cards';
+import { ChannelCard, LocksContext, NameCard, REMOVE_FAVORITE_ID, RailPoster, SourceCard, TrendingPoster, useOpenPosters, type CardMenuItem } from './cards';
 import { snapshotChannel } from './ChannelCardMenu';
 import { DashboardRail, type RailCardProps } from './DashboardRail';
 import { HalfCard } from './HalfCard';
@@ -83,6 +84,7 @@ interface LiveCardProps {
 /** A favorite or a recently watched channel, from its saved snapshot and the guide. */
 function LiveCard({ rail, entry: { ref, snapshot }, programme, remove, sourceName, play }: LiveCardProps) {
   const airing = useAiring(programme);
+  const locked = useContext(LocksContext)(itemKey(ref));
   return (
     <ChannelCard
       rail={rail}
@@ -91,6 +93,7 @@ function LiveCard({ rail, entry: { ref, snapshot }, programme, remove, sourceNam
       {...airing}
       sourceName={sourceName}
       isRadio={ref.contentType === 'radio'}
+      locked={locked}
       onPlay={() => play({ ref, title: snapshot.title, posterUrl: snapshot.posterUrl })}
       channel={snapshotChannel(ref, snapshot)}
       menuExtra={[remove]}
@@ -373,6 +376,8 @@ export function trendingMatch(b: TmdbBrief, found: CatalogSearchResult | undefin
 
 type Matches = Map<string, VodItem | SeriesItem>;
 
+const NO_REFS: readonly ItemRef[] = [];
+
 /**
  * A trending title, looked up in the local catalog. Found, it is an ordinary poster: it opens in
  * place and leads to its page. Not found (or still looking), it is a search, and says so: a portal's
@@ -393,22 +398,26 @@ function TrendingCard({ b, rail, ready, matches, sourceName }: SourceNames & { b
     { enabled: ready && near, staleTime: 60 * 60_000 },
   );
   const match = useMemo(() => trendingMatch(b, found.data), [b, found.data]);
+  // Home asked about what its lists hold, before this one was found.
+  const locked = useLocked(useMemo(() => (match ? [match.ref] : NO_REFS), [match]));
   // For the card it opens into, which the row draws.
   useEffect(() => {
     if (match) matches.set(trendingKey(b), match);
     else matches.delete(trendingKey(b));
   }, [b, match, matches]);
   return (
-    <TrendingPoster
-      rail={{ ...rail, ref: setCard }}
-      itemRef={match?.ref}
-      title={match ? match.titleBase || match.title : b.title}
-      year={match?.year ?? b.year}
-      rating={b.rating}
-      posterUrl={match?.posterUrl ?? b.posterUrl}
-      backdropUrl={match?.backdropUrl}
-      meta={match && sourceName(match.ref.sourceId)}
-    />
+    <LocksContext.Provider value={locked}>
+      <TrendingPoster
+        rail={{ ...rail, ref: setCard }}
+        itemRef={match?.ref}
+        title={match ? match.titleBase || match.title : b.title}
+        year={match?.year ?? b.year}
+        rating={b.rating}
+        posterUrl={match?.posterUrl ?? b.posterUrl}
+        backdropUrl={match?.backdropUrl}
+        meta={match && sourceName(match.ref.sourceId)}
+      />
+    </LocksContext.Provider>
   );
 }
 

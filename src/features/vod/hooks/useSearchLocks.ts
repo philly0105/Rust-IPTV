@@ -3,21 +3,30 @@ import { useMemo } from 'react';
 
 import { rpcKey } from '@/api/query';
 import { rpcRaw } from '@/api/transport';
-import type { Channel, ItemRef, ParentalLock } from '@/api/types';
+import type { Channel, ContentType, ItemRef, ParentalLock } from '@/api/types';
 import { buildLocks, locksShown, type ParentalLocks } from '@/features/live/hooks/useParentalLocks';
 import { useParentalStatus } from '@/features/parental/status';
 
 const LOCKS_STALE_MS = 30_000;
-const KINDS = ['movie', 'series'] as const;
+const TITLES: readonly ContentType[] = ['movie', 'series'];
+/** Everything a search finds. */
+export const SEARCHED: readonly ContentType[] = ['movie', 'series', 'live', 'radio'];
+
+export interface SearchLocks {
+  /** It asks for the PIN: a title, a channel, or a programme on one. */
+  locked: (item: { ref: ItemRef; categoryId?: string | undefined }) => boolean;
+  /** That is still being read: `locked` says no to everything, though anything may be. */
+  pending: boolean;
+}
 
 /**
  * Parental locks for search results from several sources at once (VL-search-locks): the rule of
  * `useVodLocks` (own lock, its category's, an adult category; Ask mode only), with the lock list
- * and adult categories of every source that has hits. The queries share their keys with
+ * and adult categories of every source that is searched. The queries share their keys with
  * `useParentalLocksState`, so a grid or rail of the same source reads them from the cache.
  */
-export function useSearchLocks(sourceIds: readonly string[]): (item: { ref: ItemRef; categoryId?: string | undefined }) => boolean {
-  const status = useParentalStatus().data;
+export function useSearchLocks(sourceIds: readonly string[], kinds: readonly ContentType[] = TITLES): SearchLocks {
+  const { data: status, isPending } = useParentalStatus();
   const on = locksShown(status);
   const adultOn = on && status?.autoAdult === true;
   const ids = on ? [...new Set(sourceIds)].sort() : [];
@@ -30,21 +39,21 @@ export function useSearchLocks(sourceIds: readonly string[]): (item: { ref: Item
   });
   const adult = useQueries({
     queries: (adultOn ? ids : []).flatMap((sourceId) =>
-      KINDS.map((contentType) => ({
+      kinds.map((contentType) => ({
         queryKey: rpcKey('parental.adultCategories', { sourceId, contentType }),
         queryFn: async ({ signal }: { signal: AbortSignal }) => (await rpcRaw('parental.adultCategories', { sourceId, contentType }, { signal })) as string[],
         staleTime: LOCKS_STALE_MS,
       })),
     ),
   });
-  const stamp = `${ids.join(',')}|${adultOn}|${locks.map((q) => q.dataUpdatedAt).join(',')}|${adult.map((q) => q.dataUpdatedAt).join(',')}`;
-  return useMemo((): ((item: { ref: ItemRef; categoryId?: string | undefined }) => boolean) => {
+  const stamp = `${ids.join(',')}|${kinds.join(',')}|${adultOn}|${locks.map((q) => q.dataUpdatedAt).join(',')}|${adult.map((q) => q.dataUpdatedAt).join(',')}`;
+  const locked = useMemo((): SearchLocks['locked'] => {
     if (ids.length === 0) return () => false;
     const lookup = new Map<string, ParentalLocks>();
     ids.forEach((sourceId, i) => {
       const list = locks[i]?.data ?? [];
-      KINDS.forEach((kind, k) => {
-        const adultIds = adultOn ? (adult[i * KINDS.length + k]?.data ?? []) : [];
+      kinds.forEach((kind, k) => {
+        const adultIds = adultOn ? (adult[i * kinds.length + k]?.data ?? []) : [];
         lookup.set(`${sourceId}|${kind}`, buildLocks(list, adultIds, sourceId, kind));
       });
     });
@@ -52,4 +61,6 @@ export function useSearchLocks(sourceIds: readonly string[]): (item: { ref: Item
       lookup.get(`${item.ref.sourceId}|${item.ref.contentType}`)?.channelLocked({ ref: item.ref, categoryId: item.categoryId ?? '' } as Channel) ?? false;
     // `stamp` names every answer the lookup is built from.
   }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A failed read is not pending, as in Live's hook.
+  return { locked, pending: isPending || locks.some((q) => q.isPending) || adult.some((q) => q.isPending) };
 }

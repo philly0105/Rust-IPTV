@@ -167,11 +167,6 @@ export async function expectWatching(page: Page, name: string): Promise<void> {
   await expect(fullWindow(page).getByTestId('now-playing').getByText(name, { exact: true }).first()).toBeVisible();
 }
 
-/** The "Player" region of the live view (stage + EPG ribbon). */
-export function playerRegion(page: Page): Locator {
-  return page.getByRole('region', { name: 'Player' });
-}
-
 export async function gotoLive(page: Page, sourceId: string, categoryId?: string): Promise<void> {
   await page.goto(categoryId ? `/s/${sourceId}/live/${categoryId}` : `/s/${sourceId}/live`);
   await expect(page.getByTestId('live-page')).toBeVisible();

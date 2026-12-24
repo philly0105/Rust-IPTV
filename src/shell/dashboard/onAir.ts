@@ -40,13 +40,14 @@ export function firstProgrammeEnd(nowNext: NowNext | undefined, offsetMinutes = 
 
 /**
  * What each channel of an answer airs, by `itemKey`, at the times the app shows (moved by the guide
- * offset). A programme the answer still lists but that has ended is not on air.
+ * offset). A programme the answer still lists but that has ended is not on air. What is on a channel that
+ * asks for the PIN, or that may (`locked`), is left out, as Live TV's lists leave it out.
  */
-export function airingNow(nowNext: NowNext | undefined, offsetMinutes = 0, now = Date.now()): Map<string, EpgProgram> {
+export function airingNow(nowNext: NowNext | undefined, offsetMinutes = 0, now = Date.now(), locked?: (key: string) => boolean | undefined): Map<string, EpgProgram> {
   const out = new Map<string, EpgProgram>();
   for (const [key, entry] of Object.entries(nowNext ?? {})) {
     const { now: programme } = entry;
-    if (!programme) continue;
+    if (!programme || (locked && locked(key) !== false)) continue;
     if (!isValidProgram(programme)) {
       out.set(key, programme);
       continue;

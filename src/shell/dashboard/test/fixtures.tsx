@@ -114,8 +114,9 @@ export function mockHome(data: HomeData = {}): HomeData {
   h['watchlist.list'] = () => data.saved ?? [];
   h['lists.list'] = () => [];
   h['channels.edits'] = () => [];
-  // A failed answer would be asked for again by the download watcher, which comes later, with the player.
-  h['downloads.list'] = () => [];
+  // What the shell around it asks. Without an answer a question fails, and is asked again by the next part that wants it.
+  for (const cmd of ['services.list', 'downloads.list', 'recordings.list', 'account.statusAll']) h[cmd] = () => [];
+  h['app.info'] = () => ({ version: '0.0.0', dataDir: '/data', platform: 'linux', isDesktop: false, logFile: '/data/log', proxyBase: null, updaterAvailable: false });
   return data;
 }
 

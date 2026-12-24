@@ -1,12 +1,13 @@
-import { Play, Search } from 'lucide-react';
-import { createContext, useContext, useMemo, type ComponentProps, type ReactNode } from 'react';
+import { Lock, Play, Search } from 'lucide-react';
+import { createContext, useContext, useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import { type Channel, type ItemRef, type ItemSnapshot, type SeriesItem, type Source, type SourceKind } from '@/api/types';
+import { itemKey, type Channel, type ItemRef, type ItemSnapshot, type SeriesItem, type Source, type SourceKind } from '@/api/types';
 import { ChannelName } from '@/features/live/components/ChannelLogo';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 import { useLongPress } from '@/features/live/hooks/useLongPress';
+import type { LockedLookup } from '@/features/parental/useLocked';
 import { isRunningPhase, progressFraction, useImportProgressFeed, useSourceProgress } from '@/features/sources/lib/progress';
 import { useOpenTitles, type OpenTitleItem } from '@/features/vod/components/OpenTitle';
 import { PosterCard } from '@/features/vod/components/PosterCard';
@@ -14,9 +15,9 @@ import { usePrefetchIntent, type PrefetchTarget } from '@/features/vod/hooks/pre
 import type { PosterMenuItem } from '@/features/vod/hooks/usePosterMenu';
 import { plainChannelName } from '@/lib/channelName';
 import { intlLocale, listSeparator } from '@/lib/intl';
-import { CARD_ART, CARD_ROOT, LivePill, ProgressBar, TINT, WideArt, cn, initialsOf, tintVars, useMergedRef, useScaledPx, useTooltip, type OpenCards } from '@/ui';
+import { CARD_ART, CARD_ROOT, LivePill, LockedChip, ProgressBar, TINT, WideArt, cn, initialsOf, tintVars, useMergedRef, useScaledPx, useTooltip, type OpenCards } from '@/ui';
 
-import { focusRoom } from '../ambient';
+import { focusRoom, type RoomArt } from '../ambient';
 import { CardMenuButton, buttonMenuAnchor, menuHandlers } from '../cardMenu';
 import { Shot, ShotLogo } from '../Ident';
 import { sourceHomePath } from '../railLinks';
@@ -136,6 +137,22 @@ function FootBar({ value }: { value: number }) {
 // ---------------------------------------------------------------------------
 // Posters.
 
+/**
+ * Which of Home's titles and channels ask for the PIN (Ask mode, useLocked). Such a card has the lock on it,
+ * does not open in place and says nothing of what is on: that is what the PIN is there to keep. While it is
+ * still being asked, the card is as quiet, without the mark.
+ */
+export const LocksContext = createContext<LockedLookup>(() => false);
+
+/** What Home tells its cards: the kind of each source, and what asks for the PIN. */
+export function CardFacts({ kinds, locked, children }: { kinds: ReadonlyMap<string, SourceKind>; locked: LockedLookup; children: ReactNode }) {
+  return (
+    <SourceKindContext.Provider value={kinds}>
+      <LocksContext.Provider value={locked}>{children}</LocksContext.Provider>
+    </SourceKindContext.Provider>
+  );
+}
+
 export interface RailPosterProps {
   rail: RailCardProps;
   itemRef: ItemRef;
@@ -157,6 +174,7 @@ export interface RailPosterProps {
 function useRailPoster({ rail, itemRef, title, posterUrl, backdropUrl, year, rating, watched, meta, saysSaved = true }: RailPosterProps): ComponentProps<typeof PosterCard> {
   const openPosterMenu = useContext(PosterMenuContext);
   const kinds = useContext(SourceKindContext);
+  const locked = useContext(LocksContext)(itemKey(itemRef));
   const openMenu = openPosterMenu
     ? (pos: { x: number; y: number }) => {
         const item: PosterMenuItem = { ref: itemRef, name: title };
@@ -177,6 +195,8 @@ function useRailPoster({ rail, itemRef, title, posterUrl, backdropUrl, year, rat
     watched,
     meta,
     sourceId: itemRef.sourceId,
+    locked: locked === true,
+    opens: locked !== undefined,
     myList: saysSaved ? { itemRef, snapshot } : undefined,
     prefetch: usePrefetchTarget(itemRef, posterUrl, backdropUrl) ?? undefined,
     link: {
@@ -257,6 +277,26 @@ export function TrendingPoster({ itemRef, ...props }: Omit<RailPosterProps, 'ite
   );
 }
 
+/**
+ * Lends the room a card's colour while the card is pointed at or has the focus, and takes it back when the
+ * card goes. Null: there is none to lend.
+ */
+function useLendRoom(art: RoomArt | null): (on: boolean) => void {
+  const lent = useRef(false);
+  const lend = (on: boolean) => {
+    if (on === lent.current || (on && !art)) return;
+    lent.current = on;
+    focusRoom(on ? art : null);
+  };
+  useEffect(
+    () => () => {
+      if (lent.current) focusRoom(null);
+    },
+    [],
+  );
+  return lend;
+}
+
 /** A show by its name: the picture, and the name large in the middle of it. */
 export function NameCard({ rail, show, sourceName }: { rail: RailCardProps; show: SeriesItem; sourceName?: string | undefined }) {
   const { t, i18n } = useTranslation('shell');
@@ -264,35 +304,36 @@ export function NameCard({ rail, show, sourceName }: { rail: RailCardProps; show
   const kinds = useContext(SourceKindContext);
   const title = show.titleBase || show.title;
   const { ref, posterUrl, backdropUrl, year } = show;
+  const locked = useContext(LocksContext)(itemKey(ref));
   const intent = usePrefetchIntent(usePrefetchTarget(ref, posterUrl, backdropUrl));
   const openMenu = openPosterMenu
     ? (pos: { x: number; y: number }) =>
         openPosterMenu({ pos, item: { ref, name: title, ...(year ? { year } : {}), ...(posterUrl ? { posterUrl } : {}) }, sourceKind: kinds?.get(ref.sourceId) })
     : undefined;
   const longPress = useLongPress((x, y) => openMenu?.({ x, y }));
-  const art = { url: backdropUrl ?? posterUrl ?? null, sourceId: ref.sourceId, name: title };
+  const lendRoom = useLendRoom(locked === false ? { url: backdropUrl ?? posterUrl ?? null, sourceId: ref.sourceId, name: title } : null);
   return (
     <Link
       to={itemPath(ref)}
-      aria-label={joinList([title, t('series'), year, sourceName], i18n.language)}
+      aria-label={joinList([title, t('series'), year, sourceName, locked && t('vod:locked')], i18n.language)}
       {...rail}
       {...menuHandlers<HTMLAnchorElement>(openMenu)}
       {...(openMenu ? longPress : {})}
       onPointerEnter={(e) => {
         intent.onPointerEnter(e);
-        if (e.pointerType === 'mouse') focusRoom(art);
+        if (e.pointerType === 'mouse') lendRoom(true);
       }}
       onPointerLeave={() => {
         intent.onPointerLeave();
-        focusRoom(null);
+        lendRoom(false);
       }}
       onFocus={(e) => {
         intent.onFocus(e);
-        if (e.currentTarget.matches(':focus-visible')) focusRoom(art);
+        if (e.currentTarget.matches(':focus-visible')) lendRoom(true);
       }}
       onBlur={() => {
         intent.onBlur();
-        focusRoom(null);
+        lendRoom(false);
       }}
       className={cn(cardRoot, 'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]')}
     >
@@ -304,6 +345,7 @@ export function NameCard({ rail, show, sourceName }: { rail: RailCardProps; show
             {title}
           </span>
         </span>
+        {locked && <LockedChip className="absolute start-2.5 top-2.5" testId="card-locked" />}
       </span>
     </Link>
   );
@@ -351,6 +393,8 @@ export interface ChannelCardProps {
   /** Its source, when there are several: in the card's name, and in its line while nothing is known to be on. */
   sourceName?: string | undefined;
   isRadio?: boolean | undefined;
+  /** It asks for the PIN: said in place of what is on. */
+  locked?: boolean | undefined;
   ariaLabel?: string | undefined;
   onPlay(): void;
   /** The channel the menu acts on; without it the card has no menu. */
@@ -374,7 +418,7 @@ export function useChannelMenu(channel: Channel | undefined, onPlay: () => void,
 export const hoverName = (name: string, sourceName: string | undefined): string => (sourceName ? `${name} · ${sourceName}` : name);
 
 /** A channel, wide: what is on, on which channel and how long it still runs. A press watches it in the full window. */
-export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgress, left, sourceName, isRadio, ariaLabel, onPlay, channel, sourceId, menuExtra }: ChannelCardProps) {
+export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgress, left, sourceName, isRadio, locked, ariaLabel, onPlay, channel, sourceId, menuExtra }: ChannelCardProps) {
   const { t, i18n } = useTranslation('shell');
   const { stripCountryPrefix: strip } = useDisplayPrefs();
   const menu = useChannelMenu(channel, onPlay, now, menuExtra);
@@ -391,7 +435,7 @@ export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgre
         onClick={onPlay}
         {...menuHandlers<HTMLButtonElement>(menu)}
         {...(menu ? longPress : {})}
-        aria-label={joinList([ariaLabel ?? t('playTitle', { title: label }), now, sourceName], i18n.language)}
+        aria-label={joinList([ariaLabel ?? t('playTitle', { title: label }), now, locked && t('live:locked'), sourceName], i18n.language)}
         className={cardRoot}
       >
         <span className={cn(CARD_ART, 'block aspect-video')}>
@@ -420,6 +464,12 @@ export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgre
                   <span className="shrink-0 tabular">{left}</span>
                 </>
               )}
+            </>
+          ) : locked ? (
+            <>
+              <Dot />
+              <Lock aria-hidden size={12} className="shrink-0" />
+              <span className="min-w-0 truncate">{t('live:locked')}</span>
             </>
           ) : (
             (sourceName || !isRadio) && (
@@ -485,6 +535,8 @@ export interface ContinueCardProps {
   posterUrl?: string | undefined;
   backdropUrl?: string | undefined;
   sourceId?: string | undefined;
+  /** It asks for the PIN before it plays. */
+  locked?: boolean | undefined;
   ariaLabel: string;
   onPlay(): void;
   /** Go to details, Mark watched, Remove (CB-CONTINUE-MENU). */
@@ -492,7 +544,7 @@ export interface ContinueCardProps {
 }
 
 /** Something half-watched, wide: its picture, how far it has got and what is left. A press carries on in the full window. */
-export function ContinueCard({ rail, title, episode, left, progress, posterUrl, backdropUrl, sourceId, ariaLabel, onPlay, menu }: ContinueCardProps) {
+export function ContinueCard({ rail, title, episode, left, progress, posterUrl, backdropUrl, sourceId, locked, ariaLabel, onPlay, menu }: ContinueCardProps) {
   const { t, i18n } = useTranslation('shell');
   const openMenu = useContext(CardMenuContext);
   const open = openMenu
@@ -508,7 +560,7 @@ export function ContinueCard({ rail, title, episode, left, progress, posterUrl, 
         onClick={onPlay}
         {...menuHandlers<HTMLButtonElement>(open)}
         {...(open ? longPress : {})}
-        aria-label={joinList([ariaLabel, episode, left], i18n.language)}
+        aria-label={joinList([ariaLabel, episode, left, locked && t('vod:locked')], i18n.language)}
         className={cardRoot}
       >
         <span className={cn(CARD_ART, 'block aspect-video bg-surface-2')}>
@@ -522,6 +574,7 @@ export function ContinueCard({ rail, title, episode, left, progress, posterUrl, 
           )}
           <PlayMark />
           {progress !== undefined && progress > 0 && <FootBar value={progress} />}
+          {locked && <LockedChip className="absolute start-2.5 top-2.5" testId="card-locked" />}
         </span>
         <span dir="auto" title={caption} className={CAPTION_TITLE}>
           {caption}

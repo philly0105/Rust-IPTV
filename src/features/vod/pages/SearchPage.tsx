@@ -26,7 +26,7 @@ import { TopResults } from '../components/search/TopResults';
 import { isSourceMissing, SourceMissing } from '../components/SourceMissing';
 import { useResumeLookup, useSource, useSourcesList } from '../hooks/queries';
 import { recallSpot, rememberSpot, useScrollMemory } from '../hooks/useScrollMemory';
-import { useSearchLocks } from '../hooks/useSearchLocks';
+import { SEARCHED, useSearchLocks } from '../hooks/useSearchLocks';
 import { useSearchResults, type SearchResults } from '../hooks/useSearchResults';
 import { useShowSourceName } from '../hooks/useShowSourceName';
 import { useUrlSearchDraft } from '../hooks/useUrlSearchDraft';
@@ -99,7 +99,13 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
   const scopedSource = useSource(sourceId);
   const allSources = useMemo(() => sourcesQ.data ?? [], [sourcesQ.data]);
   const searched = useMemo(() => (sourceId ? (scopedSource.data ? [scopedSource.data] : []) : allSources), [sourceId, scopedSource.data, allSources]);
-  const found = useSearchResults({ query, draft, sourceId, facet, sources: searched });
+  // What asks for the PIN, as the grids and rows show it: asked for with the page, before anything is found.
+  const locks = useSearchLocks(
+    useMemo(() => searched.map((s) => s.id), [searched]),
+    SEARCHED,
+  );
+  const { locked } = locks;
+  const found = useSearchResults({ query, draft, sourceId, facet, sources: searched, locks });
   const { groups, programmes } = found;
 
   // A source is named only when there are others to tell it from (useShowSourceName); with one,
@@ -181,8 +187,6 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
   );
 
   const resume = useResumeLookup(!!query);
-  // The parental lock on every source with hits, as the grids and rails show it.
-  const locked = useSearchLocks(useMemo(() => [...new Set(groups.flatMap((g) => g.hits.map((h) => h.sourceId)))], [groups]));
   const prefs = useDisplayPrefs();
 
   // One type at a time, or a slice of each under the likeliest answer. A type that is missing from
@@ -408,7 +412,7 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
                 {guideError}
               </>
             ) : view === 'live' ? (
-              <ChannelTiles hits={group!.hits} showSource={showSource} strip={prefs.stripCountryPrefix} onPlay={playChannel} />
+              <ChannelTiles hits={group!.hits} locked={locked} showSource={showSource} strip={prefs.stripCountryPrefix} onPlay={playChannel} />
             ) : (
               <TitleGrid
                 key={view}

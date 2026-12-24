@@ -236,6 +236,24 @@ describe('palette favourites and recent (L1-visual-12)', () => {
 });
 
 describe('palette guide programmes (F-SEARCH-PROGRAMMES)', () => {
+  it('leaves out what is on a channel that asks for the PIN', async () => {
+    const at = Date.now() + 3_600_000;
+    const hit = (id: string, title: string, categoryId?: string) => ({
+      ref: { sourceId: 's1', contentType: 'live', itemId: id },
+      channelName: `Channel ${id}`,
+      ...(categoryId ? { categoryId } : {}),
+      program: { channelId: id, title, start: new Date(at).toISOString(), end: new Date(at + 3_600_000).toISOString() },
+    });
+    rpcMock.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    rpcMock.handlers['parental.locks'] = () => [{ sourceId: 's1', contentType: 'live', kind: 'item', targetId: '4', name: 'Channel 4', createdAt: '2026-10-01T00:00:00Z' }];
+    rpcMock.handlers['parental.adultCategories'] = () => ['late'];
+    rpcMock.handlers['epg.search'] = (a) =>
+      (a as { sourceId: string }).sourceId === 's1' ? [hit('4', 'Harbor Uncut'), hit('5', 'Harbor After Dark', 'late'), hit('6', 'Harbor News')] : [];
+    const { palette } = await openPaletteWith('harbor');
+    expect(await within(palette).findByText('Harbor News')).toBeTruthy();
+    expect(palette.textContent).not.toMatch(/Uncut|After Dark/);
+  });
+
   it('lists programme hits of every source and opens the guide at one', async () => {
     const start = Date.now() + 2 * 3_600_000;
     rpcMock.handlers['epg.search'] = (a) => {

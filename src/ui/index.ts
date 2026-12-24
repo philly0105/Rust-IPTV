@@ -49,7 +49,7 @@ export type { PageScroll } from './pageScroll';
 export type { GridAspect, VirtualGridProps } from './VirtualGrid';
 export { ToastViewport, dismissToast, focusToasts, toast, useToast, useToastStore } from './Toast';
 export type { ToastOptions, ToastRecord, ToastVariant } from './Toast';
-export { Badge, FilterChip, Kbd, LivePill, MetaLine, ProgressBar, TEXT_LINK, WatchedChip, chipClass, comboKeys, filterChipClass } from './Misc';
+export { Badge, FilterChip, Kbd, LivePill, LockedChip, MetaLine, ProgressBar, TEXT_LINK, WatchedChip, chipClass, comboKeys, filterChipClass } from './Misc';
 export type { BadgeProps, BadgeVariant, FilterChipProps, KbdProps, LivePillProps, MetaLineProps, ProgressBarProps, WatchedChipProps } from './Misc';
 export { Poster, PosterCellWidthContext, PosterWidthContext, initialsOf, usePosterWidthBox } from './Poster';
 export { TINT, hueOf, nameHue, oklchHex, tintFill, tintOf, tintVars, withAlpha, type Tint } from './tint';

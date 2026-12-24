@@ -58,9 +58,8 @@ describe('the top bar and the page area', () => {
     expect(inner).toMatch(/margin-inline-end: var\(--svc-scrollbar, 0px\);/);
   });
 
-  it("hands the look's gutter to the app's own pages inside the tab, and lifts their 120rem cap there only", () => {
+  it("hands the look's gutter to the app's own pages inside the tab", () => {
     expect(rule(chrome, ":where([data-svc='page'])")).toMatch(/--page-gutter: var\(--svc-gutter\);/);
-    expect(chrome).toMatch(/:where\(\[data-svc='page'\] \[data-svc-page='title'\] \[class~='max-w-\[120rem\]'\]\) \{\s*max-width: none;/);
     expect(rule(chrome, ':where(:root)')).toMatch(/--svc-gutter: var\(--page-gutter, 1rem\);/);
   });
 

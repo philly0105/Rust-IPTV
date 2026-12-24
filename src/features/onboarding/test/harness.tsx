@@ -2,7 +2,7 @@
  * Test harness for onboarding: an i18n instance with the real English
  * strings, an in-memory core for the four commands the feature uses
  * (`app.info`, `settings.get`, `settings.update`, `sources.list`), DOM stubs
- * jsdom lacks, and a render with the query and i18n providers.
+ * jsdom lacks, and a render with the query, i18n and router providers.
  *
  * Test files mock `@/api/transport` (rpc only, the real RpcError stays) and
  * `@/api/events`, then import this module dynamically so it sees the mocks.
@@ -13,6 +13,7 @@ import { render } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
+import { MemoryRouter, useLocation } from 'react-router';
 
 import { queryClient } from '@/api/query';
 import { DEFAULT_SETTINGS, type AppInfo, type Settings, type Source } from '@/api/types';
@@ -97,10 +98,24 @@ export function createCore() {
   return { state, calls, call, updates, addSource };
 }
 
-export function renderUi(ui: ReactNode) {
+let path = '';
+function Path() {
+  path = useLocation().pathname;
+  return null;
+}
+/** The page the app is on, behind what a test renders. */
+export const currentPath = () => path;
+
+/** `on`: the page open behind what is rendered. */
+export function renderUi(ui: ReactNode, on = '/dashboard') {
   return render(
     <QueryClientProvider client={queryClient}>
-      <I18nextProvider i18n={i18n}>{ui}</I18nextProvider>
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter initialEntries={[on]}>
+          <Path />
+          {ui}
+        </MemoryRouter>
+      </I18nextProvider>
     </QueryClientProvider>,
   );
 }

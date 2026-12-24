@@ -21,7 +21,7 @@ export interface OpenTitleItem {
   ref: ItemRef;
   /** `titleBase`, the title without its year. */
   title: string;
-  /** The provider's title, for the player. Defaults to `title`. */
+  /** The provider's title, for the player and the card's tooltip. Defaults to `title`. */
   playerTitle?: string | undefined;
   year?: number | undefined;
   rating?: number | undefined;
@@ -114,6 +114,8 @@ export function OpenTitle({ at, item, sourceKind, href, onOpen, onMenu }: OpenTi
   const genre = (item.genres?.length ? item.genres : known?.genres?.length ? known.genres : model?.genres)?.[0];
   const seconds = (known as VodItem | undefined)?.durationSeconds ?? model?.durationSeconds;
   const label = playLabel(start, t, i18n.language);
+  // The name as the provider wrote it, where it says more: "EN | Black Harbor 4K (2026)".
+  const own = item.playerTitle && item.playerTitle !== title && item.playerTitle !== `${title} (${item.year})` ? item.playerTitle : undefined;
   return (
     <OpenCard
       box={at.box}
@@ -125,6 +127,7 @@ export function OpenTitle({ at, item, sourceKind, href, onOpen, onMenu }: OpenTi
           to={href}
           tabIndex={-1}
           aria-hidden
+          title={own}
           onClick={onOpen}
           onContextMenu={
             onMenu

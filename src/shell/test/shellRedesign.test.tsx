@@ -111,11 +111,11 @@ describe('phone tab bar (CB-PHONE-NAV)', () => {
     expect(document.documentElement.style.getPropertyValue('--shell-bottom-inset')).toBe('');
   });
 
-  it("holds the tour's Live and Search steps, once each", async () => {
+  it("holds the tour's places and Search, once each", async () => {
     media(...PHONE);
     renderRoutes(routes(), '/favorites');
     const bar = await screen.findByTestId('tab-bar');
-    expect([...document.querySelectorAll('[data-tour="live"]')]).toEqual([within(bar).getByRole('link', { name: 'Live' })]);
+    expect([...document.querySelectorAll('[data-tour="places"]')]).toEqual([bar]);
     expect([...document.querySelectorAll('[data-tour="search"]')]).toEqual([within(bar).getByRole('link', { name: 'Search' })]);
   });
 
@@ -340,10 +340,10 @@ describe('palette and shortcut reference polish', () => {
     await waitFor(() => expect(headings()).toEqual(['Recent channels', 'Continue watching', 'Suggested', 'Go to']));
     expect(within(palette).getByText('Harbor News')).toBeTruthy();
     expect(within(palette).getByText('Switch to light theme')).toBeTruthy();
-    expect(within(palette).queryByText('Settings: Recording')).toBeNull();
+    expect(within(palette).queryByText('Settings: Recording and reminders')).toBeNull();
     fireEvent.change(within(palette).getByPlaceholderText('Type a command or search'), { target: { value: 'recording' } });
     // The section, and as their detail the single settings it holds ("Recordings folder").
-    expect((await within(palette).findAllByText('Settings: Recording')).length).toBeGreaterThan(0);
+    expect((await within(palette).findAllByText('Settings: Recording and reminders')).length).toBeGreaterThan(0);
     expect(within(palette).queryByText('Recent channels')).toBeNull();
   });
 

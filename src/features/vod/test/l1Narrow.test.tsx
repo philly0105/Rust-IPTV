@@ -3,8 +3,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { gridLayout } from '@/ui';
 
-import { DecadeChips, useYearFilter, type YearFilterProps } from '../components/VodFilterBar';
+import { YearPick } from '../components/browse/YearPick';
 import { COVER_WIDTH, NARROW_COVER_WIDTH, useCoverWidth } from '../hooks/useCoverWidth';
+import { useYearFilter, type YearFilterProps } from '../hooks/useYearFilter';
 import { installDomStubs, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ facets: undefined as undefined | (() => unknown) }));
@@ -61,29 +62,27 @@ describe('poster columns at phone width (L1-vod-4, L1-visual-19)', () => {
     expect(result.current).toBe(NARROW_COVER_WIDTH);
   });
 
-  it('fits three posters a row in a 390px grid', () => {
-    // L2-vod-7: 390 minus the 72px rail and the page padding is 286px (275px beside a thin
-    // desktop scrollbar). Loop 1 counted without the rail and the grid showed two a row.
-    expect(gridLayout(286, NARROW_COVER_WIDTH, 16).columns).toBe(3);
-    expect(gridLayout(275, NARROW_COVER_WIDTH, 16).columns).toBe(3);
-    expect(gridLayout(358, NARROW_COVER_WIDTH, 16).columns).toBe(3);
-    // Before: one poster a row.
-    expect(gridLayout(358, COVER_WIDTH.large, 16).columns).toBe(1);
-    expect(gridLayout(286, COVER_WIDTH.medium, 16).columns).toBe(1);
+  it('fits three posters a row on a phone, the narrowest ones too', () => {
+    // The window less the page's gutters of 20 px: 350 px at 390, 280 px at 320.
+    expect(gridLayout(350, NARROW_COVER_WIDTH, 16).columns).toBe(3);
+    expect(gridLayout(280, NARROW_COVER_WIDTH, 16).columns).toBe(3);
+    // The chosen sizes would leave one or two.
+    expect(gridLayout(350, COVER_WIDTH.large, 16).columns).toBe(1);
+    expect(gridLayout(280, COVER_WIDTH.medium, 16).columns).toBe(1);
   });
 });
 
-/** The grid toolbar's decade chips, as CategoryGridPage draws them (VL-grid-toolbars). */
-function Chips(props: YearFilterProps) {
-  return <DecadeChips filter={useYearFilter(props)} />;
+/** The Year pick of a page's tools. */
+function Years(props: YearFilterProps) {
+  return <YearPick filter={useYearFilter(props)} />;
 }
 
-describe('year chips while the facets load (L1-vod-12)', () => {
+describe('the Year pick while the years are being read (L1-vod-12)', () => {
   const bar = (sourceId: string, yearsLikely: boolean) => [
     {
       path: '/',
       element: (
-        <Chips
+        <Years
           sourceId={sourceId}
           kind="movie"
           categoryId="all"
@@ -97,20 +96,22 @@ describe('year chips while the facets load (L1-vod-12)', () => {
     },
   ];
 
-  it('reserves no year row on an M3U source, whose titles rarely carry years', () => {
+  it('has no place on an M3U source, whose titles rarely carry years', () => {
     renderAt('/', bar('m3u-1', false));
     expect(screen.queryByTestId('vod-year-filter')).toBeNull();
   });
 
-  it('shows placeholder chips while an Xtream source loads', () => {
+  it('holds its place on an Xtream source, with nothing to choose yet', () => {
     renderAt('/', bar('xt-1', true));
-    expect(screen.getByTestId('vod-year-filter')).toBeTruthy();
+    const pick = screen.getByTestId<HTMLSelectElement>('vod-year-filter');
+    expect(pick.disabled).toBe(true);
+    expect(pick.selectedOptions[0]!.text).toBe('All years');
   });
 
-  it('reserves the row for an M3U source that showed years before', async () => {
+  it('holds it for an M3U source that showed years before', async () => {
     rpcMock.facets = () => [{ year: 1999, count: 3 }];
     renderAt('/', bar('m3u-years', false));
-    await screen.findByRole('button', { name: /1990s/ });
+    await screen.findByRole('option', { name: '1999 (3)' });
     cleanup();
     rpcMock.facets = undefined;
     renderAt('/', bar('m3u-years', false));

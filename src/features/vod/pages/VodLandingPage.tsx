@@ -152,6 +152,7 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
   // A page that comes back is as long as it was once its rows are there.
   usePageScrollMemory(scroller, service ? serviceHref(sectionHref, service) : sectionHref, categories.shown !== undefined && !locks.pending);
 
+  const openAll = (picks: URLSearchParams) => void navigate(`${allHref}?${picks.toString()}`, { state: FROM_LANDING });
   const years = useYearFilter({
     sourceId,
     kind,
@@ -163,7 +164,6 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
     onRangeChange: (range) => openAll(writeYearRange(NO_PICKS, range)),
     hideWatched,
   });
-  const openAll = (picks: URLSearchParams) => void navigate(`${allHref}?${picks.toString()}`, { state: FROM_LANDING });
 
   // Locked categories get no row: their posters would show before the PIN is asked. Until the locks
   // are known any of them may be, so none is asked for. One that holds every title here gets none
@@ -332,7 +332,10 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
             {categories.query.isError ? (
               <ErrorState size="inline" error={categories.query.error} onRetry={() => void categories.query.refetch()} />
             ) : total === undefined ? (
-              <Skeleton className="h-13 w-52 rounded-control" />
+              <div role="status" aria-busy="true">
+                <span className="sr-only">{t('loading')}</span>
+                <Skeleton className="h-13 w-52 rounded-control" />
+              </div>
             ) : (
               total > 0 && (
                 <Button size="lg" onClick={() => setListOpen(true)} aria-haspopup="dialog" className="self-start" data-testid="vod-all-categories">

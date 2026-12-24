@@ -1,10 +1,10 @@
 /**
  * Review round 2 (movies, series, search): recent searches are not kept or offered while parental
- * controls are set or unknown, and follow the other tabs' writes; the row under the player is the hero's round icon set; a favourite shows in
- * the hero; the icons carry captions and the resume bar sits under Resume; pages that
- * draw no player load it on the press; "More like this" asks the catalog only near the screen and
- * never for a Stalker portal; a small category drops its decade chips and search; the landing's
- * "All categories" follows the chips instead of reading as a chosen filter.
+ * controls are set or unknown, and follow the other tabs' writes; a favourite says so where it is
+ * changed; the buttons under a playing picture are the hero's own; what is left of a film stands on
+ * its button; pages that draw no player load it on the press; "More like this" asks the catalog only
+ * near the screen and never for a Stalker portal; a small category has no field to search it; the
+ * list of all categories is a button beside the chips, not one that reads as a chosen filter.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,7 +22,7 @@ import { CategoryGridPage } from '../pages/CategoryGridPage';
 import { MovieDetailPage } from '../pages/MovieDetailPage';
 import { SearchPage } from '../pages/SearchPage';
 import { VodLandingPage } from '../pages/VodLandingPage';
-import { installDomStubs, makeSource, played, renderAt, settings, usePlayerStore } from './harness';
+import { currentLocation, installDomStubs, makeSource, openHeroMenu, played, renderAt, settings, usePlayerStore } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -232,51 +232,31 @@ describe('recent searches across tabs', () => {
 });
 
 describe('the movie page', () => {
-  it('shows a favourite in the hero as a pressed round toggle with the heart filled in', async () => {
+  it('a favourite says so where it is changed: "Remove from favorites", with the heart filled in', async () => {
     rpcMock.handlers['favorites.contains'] = () => [mref];
     renderAt('/s/src1/movie/m7', detailRoute);
-    const actions = await screen.findByTestId('vod-hero-actions');
-    const favorite = await within(actions).findByRole('button', { name: 'Favorite', pressed: true });
-    expect(favorite.className).toContain('bg-selected');
-    expect(favorite.querySelector('svg')!.getAttribute('class')).toContain('fill-current');
+    const entry = await within(await openHeroMenu()).findByRole('menuitem', { name: 'Remove from favorites' });
+    expect(entry.querySelector('svg')!.getAttribute('class')).toContain('fill-current');
   });
 
-  it('under the player keeps the hero\'s round icon set, not a labelled button beside bare glyphs', async () => {
+  it('while it plays the hero keeps its buttons, with Full window as the first, and names the title once', async () => {
     renderAt('/s/src1/movie/m7', detailRoute);
-    fireEvent.click(await screen.findByRole('button', { name: 'Play' }));
-    await screen.findByTestId('player-stage');
-    const row = screen.getByTestId('vod-hero-icons');
-    const buttons = within(row).getAllByRole('button');
-    // My List first (its label comes from the mylist namespace, not loaded here), then the toggles.
-    expect(buttons[0]!.dataset['testid']).toBe('mylist-button');
-    expect(buttons.slice(1).map((b) => b.getAttribute('aria-label'))).toEqual(['Favorite', 'Mark as watched', 'Download']);
-    for (const b of buttons) {
-      expect(b.textContent?.trim()).toBe('');
-      expect(b.className).toContain('rounded-md');
-      expect(b.className).not.toContain('rounded-full');
-    }
-    // The title is named once on the page: the stage's bar; the header names the section.
+    const row = await screen.findByTestId('vod-hero-actions');
+    const names = () => within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    await waitFor(() => expect(names()).toEqual(['Play', 'My List', 'More actions for Dune: Part Two']));
+    fireEvent.click(within(row).getByRole('button', { name: 'Play' }));
+    await waitFor(() => expect(names()).toEqual(['Full window', 'My List', 'More actions for Dune: Part Two']));
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Dune: Part Two']);
   });
 
-  it('on a phone, captions the icons and puts the resume bar right under Resume', async () => {
+  it('what is left of a film stands on its button, and Start over is the next one', async () => {
     rpcMock.handlers['positions.get'] = (): PlaybackPosition => ({ ref: mref, positionSeconds: 1200, durationSeconds: 3600, updatedAt: 'x', watched: false });
     renderAt('/s/src1/movie/m7', detailRoute);
-    await screen.findByRole('button', { name: 'Resume from 20:00' });
-    const icons = screen.getByTestId('vod-hero-icons');
-    // Each round button has its caption under it, hidden from assistive tech.
-    const captions = [...icons.querySelectorAll('span[aria-hidden]')];
-    // Start over is a tile of its own beside Resume (vod-detail-07), and More had nothing else to hold.
-    expect(captions.map((s) => s.textContent)).toEqual(['Restart', 'My List', 'Favorite', 'Watched', 'Download']);
-    // On every width (w-walkthrough-05), except My List's: from sm that button says it itself.
-    expect(captions.filter((s) => s.className.includes('sm:hidden')).map((s) => s.textContent)).toEqual(['My List']);
-    expect(icons.className).toContain('max-sm:grid');
-    // Resume, then its progress, then the icons, in the DOM as on a phone's screen.
-    const progress = screen.getByTestId('vod-hero-progress');
-    const resume = screen.getByRole('button', { name: 'Resume from 20:00' });
-    expect(resume.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(progress.compareDocumentPosition(icons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(progress.className).toContain('sm:order-last');
+    const resume = await screen.findByRole('button', { name: /^Resume/ });
+    expect(resume.textContent).toBe('Resume · 40m left');
+    const buttons = within(screen.getByTestId('vod-hero-actions')).getAllByRole('button');
+    expect(buttons.indexOf(resume)).toBe(0);
+    expect(buttons[1]!.getAttribute('aria-label') ?? buttons[1]!.textContent).toBe('Start over');
   });
 });
 
@@ -335,60 +315,55 @@ describe('"More like this" lookups', () => {
 describe('category pages', () => {
   const gridRoute = [{ path: '/s/:sourceId/movies/c/:categoryId', element: <CategoryGridPage kind="movie" /> }];
 
-  it('a small category drops the decade chips and its search field; a large one keeps them', async () => {
+  it('a small category has no field to search it; a large one does. Both have every pick', async () => {
+    const picks = () => screen.getAllByRole('combobox').map((c) => c.getAttribute('aria-label'));
     renderAt('/s/src1/movies/c/c2', gridRoute);
     // The first grid of a cold test file takes longer than findBy's second to load its chunks.
     await screen.findByRole('option', { name: /^Movie 100/ }, { timeout: 5000 });
-    await waitFor(() => expect(callsOf('catalog.categories').length).toBeGreaterThan(0));
-    expect(screen.queryByTestId('vod-year-filter')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('page-title').textContent).toBe('Drama'));
     expect(screen.queryByRole('searchbox')).toBeNull();
+    await waitFor(() => expect(picks()).toEqual(['Year', 'Rating', 'Sort by']));
     cleanup();
     renderAt('/s/src1/movies/c/c1', gridRoute);
-    expect(await screen.findByTestId('vod-year-filter')).toBeTruthy();
-    expect(screen.getByRole('searchbox')).toBeTruthy();
+    expect(await screen.findByRole('searchbox', { name: 'Search this category' })).toBeTruthy();
+    await waitFor(() => expect(picks()).toEqual(['Year', 'Rating', 'Sort by']));
   });
 
-  it('a decade picked in a small category keeps its chips, so it can be cleared', async () => {
+  it('a decade from a link shows in a small category too, so it can be cleared', async () => {
     renderAt('/s/src1/movies/c/c2?yf=2010&yt=2019', gridRoute);
-    const group = await screen.findByTestId('vod-year-filter');
-    expect(within(group).getByRole('button', { name: 'All years' }).getAttribute('aria-pressed')).toBe('false');
+    const pick = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Year' });
+    await waitFor(() => expect(pick.selectedOptions[0]!.text).toBe('2010s (3)'));
+    expect(pick.dataset['on']).toBe('true');
+    fireEvent.change(pick, { target: { value: '' } });
+    await waitFor(() => expect(currentLocation).toBe('/s/src1/movies/c/c2'));
   });
 
-  it('the landing lists the categories as kit chips, then "All categories" as a quiet link beside Manage', async () => {
+  it('the landing has a chip per category after "All movies", and the list of them all is a button beside the row', async () => {
     renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
-    const nav = await screen.findByTestId('vod-category-chips');
-    const chips = await within(nav).findAllByTestId('vod-category-chip');
-    expect(chips[0]!.className).toContain('rounded-full');
-    expect(chips[0]!.className).toContain('border-edge');
-    const all = within(nav).getByTestId('vod-chip-all');
-    // After the chips, not first: it opens the index, it is not a filter that is on.
-    expect(chips.at(-1)!.compareDocumentPosition(all) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(all.className).not.toContain('bg-fg');
-    expect(all.nextElementSibling?.getAttribute('aria-label')).toMatch(/categories/i);
-    // One height across the row: the chips, All categories and Manage are all h-8, as tall as an sm button.
-    for (const el of [chips[0]!, all, all.nextElementSibling!]) expect(el.className.split(' ')).toContain('h-8');
-    expect(all.nextElementSibling!.className.split(' ')).not.toContain('h-10');
+    const row = await screen.findByTestId('vod-category-chips');
+    const chips = await within(row).findAllByTestId('vod-category-chip');
+    expect(within(row).getAllByRole('link').map((a) => a.textContent)).toEqual(['All movies35', 'Action', 'Drama']);
+    // The page is about all of them, so that chip is the one that is on, and no other is.
+    expect(within(row).getByTestId('vod-chip-all').getAttribute('aria-current')).toBe('true');
+    expect(chips.some((c) => c.hasAttribute('aria-current'))).toBe(false);
+    // The button opens a list; nothing about it reads as a filter that is on.
+    const list = screen.getByRole('button', { name: 'All categories, 2 categories' });
+    expect(row.contains(list)).toBe(false);
+    expect(chips.at(-1)!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(list.hasAttribute('aria-pressed')).toBe(false);
+    // One height for all that has a shape of its own in the row.
+    for (const el of [list, screen.getByRole('button', { name: 'More actions' }), ...screen.getAllByRole('combobox')]) expect(el.className.split(' ')).toContain('h-11');
   });
 
-  it('below md the source line leads the chip row beside All categories, and the chips and Manage take the next line', async () => {
+  it('the page of a source names it only where there is another to tell it from', async () => {
+    const other = makeSource('src2', 'xtream', 'Beta IPTV');
+    rpcMock.handlers['catalog.recentlyAdded'] = () => [];
     renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
-    const nav = await screen.findByTestId('vod-category-chips');
-    await within(nav).findAllByTestId('vod-category-chip');
-    // The header shows the source from md up; below it the row's first line does, beside All categories.
-    const lead = await within(nav).findByTestId('vod-landing-source');
-    expect(lead.className).toContain('md:hidden');
-    expect(nav.firstElementChild).toBe(lead);
-    expect(nav.className).toContain('flex-wrap');
-    expect(nav.className).toContain('md:flex-nowrap');
-    const list = within(nav).getAllByTestId('vod-category-chip')[0]!.closest('ul')!;
-    expect(list.className).toContain('max-md:order-last');
-    expect(list.className).toContain('max-md:grow');
-    const all = within(nav).getByTestId('vod-chip-all');
-    expect(all.className).toContain('max-md:ms-auto');
-    expect(all.className).not.toContain('order-last');
-    // Manage follows the chips (same order, later in the document), so it ends their line.
-    expect(all.nextElementSibling!.className).toContain('max-md:order-last');
-    // Only one source line on the page: the row's.
-    expect(screen.getAllByText(lead.textContent!)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByTestId('page-subtitle').textContent).toBe('35 titles'));
+    cleanup();
+    rpcMock.handlers['sources.list'] = () => [makeSource('src1', 'xtream', 'Alpha IPTV'), other];
+    renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
+    await waitFor(() => expect(screen.getByTestId('page-subtitle').textContent).toBe('Alpha IPTV · 35 titles'));
   });
 });

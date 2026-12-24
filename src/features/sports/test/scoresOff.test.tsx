@@ -22,13 +22,13 @@ function said(): string {
   return parts.join('\n');
 }
 
-// Numbers and words that stand nowhere else on the page.
+// Numbers and words that stand nowhere else on the page: no time of day reads "5:87".
 const LIVE: Partial<Game> = {
   home: h.team('NY', 'New York Knicks', { score: 971, record: '83-29' }),
   away: h.team('BOS', 'Boston Celtics', { score: 978, record: '84-28' }),
-  clock: { kind: 'running', period: 5, clock: '5:42' },
+  clock: { kind: 'running', period: 5, clock: '5:87' },
   period: 5,
-  shortDetail: 'OT 5:42',
+  shortDetail: 'OT 5:87',
   situation: '2nd & 7 at NO 35',
   seriesSummary: 'BOS leads series 93-92',
 };
@@ -40,7 +40,7 @@ const final = () =>
     away: h.team('NE', 'New England Patriots', { score: 944, winner: true, record: '82-31' }),
     note: 'New England wins series 4-3',
   });
-const TELLS = /971|978|941|944|8[1-4]-\d\d|93-92|4-3|5:42|\bOT\b|3OT|Overtime|2nd & 7|leads|wins/;
+const TELLS = /971|978|941|944|8[1-4]-\d\d|93-92|4-3|5:87|\bOT\b|3OT|Overtime|2nd & 7|leads|wins/;
 
 usePageSetup();
 

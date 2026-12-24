@@ -46,6 +46,11 @@ export interface PickSources {
   playing: PlayingItem | null;
   /** Half-watched, the last one first. */
   half: readonly PlaybackPosition[] | undefined;
+  /**
+   * False with Continue watching switched off in Settings: then nothing half-watched is offered, whichever
+   * list has it. What plays still is.
+   */
+  offerHalf: boolean;
   /** Favorite channels, in their order. */
   favorites: readonly FavoriteEntry[] | undefined;
   /** My List, the newest first. */
@@ -181,10 +186,13 @@ export function buildPicks(from: PickSources, shown: PicksOnShow = NONE, limit =
     return true;
   };
 
+  const unwanted = (pick: HomePick | undefined) => !from.offerHalf && pick?.kind === 'title' && !!pick.position;
+
   let held: HomePick | undefined;
   if (from.playing) add(known.playing(from.playing), true);
   for (const old of shown.picks) {
     const now = known.get(old.ref);
+    if (unwanted(old) || unwanted(now)) continue;
     if (now) add(renewed(now, old, !!from.airing), true);
     // A half-watched title taken off that list goes; the one on show otherwise stays as it was.
     else if (old.key === shown.chosen && !(old.kind === 'title' && old.position) && add(old, true)) held = old;
@@ -223,7 +231,7 @@ export function buildPicks(from: PickSources, shown: PicksOnShow = NONE, limit =
     let taken = 0;
     for (const pick of ready ? offers() : []) {
       if (taken >= most || picks.length >= limit) break;
-      if (!pick) continue;
+      if (!pick || unwanted(pick)) continue;
       if (from.locked(pick.key) === undefined) {
         pending = true;
         break;

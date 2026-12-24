@@ -116,7 +116,7 @@ export function useSectionContinue(sourceId: string, kind: 'movie' | 'series'): 
 }
 
 /**
- * One source. Seeded from the cached `sources.list` (the sidebar loads it at startup), so a VOD
+ * One source. Seeded from the cached `sources.list` (the shell loads it at startup), so a VOD
  * page knows the source's name and kind in its first frame instead of after a `sources.get`
  * round trip: its shelves and toolbars mount at once and nothing shifts when the record arrives
  * (L2-vod-5). The seed counts as old as the list, so the usual staleness rules still refetch it.

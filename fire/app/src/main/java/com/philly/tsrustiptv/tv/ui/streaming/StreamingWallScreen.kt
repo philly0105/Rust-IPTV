@@ -51,8 +51,6 @@ import com.philly.tsrustiptv.tv.ui.Route
 import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.Tsr
-import com.philly.tsrustiptv.tv.ui.TsrLook
-import com.philly.tsrustiptv.tv.ui.TsrScope
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookLevel
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookSpec
 import com.philly.tsrustiptv.tv.ui.streaming.look.Looks
@@ -204,39 +202,34 @@ fun StreamingWallScreen() {
             val focusId = listOf(preferId, StreamingMemory.lastService?.id)
                 .firstOrNull { id -> id != null && tiles.any { it.service.id == id } }
                 ?: tiles.first().service.id
-            val colors = Tsr.colors
-            // A ring in the app accent can vanish on a brand colour (amber on Hulu green), so the
-            // tiles ring in the text colour over a band in the page colour.
-            TsrScope(colors.copy(accent = colors.fg), TsrLook(ringBand = colors.bg)) {
-                Column(body.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-                    tiles.chunked(PER_LINE).forEachIndexed { line, lineTiles ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-                            lineTiles.forEachIndexed { col, tile ->
-                                val index = line * PER_LINE + col
-                                key(tile.service.id) {
-                                    WallTileItem(
-                                        tile,
-                                        isDefault = tile.service.id == focusId,
-                                        requesters = requesters,
-                                        onFocus = {
-                                            focusedId = tile.service.id
-                                            focusedIndex = index
-                                        },
-                                        onOpen = { open(nav, tile.service) },
-                                        onMenu = {
-                                            focusedIndex = index
-                                            tileMenu(nav, context, tile.service)
-                                        },
-                                    )
-                                }
+            Column(body.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
+                tiles.chunked(PER_LINE).forEachIndexed { line, lineTiles ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(TILE_GAP)) {
+                        lineTiles.forEachIndexed { col, tile ->
+                            val index = line * PER_LINE + col
+                            key(tile.service.id) {
+                                WallTileItem(
+                                    tile,
+                                    isDefault = tile.service.id == focusId,
+                                    requesters = requesters,
+                                    onFocus = {
+                                        focusedId = tile.service.id
+                                        focusedIndex = index
+                                    },
+                                    onOpen = { open(nav, tile.service) },
+                                    onMenu = {
+                                        focusedIndex = index
+                                        tileMenu(nav, context, tile.service)
+                                    },
+                                )
                             }
                         }
                     }
-                    if (current.pending) {
-                        // Tiles are here, and a sync or a pass can still add titles: say so quietly.
-                        Spacer(Modifier.height(2.dp))
-                        MoreComingSpinner(size = 14.dp, text = stringResource(R.string.streaming_more_coming))
-                    }
+                }
+                if (current.pending) {
+                    // Tiles are here, and a sync or a pass can still add titles: say so quietly.
+                    Spacer(Modifier.height(2.dp))
+                    MoreComingSpinner(size = 14.dp, text = stringResource(R.string.streaming_more_coming))
                 }
             }
         }

@@ -31,9 +31,7 @@
     <string name="live_preview_again">Press Select again for full screen</string>
     <string name="live_preview_locked">Locked. Press Select and enter the PIN.</string>
     <string name="live_guide_loading">Loading the guide…</string>
-    <string name="live_no_guide">No guide information</string>
     <string name="live_no_guide_body">The guide has nothing listed for this channel right now.</string>
-    <string name="live_on_now">On now</string>
     <string name="live_up_next">Up next</string>
     <string name="live_min_left">%1$d min left</string>
     <plurals name="live_channels">

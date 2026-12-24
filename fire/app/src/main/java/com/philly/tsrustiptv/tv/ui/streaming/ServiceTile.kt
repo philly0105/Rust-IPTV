@@ -56,8 +56,8 @@ private val MARK_SIDE: Dp = 20.dp
  * `loading` says a pass can still add to the tile. A tile that already holds titles keeps its
  * count and shows only the breathing dot beside it, since a relay pass can stay pending for a long
  * time over hundreds of titles; "Loading" is for a tile with none yet.
- * Select calls `onClick`; Menu, or holding Select, calls `onMenu`. Focus grows the tile with a
- * halo and rings it in whatever accent the caller's TsrScope sets.
+ * Select calls `onClick`; Menu, or holding Select, calls `onMenu`. Focus grows the tile and
+ * rings it.
  */
 @Composable
 fun ServiceTile(
@@ -72,7 +72,7 @@ fun ServiceTile(
     var focused by remember { mutableStateOf(false) }
     val brand = Color(look.palette.brand)
     val ink = Color(look.palette.brandInk)
-    // A tile nearly the page's colour (HBO Max's and Apple TV+'s white on Daylight) gets a hairline
+    // A tile nearly the page's colour (a dark one on OLED Black) gets a hairline
     // edge, so it still reads as a tile and not as a word on the page.
     val page = Tsr.colors.bg
     val edge = if (contrast(brand, page) < 1.4f) Tsr.colors.edge else Color.Transparent

@@ -30,8 +30,8 @@ laid out. Where this file is silent, do what the Roku channel does.
 - No Replay key on the Fire remote: "Last channel" is in the player menu, and on
   `KEYCODE_LAST_CHANNEL` where a remote has it.
 
-Out of scope, as on Roku: recording, downloads, multi-view, external players, TMDB, Sports, the
-web remote, IPTVnator backups, watch statistics, languages other than English.
+Out of scope, as on Roku: recording, downloads, multi-view, external players, TMDB, Game Day (the
+desktop app's scores and match-ups), the web remote, IPTVnator backups, watch statistics, languages other than English.
 
 ## Platform rules (apply everywhere)
 
@@ -63,15 +63,14 @@ web remote, IPTVnator backups, watch statistics, languages other than English.
   cache of 15% of the app's heap size; and keeps downloaded files in Coil's own disk cache (2% of
   the disk, 10 to 250 MB, in the app's cache folder). Its only fetcher is the one added there:
   Coil's service loader is off.
-- A poster cell (the Movies and Series grid, the cards of Home, Library, Search and Streaming, the
-  poster that stands in for Home's backdrop) hands Coil a `CellPicture` instead of an address. Once
+- A poster cell (the Movies and Series grid, the cards of Home, Library, Search and Streaming) hands Coil a `CellPicture` instead of an address. Once
   the cell's size is known, `CellPictures` asks for a smaller version of a poster on TMDB's image
   server (`image.tmdb.org/t/p/<size>/`, which panels hand out): the smallest that covers the cell
   grown by focus, and never a larger one than the panel named (`core/PosterSize.kt`). `w342` has a
   third of the pixels of `w600_and_h900`. When it fails or does not cover the cell, the panel's
   own address is loaded, once. Every other address stays as it is, and no host is asked that the
   panel did not name. Title pages and backdrops load the picture they were given; a title page
-  shows the cell's while its poster loads.
+  in a service's look shows the cell's while its poster loads.
 - No new third-party service. The Privacy section of `fire/README.md` lists every outside
   connection.
 
@@ -88,8 +87,8 @@ web remote, IPTVnator backups, watch statistics, languages other than English.
 | (none) | `KEYCODE_GUIDE` opens the Guide | `isGuideKey` |
 
 Everything else in the Roku design's "Remote control model" holds: focus is always visible
-(accent ring or accent fill, never colour alone), Left from the leftmost column of a top-level
-screen opens the nav rail, Back on a top-level screen goes Home and on Home asks "Exit Tsrust
+(a ring, or a pale fill with dark text, never colour alone), Up from the top row of a top-level
+screen goes to the tab bar, Back on a top-level screen goes Home and on Home asks "Exit Tsrust
 IPTV?", pushed screens pop on Back and restore focus, Menu opens a context menu for the focused
 thing, every screen shows a one-line key hint footer, Rewind and Fast forward jump a page in
 lists and grids.
@@ -98,28 +97,73 @@ How keys are handled (`ui/Keys.kt`): act on key down, and consume the key up of 
 `Modifier.onKeys { key -> ... }` does both; it sees the keys the focused element didn't use, on
 their way up to the shell. Select and Menu on a focusable go through `Modifier.focusRing(onClick,
 onMenu)`: Select clicks on release, holding Select or pressing Menu calls `onMenu`. A screen
-returns false for the keys it doesn't use; the shell then answers Back. Left into the rail is
-plain focus movement: the rail sits left of the content, so Left from a screen's leftmost column
-lands in it, and a screen that uses Left itself consumes the key.
+returns false for the keys it doesn't use; the shell then answers Back. Up into the tab
+bar is plain focus movement: the bar lies over the content, so Up from a screen's top row lands in
+it, and a screen that uses Up itself consumes the key.
 
 Android TV routes `KEYCODE_GUIDE` to its own Live TV app before any app sees it (so does the
 emulator); the shell's handling works only where the system delivers the key.
 
 ## Look
 
-Colours are the Roku channel's (`roku/docs/design.md`, Look), in `ui/Theme.kt` as
-`Tsr.colors` (bg, surface, surface2, surface3, selected, edge, fg, fgMuted, fgSubtle, accent,
-accentFg, danger, success, live, scrim, plate). The seven accents and their ink colours are the
-same. Type scale in sp (`Tsr.type`): caption 13, body 15, title 18, headline 24, display 32.
-Posters 2:3 (110x165 dp), channel logos on the light plate (64x36 dp), channel rows 48 dp high.
-Layout constants (`Tsr.layout`): safeX 48, safeY 27, tabsY 18, tabsH 40, contentX 48,
-contentTop 72, contentRight 912, contentBottom 494, hintsY 504, gap 12, radius 8.
+The interface is the desktop app's (its CHANGELOG entry "A new interface"), at the size of a
+television and for a remote: one page, a bar along the top, a picture at the head of a page and
+the app in the picture's colour. `ui/Theme.kt` holds it as `Tsr.colors`, `Tsr.type`, `Tsr.layout`
+and `Tsr.look`.
+
+The room. Every surface is worked out from one hue (`core/Room.kt`, the desktop's `room.ts` with its
+constants), so there is no palette to choose:
+
+- `Room.read` takes a picture's pixels and says which colour it lends (a `RoomSeed`: OKLCH chroma
+  and hue), weighed so that the colour a person would name wins; `Room.flatterSeed` moves the hues
+  that go muddy when they are darkened. A picture with nothing to read, and a title or channel
+  without one, lends its name's colour (`Room.nameSeed`), the same one each time.
+- `Room.colors(seed, theme)` gives the page, its surfaces, the quiet text, the tone of dark
+  buttons and menus (`deep`), of raised things (`lift`), the pale of what is on (`accent`, with
+  `accentFg` on it) and the room's own tone for marks (`light`). Text is white in every theme.
+  `RoomTest` holds every hue and chroma in every theme to the contrast the text needs.
+- The themes are the room with the lights down (Dark), up (Light) or off (OLED Black). The accents
+  are rooms of one hue; the first, Picture (id `amber`, what every install has saved), follows the
+  page. A `theme` saved when there were seven palettes is read as the nearest (`RoomTheme.of`):
+  Daylight as Light, OLED as OLED Black, the others as Dark. The player is always in the dark room.
+- A screen says which picture it is about by drawing `HeroArt` (or with `RoomFrom`), while it is
+  on top; one with no picture keeps the colour the app had. The reading is made from what the
+  image loader already decoded for the screen, off the main thread, so it asks nobody for
+  anything, and is kept (`ArtReadings`). `RoomLight` keeps the last room for the next start.
+- A new room is there at once for whatever is drawn in it, and the page itself washes over to it
+  in 650 ms: `Tsr.wash` is the page's colour on its way, read only while drawing (`roomFill`,
+  `meltDown`, `fadeInto`, `shadeAcross` in `ui/Room.kt`), so the change composes nothing. The new
+  room itself composes the whole page once, so where the picture follows focus (Live TV, the
+  Guide, Movies, Shows) it waits until focus has rested for 900 ms (`ROOM_REST_MS`).
+
+The picture at the head of a page (`HeroArt`, `ui/widgets/HeroArt.kt`) runs behind the bar, lies in
+the shade where the words are and melts into the page. An `Art` is wide, a poster (its upper part
+over the right of the page) or a channel (its logo on its own colours). A new one dissolves in once
+it has loaded, `HERO_REST_MS` (260 ms) after focus came to rest where it follows focus. The words
+over it: the title (`Tsr.type.bill`, set smaller the longer it is), one line of facts, the plot, the
+buttons.
+
+Type: Geist, bundled in four weights (`res/font/geist_*.ttf`), loaded before the first screen
+(`warmFaces`); a script it lacks is drawn in the system's face. Scale in sp: caption 13, body 15,
+title 18, headline 24, display 32, and the bill at up to 50. Posters 2:3 (110x165 dp), stills and
+channel cards 16:9, channel logos 64x36 dp in lists, on a plate only when they need one
+(`LogoPlate` reads whether a logo brings its own ground and whether its ink is dark), list rows
+48 dp high. Layout constants (`Tsr.layout`): safeX 48, safeY 27, tabsY 18, tabsH 42, contentX 48,
+contentTop 72, contentRight 912, contentBottom 494, hintsY 504, gap 12, radius 10 (cards), sheet 20
+(panels and dialogs).
+
+Focus. A card, a pill or a chip has a white ring that stands off it by a dark gap, and a card
+grows to 1.05; the ring reaches 5.5 dp past the edge, so a list that clips needs 12 dp of room at
+its ends. What lies close between others (a list row, a guide cell, a tab, a key) is filled with
+the pale tone instead and drawn in ink (`FocusBox(fill = true)`, `accentFg`). What is on without
+focus (the open tab, the group shown, the row that plays) is filled too, a step quieter in the bar
+and in lists. One button of a view is the white one (`ActionButton(primary = true)`); the others are
+dark.
 
 What a screen may set beyond colours is `Tsr.look`, a `TsrLook`: the card and button radii, the
-focus time and growth, whether a focused card lights a halo and in which colour, a band drawn
-just inside the focus ring, and a display face for titles and headings (`TsrLook.heading(style)`).
-Its defaults are the app's own values (8 dp corners, 140 ms, growth to 1.06, a halo, no band, the
-system face), so a screen that sets nothing draws as it always did; `ThemeTest` pins them.
+focus time and growth, whether the ring stands off (`ringGap`) or lies inside the edge over a band
+(`ringBand`), whether buttons are the app's pills, a halo and its colour, and a display face for
+titles and headings (`TsrLook.heading(style)`). Its defaults are the app's; `ThemeTest` pins them.
 `TsrScope(colors, look)` provides both for a subtree. `TsrTheme` and `PlayerTheme` call it with
 the default look, and a Streaming service page gets its own through `LookScope` (see Streaming).
 `focusRing`, `focusLift`, `FocusBox` and `ActionButton` read `Tsr.look`, so every focusable in
@@ -139,7 +183,8 @@ read in the draw or layer phase (`graphicsLayer`, `drawBehind`), so a running an
 recompose: a focus ring, a card's growth and halo and a row's or key's fill (`focusFill`) are
 animated inside their modifier's node, and that animation is made the first time the element is
 focused. A ring starts when focus arrives; growth and fills follow a `focused` flag through one
-recomposition and so start a frame after the ring. A spinner and a caption that scrolls draw in a
+recomposition and so start a frame after the ring. The room's wash and a picture dissolving into
+the next are the only motions longer than a focus change (see Look); both are read while drawing. A spinner and a caption that scrolls draw in a
 layer of their own, so each of their frames redraws that small area and not the screen. No blur: Fire TV draws none before Android 12, so halos are stacked translucent shapes
 and an entrance that blurs on the desktop scales in from slightly off size here. Nothing repeats
 forever on a screen except a spinner and a loading pulse, and animations and timers stop when
@@ -169,6 +214,7 @@ fire/
     PlayerLogic.kt  playback decisions: fallback, resume, Up next, zapping      (player)
     Vod.kt          sorting, filters, resume, Up next, play requests            (vod)
     Search.kt, Home.kt, HomeData.kt                                             (home)
+    Room.kt         the colours of the app, worked out from a picture's         (foundation)
     Sources.kt, SourcesWeb.kt                                                   (sources)
     SettingsModel.kt                                                            (settings)
     Services.kt     the twelve services, facets, the quality badge              (streaming)
@@ -187,7 +233,7 @@ fire/
                                   StreamingFixtures.kt: synthetic catalogs, streaming)
   app/src/main/java/com/philly/tsrustiptv/tv/
     MainActivity.kt, App.kt       start-up, the object graph (`App.get()`)      (foundation)
-    ui/Theme.kt, Keys.kt, Text.kt, Nav.kt, Shell.kt                             (foundation)
+    ui/Theme.kt, Room.kt, Keys.kt, Text.kt, Nav.kt, Shell.kt                    (foundation)
     ui/widgets/                   shared widgets                                (foundation)
     player/PlayerEngine.kt        ExoPlayer construction and the video surface  (foundation)
     player/                       PlayerScreen, PlayerSession, PlayerBackend, overlays  (player)
@@ -211,6 +257,7 @@ fire/
   app/src/main/res/values/strings_<area>.xml   one per owner; names start with the area
                                                (strings_streaming.xml for streaming)
   app/src/main/res/drawable/ic_*.xml           24 dp white glyphs, tinted when drawn
+  app/src/main/res/font/geist_<weight>.ttf     the app's face                   (foundation)
   app/src/main/res/font/svc_<face>_<weight>.ttf  the looks' bundled faces       (streaming)
   app/src/main/assets/licenses/fonts/<face>.txt  each face's licence            (streaming)
 ```
@@ -879,6 +926,13 @@ Streaming shows a category not fetched yet as loading while this is true, and as
 
 ## Movies and Series (`core/Vod.kt`, `ui/vod/`)
 
+A browse tab has the title focus is on at the top, over its own picture (what the list already
+holds: title, year, rating; nothing is asked for it), the categories as a row of chips, and a wall
+of posters seven to a line. A poster carries no caption. A title's page is its picture over the
+whole screen (a series' over the upper part) with the words and buttons at its foot; a series has
+its seasons as chips and its episodes as a row of stills under that. Opened from a service it keeps
+the service's look and its own layout, the poster beside the words.
+
 `VodViews` builds the poster grid off the main thread from the catalog files: parental filter,
 the category, Hide watched, the decade and the sort (`Vod.buildView`). It asks no provider; an
 on-demand category comes from `Catalog.items` first. One per browse screen. What an open costs:
@@ -911,19 +965,19 @@ on-demand category comes from `Catalog.items` first. One per browse screen. What
   catalog nor its category: it may have read the files from before the sync, and the sync time
   in the catalog's key counts seconds, which two commits of one sync can share.
 - An open that was cancelled while it waited for the one before it reads nothing (`titles`
-  looks at the thread's interrupt first), so a walk down the column does not decode, one after
+  looks at the thread's interrupt first), so a walk along the chips does not decode, one after
   the other, each category it passed.
 - `Vod.marks` takes the Store's shared watched set (`watchedSet`). A sort by date added (the
   default, and what All opens with) lowercases a name only when two titles tie on the date; by
   name, year or rating every name is lowercased first, as most titles tie there.
 
-Walking the category column opens the category focus rests on (`VodBrowseModel.onCategoryFocused`,
+Walking the category chips opens the category focus rests on (`VodBrowseModel.onCategoryFocused`,
 `Vod.categoryRest`). The rest is 100 ms for a category the cache holds: a provider category with
 a file, Continue watching, My List, and All or Recently added once the whole catalog is held. It
 is 300 ms for one that costs more than a read: an on-demand category nobody fetched yet (its
 `count` is below 0 and the screen has not fetched it since it read the groups), which is a
-request to the provider, so a walk down the column asks for the category it stops on and not for
-each row passed; and All or Recently added before the catalog is held, which read every group
+request to the provider, so a walk along the chips asks for the category it stops on and not for
+each one passed; and All or Recently added before the catalog is held, which read every group
 file. The rest counts from the last key down, not from the focus change, and a held key repeats
 every 50 ms, so nothing opens while a key is held, also when the main thread handles a repeat
 late. Select opens at once.
@@ -932,9 +986,9 @@ The posters of the category before stay up while the next one is read, 150 ms at
 (`OLD_POSTERS_MS`, counted from the first step when several follow each other), so the grid does not
 go empty for the few milliseconds a cached category takes; one that takes longer shows the spinner
 from then on. The same goes for a sort or a filter. Meanwhile `viewReady` is false and nothing acts
-on the old titles: Select and Play do nothing, Right stays in the column, Menu opens without a title.
+on the old titles: Select and Play do nothing, Down stays on the chips, Menu opens without a title.
 The new view starts at its first poster (`gridToStart`). There is one grid for all of them, and the
-first 18 titles of a view are keyed by their place instead of their id (`Vod.gridSlots`), so a step
+first 21 titles of a view are keyed by their place instead of their id (`Vod.gridSlots`), so a step
 fills the cells on screen again instead of making new ones. Each title keeps its key until the next
 view, which is what lets a reload follow it.
 
@@ -947,11 +1001,11 @@ themselves out of view above it.
 A tab opened again shows what it was left on. When the screen leaves, the model keeps (`VodKept`,
 one per kind, for as long as the app runs) the source, the category and the decade, and, when
 the grid had between 1 and 5,000 titles (`KEPT_MAX`, about 2 MB at most and mostly titles the
-cache's memory holds too), the grid itself with its groups, column, marks, the focused poster and
+cache's memory holds too), the grid itself with its groups, chips, marks, the focused poster and
 the first poster in view. `VodBrowseModel.restore` runs while the screen is first composed, so
 the first frame draws that grid, scrolled where it stood. Focus goes where it was (the poster,
 or the category) unless the tab bar holds it, which is how a tab is usually opened: Down from
-the bar then lands on the active category, as on any visit, and Right from there on the poster
+the bar then lands on the active category, as on any visit, and Down from there on the poster
 that had focus. Two checks decide what follows, both against the `VodBasis` the kept titles were
 read under (`titlesAt`): the one taken before the groups were read that their view was asked
 with. While a reload's view is on its way that is the older one, so a screen left in that moment
@@ -1033,7 +1087,7 @@ minutes (or until its programme ends) once it was answered or the guide failed.
 - When a guide download ends (`EpgService.progress`), every row counts as old and is asked again
   (`LiveGuide.renew`). The player's channel list does neither this nor the 30 s tick.
 
-Walking the groups column of Live TV or the Guide opens the group focus rests on, as Movies does
+Walking the group chips of Live TV or the Guide opens the group focus rests on, as Movies does
 (`Live.restOnGroup`): after 100 ms when that costs a read of the cache (`Live.groupHeld`: the
 group has its file; for Live TV's Favorites and Recently watched, so has every group a channel was
 saved from), else after 300 ms in Live TV and 400 ms in the Guide, since the group is fetched from
@@ -1088,12 +1142,14 @@ The Guide screen reads its group list again after a sync that rewrites the catal
 open row and channel by name and id, so a group row never loads another group's channels or
 checks the lock under an old name.
 
-The Guide screen sits under the tab bar: on the left the source, the open group and the groups
-list; on the right a details panel for the focused programme above the grid of six channel rows.
+The Guide screen: at the top the programme focus is on (title, channel, times, what it is about)
+over the channel's own colours; the groups as a row of chips, the source button first when there
+are several; and the grid of six channel rows across the page, the time of now on a white pill over
+the ruler. The listings asked for are those of the rows shown, as before the grid was this wide.
 A run of half hours without guide data is drawn as one cell and is one stop for Left and Right;
-on an empty stretch past the screen each press moves the view two hours. Up from the grid's top
-row or the first group goes to the tab bar; Back goes from the grid to the groups and from the
-groups to the tab bar. When the player closes, focus is on the channel it ended on, and a grid that
+on an empty stretch past the screen each press moves the view two hours. Down goes from
+the chips to the grid; Up from the grid's top row, or Back, goes to the chips, and Up or Back from
+there to the tab bar. When the player closes, focus is on the channel it ended on, and a grid that
 was on now when it opened goes to now; one that looked at another time or day stays there.
 
 One ingest per source at a time: a second call, forced or not, joins the one queued or running
@@ -1134,9 +1190,10 @@ composes exactly as before.
   `nav.pin(title, message, length) { pin -> error or null }`, or `nav.dialog { dismiss -> ... }`
   for anything else. A dialog is closed before its choice is reported, so the choice may push a
   screen, start the player or open the next dialog.
-- Tab ids, in bar order (`Rail.items`): `home live guide movies series streaming search
-  settings`. `nav.go("library")` and `nav.go("sources")` open Library and Sources over Home and
-  Settings.
+- Tab ids, in bar order (`Rail.items`): `home live guide movies series streaming library search
+  settings` (shown as Live and Shows where the ids say live and series). `nav.go("sources")` opens
+  Sources over Settings. In the bar the places are one dark pill in the middle, between the app's
+  mark and name and, at the end, Settings and the clock.
 
 Back that no screen used pops a pushed screen, goes Home from another top-level screen, and asks
 "Exit Tsrust IPTV?" on Home and Welcome (`Navigator.back`). Exit locks the parental session, as
@@ -1200,6 +1257,14 @@ there, when the cards are built).
   each with the group its entry remembers (`g`) as the hint. The series of every episode entry
   go into that same call; a series' info file and a source's `recent.json` are read once per
   load. No category is decoded.
+- Home shows up to six picks at the top (`Home.pickHeroes`: what to resume, a favourite channel,
+  My List and new titles, taking turns), one of them open with its picture, plot and buttons and all
+  of them as small stills under it; resting on a still opens that pick, and a pick's details are
+  asked only once it is open. It stays until another is picked: Home never turns by itself. Under
+  them come the rows of `Home.homeRows`: Up next (what is half watched and the favourite channels in
+  turn), On now (the channels of history and favourites Up next does not show), New movies, New
+  shows and My List. They are made from the rails below, whose cards keep the list they came from
+  (`listId`), so a menu on a mixed row acts on the right one.
 - Home's four Store rails show 60, 30, 20 and 30 cards (`Home.railLimits`). A list with a limit
   is resolved from its newest entry on, the limit and ten more at a time, and only while fewer
   entries became cards than the rail shows (`Home.shows` decides, so a title that is gone or
@@ -1274,8 +1339,8 @@ above the footer, and keeps it composed from then on; 400 ms after the view last
 after focus left the tab bar) it composes the one rail under the last in view as well, never
 while focus is in the tab bar (`Home.railAhead`). The row under the focused one is always
 in view, so Down lands on composed cards, and a rail asked to take focus is composed whatever
-the page shows. A Home that opens so composes the hero, Your library and one or two rails
-instead of all six; the rails further down start loading their pictures when focus nears them.
+the page shows. A Home that opens so composes the picks and one or two rails
+instead of all of them; the rails further down start loading their pictures when focus nears them.
 A Home opened from the tab bar (Back from another tab) composes nothing under the footer while
 focus stays in the bar, so it draws no frame after the tab's entrance.
 Rows keep their places either way (`rowY`). The footer's Select label on Home and Library is a
@@ -1283,7 +1348,7 @@ derived state of the focused card, so moving along a rail composes the screen ag
 the label changes, and the fades of Home's hero and rows are read in their layers
 (`graphicsLayer { alpha = ... }`), so a fade composes nothing; those layers do not clip.
 
-Library opens with the load of the one list its section is made from (`Home.tabList`), shows
+Library is a tab, its four sections a row of chips. It opens with the load of the one list its section is made from (`Home.tabList`), shows
 it, then resolves the other three and puts them beside it; a section chosen before those are
 in shows the wait, not its empty state. Later loads resolve all four together.
 
@@ -1291,8 +1356,8 @@ in shows the wait, not its empty state. Later loads resolve all four together.
 
 `FocusRing.kt`: `Modifier.focusRing` (the modifier every focusable uses), `FocusBox`,
 `Modifier.defaultFocus`, `Modifier.trackFocus`, `Modifier.focusLift` (a focused card grows to
-`focusScale` and lights a halo: an accent glow on dark themes, a drop shadow on Daylight; the halo
-reaches 12 dp out, so a clipping list needs that much content padding) and `Modifier.focusFill`
+`focusScale`; on a service page it also lights a halo, which reaches 12 dp out, so a clipping list
+needs that much content padding) and `Modifier.focusFill`
 (a background in a shape whose change of colour animates over the focus time; `FocusBox` and the
 list rows fill with it). `TsrShape` rounds at `Tsr.layout.radius`. These, `Modifier.onKeys` and
 `Modifier.focusWhen` are modifier nodes (`ModifierNodeElement`), not `composed` modifiers: made
@@ -1303,18 +1368,20 @@ invalidation on, which is what redraws it when the colours or the look change. A
 list hands to another item forgets the item before (`onReset`); while the list keeps it, detached,
 its layer stays and Compose may run the layer's block, so that block reads nothing from the
 composition then. A colour or growth that changes before its element
-was first drawn is applied at once instead of animated. `Basics.kt`: `ActionButton` (40 dp; accent fill when focused, a raised
-surface at rest, white with an edge on Daylight), `Spinner`, `ProgressBar`, `LogoPlate`,
+was first drawn is applied at once instead of animated. `HeroArt.kt`: `HeroArt` (see Look), `ChannelIdent` (a channel's
+card where there is no picture), `Still`, `LiveLine`. `Cards.kt`: `MediaCard` (a picture with lines
+under it), `ChannelCard`, `GroupChip` (the chips over a wall), `Modifier.focusFrame` (the ring
+around a part of an element), `CardProgress`, `WatchedMark`. `Basics.kt`: `ActionButton` (a 40 dp
+pill; `primary` is the one white button of a view), `Spinner`, `ProgressBar`, `LogoPlate`,
 `EmptyState` (an icon in a disc, a title, one line, an optional button that takes focus),
 `KeyHints` (key caps; never wider than the content area: hints that don't fit whole are left out,
-so list the important ones first), `Toast`. `Items.kt`: `PosterCard` (lifts on focus; a film mark
-and the title stand in for a missing or loading image) and `ChannelRow` (accent fill, no growth:
-it spans its list). `TopTabs.kt` (the tab bar: Left and Right walk the tabs, and a tab opens its
+so list the important ones first), `Toast`. `Items.kt`: `ChannelRow` (the player's channel list: the pale fill, no growth,
+since it spans its list). `TopTabs.kt` (the tab bar: Left and Right walk the tabs, and a tab opens its
 screen once focus has rested on it, with focus staying in the bar; Select opens it at once and
 goes into it. The rest (`TabRest`) is nothing after a lone press and 450 ms after one less than
 500 ms behind another, so of the tabs a walk or a held key passes only the first opens, and the one
 it stops on). `Dialogs.kt`: `ContextMenu` (with `MenuItem`), `ConfirmDialog`,
-`DialogScrim`, all on the same raised panel (light on Daylight over a darkened screen).
+`DialogScrim`, all on the same dark panel over a darkened screen.
 `KeyboardDialog.kt`: `KeyboardDialog` (an on-screen keyboard driven by the D-pad; a paired
 keyboard types into it directly, Enter on it is Done, Play/Pause is Done, Rewind deletes) and
 `PinDialog`. Lists are `LazyColumn`, `LazyRow` and `LazyVerticalGrid` with stable keys.
@@ -1480,7 +1547,7 @@ the picture, zapping (Up/Down and Channel Up/Down), last channel, audio and subt
 sleep timer, stream info, resume, position saved every 10 s and on exit, watched past 92%,
 Up next 20 s before the end of an episode with a 10 s countdown.
 
-What the player draws (`PlayerOverlays.kt`) uses Midnight's palette with the chosen accent in every
+What the player draws (`PlayerOverlays.kt`) uses the dark room, in the colour of the page it was opened from or of the accent, in every
 theme (`PlayerTheme`; the options panel and the "other versions" card are dialogs, so they wrap
 themselves in it). Text over the picture sits on a black gradient: the live banner and the movie
 bar at the bottom, with their key hints on the row every screen uses; the movie title at the top
@@ -1490,7 +1557,8 @@ list, the clock and sleep timer, and now (time, minutes left, progress) and next
 shows the title and episode line, Catch-up, speed and Paused badges, a seek bar whose pending
 target rides above the knob, the time played, what is left and when it ends at the speed it plays,
 and after Down the buttons. The channel list (Left), the mini guide (Right) and the options panel
-(Menu) are one kind of side panel: a header, rows filled with the accent while focused, the row
+(Menu) are one kind of side panel, a sheet that floats 20 dp in from the edges: a header, rows filled
+pale while focused, the row
 that plays or is on now in the selected colour, key hints at the bottom. The options panel shows
 each setting's current value (audio track, subtitles, sleep timer, speed, picture shape); Back from
 one of its choice lists goes back to it, Menu closes it. Loading and buffering show a spinner with
@@ -1507,12 +1575,11 @@ sits on the left from `contentX`, the open section's heading and options on the 
 order:
 
 - **Appearance**: Theme, Accent color and Clock. Themes are cards, one per theme in `Tsr.themes`:
-  a small preview drawn in that palette with the current accent (page, tab bar with an accent
-  pill, a panel with a title and a muted line, tiles), the theme's name and a line about it
-  (`settings_theme_blurb_<id>`). Accents are swatches with their names. Select on a card or
-  swatch saves `theme` or `accent`, and the app re-themes at once. The one in use carries a check
-  mark (themes also a ring in the text colour); focus grows a card or swatch and rings it in the
-  accent. The player stays in Midnight whatever the theme.
+  a small preview drawn in that theme's room (a picture melting into the page, the bar, a title over
+  its buttons, cards), the theme's name and a line about it (`settings_theme_blurb_<id>`). Accents
+  are swatches with their names, Picture (the room follows the page, see Look) a disc of all their
+  colours. Select on a card or swatch saves `theme` or `accent`, and the app changes at once. The
+  one in use carries a check mark; focus grows a card or swatch and rings it.
 - **Sources**: Sources is not a tab. The section list shows how many sources there are; the
   section has "Manage sources" and a row per source (its type and what it holds), each opening
   the Sources screen over Settings (`nav.push(Route.Sources)`); Back comes back here.
@@ -1527,8 +1594,8 @@ order:
 - **Filters**: Categories (English only or every language) and Channel quality. Categories also
   decides which service categories Streaming shows (see Streaming, The rules).
 - **Parental controls**, **Data** (refresh all sources, the account guide, clear cache, storage,
-  reset) and **About**, as on Roku. About adds Fonts, which opens `FontLicenceDialog`: each bundled
-  face named in its own type with its copyright line, and the licence text once for the faces
+  reset) and **About**, as on Roku. About adds Fonts, which opens `FontLicenceDialog`: Geist and each
+  face of the looks named in its own type with its copyright line, and the licence text once for the faces
   that share it.
 
 Keys: Up and Down move through the sections, each showing its options; Select or Right goes into
@@ -1541,7 +1608,7 @@ The footer shows what Select does and what Back does, plus Rew/FF on a long sect
 
 ## Streaming (`core/Service*.kt`, `core/Title*.kt`, `core/Streaming*.kt`, `ui/streaming/`)
 
-A tab between Series and Search. It opens a wall of tiles, one per streaming service the sources'
+A tab between Shows and Library. It opens a wall of tiles, one per streaming service the sources'
 categories name, and each tile opens that service's page full screen in the service's own look.
 The services, the detection rules, the title rules and the looks are ported from the desktop app
 (Tsrust IPTV, its `catalogue.rs`, `language.rs`, `title.rs`, `services/index.rs` and
@@ -1837,7 +1904,8 @@ rounded card), the entrance's length (600 to 1,200 ms; it plays in 0.65 of that,
 in SVG path syntax, copied from the desktop's `brand.tsx`). Each service has its own
 `<Name>Look.kt` and `<Name>Entrance.kt` under `looks/`; `Looks.all` lists the twelve in
 `ServiceId` order and `Looks.get(id)` finds one. `DefaultLook` is what a look starts from and
-what its parts fall back to below Full: the app's own values.
+what its parts fall back to below Full: a plain dark page with an accent, not the app's room, which
+stops at a service page's door.
 
 How a screen takes a look. A route names it (`Route.lookId()`); the shell wraps the screen, the
 footer, dialogs and toast in `LookScope(lookId)`. `LookScope` reads `streamingLook` and builds an
@@ -1848,9 +1916,9 @@ from the setting:
 | --- | --- | --- | --- |
 | Palette (through `TsrScope`), ring band, halo colour | look | look | app theme |
 | Wordmark | look colours | look colours | the page's text colour |
-| Face, type sizes, capitals | look | system face, `Tsr.type` | system face, `Tsr.type` |
-| Card and button radius, card kind, rest border | look | 8, 8, poster, none | 8, 8, poster, none |
-| Focus kind, scale, timing | look | grow 1.06, 140 ms | grow 1.06, 140 ms |
+| Face, type sizes, capitals | look | the app's face, `Tsr.type` | the app's face, `Tsr.type` |
+| Card and button radius, card kind, rest border | look | 8, 8, poster, none | the app's, poster, none |
+| Focus kind, scale, timing | look | grow 1.06, 140 ms | the app's |
 | Featured variant, numbered Top row | look | billboard, not numbered | billboard, not numbered |
 | Captions | look | under every card | under every card |
 | Row order | service's | service's | service's |
@@ -1891,7 +1959,7 @@ Jakarta Sans, DM Sans, Montserrat, Manrope, Lato and Figtree. All thirteen are u
 Font License 1.1; each licence is in `assets/licenses/fonts/<face>.txt` and Settings > About >
 Fonts shows them. Each file is a real instance of its weight; the rank numerals' weight goes
 through `FaceSpec.nearestWeight`, so a face with one file is never given a synthesised bold. Body
-text stays in the system face.
+text stays in the app's face.
 
 Contrast. `LookContrastTest` holds every look, and `DefaultLook`, to 4.5:1 for text (`fg`,
 `fgMuted`, `fgSubtle` on every page and panel colour, `accentText`, `accentFg` on the accent,
@@ -1962,9 +2030,8 @@ at a time, kept it building and loading posters for seconds after it showed.
 
 The wall (`StreamingWallScreen`, `ServiceTile`). Tiles four to a line, 16:9, each the service's
 wordmark on its brand colour with how many titles it holds, in the order `wall()` gives; the
-screen neither sorts nor filters. Tiles keep their brand colours at every look level and ring in
-the app's text colour over a band in the page colour, since the app accent can vanish on a brand
-colour. A tile still filling shows its count beside a small breathing dot, and Loading only while
+screen neither sorts nor filters. Tiles keep their brand colours at every look level and have the
+app's ring. A tile still filling shows its count beside a small breathing dot, and Loading only while
 it has no title yet. The wall draws in the app's
 theme. Select opens the service; Menu (or holding Select) offers Open and Hide this service.
 States: tiles, with a quiet line under them while a sync or a pass can still add titles; a loading
@@ -2178,8 +2245,7 @@ behaviour against the desktop. Titles in every other Streaming test are invented
   Run it after a change to the index build.
 - App side: `LooksTest` (one look per service in `ServiceId` order, timings and focus in range,
   wordmarks drawable, faces and weights, capitals and numerals as the desktop sets them),
-  `LookContrastTest` (the contrast rule above), `ThemeTest` (the default `TsrLook` is today's
-  values), `EntranceTest` (the entrance clock), `ServiceScreenStateTest` (a page's read: the two
+  `LookContrastTest` (the contrast rule above), `ThemeTest` (the app's look and rooms, what a service page starts from), `EntranceTest` (the entrance clock), `ServiceScreenStateTest` (a page's read: the two
   steps of a first load, the kept read, the read ahead), `NavigatorTest` (the Streaming routes and
   the paths out of a service), and in `testDebug` `StreamingDemoProviderTest` and
   `DemoPosterFetcherTest`.
@@ -2257,7 +2323,7 @@ ScreenHints(
 )
 ```
 
-Make something focusable (`ui/widgets/FocusRing.kt`). Accent ring by default, accent fill with
+Make something focusable (`ui/widgets/FocusRing.kt`). The ring by default, the pale fill with
 `FocusBox(fill = true)`:
 
 ```kotlin

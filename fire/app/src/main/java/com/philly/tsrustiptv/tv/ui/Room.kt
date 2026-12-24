@@ -4,7 +4,7 @@
 //
 // - A screen that shows no artwork of its own (Settings, Library) says nothing and keeps the
 //   colour the app had, so the room changes with what is on screen, never with a click on a tab.
-// - Only the "From the picture" accent follows pictures. Every other accent is a room of one hue.
+// - Only the "Picture" accent follows pictures. Every other accent is a room of one hue.
 // - A picture is read from what the image loader already decoded for the screen: a reading asks
 //   nobody for anything.
 // - The last room is kept for the next start (SharedPreferences "room"), so a launch does not

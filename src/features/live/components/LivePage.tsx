@@ -546,8 +546,14 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
           channel={top.channel}
           kind={topKind}
           on={locksPending ? { nowNext: undefined, pending: true } : topNow}
-          archive={topArchive}
-          resume={resume ? { title: resume.program.title, label: t('idleCatchupAt', { title: resume.program.title, count: Math.max(1, Math.round(resume.positionSeconds / 60)) }) } : undefined}
+          archive={topLocked ? topArchive && { title: plainChannelName(top.channel.name, strip), program: undefined } : topArchive}
+          resume={
+            resume
+              ? topLocked
+                ? { title: undefined, label: t('resumeChannel', { name: plainChannelName(top.channel.name, strip) }) }
+                : { title: resume.program.title, label: t('idleCatchupAt', { title: resume.program.title, count: Math.max(1, Math.round(resume.positionSeconds / 60)) }) }
+              : undefined
+          }
           favorite={topFavored}
           locked={topLocked && !locksPending}
           now={now}

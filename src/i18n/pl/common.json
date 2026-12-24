@@ -15,6 +15,7 @@
   "retry": "Spróbuj ponownie",
   "live": "Na żywo",
   "timeLeft": "jeszcze {{time}}",
+  "dayAtTime": "{{day}} o {{time}}",
   "moreActions": "Więcej akcji",
   "noActions": "Brak dostępnych akcji",
   "dismiss": "Odrzuć",

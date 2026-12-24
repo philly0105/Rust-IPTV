@@ -16,7 +16,7 @@ vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEven
 
 const { bindPlaying, pictureMoves } = await import('@/features/player/playing');
 const { usePlayerStore } = await import('@/features/player/store');
-const { playsHere, useIsPlaying, usePlaying, usePlayingChannel } = await import('../playing');
+const { playingId, playsHere, useIsPlaying, usePlaying, usePlayingChannel } = await import('../playing');
 
 const NEWS: ItemRef = { sourceId: 's1', contentType: 'live', itemId: '7' };
 const FILM: ItemRef = { sourceId: 's1', contentType: 'movie', itemId: '9' };
@@ -45,6 +45,27 @@ describe('the player says what plays', () => {
     expect(usePlaying.getState().item).toMatchObject({ episodeId: 'e3', isLive: false });
     usePlayerStore.setState({ status: 'idle' });
     expect(usePlaying.getState()).toMatchObject({ item: null, movable: false });
+  });
+
+  it('which past programme of a channel, and how long that is where the archive ends with it', () => {
+    unbind = bindPlaying();
+    const past = { isLive: false, catchupProgramStart: '2026-10-11T18:00:00.000Z', subtitle: 'Last Night at Eight' };
+    usePlayerStore.setState({ source: source(NEWS, { ...past, durationSeconds: 5400 }), status: 'playing' });
+    const first = usePlaying.getState().item;
+    expect(first).toEqual({ ref: NEWS, isLive: false, title: 'Harbor News', archive: { title: 'Last Night at Eight', start: '2026-10-11T18:00:00.000Z', end: '2026-10-11T19:30:00.000Z' } });
+    // One that runs on into what followed says how long the programme was.
+    usePlayerStore.setState({ source: source(NEWS, { ...past, catchupProgramSeconds: 5400 }) });
+    expect(usePlaying.getState().item).toBe(first);
+    usePlayerStore.setState({ source: source(NEWS, past) });
+    expect(usePlaying.getState().item?.archive).toEqual({ title: 'Last Night at Eight', start: '2026-10-11T18:00:00.000Z' });
+    // Another programme of the same channel is something else that plays.
+    const ids = [playingId(first)];
+    usePlayerStore.setState({ source: source(NEWS, { ...past, catchupProgramStart: '2026-10-11T19:30:00.000Z' }) });
+    ids.push(playingId(usePlaying.getState().item));
+    usePlayerStore.setState({ source: source(NEWS) });
+    ids.push(playingId(usePlaying.getState().item));
+    expect(new Set(ids).size).toBe(3);
+    expect(playingId(null)).toBeNull();
   });
 
   it('a file of the computer\'s, which is no item of the app, is nothing the pages know', () => {
@@ -77,6 +98,19 @@ describe('the player says what plays', () => {
     expect(usePlaying.getState().item).toMatchObject({ ref: NEWS, elsewhere: true });
     expect(playsHere(usePlaying.getState().item)).toBe(false);
     expect(playsHere(null)).toBe(false);
+  });
+
+  it('says of a station, which has no picture for the window, whether it is on pause', () => {
+    unbind = bindPlaying();
+    const JAZZ: ItemRef = { sourceId: 's1', contentType: 'radio', itemId: '3' };
+    usePlayerStore.setState({ source: source(JAZZ, { isLive: true, isRadio: true }), mode: 'radio', status: 'loading' });
+    expect(usePlaying.getState().item).toMatchObject({ ref: JAZZ, station: 'on' });
+    usePlayerStore.setState({ status: 'paused' });
+    expect(usePlaying.getState().item).toMatchObject({ station: 'paused' });
+    usePlayerStore.setState({ status: 'playing' });
+    expect(usePlaying.getState().item).toMatchObject({ station: 'on' });
+    usePlayerStore.setState({ source: source(NEWS), mode: 'inline' });
+    expect(usePlaying.getState().item).not.toHaveProperty('station');
   });
 
   it('is quiet while it only plays on, and through a pause', () => {

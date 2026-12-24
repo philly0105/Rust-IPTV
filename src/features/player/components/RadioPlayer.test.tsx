@@ -53,6 +53,15 @@ describe('RadioPlayer', () => {
     expect(usePlayerStore.getState().muted).toBe(true);
   });
 
+  it('in full screen has a way out on the screen itself, for a hand without a keyboard', () => {
+    act(() => usePlayerStore.setState({ source: radio, mode: 'radio', status: 'playing' }));
+    render(<RadioPlayer />);
+    expect(screen.queryByRole('button', { name: 'Exit fullscreen' })).toBeNull();
+    act(() => usePlayerStore.getState().toggleFullscreen());
+    fireEvent.click(screen.getByRole('button', { name: 'Exit fullscreen' }));
+    expect(usePlayerStore.getState()).toMatchObject({ isFullscreen: false, status: 'playing' });
+  });
+
   it('keeps the camera on the stage, disabled with the reason, and says it when pressed (C6)', async () => {
     act(() => usePlayerStore.setState({ source: radio, mode: 'radio', status: 'playing' }));
     render(<RadioPlayer variant="stage" />);

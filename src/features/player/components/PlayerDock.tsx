@@ -13,6 +13,7 @@ import { usePlaying } from '@/shell/playing';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { Button, IconButton } from '@/ui/Button';
 import { focusableIn } from '@/ui/focus';
+import { placePortals } from '@/ui/portal';
 import { Tooltip } from '@/ui/Tooltip';
 
 import { cn } from '../cn';
@@ -136,6 +137,8 @@ export const PlayerDock = memo(function PlayerDock() {
   const isWindowFilled = usePlayerStore((s) => s.isWindowFilled);
   const zapContext = usePlayerStore((s) => s.zapContext);
   const pip = usePipStore((s) => s.active);
+  /** The browser shows the host full screen: a little later than `isFullscreen` says so, and a little longer. */
+  const [onScreen, setOnScreen] = useState(false);
   const settings = usePlayerSettings();
   const stageTarget = useStageTarget();
   const heroTarget = useHeroTarget();
@@ -219,29 +222,33 @@ export const PlayerDock = memo(function PlayerDock() {
     return () => setRehome(null);
   }, [host]);
 
-  // Place the host node: the picture-in-picture layer wins over the stage, a hero and the strip.
+  // Place the host node: the picture-in-picture layer wins over the window's own, a stage, a hero and the strip.
   const inPip = pip && visible;
-  const inWindowFill = isWindowFilled && visible && !inPip;
-  // In fullscreen the browser shows the host wherever it is: it stays put until fullscreen ends.
-  const inHero = inMini && !inPip && movable && !!heroTarget;
+  // The browser ends full screen when its element moves in the page, and every slot of a page can go
+  // while it lasts (a zap draws the top of Live anew). The window's layer never does: the host is there
+  // before full screen begins, and until the browser says that it has ended.
+  const inWindow = visible && !inPip && (isWindowFilled || isFullscreen || onScreen);
+  const inHero = inMini && !inPip && !inWindow && movable && !!heroTarget;
   useLayoutEffect(() => {
-    const target = inPip ? pipSlotRef.current : inWindowFill ? windowSlotRef.current : inStage ? stageTarget : inHero ? heroTarget : miniSlotRef.current;
+    const target = inPip ? pipSlotRef.current : inWindow ? windowSlotRef.current : inStage ? stageTarget : inHero ? heroTarget : miniSlotRef.current;
     if (target && host.parentNode !== target) moveKeepingFocus(host, target);
-  }, [inPip, inWindowFill, inStage, inHero, stageTarget, heroTarget, host]);
+  }, [inPip, inWindow, inStage, inHero, stageTarget, heroTarget, host]);
+  // Toasts, menus and dialogs are drawn in the window's layer while it shows, and move out as it goes.
+  useLayoutEffect(() => placePortals(), [inWindow]);
   // The hero's still goes once the picture has a frame, and stays away while it buffers.
   const hadFrame = useRef(false);
   useLayoutEffect(() => {
     hadFrame.current = inHero && (hadFrame.current || hasFrame);
     if (usePlaying.getState().inHero !== hadFrame.current) usePlaying.setState({ inHero: hadFrame.current });
   }, [inHero, hasFrame]);
-  // Fill window covers the page, but the page stayed in the Tab order and kept the keys: focus left
+  // The player covers the page, but the page stayed in the Tab order and kept the keys: focus left
   // on a channel row moved an unseen cursor with the arrows, and Enter tuned what it reached. While
-  // the player fills the window the page under it is inert and the player holds focus; when it
-  // ends, focus goes back where it was. Dialogs and menus portal out of the shell, so they still work.
+  // the player has the window or the screen the page under it is inert and the player holds focus; when
+  // it ends, focus goes back where it was. Dialogs and menus portal out of the shell, so they still work.
   useEffect(() => {
     const layer = windowSlotRef.current;
     const shell = layer?.parentElement;
-    if (!inWindowFill || !layer || !shell) return;
+    if (!inWindow || !layer || !shell) return;
     const before = document.activeElement;
     const made: HTMLElement[] = [];
     for (const el of Array.from(shell.children)) {
@@ -275,8 +282,8 @@ export const PlayerDock = memo(function PlayerDock() {
       const from = before instanceof HTMLElement && before.isConnected && !host.contains(before) ? before : pageLead();
       (from ?? document.querySelector<HTMLElement>('[data-player-mini] button'))?.focus({ preventScroll: true });
     };
-  }, [inWindowFill, host]);
-  // Fullscreen from the page (F on a channel row) dropped focus to the body: the player takes it.
+  }, [inWindow, host]);
+  // Full screen with the focus nowhere (its control went): the player takes it.
   useEffect(() => {
     if (!isFullscreen) return;
     const now = document.activeElement;
@@ -348,6 +355,7 @@ export const PlayerDock = memo(function PlayerDock() {
   useEffect(() => {
     const on = (): void => {
       const fs = document.fullscreenElement === host;
+      setOnScreen(fs);
       reportFullscreen(fs);
       if (!fs) {
         closePanel();
@@ -406,7 +414,7 @@ export const PlayerDock = memo(function PlayerDock() {
 
   const isRadio = mode === 'radio';
   /** The picture alone, for as long as it sits in the strip: fullscreen from there has its full controls. */
-  const thumb = inMini && !isFullscreen && !inWindowFill && !inPip;
+  const thumb = inMini && !isFullscreen && !inPip;
   const upNext = useMediaStore((s) => !!s.upNext);
   const recording = useMediaStore((s) => !!s.mpv?.recording);
   const inRouter = useInRouterContext();
@@ -498,8 +506,8 @@ export const PlayerDock = memo(function PlayerDock() {
       </div>
       {/* Picture-in-picture: the player covers the whole (shrunken, borderless) window. */}
       <div ref={pipSlotRef} data-pip-layer="" hidden={!inPip} className="fixed inset-0 z-[2147483000] bg-black" />
-      {/* Window fill stays inside the normal app window; menus and dialogs can still appear over it. */}
-      <div ref={windowSlotRef} data-player-window-layer="" hidden={!inWindowFill} className="fixed inset-0 z-[45] bg-black" />
+      {/* The full window stays inside the app's own; menus and dialogs can still appear over it. Full screen is shown from here too. */}
+      <div ref={windowSlotRef} data-player-window-layer="" hidden={!inWindow} className="fixed inset-0 z-[45] bg-black" />
     </>
   );
 });

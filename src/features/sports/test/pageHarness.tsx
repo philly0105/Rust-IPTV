@@ -100,26 +100,28 @@ const player = vi.hoisted(() => ({
   fail: null as Error | null,
   /** A refused PIN: the call comes back and what played before still does. */
   refused: false,
-  state: {} as { source?: { ref: unknown; isLive?: boolean }; zapContext?: unknown; isWindowFilled?: boolean },
+  state: {} as { source?: { ref: unknown; isLive?: boolean; catchupProgramStart?: string }; zapContext?: unknown; isWindowFilled?: boolean },
   opened: 0,
 }));
 vi.mock('@/features/live/lib/playback', async () => {
   const { usePlaying } = await import('@/shell/playing');
-  const start = (channel: { ref: unknown; name: string }, isLive: boolean) => {
-    player.state = { ...player.state, source: { ref: channel.ref, isLive } };
-    usePlaying.setState({ item: { ref: channel.ref as never, isLive, title: channel.name } });
+  const start = (channel: { ref: unknown; name: string }, program?: { start: string; end: string; title: string }) => {
+    player.state = { ...player.state, source: { ref: channel.ref, isLive: !program, ...(program ? { catchupProgramStart: program.start } : {}) } };
+    const archive = program && { title: program.title, start: program.start, end: program.end };
+    usePlaying.setState({ item: { ref: channel.ref as never, isLive: !program, title: channel.name, ...(archive ? { archive } : {}) } });
   };
   return {
     playChannel: async (channel: { ref: unknown; name: string }, kind: string, nowTitle?: string, displayName?: string) => {
       if (player.fail) throw player.fail;
       if (player.refused) return;
       player.played.push({ channel, kind, nowTitle, displayName });
-      start(channel, true);
+      start(channel);
     },
     playCatchup: async (channel: { ref: unknown; name: string }, kind: string, program: { start: string; end: string; title: string }, _now?: number, displayName?: string) => {
       if (player.fail) throw player.fail;
+      if (player.refused) return;
       player.catchups.push({ channel, kind, program, displayName });
-      start(channel, false);
+      start(channel, program);
     },
   };
 });

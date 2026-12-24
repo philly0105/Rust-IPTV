@@ -53,6 +53,12 @@ export async function playFromShell(args: PlayItemArgs): Promise<void> {
   });
 }
 
+/** Pauses what plays, or goes on with it: the press on a hero's button about a station. */
+export async function togglePlayer(): Promise<void> {
+  const { usePlayerStore } = await import('@/features/player');
+  usePlayerStore.getState().togglePlay();
+}
+
 /** What plays takes the whole window: the press on a hero's moving picture. */
 export async function openPlayer(): Promise<void> {
   const { usePlayerStore } = await import('@/features/player');

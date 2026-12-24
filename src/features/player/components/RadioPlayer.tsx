@@ -1,4 +1,4 @@
-import { Pause, Play, Radio, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from 'lucide-react';
+import { Minimize, Pause, Play, Radio, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,7 +16,7 @@ import { useNarrow } from './useNarrow';
 const SHORT_STAGE_PX = 420;
 
 export interface RadioPlayerProps {
-  /** 'stage' fills a player slot; 'thumb' is the station's art alone, for the bottom strip, which holds the controls. */
+  /** 'stage' has the screen (full screen); 'thumb' is the station's art alone, for the bottom strip, which holds the controls. */
   variant?: 'stage' | 'thumb';
   className?: string;
 }
@@ -52,6 +52,7 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
   const volume = usePlayerStore((s) => s.volume);
   const muted = usePlayerStore((s) => s.muted);
   const waiting = useMediaStore((s) => s.waiting);
+  const isFullscreen = usePlayerStore((s) => s.isFullscreen);
   // Station art through the image cache (C3), then its own URL once and the cache again, then the radio icon.
   const art = useImageChain([safeImageUrl(source?.posterUrl)], source?.ref?.sourceId);
   const [root, setRoot] = useState<HTMLElement | null>(null);
@@ -83,7 +84,7 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
       data-layout={shortStage ? 'rows' : undefined}
       className={cn(
         // The station's glow over the stage's dark (PlayerSurface): the glass accent, which every theme keeps bright.
-        'player-chrome flex h-full w-full flex-col items-center justify-center [container-type:size] bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--color-glass-accent)_14%,transparent),transparent_65%)]',
+        'player-chrome relative flex h-full w-full flex-col items-center justify-center [container-type:size] bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--color-glass-accent)_14%,transparent),transparent_65%)]',
         shortStage ? 'gap-4 px-4 py-3' : 'gap-6 p-6',
         className,
       )}
@@ -192,6 +193,14 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
           <ScreenshotButton />
         </div>
       </div>
+      {/* The way out for a hand on the mouse or the glass: B or "Last channel" from a channel in full screen ends up here. */}
+      {isFullscreen && (
+        <Tooltip content={t('exitFullscreen')} tone="glass" describe={false}>
+          <button type="button" aria-label={t('exitFullscreen')} onClick={() => store.toggleFullscreen()} className={cn(STATION_KEY, 'absolute! end-4 top-4')}>
+            <Minimize className="size-5" aria-hidden />
+          </button>
+        </Tooltip>
+      )}
     </section>
   );
 }

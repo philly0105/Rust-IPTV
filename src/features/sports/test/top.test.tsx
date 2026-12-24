@@ -253,6 +253,33 @@ describe('what can be done from the top', () => {
     expect(screen.getByTestId('sports-notes').textContent).toBe('This channel may show a different regional game.');
   });
 
+  it("shows the programme's own picture, but not that of a channel that asks for the PIN", async () => {
+    const g = h.liveGame('1');
+    const on = { channelId: '1', start: new Date(g.startMs - h.MINUTE).toISOString(), end: new Date(g.startMs + 3 * h.HOUR).toISOString(), title: 'NBA Basketball', icon: 'https://img.test/still.jpg' };
+    setDay([g]);
+    setStreams(g, [h.match(ESPN, { reason: 'guide', program: on })]);
+    const pictures = () => [...hero().querySelectorAll('[data-hero-art] img')].filter((img) => img.getAttribute('src')?.includes('still.jpg'));
+    await openReady();
+    await waitFor(() => expect(pictures().length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('sports-locked')).toBeNull();
+    cleanup();
+
+    h.resetShared();
+    rpc.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    let answer: (refs: unknown[]) => void = () => undefined;
+    rpc.handlers['parental.check'] = () => new Promise((r) => (answer = r));
+    await openReady();
+    await waitFor(() => expect(rpc.callsOf('parental.check')).toHaveLength(1));
+    // Not before it is known either.
+    expect(pictures()).toHaveLength(0);
+    await act(async () => answer([ESPN.ref]));
+    expect((await within(hero()).findByTestId('sports-locked')).textContent).toBe('Locked');
+    expect(pictures()).toHaveLength(0);
+    expect(facts()).toContain('ESPN HD');
+    // Watch asks for it, as everywhere.
+    expect(main()?.textContent).toBe('Watch live');
+  });
+
   it('names the source of the channel when there are several', async () => {
     rpc.handlers['sources.list'] = () => h.TWO_SOURCES;
     const g = h.liveGame('1');
@@ -325,5 +352,82 @@ describe("the line of the day's games", () => {
     expect(tiles()[0]!.getAttribute('aria-label')).toContain('Playing');
     // The game asked for before gave way: the URL no longer names it.
     expect(h.location.current).toBe('/sports');
+  });
+
+  it('keeps the game they opened although a channel was on another one before', async () => {
+    const asked = h.liveGame('1');
+    const watched = bearsLive('2');
+    const third = bearsLive('3', { league: 'cfb' });
+    setDay([asked, watched, third]);
+    setStreams(asked, [h.match(ESPN)]);
+    setStreams(watched, [h.match(MSG)]);
+    setStreams(third, [h.match(EVENT)]);
+    usePlaying.setState({ item: { ref: MSG.ref, isLive: true, title: 'MSG' } });
+    // Which game that is comes out once the channels are looked through.
+    const streams = data.streams;
+    data.streams = new Map();
+    const view = await openReady('/sports?game=nba%3A1');
+    expect(tiles()[0]!.getAttribute('aria-label')).not.toContain('Playing');
+    data.streams = streams;
+    act(() => usePlaying.setState({ item: { ref: MSG.ref, isLive: true, title: 'MSG HD' } }));
+    await waitFor(() => expect(tiles()[0]!.getAttribute('aria-label')).toContain('Playing'));
+    expect(tiles()[0]!.getAttribute('data-game')).toBe('nfl:2');
+    expect(onTop()).toBe('nba:1');
+    expect(h.location.current).toBe('/sports?game=nba%3A1');
+    // What they start now takes the top.
+    act(() => usePlaying.setState({ item: { ref: EVENT.ref, isLive: true, title: 'NBA 05' } }));
+    await waitFor(() => expect(onTop()).toBe('cfb:3'));
+    expect(h.location.current).toBe('/sports');
+    view.unmount();
+  });
+
+  it('knows a game watched again from every other programme of the same archive', async () => {
+    const over = h.finalGame('1');
+    const live = bearsLive('2');
+    setDay([over, live]);
+    setStreams(over, [h.match(ARCHIVED)]);
+    setStreams(live, [h.match(MSG)]);
+    await openReady('/sports?game=nba%3A1');
+    fireEvent.click(main()!);
+    await waitFor(() => expect(main()?.textContent).toBe('Full window'));
+    expect(player.catchups).toHaveLength(1);
+    // The guide plays another programme of that channel.
+    const item = usePlaying.getState().item!;
+    act(() => usePlaying.setState({ item: { ...item, archive: { title: 'Morning Sports', start: new Date(over.startMs - 20 * h.HOUR).toISOString() } } }));
+    await waitFor(() => expect(main()?.textContent).toBe('Watch again'));
+    expect(tiles().every((x) => !x.getAttribute('aria-label')!.includes('Playing'))).toBe(true);
+    fireEvent.click(main()!);
+    await waitFor(() => expect(player.catchups).toHaveLength(2));
+    expect(player.opened).toBe(0);
+    // Its own programme started from the guide is this game: the window, and no second link.
+    act(() => usePlaying.setState({ item: null }));
+    act(() => usePlaying.setState({ item: { ...item, archive: { title: 'NBA Basketball', start: player.catchups[1]!.program.start } } }));
+    await waitFor(() => expect(main()?.textContent).toBe('Full window'));
+    fireEvent.click(main()!);
+    await waitFor(() => expect(player.opened).toBe(1));
+    expect(player.catchups).toHaveLength(2);
+  });
+
+  it('takes the game on a channel now for what plays, not the one it was started for on another day', async () => {
+    const yesterday = strip()[6]!;
+    const old = h.finalGame('9', { etDate: yesterday });
+    const first = h.liveGame('9');
+    setDay([first]);
+    setStreams(first, [h.match(ESPN)]);
+    await openReady();
+    fireEvent.click(main()!);
+    await waitFor(() => expect(main()?.textContent).toBe('Full window'));
+    cleanup();
+
+    // The next day the same channel has another game on.
+    data.cache.clear();
+    const next = bearsLive('2');
+    setDay([h.game('5', { league: 'mlb' }), next]);
+    setDay([old], yesterday);
+    setStreams(next, [h.match(ESPN)]);
+    await openReady();
+    await waitFor(() => expect(tiles()[0]!.getAttribute('aria-label')).toContain('Playing'));
+    expect(onTop()).toBe('nfl:2');
+    expect(main()?.textContent).toBe('Full window');
   });
 });

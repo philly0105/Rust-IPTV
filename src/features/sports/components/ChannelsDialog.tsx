@@ -32,15 +32,14 @@ export function ChannelsDialog({
   if (game) last.current = { game, streams };
   const shown = last.current.game;
   const title = shown ? matchUp(shown, t) : '';
-  // Something plays: the dialog has done its work.
-  const closing = useMemo<StreamContext>(
-    () => ({
-      ...ctx,
-      watch: (...args) => ctx.watch(...args).then(onClose),
-      replay: (...args) => ctx.replay(...args).then(onClose),
-    }),
-    [ctx, onClose],
-  );
+  // Something plays: the dialog has done its work. Else it stays, for the next channel in it.
+  const closing = useMemo<StreamContext>(() => {
+    const done = (plays: boolean) => {
+      if (plays) onClose();
+      return plays;
+    };
+    return { ...ctx, watch: (...args) => ctx.watch(...args).then(done), replay: (...args) => ctx.replay(...args).then(done) };
+  }, [ctx, onClose]);
   return (
     <Dialog open={game !== null} onClose={onClose} size="lg" title={t('gameChannels')} description={<bdi>{title}</bdi>} testId="sports-channels">
       {shown ? <StreamList game={shown} title={title} streams={last.current.streams} loading={loading} ctx={closing} playing={playing} /> : null}

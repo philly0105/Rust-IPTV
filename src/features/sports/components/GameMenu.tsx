@@ -65,7 +65,9 @@ export function GameMenu({
   const forWall = game && offer?.best && (game.phase === 'live' || game.phase === 'scheduled') ? wallInput(offer.best, ctx, title) : null;
   const wall = useMultiviewMenuItem(forWall);
   if (!game || !offer) return null;
-  const { best, action, over, remind, record, channels } = offer;
+  const { best, action, remind, record, channels } = offer;
+  // Its archive plays: the player's line goes back to the start of it.
+  const over = ctx.started === game.key && ctx.playing?.archive ? null : offer.over;
   const reminder = best && remind ? ctx.reminderFor(best.channel.ref, remind) : undefined;
   const items: MenuEntry[] = [];
   if (best && action?.kind === 'watch') {

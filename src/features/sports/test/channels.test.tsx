@@ -1,6 +1,6 @@
 // "Where to watch": every channel that shows a game, with its quality, why it is there and what it can do, and
 // the programme a replay or a recording covers.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import type { StreamMatch } from '../lib/match';
@@ -124,6 +124,30 @@ describe('what a channel can do', () => {
     expect(rows().filter((r) => within(r).queryByTestId('sports-watch'))).toHaveLength(1);
   });
 
+  it('watch another one after one that does not play, or whose PIN they do not enter: the list stays', async () => {
+    await list(h.liveGame('1'), [h.match(ESPN), h.match(EVENT, { reason: 'event' })]);
+    player.fail = new Error('offline');
+    fireEvent.click(row(0).getByTestId('sports-watch'));
+    await waitFor(() => expect(h.lastToast()?.title).toBe("Couldn't play ESPN HD"));
+    player.fail = null;
+    player.refused = true;
+    fireEvent.click(row(0).getByTestId('sports-watch'));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(rows()).toHaveLength(2);
+    player.refused = false;
+    fireEvent.click(row(1).getByTestId('sports-watch'));
+    await waitFor(() => expect(player.played.map((p) => p.channel)).toEqual([EVENT]));
+    await waitFor(() => expect(screen.queryByTestId('sports-channels')).toBeNull());
+  });
+
+  it('say that they ask for the PIN', async () => {
+    rpc.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    rpc.handlers['parental.check'] = () => [EVENT.ref];
+    await list(h.liveGame('1'), [h.match(ESPN), h.match(EVENT, { reason: 'event' })]);
+    expect((await row(1).findByTestId('sports-locked')).textContent).toBe('Locked');
+    expect(row(0).queryByTestId('sports-locked')).toBeNull();
+  });
+
   it('nothing yet: from 15 minutes before the start it is Watch', async () => {
     rpc.handlers['recordings.capabilities'] = () => ({ supported: false });
     await list(h.game('1', { startMs: Date.now() + 10 * h.MINUTE }), [h.match(ESPN)]);
@@ -244,8 +268,6 @@ describe('what a channel can do', () => {
     fireEvent.click(screen.getByTestId('sports-replay'));
     await waitFor(() => expect(h.lastToast()?.title).toBe("Couldn't open this game. The provider may not keep it any more."));
     player.fail = null;
-    await waitFor(() => expect(screen.queryByTestId('sports-channels')).toBeNull());
-    await channelsOf(g);
     fireEvent.click(screen.getByTestId('sports-replay'));
     await waitFor(() => expect(player.catchups).toHaveLength(1));
     // The guide slot ends at the typical length; the replay runs an hour past it, as without a guide.

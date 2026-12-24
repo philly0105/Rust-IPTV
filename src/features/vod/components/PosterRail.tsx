@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { MyListKey, useMyListKeyFocus, type MyListTarget } from '../hooks/useMyListKey';
 import { menuPosition } from '../hooks/usePosterMenu';
 import { useLongPress } from '@/features/live/hooks/useLongPress';
+import { useKeepFocus } from '@/shell/dashboard/keepFocus';
 import { useRailCardWidth } from '../hooks/useRailCardWidth';
 import { handleGridKeyDown } from '../lib/gridNav';
 import { PosterWidthContext, SectionHeader, ShelfArrows, cn, stepShelf, useOpenRow, type OpenCards } from '@/ui';
@@ -113,6 +114,9 @@ export function PosterRail<T>({
   const [current, setCurrent] = useState(0);
   const tabStop = Math.max(0, Math.min(current, items.length - 1));
   const myListFocus = useMyListKeyFocus();
+  // A card that goes (Remove in its menu) leaves the focus to the one that moves up into its place;
+  // after the last one that is the card before it, and after the only one the page.
+  const keepFocus = useKeepFocus(() => [...(scroller.current?.querySelectorAll<HTMLElement>('[data-grid-index]') ?? [])].at(-1));
   const opening = useOpenRow(scroller, {
     enabled: !!open && !loading,
     resetKey: items,
@@ -120,6 +124,7 @@ export function PosterRail<T>({
   });
   const onCardFocus = (e: FocusEvent<HTMLDivElement>) => {
     myListFocus.onFocus();
+    keepFocus.onFocus(e);
     opening.handlers.onFocus(e);
     const cell = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-grid-index]') : null;
     const index = Number(cell?.dataset['gridIndex']);
@@ -211,6 +216,7 @@ export function PosterRail<T>({
           onFocus={onCardFocus}
           onBlur={(e) => {
             myListFocus.onBlur(e);
+            keepFocus.onBlur(e);
             opening.handlers.onBlur(e);
           }}
           onPointerLeave={opening.handlers.onPointerLeave}

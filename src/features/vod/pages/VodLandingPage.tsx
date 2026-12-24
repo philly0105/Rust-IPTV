@@ -218,7 +218,8 @@ export function VodLandingPage({ kind }: { kind: VodKind }) {
     );
   }
 
-  const half = continuing.length > 0 && <ContinueRow positions={continuing} locked={locks.itemLocked} sourceKind={sourceKind} />;
+  // Here when it is empty too: it hands on the focus its last card had.
+  const half = <ContinueRow positions={continuing} locked={locks.itemLocked} sourceKind={sourceKind} />;
   const total = categories.shown?.length;
   return (
     <div ref={page} className="relative isolate flex min-w-0 flex-1 flex-col" data-testid={`vod-landing-${kind}`}>

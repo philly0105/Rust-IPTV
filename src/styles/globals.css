@@ -177,8 +177,7 @@
    */
   --animate-live-pulse: live-pulse 2s ease-in-out 3;
   --animate-indeterminate: indeterminate 1.2s ease-in-out infinite;
-  /* A page arriving, the picture at its top dissolving into the next one, and the words over it. */
-  --animate-page-in: fade-in var(--duration-slow) var(--ease-enter);
+  /* The picture at the top of a page dissolving into the next one, and the words over it. */
   --animate-dissolve: fade-in var(--duration-wash) ease both;
   --animate-rise: rise 340ms var(--ease-enter) both;
 

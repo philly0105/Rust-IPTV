@@ -32,7 +32,6 @@ const twMerge = extendTailwindMerge({
         'sheet-out',
         'live-pulse',
         'indeterminate',
-        'page-in',
         'dissolve',
         'rise',
       ],

@@ -230,13 +230,20 @@ At the top of a source's Movies and Shows pages is one title, over its picture: 
 
 ## The player
 
-- A stream that drops or stalls is reconnected quietly (up to three tries in about 20 s), and a movie picks up where it stopped. Settings > Playback > "Reconnect dropped streams".
-- Picture (player settings menu): aspect ratio (Original, 16:9, 4:3, Stretch), zoom or crop (Crop to fill, 110 %, 125 %, 150 %) and, with the MPV player, deinterlacing. The choice applies to every channel and is kept until you set it back.
-- Sync (settings menu or right-click menu) shifts subtitles and audio in 100 ms steps. Audio delay needs the MPV player; subtitle delay works in every player. Both go back to zero when the stream changes.
-- Stream info (I, or the settings and right-click menus) shows the engine, codecs, resolution, frame rate, bitrates, channels, hardware decoding, dropped frames, buffer, container and server host. It never shows the full URL or credentials.
-- Subtitle files: in the player's options menu (Shift+C), Subtitles > "Load subtitle file…" takes SRT, WebVTT or ASS/SSA files, and Off turns them off. Settings > Subtitles sets their size, colour, background and position with a live preview; the player menu changes the same look in place.
-- Sleep timer (player settings menu, or Z to cycle off, 15, 30, 45, 60 and 90 minutes): stop after a number of minutes, at the end of the programme (live TV, from the guide), or at the end of the episode or movie. A minute before the end a notice offers "Keep watching" or "Cancel timer"; then the sound fades out over the last 30 seconds and live TV stops or a video pauses.
-- Screenshots: the camera button in the player controls, "Take screenshot" in the embedded MPV right-click menu, or S while a video plays saves the current frame as a PNG in `Pictures\Tsrust IPTV` on Windows or `~/Pictures/Tsrust IPTV` on macOS (in `screenshots` in the app data folder when there is no Pictures folder), with an Open button in the toast. In the browser the picture goes to your downloads. A stream whose server forbids copying its picture (no CORS) says so. With an external player or radio the button stays but is disabled and says why.
+- The player fills the window. "Back" (or Esc) shows the page again, and what plays goes on in the strip along the foot of the window; "Full window" in the strip, or Shift+F, opens the player again. A radio station plays in the strip.
+- "Guide" and "Search" beside "Back" go to those pages while it plays on.
+- The controls go away after a few seconds. Move the mouse, tap the picture or press Tab to bring them back.
+- "Channels", "Up next", "Episodes" (of a show), "More like this" (for a movie) and "More" open a panel under the picture, which stays in view. The names at the top of the panel lead from one to the other. Esc, "Close" or a press on the picture puts it away.
+- "Up next" has the channel's programmes: the ones before, to watch again on a channel with catch-up, and the ones to come, to record or to be reminded of.
+- "Subtitles" turns them on and off. The arrow beside it (or Shift+C) opens "Subtitles and audio", with the languages of both.
+- On a touch screen, a double tap on the left or right side of the picture goes 10 s back or ahead (live TV only when the stream can seek).
+- A stream that drops or stalls is reconnected quietly (up to three tries in about 20 s), and a movie picks up where it stopped. Settings > Playback > "Reconnect when playback drops".
+- Picture ("More", or the right-click menu): aspect ratio (Original, 16:9, 4:3, Stretch), zoom or crop (Crop to fill, 110 %, 125 %, 150 %) and, with the MPV player, deinterlacing. The choice applies to every channel and is kept until you set it back.
+- Sync ("Subtitles and audio", or the right-click menu) shifts subtitles and audio in 100 ms steps. Audio delay needs the MPV player; subtitle delay works in every player. Both go back to zero when the stream changes.
+- Stream info (I, "More", or the right-click menu) shows the engine, codecs, resolution, frame rate, bitrates, channels, hardware decoding, dropped frames, buffer, container and server host. It never shows the full URL or credentials.
+- Subtitle files: "Load subtitle file…" in "Subtitles and audio" takes SRT, WebVTT or ASS/SSA files, and "Off" turns them off. Settings > Subtitles sets the subtitle size, colour, background and position with a live preview; "Subtitle style" in the player changes the same look in place.
+- Sleep timer ("More", or Z to cycle off, 15, 30, 45, 60 and 90 minutes): stop after a number of minutes, at the end of the programme (live TV, from the guide), or at the end of the episode or movie. A minute before the end a notice offers "Keep watching (+15 min)" or "Cancel timer"; then the sound fades out over the last 30 seconds and live TV stops or a video pauses.
+- Screenshots: "Take screenshot" (under "More" and in the right-click menu), or S while a video plays, saves the current frame as a PNG in `Pictures\Tsrust IPTV` on Windows or `~/Pictures/Tsrust IPTV` on macOS (in `screenshots` in the app data folder when there is no Pictures folder), with an Open button in the toast. In the browser the picture goes to your downloads. A stream whose server forbids copying its picture (no CORS) says so. There is no picture to save from an external player or a radio station.
 
 ### mpv and VLC
 
@@ -244,15 +251,24 @@ The built-in player is the default. To play inside the window with mpv in the de
 
 ## Picture-in-picture
 
-The PiP button in the player controls, or "Picture in picture" in the video's right-click menu, works differently in the two in-app players.
+The "Picture in picture" button in the strip and in the player, or "Picture in picture" in the video's right-click menu, works differently in the two in-app players.
 
-With the built-in player, in the desktop app and in the browser, the video moves into the browser engine's own floating PiP window, which stays on top of other windows. Press the PiP button again, or use the floating window's own controls, to bring the video back. The button is missing when the browser does not support picture-in-picture.
+With the built-in player, in the desktop app and in the browser, the video moves into the browser engine's own floating PiP window, which stays on top of other windows. Press the button again, or use the floating window's own controls, to bring the video back. When the browser does not support picture-in-picture, the strip has no such button, and the one in the player is "Small player", which goes back to the page with the video in the strip.
 
-With embedded mpv, the app window itself shrinks to a small always-on-top player. On Windows, resizing keeps the video's aspect ratio; on macOS it does not. Esc, F, or the restore button in the PiP title bar returns to the full window at its previous size and position. If you quit while in PiP, the next launch opens at the normal window size, not the PiP size: the saved window state never records PiP bounds.
+With embedded mpv, the app window itself shrinks to a small always-on-top player. On Windows, resizing keeps the video's aspect ratio; on macOS it does not. Esc, F, or "Exit picture in picture" at its top gives the app window its previous size and position back. If you quit while in PiP, the next launch opens at the normal window size, not the PiP size: the saved window state never records PiP bounds.
 
 ## Multi-view
 
-Multi-view plays two to four live channels at once: right-click a channel and choose "Add to multi-view", or open Multi-view and click one of the recent or favorite channels in the next free frame ("More channels…" opens the full list). Pick side by side, a grid of four, or one large and three small. Only the tile you click has sound. When a source would play on more tiles than its account allows connections, the page warns. The [multi-view keys](#multi-view-page) are listed with the other shortcuts.
+Multi-view plays up to four live channels at once. "Multi-view" at the top of Live opens it. "Add to multi-view", in a channel's right-click menu and under "More" in the player, puts a channel there.
+
+- The next free place offers recent and favorite channels; press one to add it. "Add a channel" opens the full list.
+- One channel has the sound and says "Sound on". Press "Listen" on another, or its picture, to hear that one instead. Press "Sound on" to mute it.
+- "One large" and "Same size" are two ways to lay the channels out. "More actions" has all three by name (Side by side, Grid of four, One large, three small), and "Clear wall".
+- Point at a channel to make it large, to watch it in the player or to close it. Its "…" menu has the same, with "Replace" and "Move to another slot". You can also drag one channel onto another to swap them.
+- Under the channels are the number of connections in use, the volume of the whole wall, and full screen.
+- When a source would play on more tiles than its account allows connections, the page warns.
+
+The [multi-view keys](#multi-view-page) are listed with the other shortcuts.
 
 ## Recording and reminders
 
@@ -260,7 +276,7 @@ In the desktop app, embedded mpv can record the playing stream (`mpv.record`). F
 
 Scheduled recordings and reminders:
 
-- In the TV guide, the programme dialog and the now/next ribbon offer "Remind me" and "Record". The ribbon's record menu can also record the channel for 30 minutes to 3 hours. A bell or a red dot marks those programmes in the grid and list views.
+- A programme's details in the TV guide, and "Up next" in the player, offer "Remind me" and "Record". "Record" in the player's controls records what is on now to its end; press it again to stop. "Record…" in a channel's menu on Live can also record the channel for 30 minutes to 3 hours. A bell or a red dot marks those programmes in the grid and list views.
 - Reminders fire a few minutes before the start (Settings > Recording) while the app runs, including when it is hidden in the tray. They show a system notification and a toast with "Watch now", or switch to the channel with Undo.
 - Recordings run without the player, as a direct copy for plain MPEG-TS streams (and Xtream live channels) or through a headless mpv for HLS and DASH, with 1 minute of padding before and 5 after by default. Files are named `<Channel> - <Programme> - <YYYY-MM-DD HHmm>.ts`. A dropped stream is retried into part files. A recording that was due while the app was closed is marked missed.
 - Library > Scheduled lists what is recording now, what is coming up, and recent results. My videos > Recordings plays, shows and deletes the files. A delete waits eight seconds for Undo; closing the app or the page in that time carries it out. On Windows the file goes to the Recycle Bin; on macOS and on Linux, as in the Docker image, it is deleted for good. Show in folder is in the desktop app only.
@@ -410,7 +426,7 @@ Press `?` in the app for the full list. The main ones:
 | Backspace | Back to My videos from a video's page |
 | Esc | Close the open dialog or overlay; leave fullscreen, then the full window; leave picture-in-picture; in a category, and on the page of a movie, show or actor, go back to where you came from (a grid returns to the title you opened) |
 
-Space, the arrows and Page Up / Page Down control the player while it is expanded on a page, fullscreen, in picture-in-picture, or focused. While only the mini player shows and focus is on the page, they scroll the page and move through its lists and radio buttons as usual. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, Ctrl+Alt+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
+Space, the arrows and Page Up / Page Down control the player while it fills the window, in fullscreen, in picture-in-picture, on a video's page in My videos, or while focus is on the strip. While what plays is in the strip and focus is on the page, they scroll the page and move through its lists and radio buttons as usual; only on Live and on a channel list do Page Up and Page Down still change the channel. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, Ctrl+Alt+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
 
 ### Multi-view page
 
@@ -421,11 +437,12 @@ Space, the arrows and Page Up / Page Down control the player while it is expande
 | M | Mute or unmute the wall |
 | L | Next layout that holds the tiles |
 | A | Add a channel |
-| Arrow keys | Move focus between tiles and empty slots |
+| Arrow keys | Move focus between the tiles and the free place, and on to the page's buttons |
 | Home / End | Focus the first or last slot |
 | Enter or Space | Give the focused tile the sound |
 | R | Replace the focused tile's channel |
 | S | Move the focused tile: press S, then S or Enter on another tile to swap the two (S again on the same tile, or Esc, cancels) |
+| Z | Make the focused tile the large one, or put it back |
 | Delete or Backspace | Close the focused tile (Undo in the toast) |
 
 ### Streaming page

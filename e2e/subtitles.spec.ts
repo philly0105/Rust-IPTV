@@ -251,7 +251,12 @@ test.describe.serial('subtitles', () => {
           await Promise.allSettled(m.getAnimations({ subtree: true }).map((a) => a.finished));
         });
         await inWindow(panel, tab);
-        for (const name of tabs) await inWindow(panel.getByRole('tab', { name, exact: true }), `${tab}, its tab ${name}`);
+        // A phone's row of tabs scrolls sideways: each comes into view whole.
+        for (const name of tabs) {
+          const other = panel.getByRole('tab', { name, exact: true });
+          await other.scrollIntoViewIfNeeded();
+          await inWindow(other, `${tab}, its tab ${name}`);
+        }
         // Taller content scrolls inside the sheet: its last control can be reached and pressed.
         const last = panel.getByRole('button').or(panel.getByRole('slider')).last();
         await last.scrollIntoViewIfNeeded();

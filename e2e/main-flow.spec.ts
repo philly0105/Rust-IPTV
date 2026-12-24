@@ -23,8 +23,8 @@ import { addXtream, blurFocus, channelButton, expectWatching, fullWindow, gotoLi
 //
 // Check 15 (Run 2), the second test: add the mock Xtream portal, rename a channel and hide
 // another, build a list from two sources and zap through it, search the guide and add a series
-// rule, load an .srt into a movie, filter movies by decade with Hide watched on, and see the
-// time watched on the stats page.
+// rule, load an .srt into a movie, filter movies by year with Hide watched on, and see the time
+// watched on the stats page.
 
 const NAME = 'Main Flow Xtream';
 const NAME2 = 'Main Flow 2 Xtream';
@@ -60,13 +60,15 @@ test('main flow: a channel and a zap, a movie in My List, multi-view with two ch
   await expectWatching(page, 'CNN International');
   await expect(fullWindow(page).getByTestId('now-playing')).toContainText('Channel 3');
 
-  // Movies: the poster's My List toggle saves the title without opening it.
+  // Movies: a poster opens in place under the pointer, and My List in it saves the title without opening its page.
   const { title } = MOCK_FACTS.firstMovie;
   await page.goto(`/s/${source.id}/movies`);
-  await expect(page.getByTestId('vod-landing-movie')).toBeVisible();
-  const toggle = page.getByTestId('vod-landing-movie').getByRole('button', { name: `Save ${title} to My List` }).first();
-  await toggle.scrollIntoViewIfNeeded();
-  await toggle.hover();
+  const landing = page.getByTestId('vod-landing-movie');
+  await expect(landing).toBeVisible();
+  const poster = landing.getByRole('listitem').getByRole('link', { name: new RegExp(`^${title}`) }).first();
+  await poster.scrollIntoViewIfNeeded();
+  await poster.hover();
+  const toggle = landing.locator('[data-open-card][data-open]').getByTestId('mylist-button');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -107,7 +109,7 @@ test('main flow: a channel and a zap, a movie in My List, multi-view with two ch
   await expect.poll(async () => (await clocks()).every((t, i) => t - (t0[i] ?? 0) >= 1), { timeout: 30_000 }).toBe(true);
 });
 
-test('main flow (Run 2): rename and hide, a two-source list, guide search and a series rule, subtitles, decades, stats', async ({
+test('main flow (Run 2): rename and hide, a two-source list, guide search and a series rule, subtitles, years, stats', async ({
   page,
   request,
 }) => {
@@ -215,21 +217,22 @@ test('main flow (Run 2): rename and hide, a two-source list, guide search and a 
   await (await chooser).setFiles(join(import.meta.dirname, 'fixtures', 'subtitles', 'sample.srt'));
   await expect(toast('Showing subtitles from sample.srt')).toBeVisible();
 
-  // 6. Movies by decade with Hide watched on: the watched film drops out of the 2020s.
+  // 6. Movies of one year with Hide watched on: the watched film, of that year, is not among them.
   const film = { sourceId: xtream.id, contentType: 'movie' as const, itemId: MOCK_FACTS.firstMovie.id };
   await rpc(request, 'userstate.setWatched', { ref: film, watched: true });
   await page.goto(`/s/${xtream.id}/movies/c/all?sort=name`);
   const options = page.getByTestId('vod-grid-movie').getByRole('listbox').getByRole('option');
+  const watched = page.getByTestId('vod-grid-movie').getByRole('option', { name: new RegExp(MOCK_FACTS.firstMovie.title) });
+  const tools = page.getByTestId('vod-tools');
+  // The mock's movies are all from this decade, so the Year pick lists its years, the last one first.
+  await tools.getByRole('combobox', { name: 'Year', exact: true }).selectOption({ index: 1 });
+  await expect(page).toHaveURL(/[?&]yf=2026&yt=2026/);
+  await expect(watched.first()).toBeVisible();
+  await tools.getByRole('button', { name: /^More actions/ }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: /^Hide watched/ }).click();
+  await expect(tools.getByRole('button', { name: 'More actions, Hide watched' })).toBeVisible();
+  await expect(watched).toHaveCount(0);
   await expect(options.first()).toBeVisible();
-  // Hide watched sits in the Filters panel; the decade chips stay in the toolbar.
-  await page.getByTestId('vod-filters-toggle').click();
-  const hide = page.getByRole('switch', { name: 'Hide watched' });
-  await hide.click();
-  await expect(hide).toHaveAttribute('aria-checked', 'true');
-  await page.getByTestId('vod-grid-toolbar').getByRole('group', { name: 'Year', exact: true }).getByRole('button', { name: /^2020s, \d+ titles$/ }).click();
-  await expect(page).toHaveURL(/[?&]yf=2020&yt=2029/);
-  await expect(options.first()).toBeVisible();
-  await expect(options.filter({ hasText: MOCK_FACTS.firstMovie.title })).toHaveCount(0);
 
   // 7. The stats page counts what played above: the list's channels and the film.
   await expect

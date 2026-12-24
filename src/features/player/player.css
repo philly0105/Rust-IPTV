@@ -20,12 +20,12 @@
 .player-range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(to var(--player-range-to), var(--color-on-glass, #f4f6fa) var(--fill, 0%), rgb(255 255 255 / 0.25) var(--fill, 0%));
+  background: linear-gradient(to var(--player-range-to), var(--color-on-glass) var(--fill, 0%), rgb(255 255 255 / 0.25) var(--fill, 0%));
 }
 .player-range::-moz-range-track {
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(to var(--player-range-to), var(--color-on-glass, #f4f6fa) var(--fill, 0%), rgb(255 255 255 / 0.25) var(--fill, 0%));
+  background: linear-gradient(to var(--player-range-to), var(--color-on-glass) var(--fill, 0%), rgb(255 255 255 / 0.25) var(--fill, 0%));
 }
 .player-range::-webkit-slider-thumb {
   appearance: none;
@@ -33,7 +33,7 @@
   height: 12px;
   margin-top: -4px;
   border-radius: 999px;
-  background: #fff;
+  background: var(--color-on-glass);
   box-shadow: 0 0 0 3px rgb(0 0 0 / 0.25);
 }
 .player-range::-moz-range-thumb {
@@ -41,7 +41,7 @@
   height: 12px;
   border: 0;
   border-radius: 999px;
-  background: #fff;
+  background: var(--color-on-glass);
 }
 
 /* Fullscreen host paints black so a remounted engine never shows app surface. */
@@ -186,11 +186,11 @@ html[data-reduced-motion='true'] .player-osd {
 
 /*
  * The dark stage behind what has no picture (a radio station, a stream playing in an external
- * player): near black, a touch lighter in the middle. Dark in every theme, like the video it
- * stands in for, so the chrome on it uses the glass text colours (`player-chrome`).
+ * player): the full window's ground, a touch lighter in the middle. Dark in every theme, like the
+ * video it stands in for, so the chrome on it uses the glass text colours (`player-chrome`).
  */
 .player-stage-dark {
-  background: radial-gradient(ellipse 80% 70% at 50% 45%, #111827, #05080d 75%);
+  background: radial-gradient(ellipse 80% 70% at 50% 45%, var(--color-deep), color-mix(in oklab, var(--color-deep) 62%, #000) 75%);
 }
 
 /* Radio signal meter. */
@@ -215,8 +215,8 @@ html[data-reduced-motion='true'] .player-osd {
  * so the state layers (bg-white/12) are the glass ones too.
  */
 .player-chrome {
-  --color-white: var(--color-on-glass, #f4f6fa);
-  color: var(--color-on-glass, #f4f6fa);
+  --color-white: var(--color-on-glass);
+  color: var(--color-on-glass);
 }
 
 /*
@@ -283,8 +283,9 @@ html[data-reduced-motion='true'] .player-osd {
  * sizes follow the window: a low one gets smaller keys, a narrow one fewer in a row.
  */
 [data-cinema] {
+  --cine-ground: color-mix(in oklab, var(--color-deep) 62%, #000);
   container: cinema / size;
-  background: color-mix(in oklab, var(--color-deep) 62%, #000);
+  background: var(--cine-ground);
 }
 [data-cinema] > * {
   --cine-pill: 2.75rem;
@@ -431,7 +432,7 @@ html[data-reduced-motion='true'] .player-osd {
 }
 /* Over embedded mpv both are bands cut out of its window: nothing shines through them. */
 [data-cinema='solid'] :is(.cine-top, .cine-foot) {
-  background: #0c0d0c;
+  background: var(--cine-ground);
 }
 [data-cinema='solid'] .cine-top::before {
   display: none;
@@ -642,7 +643,7 @@ html[data-reduced-motion='true'] .player-osd {
   }
 }
 [data-cinema='solid'] .cine-panel {
-  background: #0c0d0c;
+  background: var(--cine-ground);
 }
 /* Its close key is the way back: the picture, smaller now, is left clear. */
 [data-cinema][data-panel]:not([data-stacked]) .cine-top {
@@ -654,7 +655,7 @@ html[data-reduced-motion='true'] .player-osd {
 [data-cinema][data-low] .cine-panel {
   height: 100%;
   padding-top: env(safe-area-inset-top, 0px);
-  background: color-mix(in oklab, var(--color-deep) 62%, #000);
+  background: var(--cine-ground);
 }
 [data-cinema][data-low][data-panel] .player-picture {
   bottom: 0;
@@ -740,7 +741,7 @@ html[data-reduced-motion='true'] .player-osd {
   position: absolute;
   inset: 0 60% 0 0;
   border-radius: inherit;
-  background: #fff;
+  background: var(--color-on-glass);
 }
 @keyframes player-wait {
   from {

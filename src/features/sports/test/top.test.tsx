@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import deSports from '@/i18n/de/sports.json';
 
-import { ARCHIVED, ESPN, EVENT, MSG, bearsGame, bearsLive, data, h, hero, open, openReady, player, rpc, search, setDay, setStreams, strip, usePageSetup, usePlaying } from './pageHarness';
+import { ARCHIVED, ESPN, EVENT, MSG, bearsGame, bearsLive, data, h, hero, menuOf, open, openReady, player, rpc, search, setDay, setStreams, strip, usePageSetup, usePlaying } from './pageHarness';
 
 const { TYPICAL_LENGTH_MS } = await import('../lib/espn');
 const { formatClock } = await import('@/features/live/lib/epgTime');
@@ -165,6 +165,13 @@ describe('what can be done from the top', () => {
     await waitFor(() => expect(player.catchups).toHaveLength(1));
     expect(player.catchups[0]!.channel).toEqual(ARCHIVED);
     expect(player.catchups[0]!.program).toMatchObject({ start: new Date(g.startMs - 10 * h.MINUTE).toISOString(), title: 'Boston Celtics at New York Knicks' });
+    // While it plays, the player's own line goes back to the start. One that failed can be asked for again.
+    const inMenu = async () => (await menuOf(g)).map((i) => i.textContent);
+    expect(await inMenu()).not.toContain('Start over');
+    expect(screen.queryByTestId('sports-hero-over')).toBeNull();
+    act(() => usePlaying.setState((s) => ({ item: { ...s.item!, failed: true } })));
+    expect(await inMenu()).toContain('Start over');
+    expect(screen.getByTestId('sports-hero-over')).toBeTruthy();
     fireEvent.click(screen.getByTestId('sports-hero-channels'));
     const list = within(await screen.findByTestId('sports-channels')).getAllByTestId('sports-stream');
     expect(list).toHaveLength(2);

@@ -63,6 +63,8 @@ describe('what the top of Home offers, in order', () => {
     expect(picks).toHaveLength(2);
     expect(picks[0]).toMatchObject({ kind: 'live', name: 'News 24', archive });
     expect(picks[0]).toMatchObject({ programme: undefined, picture: undefined });
+    // One that failed to play is not offered: the channel is, with what is on it now.
+    expect(names(buildPicks({ ...all, playing: { ...all.playing!, failed: true } }, { picks, chosen: itemKey(live('c1')) }).picks)).toEqual(['Morning Bulletin', 'Cup Final']);
     // Stopped, it is about what is on again, in its place; or about the channel, when no list has it.
     expect(names(buildPicks({ ...all, playing: null }, { picks, chosen: itemKey(live('c1')) }).picks)).toEqual(['Morning Bulletin', 'Cup Final']);
     const { held } = buildPicks({ ...NOTHING }, { picks, chosen: itemKey(live('c1')) });

@@ -165,11 +165,11 @@ export function useStreamContext(now: number, sourceCount: number, hdOnly = fals
 
 /**
  * The game on screen that plays: the one a press here started, else the one on now that the channel in the
- * player shows. An archive somebody started elsewhere could be any programme's.
+ * player shows. An archive somebody started elsewhere could be any programme's. A stream that failed shows none.
  */
 export function playingGame(ctx: Pick<StreamContext, 'playing' | 'started'>, games: readonly Game[], streamsOf: (game: Game) => readonly StreamMatch[] | undefined): string | null {
   const { playing, started } = ctx;
-  if (!playing) return null;
+  if (!playing || playing.failed) return null;
   const own = started === null ? undefined : games.find((g) => g.key === started);
   // The channel may have gone on to its next game since, or to a game of another day.
   if (own && !(playing.isLive && own.phase === 'final')) return own.key;

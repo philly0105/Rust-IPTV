@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { useRpcQuery } from '@/api/query';
-import { itemKey, sameRef, type ItemKey, type PlaybackPosition, type WatchlistEntry } from '@/api/types';
+import { itemKey, sameRef, type ItemKey, type PlaybackPosition, type Settings, type WatchlistEntry } from '@/api/types';
 import { ContextMenu, type MenuEntry } from '@/features/live/components/ContextMenu';
 import { intlLocale, numberFormat } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
@@ -52,7 +52,7 @@ import {
   useRowDrag,
   useRowHeight,
   useSavedView,
-  useSettings,
+  useSettingsValue,
   useShortcut,
   useToast,
   useVisibleSources,
@@ -80,6 +80,7 @@ const FILTER_KEY: Record<MyListFilter, string> = { all: 'filterAll', movie: 'fil
 const SORT_KEY: Record<MyListSort, string> = { order: 'sortOrder', added: 'sortAdded', title: 'sortTitle' };
 
 const keyOf = (e: WatchlistEntry) => itemKey(e.ref);
+const coverSizeOf = (settings: Settings) => settings.coverSize;
 
 interface Row {
   key: ItemKey;
@@ -98,7 +99,7 @@ export function MyListPage() {
   const [params, setParams] = useListParams();
   const { pending, remove, toggleWatched, reorder } = useMyListActions();
   const [layout, setLayout] = useSavedView('mylist.view');
-  const coverWidth = useCoverWidth(useSettings().data?.coverSize);
+  const coverWidth = useCoverWidth(useSettingsValue(coverSizeOf).data);
   const rowHeight = useRowHeight(LINE_HEIGHT, LINE_SPACING);
 
   const all = query.data;

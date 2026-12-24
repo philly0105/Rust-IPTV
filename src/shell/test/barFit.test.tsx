@@ -62,6 +62,15 @@ describe('useBarFit', () => {
     expect(step()).toBe(BAR_TIGHTEST);
   });
 
+  it('moves the places off the middle before it drops a word', () => {
+    render(<Bar />);
+    // All three take 380 pixels; with the places exactly in the middle it would be 550.
+    resizeTo(380);
+    expect(step()).toBe(0);
+    resizeTo(379);
+    expect(step()).toBe(2);
+  });
+
   it('measured again at the same width, it keeps its step: the words it took out still count', () => {
     render(<Bar />);
     resizeTo(300);

@@ -30,10 +30,12 @@ export interface CategoryChipsProps {
   state: unknown;
   /** From one category to another: Back still leads out of them. */
   replace: boolean;
+  /** What stands on the same line, as a text that changes with it: the row has the room that leaves. */
+  beside?: string | undefined;
 }
 
 /** All titles, then the provider's categories, in one row that scrolls sideways. A locked one says so. */
-export const CategoryChips = memo(function CategoryChips({ kind, categories, loading, total, current, partly = false, locked, hrefFor, state, replace }: CategoryChipsProps) {
+export const CategoryChips = memo(function CategoryChips({ kind, categories, loading, total, current, partly = false, locked, hrefFor, state, replace, beside = '' }: CategoryChipsProps) {
   const { t, i18n } = useTranslation('vod');
   const [row, setRow] = useState<HTMLDivElement | null>(null);
   // The one on show has its chip wherever it is in the list.
@@ -42,8 +44,8 @@ export const CategoryChips = memo(function CategoryChips({ kind, categories, loa
     const chosen = categories.slice(CHIPS_MAX).find((c) => c.id === current);
     return chosen ? [...first, chosen] : first;
   }, [categories, current]);
-  // It is in view: once the chips are here, and when it was chosen elsewhere.
-  useChipInView(row, current && `${current}:${chips.length}`, (list) => list.querySelector<HTMLElement>('[aria-current="page"]'));
+  // It is in view: once the chips are here, when it was chosen elsewhere, and when the row gets narrower.
+  useChipInView(row, current && `${current}:${chips.length}:${beside}`, (list) => list.querySelector<HTMLElement>('[aria-current="page"]'));
   const all = current === undefined ? !partly : current === ALL_CATEGORIES;
   return (
     <ChipRow ref={setRow} role="group" aria-label={t('categories')} wrapperClassName="flex-1" data-testid="vod-category-chips">

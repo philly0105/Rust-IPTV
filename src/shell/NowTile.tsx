@@ -7,7 +7,7 @@ import { Shot } from './Ident';
 export interface NowTileProps extends Omit<ComponentPropsWithRef<'button'>, 'title' | 'children' | 'name'> {
   /** The programme on air; without a guide, or where the channel is what was looked for, the channel. */
   title: ReactNode;
-  /** Under it: the channel, or what stands in for the guide. */
+  /** Under it: the channel (a `ChannelName`, which cuts itself), or what stands in for the guide. */
   line?: ReactNode;
   /** "19 min left". */
   left?: string | undefined;
@@ -46,13 +46,17 @@ export function NowTile({ title, line, left, meta, progress, current, still, nam
     >
       <Shot still={still} name={name} logo={logo} number={number} sourceId={sourceId} width={width} className="rounded-[0.6875rem]" />
       <span className="grid min-w-0 gap-0.5 pe-2 leading-5">
-        <span dir="auto" className="truncate text-match-parent text-ui font-semibold text-fg">
+        <span dir="auto" title={title} className="truncate text-match-parent text-ui font-semibold text-fg">
           {title}
         </span>
         <span className="flex min-w-0 justify-between gap-3 text-caption text-fg-muted">
-          <span dir="auto" className="min-w-0 truncate text-match-parent">
-            {line}
-          </span>
+          {typeof line === 'string' ? (
+            <span dir="auto" title={line} className="min-w-0 truncate text-match-parent">
+              {line}
+            </span>
+          ) : (
+            line
+          )}
           {left && <span className="shrink-0 tabular">{left}</span>}
         </span>
         {meta && <span className="flex min-w-0 gap-1.5 text-caption text-fg-subtle">{meta}</span>}

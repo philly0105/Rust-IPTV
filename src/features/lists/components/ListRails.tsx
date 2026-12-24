@@ -13,7 +13,7 @@ import { itemKey, type Channel, type CustomList } from '@/api/types';
 import { intlLocale } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
 
-import { ChannelCard, DashboardRail, WIDE_CARD, WIDE_CARD_PHONE, airingNow, displayChannelName, errorDescription, plainChannelName, programmeMinutesLeft, programmeProgress, toast, useDisplayPrefs, useNow, usePendingRemovals, useVisibleSources } from '../deps';
+import { ChannelCard, DashboardRail, WIDE_CARD, WIDE_CARD_PHONE, airingNow, displayChannelName, errorDescription, plainChannelName, programmeMinutesLeft, programmeProgress, swallowDoubleClick, toast, useDisplayPrefs, useNow, usePendingRemovals, useVisibleSources } from '../deps';
 import { useListActions } from '../hooks/useListActions';
 import { useListItems } from '../hooks/useLists';
 import { playFromList } from '../lib/play';
@@ -102,11 +102,12 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
                 },
               },
             ]}
-            onPlay={() =>
+            onPlay={() => {
+              swallowDoubleClick();
               void playFromList(c, list.id, programme?.title, name).catch((err: unknown) =>
                 toast({ title: tl('playFailed', { name: plain }), description: errorDescription(err), variant: 'error' }),
-              )
-            }
+              );
+            }}
           />
         );
       }}

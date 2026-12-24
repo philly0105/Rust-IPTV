@@ -5,7 +5,7 @@
  */
 
 import { Ellipsis, Heart, Info, Play, RotateCcw, Star } from 'lucide-react';
-import { useContext, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useContext, useId, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -15,8 +15,7 @@ import { ChannelLogo } from '@/features/live/components/ChannelLogo';
 import { useProgramDescription } from '@/features/live/guide/programDescription';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 import { canCatchUp, formatRange, isValidProgram, minutesLeft as programmeMinutes, MINUTE } from '@/features/live/lib/epgTime';
-import { toggleFavoriteWithUndo } from '@/features/library/lib/favoriteToggle';
-import { MyListButton, canSave } from '@/features/mylist';
+import { MyListButton } from '@/features/mylist/components/MyListButton';
 import { usePrefetchIntent } from '@/features/vod/hooks/prefetch';
 import { useFormatRuntime } from '@/features/vod/hooks/useFormatRuntime';
 import { useStartTitle, useTitleAtHand } from '@/features/vod/hooks/useStartTitle';
@@ -27,10 +26,13 @@ import { listSeparator } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
 import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, WideArt, buttonClass, cn, errorDescription, useScaledPx, useToast, useTooltip } from '@/ui';
 
-import { Hero, HeroActions, HeroText, type HeroArt } from '../Hero';
+import { HERO_MAIN } from '../arrowFlow';
+import { Hero, HeroActions, HeroText, type HeroArt, type HeroProps } from '../Hero';
 import { Shot } from '../Ident';
+import { swallowDoubleClick } from '../playFromShell';
 import { useIsPlaying } from '../playing';
 import { buttonMenuAnchor, CardMenuContext, ChannelMenuContext, itemPath, joinList, PosterMenuContext, usePrefetchTarget, type CardMenuItem } from './cards';
+import { useKeepFocus } from './keepFocus';
 import type { PlayFn } from './play';
 import { pickOnShow, type HomePick, type LivePick, type TitlePick } from './picks';
 import { minutesLeft } from './progress';
@@ -41,6 +43,10 @@ export interface HomeHeroProps {
   picks: readonly HomePick[];
   chosen: string | null;
   onChoose(key: string): void;
+  /** Nothing to offer yet, but something may come: the placeholder. */
+  loading: boolean;
+  /** More picks may come: their place is kept, so that the words do not move up for them. */
+  more: boolean;
   sourceById: ReadonlyMap<string, Source>;
   /** Keys of the favorite channels, or undefined while they are not known. */
   favorites: ReadonlySet<string> | undefined;
@@ -98,6 +104,7 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
   const watch = () => play({ ref: pick.ref, title: pick.name, posterUrl: channel.logoUrl });
   const restart = () => {
     if (!timed || !source) return;
+    swallowDoubleClick();
     void import('@/features/live/lib/playback')
       .then((m) => m.playCatchup(channel, source.kind, timed, Date.now(), displayChannelName(pick.name, strip)))
       .catch((err: unknown) => toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }));
@@ -105,12 +112,12 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
   const toggle = () => {
     if (saving || favorite === undefined) return;
     setSaving(true);
-    void toggleFavoriteWithUndo(
-      pick.ref,
-      { title: channel.name, contentType: pick.ref.contentType, ...(channel.categoryName ? { subtitle: channel.categoryName } : {}), ...(channel.logoUrl ? { posterUrl: channel.logoUrl } : {}) },
-      name,
-      favorite,
-    ).finally(() => setSaving(false));
+    const snapshot = { title: channel.name, contentType: pick.ref.contentType, ...(channel.categoryName ? { subtitle: channel.categoryName } : {}), ...(channel.logoUrl ? { posterUrl: channel.logoUrl } : {}) };
+    // On the press: Home's first render does without it (menuChunk.test.ts).
+    void import('@/features/library/lib/favoriteToggle')
+      .then((m) => m.toggleFavoriteWithUndo(pick.ref, snapshot, name, favorite))
+      .catch((err: unknown) => toast({ title: t(favorite ? 'favoriteRemoveFailed' : 'favoriteAddFailed'), description: errorDescription(err), variant: 'error' }))
+      .finally(() => setSaving(false));
   };
   return (
     <>
@@ -159,12 +166,13 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
  * something asked for them. Empty for a channel.
  */
 function useTitleFacts(pick: HomePick, source: Source | undefined) {
-  const row = useRpcQuery('catalog.item', { ref: pick.ref }, { staleTime: DETAILS_STALE });
-  const { model, seasonCount, start } = useTitleAtHand(pick.ref, source?.kind);
   const of = pick.kind === 'title' ? pick : undefined;
+  // A new arrival brings its row with it.
+  const row = useRpcQuery('catalog.item', { ref: pick.ref }, { enabled: !of?.item, staleTime: DETAILS_STALE });
+  const { model, seasonCount, start } = useTitleAtHand(pick.ref, source?.kind);
   const known = of?.item ?? (row.data && 'title' in row.data ? (row.data as VodItem | SeriesItem) : undefined);
   return {
-    pending: row.isPending && !of?.item?.backdropUrl,
+    pending: !of?.item && row.isPending,
     title: (known && (known.titleBase || known.title)) || pick.name,
     wide: known?.backdropUrl ?? model?.backdropUrl,
     poster: of?.posterUrl ?? known?.posterUrl ?? model?.posterUrl,
@@ -239,6 +247,7 @@ function TitleWords({ pick, facts, source, play, menuFor }: { pick: TitlePick; f
             <span key="rating" className="inline-flex items-center gap-1.5">
               <Star aria-hidden size={14} className="fill-current" />
               {rating}
+              <span className="sr-only">{t('ratingOutOfTen')}</span>
             </span>
           ),
           !!facts.genres?.length && (
@@ -257,14 +266,12 @@ function TitleWords({ pick, facts, source, play, menuFor }: { pick: TitlePick; f
             {t('startOver')}
           </Button>
         ) : (
-          canSave(ref) && (
-            <MyListButton
-              variant="button"
-              size="lg"
-              itemRef={ref}
-              snapshot={{ title, contentType: ref.contentType, ...(facts.poster ? { posterUrl: facts.poster } : {}), ...(facts.year ? { subtitle: String(facts.year) } : {}) }}
-            />
-          )
+          <MyListButton
+            variant="button"
+            size="lg"
+            itemRef={ref}
+            snapshot={{ title, contentType: ref.contentType, ...(facts.poster ? { posterUrl: facts.poster } : {}), ...(facts.year ? { subtitle: String(facts.year) } : {}) }}
+          />
         )}
         <Link to={itemPath(ref)} className={buttonClass('ghost', 'lg')} {...intent} data-testid="home-hero-details">
           <Info aria-hidden size={18} />
@@ -290,10 +297,9 @@ function Still({ pick, on, id, panel, onChoose }: { pick: HomePick; on: boolean;
   const name = useStillName(pick);
   const width = useScaledPx(STILL_WIDTH, true);
   const { triggerProps, tooltip } = useTooltip({ content: name, describe: false });
-  const isTitle = pick.kind === 'title';
-  // Read ahead, so the picture and the words are there when it is pressed.
-  const row = useRpcQuery('catalog.item', { ref: pick.ref }, { staleTime: DETAILS_STALE }).data;
-  const known = isTitle ? (row as VodItem | SeriesItem | undefined) : undefined;
+  // Read ahead, so the picture and the words are there when it is pressed. A new arrival has its row already.
+  const row = useRpcQuery('catalog.item', { ref: pick.ref }, { enabled: !(pick.kind === 'title' && pick.item), staleTime: DETAILS_STALE }).data;
+  const known = pick.kind === 'title' ? (pick.item ?? (row as VodItem | SeriesItem | undefined)) : undefined;
   return (
     <>
       <button
@@ -309,6 +315,8 @@ function Still({ pick, on, id, panel, onChoose }: { pick: HomePick; on: boolean;
         data-pick={pick.key}
         className={cn(
           'relative aspect-video w-23 shrink-0 rounded-[0.6875rem] max-sm:w-auto max-sm:min-w-0 max-sm:flex-1',
+          // On a phone it is about 28 px high: a finger gets an invisible band above and below it.
+          "max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-2.5 max-sm:before:content-['']",
           "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[0_0_0_0.0625rem_rgb(255_255_255/0.2)] after:content-[''] motion-safe:after:transition-shadow",
           'hover:after:shadow-[0_0_0_0.125rem_rgb(255_255_255/0.7)] aria-selected:after:shadow-[0_0_0_0.1875rem_#fff]',
           'motion-safe:transition-[scale] motion-safe:active:scale-95',
@@ -316,7 +324,7 @@ function Still({ pick, on, id, panel, onChoose }: { pick: HomePick; on: boolean;
       >
         <span className="absolute inset-0 overflow-hidden rounded-[inherit]">
           {pick.kind === 'title' ? (
-            <WideArt title={pick.name} wide={pick.item?.backdropUrl ?? known?.backdropUrl} poster={pick.posterUrl ?? known?.posterUrl} posterAt="fill" sourceId={pick.ref.sourceId} width={width} />
+            <WideArt title={pick.name} wide={known?.backdropUrl} poster={pick.posterUrl ?? known?.posterUrl} posterAt="fill" sourceId={pick.ref.sourceId} width={width} />
           ) : (
             <>
               <Shot still={pick.programme?.icon} name={pick.name} logo={pick.channel.logoUrl} number={pick.channel.number} sourceId={pick.ref.sourceId} width={width} className="absolute inset-0 rounded-none" />
@@ -335,8 +343,19 @@ function Still({ pick, on, id, panel, onChoose }: { pick: HomePick; on: boolean;
   );
 }
 
+/** The place of the row of stills, while it is not known yet whether there are any. */
+function StillsSkeleton() {
+  return (
+    <div aria-hidden className="flex h-13 items-center gap-4 max-sm:h-7" data-testid="home-picks-skeleton">
+      <Skeleton className="h-3.5 w-19 shrink-0 opacity-70 max-sm:hidden" />
+      <Skeleton className="aspect-video h-full rounded-[0.6875rem]" />
+      <Skeleton className="aspect-video h-full rounded-[0.6875rem] opacity-70" />
+    </div>
+  );
+}
+
 /** "More to watch now": one still each, of which the chosen one fills the window. */
-function Stills({ picks, current, panel, tabId, onChoose }: { picks: readonly HomePick[]; current: string; panel: string; tabId(key: string): string; onChoose(key: string): void }) {
+function Stills({ picks, current, panel, tabId, onChoose }: { picks: readonly HomePick[]; current: string; panel: string; tabId(index: number): string; onChoose(key: string): void }) {
   const { t } = useTranslation('shell');
   const list = useRef<HTMLDivElement>(null);
   const labelId = useId();
@@ -357,8 +376,8 @@ function Stills({ picks, current, panel, tabId, onChoose }: { picks: readonly Ho
         {t('moreToWatch')}
       </span>
       <div ref={list} role="tablist" aria-labelledby={labelId} onKeyDown={onKeyDown} className="flex min-w-0 gap-2.5 max-sm:flex-1" data-testid="home-picks">
-        {picks.map((p) => (
-          <Still key={p.key} pick={p} on={p.key === current} id={tabId(p.key)} panel={panel} onChoose={() => onChoose(p.key)} />
+        {picks.map((p, i) => (
+          <Still key={p.key} pick={p} on={p.key === current} id={tabId(i)} panel={panel} onChoose={() => onChoose(p.key)} />
         ))}
       </div>
     </div>
@@ -369,7 +388,7 @@ function Stills({ picks, current, panel, tabId, onChoose }: { picks: readonly Ho
  * The pick on show. A film and a channel share this one component, so the picture dissolves from one
  * into the other and the stills stay where they are, with the focus on the one just chosen.
  */
-function Chosen({ pick, picks, onChoose, sourceById, favorites, play, menuFor }: Omit<HomeHeroProps, 'chosen'> & { pick: HomePick }) {
+function Chosen({ pick, picks, more, onChoose, sourceById, favorites, play, menuFor, ...rest }: Omit<HomeHeroProps, 'chosen' | 'loading'> & { pick: HomePick; ref: Ref<HTMLElement> } & Pick<HeroProps, 'onFocus' | 'onBlur'>) {
   const id = useId();
   const playing = useIsPlaying(pick.ref);
   const source = sourceById.get(pick.ref.sourceId);
@@ -379,7 +398,8 @@ function Chosen({ pick, picks, onChoose, sourceById, favorites, play, menuFor }:
     pick.kind === 'live'
       ? { id: key, name: pick.name, wide: pick.programme?.icon, logo: pick.channel.logoUrl, number: pick.channel.number, sourceId: ref.sourceId, live: ref.contentType === 'live' }
       : { id: key, name: facts.title, wide: facts.wide, poster: facts.poster, sourceId: ref.sourceId, pending: facts.pending };
-  const tabId = (of: string) => `${id}-${of}`;
+  // By place: an item's own id may hold a space, which an id in the page must not.
+  const tabId = (index: number) => `${id}-${index}`;
   const panel = `${id}-panel`;
   const several = picks.length > 1;
   return (
@@ -387,11 +407,12 @@ function Chosen({ pick, picks, onChoose, sourceById, favorites, play, menuFor }:
       size="home"
       art={art}
       playing={playing}
-      words={several ? { id: panel, role: 'tabpanel', 'aria-labelledby': tabId(key) } : undefined}
-      below={several && <Stills picks={picks} current={key} panel={panel} tabId={tabId} onChoose={onChoose} />}
+      words={several ? { id: panel, role: 'tabpanel', 'aria-labelledby': tabId(picks.indexOf(pick)) } : undefined}
+      below={several ? <Stills picks={picks} current={key} panel={panel} tabId={tabId} onChoose={onChoose} /> : more && <StillsSkeleton />}
       data-testid="home-hero"
       // The first row starts right under the picture's foot.
       className="-mb-8"
+      {...rest}
     >
       {pick.kind === 'live' ? (
         <LiveWords pick={pick} source={source} favorite={favorites && favorites.has(key)} play={play} />
@@ -402,9 +423,16 @@ function Chosen({ pick, picks, onChoose, sourceById, favorites, play, menuFor }:
   );
 }
 
-export function HomeHero({ chosen, ...props }: HomeHeroProps) {
+export function HomeHero({ chosen, loading, ...props }: HomeHeroProps) {
+  const section = useRef<HTMLElement>(null);
+  // The words come anew with another pick, and a still goes with its own: the focus stays in the picture.
+  const keepFocus = useKeepFocus((lost) => {
+    const at = section.current;
+    return (lost.matches('[role="tab"]') && at?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')) || at?.querySelector<HTMLElement>(HERO_MAIN);
+  });
   const pick = pickOnShow(props.picks, chosen);
-  return pick ? <Chosen {...props} pick={pick} /> : null;
+  if (!pick) return loading ? <HomeHeroSkeleton /> : null;
+  return <Chosen {...props} pick={pick} ref={section} {...keepFocus} />;
 }
 
 /** The hero's place while Home does not know yet what goes there. */

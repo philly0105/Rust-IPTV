@@ -126,8 +126,8 @@ export function skipToContent(): void {
   if (!into || document.activeElement !== into) main?.focus();
 }
 
-/** The main button of the picture at the top of a page. */
-const HERO_MAIN = '[data-hero] [data-hero-actions] :is(button:not(:disabled), a[href])';
+/** The main button of the picture at the top of a page (Watch or Play, else Details). */
+export const HERO_MAIN = '[data-hero] [data-hero-actions] :is(button:not(:disabled), a[href])';
 
 /** Down from the bar: the page's main button, while its picture shows, else its first item. */
 export function enterPage(): void {

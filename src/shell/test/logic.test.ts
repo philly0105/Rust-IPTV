@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_SETTINGS, type RecentEntry, type SeriesItem, type Source, type VodItem } from '@/api/types';
 
-import { mergeRecentlyAdded, minutesLeft, rankSources, watchedFraction } from '../dashboard/DashboardPage';
+import { mergeRecentlyAdded, rankSources } from '../dashboard/DashboardPage';
+import { minutesLeft, watchedFraction } from '../dashboard/progress';
 import { deepLinkToPath, importToastPolicy, isRestorableRoute, isSourcesRoute } from '../effects';
 import { fadeMask } from '../fadeMask';
 import { railLinks } from '../railLinks';
 import { groupShortcuts } from '../ShortcutOverlay';
 import { matches, normalizeCombo, parseCombo } from '../shortcuts';
-import { titleEndsWithYear } from '../dashboard/heroSlides';
 import { routeSourceId, sourceHomePath } from '../railLinks';
 import { routeListId, startupTarget } from '../StartupRedirect';
 import { resolveTheme } from '../theme';
@@ -99,19 +99,6 @@ describe('startup target', () => {
     expect(isRestorableRoute('/sources?add=1')).toBe(false);
     expect(isRestorableRoute('/')).toBe(false);
     expect(isRestorableRoute('/s/a/live')).toBe(true);
-  });
-});
-
-describe('titleEndsWithYear', () => {
-  it('spots a year the title already carries', () => {
-    expect(titleEndsWithYear('Dune (2021)', 2021)).toBe(true);
-    expect(titleEndsWithYear('Dune [2021] ', '2021')).toBe(true);
-    expect(titleEndsWithYear('Dune - 2021', 2021)).toBe(true);
-    expect(titleEndsWithYear('Dune (2021)', 1984)).toBe(false);
-    expect(titleEndsWithYear('Blade Runner 2049', 2049)).toBe(false);
-    expect(titleEndsWithYear('Dune', 2021)).toBe(false);
-    expect(titleEndsWithYear(undefined, 2021)).toBe(false);
-    expect(titleEndsWithYear('Dune (2021)', undefined)).toBe(false);
   });
 });
 

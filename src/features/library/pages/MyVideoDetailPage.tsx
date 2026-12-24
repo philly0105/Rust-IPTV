@@ -49,6 +49,7 @@ import { useLineHeights } from '../hooks/useLineHeights';
 import { usePlayVideo } from '../hooks/usePlayVideo';
 import { formatBytes, formatClock } from '../lib/format';
 import { buildLibrary, entryDownloads, entrySize, entryTargetId, episodeCode, findEntry, groupBySeason, playTarget, resumePoint, type EpisodeEntry, type LibraryEntry } from '../lib/myvideos';
+import type { DownloadStart } from '../lib/playDownload';
 
 type EpisodeListRow = { kind: 'header'; key: string; season?: number; count: number } | { kind: 'item'; key: string; episode: EpisodeEntry };
 
@@ -158,9 +159,9 @@ export function MyVideoDetailPage() {
   }, [back, entry, library, location.state, navigate, query.data]);
 
   const play = useCallback(
-    async (d: Download, fromStart = false) => {
+    async (d: Download, from?: DownloadStart) => {
       setStarting(true);
-      await playVideo(d, fromStart ? { fromStart } : undefined);
+      await playVideo(d, from);
       setStarting(false);
     },
     [playVideo],
@@ -281,7 +282,7 @@ export function MyVideoDetailPage() {
             ref={mainButton}
             playing={watch.openable && !onAir}
             loading={starting}
-            onPlay={() => void play(next)}
+            onPlay={() => void play(next, { resumeSeconds: at ?? 0 })}
             aria-describedby={on ? 'vod-detail-title vod-detail-line' : 'vod-detail-title'}
             data-testid="play-offline"
           >
@@ -300,7 +301,7 @@ export function MyVideoDetailPage() {
           </Button>
         )}
         {next && resumeLabel && !watching && (
-          <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => void play(next, true)}>
+          <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => void play(next, { fromStart: true })}>
             {t('startOver')}
           </Button>
         )}

@@ -11,7 +11,7 @@ import { usePlaying } from '@/shell/playing';
 
 import { HOUR, MINUTE } from '../lib/epgTime';
 import { WORDS_AT_ONCE } from '../page/LiveHero';
-import { answers, asked, group, handlers, hold, serve } from './core';
+import { RpcError, answers, asked, group, handlers, hold, serve } from './core';
 import { recorded, usePlayerStore } from './fakes';
 import { installDomStubs, makeChannel, program, settings } from './harness';
 import { address, channelAt, forgetLive, goTo, openLive } from './page';
@@ -20,6 +20,8 @@ vi.mock('@/api/transport', async () => (await import('./core')).transport);
 vi.mock('@/api/events', async () => (await import('./core')).events);
 vi.mock('@/shell', async () => await import('./fakes'));
 vi.mock('@/features/player', async () => await import('./fakes'));
+
+const { applyStatus } = await import('@/features/parental/status');
 
 const CHANNELS: Channel[] = Array.from({ length: 10 }, (_, i) => makeChannel(i));
 const NOW = Date.now();
@@ -113,6 +115,44 @@ describe('which channel it is', () => {
     act(() => usePlayerStore.getState().stop());
     expect(await title()).toBe('Quiz');
   });
+
+  it('goes once Hide mode closes over it, watched last or on until then, and its list of programmes with it', async () => {
+    const hide = { enabled: true, mode: 'hide' as const, autoAdult: true, unlockMinutes: 15, failedAttempts: 0 };
+    const row = handlers['catalog.item']!;
+    const status = (unlocked: boolean) => {
+      handlers['parental.status'] = () => ({ ...hide, unlocked });
+      handlers['recent.list'] = () => (unlocked ? [watched(7), watched(3)] : [watched(3)]);
+      handlers['catalog.channels'] = serve(unlocked ? CHANNELS : CHANNELS.filter((c) => c.ref.itemId !== 'c7'));
+      handlers['catalog.item'] = (args: { ref: ItemRef }) => {
+        if (!unlocked && args.ref.itemId === 'c7') throw new RpcError('locked', { parentalLocked: true });
+        return row(args as never);
+      };
+    };
+    guide({ c7: show('Midnight Show'), c3: show('Quiz') });
+    status(true);
+    openLive();
+    expect(await title()).toBe('Midnight Show');
+    fireEvent.click(within(await hero()).getByTestId('live-hero-next'));
+    await screen.findByRole('dialog', { name: 'Programmes on Channel 7' });
+    status(false);
+    act(() => applyStatus({ ...hide, unlocked: false }));
+    await waitFor(async () => expect(await title()).toBe('Quiz'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.body.textContent).not.toMatch(/Midnight Show|Channel 7/);
+
+    // It played: the lock stops it, and the top does not keep it either.
+    status(true);
+    act(() => applyStatus({ ...hide, unlocked: true }));
+    playing(makeChannel(7));
+    await waitFor(async () => expect(await title()).toBe('Midnight Show'));
+    status(false);
+    act(() => {
+      usePlayerStore.getState().stop();
+      applyStatus({ ...hide, unlocked: false });
+    });
+    await waitFor(async () => expect(await title()).toBe('Quiz'));
+    expect(document.body.textContent).not.toMatch(/Midnight Show|Channel 7/);
+  });
 });
 
 describe('what it says and does', () => {
@@ -176,6 +216,18 @@ describe('what it says and does', () => {
     openLive();
     await title();
     expect(screen.queryByTestId('live-hero-restart')).toBeNull();
+  });
+
+  it('starts over the programme it plays from an archive that has no end of its own, not what is on now', async () => {
+    guide({ c1: show('Quiz') });
+    handlers['xtream.catchupUrl'] = () => ({ url: 'http://arc/x.ts', kind: 'direct' });
+    const start = new Date(NOW - 5 * HOUR).toISOString();
+    const channel = makeChannel(1);
+    act(() => usePlayerStore.setState({ source: { url: '', kind: 'hls', title: channel.name, subtitle: 'Morning Show', ref: channel.ref, isLive: false, isRadio: false, catchupProgramStart: start, catchupProgramSeconds: 3600 } }));
+    openLive();
+    await waitFor(async () => expect(await title()).toBe('Morning Show'));
+    await press('restart');
+    await waitFor(() => expect(recorded.playSource).toEqual([expect.objectContaining({ subtitle: 'Morning Show', catchupProgramStart: start })]));
   });
 
   it('offers a catch-up left half-way, at its place, after a restart of the app', async () => {

@@ -208,7 +208,7 @@ export function ListPage() {
   );
   const removeOne = (entry: CustomListEntry) => remove([entry], nameOf(entry.channel?.name ?? entry.snapshot.title));
 
-  useFocusWhenEmptied(own ? channels.length : undefined, '[data-testid="list-empty-add"]');
+  useFocusWhenEmptied(own ? channels.length : undefined);
 
   // ---- menus -------------------------------------------------------------------
   const [menu, setMenu] = useState<{ pos: { x: number; y: number }; key: ItemKey } | null>(null);

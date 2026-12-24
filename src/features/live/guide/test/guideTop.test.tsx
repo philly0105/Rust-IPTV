@@ -36,6 +36,9 @@ vi.mock('@/features/player/remote', async () => await import('../../test/fakes')
 vi.mock('@/features/player/components/HeroStage', () => ({ default: () => <div data-testid="moving-picture" /> }));
 
 const fakes = await import('../../test/fakes');
+const { queryClient } = await import('@/api/query');
+const { RpcError } = await import('@/api/transport');
+const { applyStatus } = await import('@/features/parental/status');
 rpcMock.current = createRpcMock();
 const rpc = rpcMock.current;
 
@@ -331,6 +334,47 @@ describe('the programme the page is about', () => {
     expect(screen.getByTestId('guide-top-facts').textContent).toContain('Channel 0');
   });
 
+  it('goes once Hide mode closes over its channel, and its details with it', async () => {
+    const hide = { enabled: true, mode: 'hide' as const, autoAdult: true, unlockMinutes: 15, failedAttempts: 0 };
+    const { handlers } = rpc;
+    const [row, list] = [handlers['catalog.item']!, handlers['catalog.channels']!];
+    handlers['parental.status'] = () => ({ ...hide, unlocked: true });
+    queryClient.clear();
+    renderGuide({ path: '/epg?source=src1', routes: GRID }, queryClient);
+    press(await cell('c0 P1'));
+    await waitFor(() => expect(title()).toBe('c0 P1'));
+    await openDetails(await cell('c0 P1'));
+
+    const left = CHANNELS.slice(1);
+    let answer: () => void = () => undefined;
+    const listed = new Promise<void>((r) => (answer = r));
+    handlers['parental.status'] = () => ({ ...hide, unlocked: false });
+    handlers['catalog.channels'] = async (a) => {
+      await listed;
+      const { query: q } = a as { query: PageQuery };
+      return { items: left.slice(q.offset, q.offset + q.limit), total: left.length, offset: q.offset, limit: q.limit };
+    };
+    handlers['catalog.item'] = (a) => {
+      if ((a as { ref: { itemId: string } }).ref.itemId === 'c0') throw new RpcError('not_found', 'locked', false, { parentalLocked: true });
+      return row(a);
+    };
+    act(() => applyStatus({ ...hide, unlocked: false }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(title()).toBeUndefined());
+    // The next one is found among the rows that are left, not those of before: what is on there, or what
+    // the focus the details give back lands on.
+    await act(async () => answer());
+    await waitFor(() => expect(title()).toMatch(/^c1 P/));
+    expect(document.body.textContent).not.toMatch(/c0 P|Channel 0/);
+
+    // Unlocked, its row is back and can be chosen again.
+    handlers['parental.status'] = () => ({ ...hide, unlocked: true });
+    Object.assign(handlers, { 'catalog.item': row, 'catalog.channels': list });
+    act(() => applyStatus({ ...hide, unlocked: true }));
+    press(await cell('c0 P0'));
+    await waitFor(() => expect(title()).toBe('c0 P0'));
+  });
+
   it('on a phone a press shows the details as well: the top has no room for all of it', async () => {
     media((q) => (q.includes('min-width') ? false : undefined));
     renderGuide({ path: '/epg?source=src1', routes: GRID });
@@ -495,8 +539,10 @@ describe('the press at the end of the cell under the pointer', () => {
     fireEvent.click(quick()!);
     await waitFor(() => expect(fakes.recorded.playItem.map((p) => p.ref.itemId)).toEqual(['c3']));
     expect(quick()).toBeNull();
-    // Nothing was chosen by it.
-    expect(title()).toBe('c0 P0');
+    // Nothing was chosen by it: the top goes on with whatever plays.
+    await waitFor(() => expect(title()).toBe('c3 P0'));
+    act(() => plays(CHANNELS[5]!));
+    await waitFor(() => expect(title()).toBe('c5 P0'));
     fireEvent.mouseEnter(await cell('c3 P1'));
     await waitFor(() => expect(quick()!.textContent).toBe('Record'));
   });

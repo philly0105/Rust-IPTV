@@ -25,6 +25,7 @@ export { LinesSkeleton } from '@/features/library/components/LinesSkeleton';
 export { TitleGrid, type TitleLook } from '@/features/library/components/TitleGrid';
 export { ViewSwitch } from '@/features/library/components/ViewSwitch';
 export { VirtualRows } from '@/features/library/components/VirtualRows';
+export { useFocusWhenEmptied } from '@/features/library/hooks/useFocusWhenEmptied';
 export { useSavedView } from '@/features/library/hooks/useSavedView';
 export { landingIndex, useRowDrag, type DragHandlers, type DropSide } from '@/features/library/hooks/useRowDrag';
 export { entryAtFocus, menuAtFocus } from '@/features/library/lib/entryFocus';

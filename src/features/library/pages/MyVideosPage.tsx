@@ -83,7 +83,7 @@ export function MyVideosPage() {
   const height = useLineHeights();
   const loading = downloads.isLoading || recorded.isLoading;
   const empty = !loading && counts.all === 0;
-  useFocusWhenEmptied(downloads.isSuccess && recorded.isSuccess ? counts.all : undefined);
+  useFocusWhenEmptied(downloads.isSuccess && recorded.isSuccess ? rows.length : undefined);
 
   const menuItems = (f: RecordingFile): MenuEntry[] => [
     { id: 'play', label: t('playOffline'), icon: <Play className="size-4" />, onSelect: () => onPlayRecording(f) },

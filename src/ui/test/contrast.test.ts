@@ -195,6 +195,13 @@ for (const theme of THEMES) {
       });
     });
 
+    it('the two parts of a chart’s bars stand off the page, its cards and each other', () => {
+      inEveryRoom(theme, (tok, needs) => {
+        for (const s of ['bg', 'surface', 'deep'] as const) needs(contrast(tok('light').rgb, tok(s).rgb), 3, `light on ${s}`);
+        needs(contrast(tok('accent-mark').rgb, tok('light').rgb), 2, 'accent-mark beside light');
+      });
+    });
+
     it('hairlines stay quieter than a control’s border, and still show', () => {
       inEveryRoom(theme, (tok, needs) => {
         for (const s of ['bg', 'surface', 'deep'] as const) {

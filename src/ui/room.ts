@@ -65,6 +65,8 @@ interface ThemeSteps {
   muted: number;
   subtle: number;
   border: number;
+  /** Lightness of the room's own tone where it is drawn as a mark (`light`): 3:1 against the page and its sheets. */
+  light: number;
 }
 
 /**
@@ -72,9 +74,9 @@ interface ThemeSteps {
  * the same steps would leave third-level text under 4.5:1 on the topmost one.
  */
 const STEPS: Record<RoomTheme, ThemeSteps> = {
-  dark: { room: 0.268, deep: 0.173, lift: 0.343, step2: 0.09, step3: 0.16, pressed: 0.22, selected: 0.2, muted: 0.82, subtle: 0.7, border: 0.57 },
-  light: { room: 0.362, deep: 0.267, lift: 0.437, step2: 0.07, step3: 0.12, pressed: 0.17, selected: 0.16, muted: 0.88, subtle: 0.8, border: 0.62 },
-  oled: { room: 0, deep: 0.15, lift: 0.26, step2: 0.09, step3: 0.16, pressed: 0.22, selected: 0.2, muted: 0.8, subtle: 0.68, border: 0.48 },
+  dark: { room: 0.268, deep: 0.173, lift: 0.343, step2: 0.09, step3: 0.16, pressed: 0.22, selected: 0.2, muted: 0.82, subtle: 0.7, border: 0.57, light: 0.62 },
+  light: { room: 0.362, deep: 0.267, lift: 0.437, step2: 0.07, step3: 0.12, pressed: 0.17, selected: 0.16, muted: 0.88, subtle: 0.8, border: 0.62, light: 0.7 },
+  oled: { room: 0, deep: 0.15, lift: 0.26, step2: 0.09, step3: 0.16, pressed: 0.22, selected: 0.2, muted: 0.8, subtle: 0.68, border: 0.48, light: 0.62 },
 };
 
 /** The room before any picture has lent it a colour: a grey with a little pine in it. */
@@ -179,7 +181,7 @@ export function roomColors(seed: RoomSeed, theme: RoomTheme): RoomColors {
     lift,
     pale,
     ink,
-    light: oklchFit(0.62, clamp(seed.c * 1.15, 0.05, 0.17), h),
+    light: oklchFit(s.light, clamp(seed.c * 1.15, 0.05, 0.17), h),
     accent: pale,
     'accent-hover': '#ffffff',
     'accent-pressed': mix(pale, room, 0.86),

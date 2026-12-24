@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { buttonMenuAnchor } from '@/shell/dashboard/cards';
-import { Button, IconButton, ProgressBar, Tooltip, type ButtonProps } from '@/ui';
+import { Button, IconButton, ProgressBar, Tooltip, TOUCH_TARGET_SQUARE, type ButtonProps } from '@/ui';
 import { cn } from '@/ui/cn';
 import { ROW, ROW_ACTIONS, ROW_HIT, ROW_LINE, ROW_TEXT, ROW_TITLE } from '@/ui/rows';
 
@@ -85,7 +85,7 @@ export function openHandlers(onOpen: () => void, twice: boolean | undefined) {
 /** The one button of a line, in words. A phone has room for its icon alone. `shortcut`: its key, told with the pointer over it. */
 export function LineButton({ shortcut, tabbable, className, children, ...rest }: Omit<ButtonProps, 'size'> & { shortcut?: string | undefined; tabbable?: boolean | undefined }) {
   const button = (
-    <Button size="sm" tabIndex={tabbable ? 0 : -1} className={cn('max-sm:size-10 max-sm:p-0', className)} {...rest}>
+    <Button size="sm" tabIndex={tabbable ? 0 : -1} className={cn('max-sm:size-10 max-sm:p-0', TOUCH_TARGET_SQUARE, className)} {...rest}>
       <span className="max-sm:sr-only">{children}</span>
     </Button>
   );

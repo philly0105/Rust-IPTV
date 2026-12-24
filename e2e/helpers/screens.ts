@@ -18,6 +18,8 @@ export interface Screen {
   stored?: Readonly<Record<string, string>>;
   /** Presses what leads there and waits for what the page is about. Without words: the app may speak any language. */
   ready(page: Page): Promise<unknown>;
+  /** The way there on a phone, where it is another one. */
+  onPhone?(page: Page): Promise<unknown>;
   /** Puts away what would follow to the next page. */
   leave?(page: Page): Promise<unknown>;
   /** Comes up under a resting mouse or by a key, so a phone has none. */
@@ -231,12 +233,20 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
     path: live,
     ready: async (p) => {
       await watchLive(p);
-      await fullWindow(p).locator(`[data-ctl="${key}"]`).click();
-      await shown('player-panel')(p);
+      const panel = p.getByTestId('player-panel');
+      // For half a second after Watch the player takes a press for the second click of a double click.
+      await expect(async () => {
+        if (!(await panel.isVisible())) await fullWindow(p).locator(`[data-ctl="${key}"]`).click({ timeout: 3000 });
+        await expect(panel).toBeVisible({ timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
     },
     leave: async (p) => {
-      await p.keyboard.press('Escape');
-      await expect(p.getByTestId('player-panel')).toBeHidden();
+      const panel = p.getByTestId('player-panel');
+      // The pointer rests where the key was: a tooltip it brought up there takes the first Escape.
+      await expect(async () => {
+        if (await panel.isVisible()) await p.keyboard.press('Escape');
+        await expect(panel).toBeHidden({ timeout: 1000 });
+      }).toPass({ timeout: 15_000 });
       await closePlayer(p);
     },
   });
@@ -294,8 +304,23 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
         await searchFor(p, 'news');
         await expect(p.getByTestId('guide-search-panel')).toHaveAttribute('data-state', 'results');
       },
+      onPhone: async (p) => {
+        const field = p.getByTestId('top-bar').getByRole('searchbox');
+        await field.click();
+        await field.fill('news');
+        await expect(p.getByTestId('guide-search-panel')).toHaveAttribute('data-state', 'results');
+      },
     },
-    { name: 'another time in the guide', path: guide, ready: opens('guide-window', 'guide-jump') },
+    {
+      name: 'another time in the guide',
+      path: guide,
+      ready: opens('guide-window', 'guide-jump'),
+      onPhone: async (p) => {
+        await p.getByTestId('top-bar').locator('[aria-haspopup="menu"]').last().click();
+        await p.getByRole('menuitem').first().click();
+        await shown('guide-jump')(p);
+      },
+    },
     {
       name: 'a programme in the guide',
       path: guide,
@@ -352,7 +377,7 @@ export async function walk(page: Page, screens: readonly Screen[], check: (scree
         await page.evaluate((all) => Object.entries(all).forEach(([k, v]) => localStorage.setItem(k, v)), stored);
         await page.reload();
       }
-      await screen.ready(page);
+      await (touch && screen.onPhone ? screen.onPhone(page) : screen.ready(page));
       await atRest(page);
       for (const f of (await check(screen)) ?? []) found.push(`${name}: ${f}`);
       await images.settled();
@@ -403,12 +428,19 @@ export async function atRest(page: Page): Promise<void> {
 function trackImages(page: Page): { settled(): Promise<void> } {
   const inFlight = new Set<Request>();
   page.on('request', (r) => {
-    // What the last page still had under way ends with it, and not every one of those says so.
-    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) inFlight.clear();
     if (r.resourceType() === 'image') inFlight.add(r);
+  });
+  // What the last page still had under way ends as the next one arrives, and not every one of those says so.
+  page.on('response', (r) => {
+    if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) inFlight.clear();
   });
   const done = (r: Request) => inFlight.delete(r);
   page.on('requestfinished', done);
   page.on('requestfailed', done);
-  return { settled: () => expect.poll(() => inFlight.size, { timeout: 15_000, message: 'pictures still loading' }).toBe(0) };
+  /** Nor does one always whose picture has left the page: the page itself says what it still waits for. */
+  const awaited = () =>
+    inFlight.size === 0
+      ? 0
+      : page.evaluate((asked) => [...document.images].filter((img) => !img.complete && asked.includes(img.currentSrc)).length, [...inFlight].map((r) => r.url()));
+  return { settled: () => expect.poll(awaited, { timeout: 15_000, message: 'pictures still loading' }).toBe(0) };
 }

@@ -45,7 +45,11 @@ export function EmptyState({ icon, title, description, action, className, size =
         <h2 className={size === 'page' ? 'text-title' : 'text-title-sm'}>{title}</h2>
         {description && <p className={cn('text-balance text-fg-muted', size === 'page' ? 'text-body' : 'text-body-sm')}>{description}</p>}
       </div>
-      {action && <div className={cn('flex flex-wrap items-center justify-center gap-2.5', size === 'page' ? 'mt-3' : 'mt-1')}>{action}</div>}
+      {action && (
+        <div data-empty-actions="" className={cn('flex flex-wrap items-center justify-center gap-2.5', size === 'page' ? 'mt-3' : 'mt-1')}>
+          {action}
+        </div>
+      )}
     </div>
   );
 }

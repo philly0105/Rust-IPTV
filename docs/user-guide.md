@@ -289,7 +289,7 @@ Scheduled recordings and reminders:
 - Movies and episodes download from every kind of source, and "Download season" on a show's page queues every episode of the season not downloaded yet. An M3U movie that streams as an HLS playlist cannot be saved as a file and says so.
 - Finished catch-up programmes download from the archive page (see [Catch-up](#catch-up)).
 - Downloads go to `downloads/` in the app data folder unless you choose another downloads folder. In the browser they always go to `<data dir>/downloads` on the server.
-- My videos plays what you downloaded, also offline. Downloads and My videos have their own keys; see [Keyboard shortcuts](#keyboard-shortcuts).
+- My videos plays what you downloaded, also offline. A movie or show there opens a page like the one it has in Movies or Shows, with Play or Resume and what you can do with the file. Downloads and My videos have their own keys; see [Keyboard shortcuts](#keyboard-shortcuts).
 
 ### Download speed
 
@@ -335,7 +335,7 @@ Favorites (`/favorites`) hold the channels, movies and shows you mark with the h
 
 ### Recently watched
 
-Recently watched (`/recent`) lists every channel, movie and episode you played, newest first, grouped by day. A movie or show you stopped part way says where it stopped and how much is left, and pressing it goes on from there; its menu opens the title's page or clears the progress. Remove one entry with Delete or its menu, or empty the whole history with Clear history (it asks first, and Undo brings it back).
+Recently watched (`/recent`) lists every channel, movie and episode you played, newest first, grouped by day. A movie or show you stopped part way shows how far you got and how much is left, and pressing it goes on from there; its menu opens the title's page or clears the progress. Remove one entry with Delete or its menu, or empty the whole history with Clear history (it asks first, and Undo brings it back).
 
 ### Channel lists
 
@@ -427,7 +427,7 @@ Press `?` in the app for the full list. The main ones:
 | 7 / 3 | Show the last 7 / 30 days (Watch stats) |
 | S | Add or remove the title under the cursor in My List (the rows and categories of Movies and Shows, an actor's page) |
 | Shift+F10 or the context-menu key | Open the menu of the poster under the cursor (the rows and categories of Movies and Shows, an actor's page) |
-| Delete | Remove the focused title (My List), favorite (Favorites), item (Recently watched), or episode (a title's page in My videos; the My videos grid has no Delete) |
+| Delete | Remove the focused title (My List), favorite (Favorites), item (Recently watched), episode (a title's page in My videos) or recording (My videos) |
 | P / R / X / Delete / O | Pause or resume / retry / cancel / remove / show in its folder the focused download (Downloads; O in the desktop app) |
 | Backspace | Back to My videos from a video's page |
 | Esc | Close the open dialog or overlay; leave fullscreen, then the full window; leave picture-in-picture; in a category, and on the page of a movie, show or actor, go back to where you came from (a grid returns to the title you opened) |

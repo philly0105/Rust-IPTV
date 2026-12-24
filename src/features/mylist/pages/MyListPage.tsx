@@ -49,6 +49,7 @@ import {
   landingIndex,
   menuAtFocus,
   useCoverWidth,
+  useFocusWhenEmptied,
   useLocked,
   usePendingRemovals,
   useRowDrag,
@@ -233,6 +234,7 @@ export function MyListPage() {
       if (pos) openMenu(e, pos);
     });
   const some = shown.length > 0;
+  useFocusWhenEmptied(all && shown.length);
   useShortcut('alt+arrowup', () => onFocused((e) => step(e, -1)), { description: t('shortcutMoveUp'), area: title, enabled: canReorder });
   useShortcut('alt+arrowdown', () => onFocused((e) => step(e, 1)), { description: t('shortcutMoveDown'), area: title, enabled: canReorder });
   useShortcut('delete', () => onFocused(remove), { description: t('shortcutRemove'), area: title, enabled: some });

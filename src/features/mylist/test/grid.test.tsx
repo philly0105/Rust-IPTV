@@ -116,6 +116,9 @@ describe('My List as posters', () => {
     await waitFor(() => expect(h.titles(core.entries)).toEqual(['Arrival']));
     // The last one went: the one before it.
     await waitFor(() => expect(cursor()).toBe('Arrival, Movie'));
+    press('Delete');
+    // With nothing left, on to what is offered then.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('mylist-empty-browse')));
   });
 
   it('Alt with Up or Down moves the title, and the cursor goes along', async () => {

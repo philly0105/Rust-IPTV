@@ -10,10 +10,10 @@ import { appScreens, fillApp, panelScreens, settingsScreens, titleScreens, walk,
 import { FINGER, POINTER, smallTargets } from './helpers/targets';
 import { faintWords } from './helpers/words';
 
-// Check 7: every page and what opens over them (helpers/screens.ts) at desktop 1280x800 and phone 390x844,
-// in the dark, light and black themes. Each fits its width (no sideways scroll) and has words that can be
-// read against what is really behind them, pictures and running video included; every control is large
-// enough for a mouse on the desktop and for a finger on the phone. Each is saved to
+// Check 7: every page (helpers/screens.ts) at desktop 1280x800 and phone 390x844, in the dark, light and
+// black themes, and in the dark one what opens over them too. Each fits its width (no sideways scroll) and
+// has words that can be read against what is really behind them, pictures and running video included; every
+// control is large enough for a mouse on the desktop and for a finger on the phone. Each is saved to
 // test-results/screens/<screen>-<viewport>-<theme>.png for review.
 
 const SHOTS = 'test-results/screens';
@@ -58,17 +58,19 @@ test.describe('every page on a desktop and on a phone, in every theme', () => {
       for (const theme of THEMES) {
         test(`${theme.name} theme on a ${device}`, async ({ page, request }) => {
           // A few seconds a page.
-          test.setTimeout(600_000);
+          test.setTimeout(900_000);
           await rpc<Settings>(request, 'settings.update', { patch: theme.patch });
           const decoder = await openDecoder(page);
-          const found = await walk(page, [...appScreens(filled), ...titleScreens(filled), ...settingsScreens(), ...panelScreens(filled)], async ({ name }) => {
+          // How large a control is does not depend on the theme. What opens over a page is drawn in a few
+          // colours, which contrast.test.ts holds in every one of them.
+          const all = theme === THEMES[0];
+          const found = await walk(page, [...appScreens(filled), ...titleScreens(filled), ...settingsScreens(), ...(all ? panelScreens(filled) : [])], async ({ name }) => {
             await expectTheme(page, theme.name);
             if (name.startsWith('player')) await expectPlaying(page, { advance: 1 });
             await page.screenshot({ path: `${SHOTS}/${name.replaceAll(/[^a-z0-9]+/gi, '-').toLowerCase()}-${device}-${theme.name}.png` });
             await expectNoHorizontalScroll(page, name);
             const faint = await faintWords(page, decoder);
-            // How large a control is does not depend on the theme.
-            const small = theme === THEMES[0] ? await smallTargets(page, reach) : [];
+            const small = all ? await smallTargets(page, reach) : [];
             return [...faint, ...small.map((s) => `${s}: too small to press`)];
           });
           expect(found, 'sideways scroll, words hard to read, controls hard to press').toEqual([]);

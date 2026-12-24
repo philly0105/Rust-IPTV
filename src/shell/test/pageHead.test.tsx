@@ -112,7 +112,8 @@ function routes() {
       children: [
         ...Object.entries(HEADS).map(([path, header]) => ({ path, element: <Headed header={header}>{`${path} page`}</Headed> })),
         ...library.map((path) => ({ path, element: <Headed header={{ title: `the ${path} title` }}>{`${path} page`}</Headed> })),
-        { path: 'lists/:id', element: <Headed header={{ title: 'Late night', back: { onClick: onBack } }}>one list</Headed> },
+        { path: 'lists/:id', element: <Headed header={{ title: 'Channel lists' }}>one list</Headed> },
+        { path: 'my-videos/:id', element: <Headed header={{ title: 'Late night', back: { onClick: onBack } }}>one video</Headed> },
         { path: 'dashboard', element: <Page>home page</Page> },
         { path: 'detail', element: <DetailPage /> },
         { path: 's/:sourceId/*', element: <Page>source page</Page> },
@@ -271,8 +272,8 @@ describe('the tabs', () => {
     expect(classes('page-title')).not.toContain('truncate');
     expect(classes('head-tabs')).toContain('min-w-0');
     // A name on its own can be any length, so it gives way.
-    await act(() => router.navigate('/lists/abc'));
-    await screen.findByText('one list');
+    await act(() => router.navigate('/my-videos/7'));
+    await screen.findByText('one video');
     expect(classes('page-title')).toEqual(expect.arrayContaining(['min-w-0', 'truncate']));
   });
 
@@ -312,12 +313,16 @@ describe('the tabs', () => {
     }
   });
 
-  it("one source's favorites and history are those tabs too; a page inside one has its own name and a way back", async () => {
+  it("one source's favorites and one of the lists are those tabs too; one of the videos has its own name and a way back", async () => {
     const { router } = renderRoutes(routes(), '/s/s1/favorites');
     act(() => useShellStore.setState({ header: { title: 'Favorites' } }));
     expect(await marked('Library')).toEqual(['Favorites']);
     await act(() => router.navigate('/lists/abc'));
     await screen.findByText('one list');
+    expect(await marked('Library')).toEqual(['Channel lists']);
+    expect(screen.getByTestId('page-title').textContent).toBe('Library');
+    await act(() => router.navigate('/my-videos/7'));
+    await screen.findByText('one video');
     expect(screen.queryByRole('navigation', { name: 'Library' })).toBeNull();
     expect(screen.getByTestId('page-title').textContent).toBe('Late night');
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();

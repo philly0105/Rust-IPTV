@@ -265,7 +265,7 @@ export function AddChannelsDialog({ listId, onClose }: { listId: string; onClose
             />
           ) : null}
           <div className="flex min-w-0 flex-col gap-1.5 sm:w-44 sm:shrink-0">
-            <span className="text-sm font-medium text-fg" aria-hidden>
+            <span className="text-ui font-medium text-fg" aria-hidden>
               {tl('pickerShow')}
             </span>
             <ScopePicker
@@ -274,7 +274,7 @@ export function AddChannelsDialog({ listId, onClose }: { listId: string; onClose
               sections={sections}
               onChange={setScope}
               regionScope={source ? `${source}:live` : undefined}
-              className="h-10"
+              className="h-11"
               testId="add-channels-scope"
             />
           </div>
@@ -296,7 +296,7 @@ export function AddChannelsDialog({ listId, onClose }: { listId: string; onClose
         </div>
       ) : null}
       {full ? (
-        <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted" role="note">
+        <p className="text-body-sm text-fg-muted" role="note">
           {t('errorListFull', { max: MAX_ITEMS })}
         </p>
       ) : null}

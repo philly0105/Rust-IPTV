@@ -1,9 +1,9 @@
 // The ways in to custom lists: the L key on a Live channel row, the
-// "Add to list…" menu action, the sidebar section, and "New list".
+// "Add to list…" menu action, the lists' chips, and "New list".
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Channel } from '@/api/types';
+import type { Channel, CustomList } from '@/api/types';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | { call: (cmd: string, args?: unknown) => Promise<unknown> } }));
 vi.mock('@/api/transport', async (importOriginal) => ({
@@ -22,7 +22,7 @@ const { ListsDialogHost } = await import('../host');
 await Promise.all([import('../dialogs/CreateListDialog')]);
 const { useListsDialogs, openCreateList } = await import('../store');
 const { useAddToListMenuItem, useAddToListShortcut } = await import('../hooks/useAddToList');
-const { ListsSidebarSection } = await import('../components/ListsSidebarSection');
+const { ListTabs } = await import('../components/ListTabs');
 
 const BBC = h.channel('1', 'BBC One');
 const CNN = h.channel('2', 'CNN');
@@ -112,76 +112,39 @@ describe('Add to list menu action', () => {
   });
 });
 
-describe('sidebar section', () => {
-  const routes = [
-    { path: '/live', element: <ListsSidebarSection /> },
-    { path: '/lists/:listId', element: <ListsSidebarSection activeListId="L2" /> },
-  ];
+describe('the chips of the lists', () => {
+  const menuOf = vi.fn();
+  const three = () => rpc.handlers['lists.list']!(undefined) as CustomList[];
+  const show = (openId: string) =>
+    h.renderAt(`/lists/${openId}`, [{ path: '/lists/:listId', element: <ListTabs lists={three()} openId={openId} onMenu={(_, list) => menuOf(list.name)} /> }]);
+  beforeEach(() => menuOf.mockClear());
 
-  it('links each list with its count, marks the open one, and moves with arrow keys', async () => {
+  it('name each list with its count, choose the open one, and move with arrow keys', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, CNN]), h.coreList('L2', 'Kids', [CNN]), h.coreList('L3', 'Radio', [JAZZ])]);
-    h.renderAt('/lists/L2', routes);
-    const list = await screen.findByTestId('lists-sidebar');
-    const links = within(list).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Sports2', 'Kids1', 'Radio1']);
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/lists/L1', '/lists/L2', '/lists/L3']);
-    expect(links[1]!.getAttribute('aria-current')).toBe('page');
+    show('L2');
+    const chips = within(screen.getByRole('tablist', { name: 'Channel lists' })).getAllByRole('tab');
+    expect(chips.map((c) => c.textContent)).toEqual(['Sports2', 'Kids1', 'Radio1']);
+    expect(chips.map((c) => c.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
     // One tab stop, on the open list.
-    expect(links.map((l) => l.tabIndex)).toEqual([-1, 0, -1]);
-    links[1]!.focus();
-    fireEvent.keyDown(links[1]!, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(links[2]);
-    fireEvent.keyDown(links[2]!, { key: 'Home' });
-    expect(document.activeElement).toBe(links[0]);
-    fireEvent.keyDown(links[0]!, { key: 'End' });
-    expect(document.activeElement).toBe(links[2]);
-    fireEvent.click(links[0]!);
+    expect(chips.map((c) => c.tabIndex)).toEqual([-1, 0, -1]);
+    chips[1]!.focus();
+    fireEvent.keyDown(chips[1]!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(chips[2]);
+    fireEvent.click(chips[0]!);
     await waitFor(() => expect(h.location.current).toBe('/lists/L1'));
   });
 
-  it('folds, and remembers it', async () => {
-    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC])]);
-    const first = h.renderAt('/live', routes);
-    await screen.findByTestId('lists-sidebar');
-    const fold = screen.getByRole('button', { name: 'Channel lists' });
-    expect(fold.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(fold);
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByTestId('lists-sidebar').closest('[hidden]')).not.toBeNull();
-    first.unmount();
-    h.renderAt('/live', routes);
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Channel lists/ }).getAttribute('aria-expanded')).toBe('false'));
-  });
-
-  it('empty: invites a new list; New list and Manage open their dialogs', async () => {
-    h.installCore(rpc, []);
-    h.renderAt('/live', routes);
-    await screen.findByText('Group channels from any source.');
-    fireEvent.click(within(screen.getByTestId('lists-section')).getAllByRole('button', { name: 'New list' }).at(-1)!);
-    expect(dialog()).toEqual({ kind: 'create', channel: undefined, openAfter: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Manage lists' }));
-    expect(dialog()).toEqual({ kind: 'manage', focusId: undefined });
-  });
-
-  it('on the list page, New list is a labelled row under the lists (w-walkthrough-11)', async () => {
-    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC])]);
-    h.renderAt('/lists/L1', [{ path: '/lists/:listId', element: <ListsSidebarSection variant="page" activeListId="L1" /> }]);
-    await screen.findByTestId('lists-sidebar');
-    const section = screen.getByTestId('lists-section');
-    // One New list, in words: no bare icon by the heading as well.
-    const add = within(section).getByRole('button', { name: 'New list' });
-    expect(add.textContent).toBe('New list');
+  it('a right click on one asks for its menu; New list makes another', () => {
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC]), h.coreList('L2', 'Kids', [CNN]), h.coreList('L3', 'Radio', [JAZZ])]);
+    show('L1');
+    fireEvent.contextMenu(screen.getByText('Radio'));
+    expect(menuOf.mock.calls).toEqual([['Radio']]);
+    // Beside the chips there is no list to ask about.
+    const add = screen.getByRole('button', { name: 'New list' });
+    fireEvent.contextMenu(add);
+    expect(menuOf).toHaveBeenCalledTimes(1);
     fireEvent.click(add);
     expect(dialog()).toEqual({ kind: 'create', channel: undefined, openAfter: true });
-  });
-
-  it('a load failure says so and retries', async () => {
-    const core = h.installCore(rpc, [h.coreList('L1', 'Sports', [])]);
-    core.fail['lists.list'] = 'db';
-    h.renderAt('/live', routes);
-    await screen.findByText("Couldn't load your lists");
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByTestId('lists-sidebar');
   });
 });
 

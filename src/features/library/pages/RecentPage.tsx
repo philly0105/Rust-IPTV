@@ -19,7 +19,7 @@ import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 import { snapshotTitle, titleOfEntry } from '@/lib/title';
 import { LibraryPage } from '@/shell/LibraryPage';
 
-import { BrowseAction, ConfirmDialog, useFocusWhenEmptied } from '../components/bits';
+import { BrowseAction, ConfirmDialog } from '../components/bits';
 import { EntryLine, type EntryResume } from '../components/EntryLine';
 import { KindTabs, useKinds } from '../components/KindTabs';
 import { LinesSkeleton } from '../components/LinesSkeleton';
@@ -44,6 +44,7 @@ import {
 } from '../deps';
 import { useEntryKeys } from '../hooks/useEntryKeys';
 import { useEntryMenus } from '../hooks/useEntryMenus';
+import { useFocusWhenEmptied } from '../hooks/useFocusWhenEmptied';
 import { usePending, useSourcesById } from '../hooks/useLibraryData';
 import { useNowOn } from '../hooks/useNowOn';
 import { useUrlSearch } from '../hooks/useUrlSearch';
@@ -297,7 +298,7 @@ export function RecentPage() {
     menu: openMenu,
   });
 
-  useFocusWhenEmptied(query.isSuccess && count === 0);
+  useFocusWhenEmptied(query.isSuccess ? count : undefined);
   const lineHeight = useRowHeight(LINE_HEIGHT, LINE_SPACING);
   const headingHeight = useRowHeight(HEADING_HEIGHT, HEADING_HEIGHT - 24);
   const firstHeadingHeight = useRowHeight(FIRST_HEADING_HEIGHT, FIRST_HEADING_HEIGHT - 24);

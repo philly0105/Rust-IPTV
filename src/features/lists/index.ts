@@ -2,9 +2,7 @@
  * Custom channel lists (Run 2 contract C3, UI).
  *
  * - `listsRoutes`: `/lists` (opens the first list, or offers "Create list")
- *   and `/lists/:listId` (the list in the Live layout, zapping within it).
- * - `ListsSidebarSection`: the Live sidebar's "Lists" group with counts,
- *   New list and Manage lists.
+ *   and `/lists/:listId` (a list, whose channels zap within it).
  * - `useAddToListMenuItem`: "Add to list…" for a channel's menu.
  * - `useAddToListShortcut`: `l` on a focused channel row opens the picker.
  * - `ListsDialogHost`: renders the picker, New list, Manage lists and Edit
@@ -17,8 +15,6 @@
  */
 
 export { listsRoutes } from './routes';
-export { ListsSidebarSection } from './components/ListsSidebarSection';
-export type { ListsSidebarSectionProps } from './components/ListsSidebarSection';
 export { useAddToListMenuItem, useAddToListShortcut } from './hooks/useAddToList';
 export { ListsDialogHost } from './host';
 export { CustomListRails } from './rails';

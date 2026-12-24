@@ -166,8 +166,9 @@ function useHeadTabs(phone: boolean): { title: string | null; tabs: ReactNode } 
   const library = libraryLink(pathname);
   if (library) {
     const label = t('navGroupLibrary');
-    // A page inside one of them (a list, a video of yours) has a name of its own and a way back.
-    const own = pathname === library.to || pathname.startsWith('/s/');
+    // One of your videos has a name of its own and a way back; one source's favorites and one of your
+    // lists are chosen on the page itself.
+    const own = pathname === library.to || pathname.startsWith('/s/') || pathname.startsWith('/lists/');
     return own ? { title: label, tabs: <HeadTabs label={label} links={LIBRARY_LINKS} current={library.to} /> } : null;
   }
   const setup = SETUP_LINKS.find((l) => pathname === l.to || pathname.startsWith(`${l.to}/`));

@@ -91,6 +91,34 @@ describe('useListChannels', () => {
     await waitFor(() => expect(rpc.callsOf('epg.nowNext')).toEqual([{ refs: [BBC.ref], withDescription: false }]));
   });
 
+  it('with match the rows are the channels it takes, and only those are asked about; the whole list stays known', async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Mixed', [BBC, CNN, ARTE, JAZZ], { dropped: [GONE] })]);
+    const match = (c: { name: string }) => c.name === 'CNN' || c.name === 'Jazz FM';
+    const { result } = renderHook(() => useListChannels('L1', { match, pageSize: 1 }), { wrapper });
+    await waitFor(() => expect(result.current.total).toBe(2));
+    expect(result.current.loaded.map((l) => [l.index, l.channel.name])).toEqual([
+      [0, 'CNN'],
+      [1, 'Jazz FM'],
+    ]);
+    expect(result.current.channels.map((c) => c.name)).toEqual(['BBC One', 'CNN', 'Arte', 'Jazz FM']);
+    expect(result.current.entries).toHaveLength(5);
+    await waitFor(() => expect(rpc.callsOf('epg.nowNext').map(refsOf)).toEqual([['2']]));
+  });
+
+  it('knows for which rows the guide has answered, even with nothing', async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Mixed', [BBC, CNN])]);
+    let answer!: () => void;
+    rpc.handlers['epg.nowNext'] = () => new Promise((resolve) => (answer = () => resolve({})));
+    const { result } = renderHook(() => useListChannels('L1', { pageSize: 1 }), { wrapper });
+    await waitFor(() => expect(result.current.total).toBe(2));
+    await waitFor(() => expect(rpc.callsOf('epg.nowNext')).toHaveLength(1));
+    expect(result.current.guidePendingAt(0)).toBe(true);
+    await act(async () => answer());
+    await waitFor(() => expect(result.current.guidePendingAt(0)).toBe(false));
+    // The second row has not been asked about.
+    expect(result.current.guidePendingAt(1)).toBe(true);
+  });
+
   it('reports an empty list as total 0, and an error with a working retry', async () => {
     const core = h.installCore(rpc, [h.coreList('L1', 'Empty', [])]);
     const empty = renderHook(() => useListChannels('L1'), { wrapper });

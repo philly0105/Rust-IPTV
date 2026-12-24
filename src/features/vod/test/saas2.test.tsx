@@ -5,7 +5,6 @@
  * says so in its row.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useEffect, useRef, useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -211,22 +210,21 @@ describe('a downloaded episode says so in its row (VL-offline-play, per episode)
   };
 
   function Harness({ onPlay }: { onPlay: (e: Episode) => void }) {
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const [, setMounted] = useState(false);
-    useEffect(() => setMounted(true), []);
     return (
-      <div ref={scrollRef}>
+      // The page's scroller, which the list scrolls with.
+      <main id="main" data-shell-outlet="">
         <EpisodeList
           episodes={[ep(1), ep(2)]}
           positions={new Map()}
           downloads={new Map([['e2', done]])}
           onPlay={onPlay}
+          onMenu={() => undefined}
+          onToggleWatched={() => undefined}
           canDownload
           pendingDownload={null}
           onDownload={() => undefined}
-          scrollRef={scrollRef}
         />
-      </div>
+      </main>
     );
   }
 

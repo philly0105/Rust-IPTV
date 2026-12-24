@@ -3,10 +3,10 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ItemRef, ItemSnapshot } from '@/api/types';
-import { ChannelName } from '@/features/live/components/ChannelLogo';
 import { plainChannelName } from '@/lib/channelName';
 import { timeLeftText } from '@/lib/timeLeft';
 import { titleOfEntry } from '@/lib/title';
+import { joinList } from '@/shell/dashboard/cards';
 import { Shot } from '@/shell/Ident';
 import { IconButton, Poster, WideArt, useScaledPx } from '@/ui';
 import { cn } from '@/ui/cn';
@@ -14,6 +14,7 @@ import { ROW_PICTURE } from '@/ui/rows';
 
 import type { DragHandlers, DropSide } from '../hooks/useRowDrag';
 import type { NowOn } from '../hooks/useNowOn';
+import { MarkedName, type ChannelMark } from './ChannelMarks';
 import { LINE_POSTER, SavedLine } from './SavedLine';
 
 /** Where a title was left, when it was. */
@@ -33,6 +34,12 @@ export interface EntryLineProps {
   snapshot: ItemSnapshot;
   /** What is on a channel now (useNowOn). */
   now?: NowOn | null | undefined;
+  /** Said in place of the programme ("Locked"). */
+  note?: string | undefined;
+  /** The signs beside a channel's name. */
+  marks?: readonly ChannelMark[] | undefined;
+  /** A channel's number at its provider. */
+  number?: number | undefined;
   /** `settings.stripCountryPrefix`. */
   strip: boolean;
   /** Its source, where the page has several. */
@@ -44,6 +51,10 @@ export interface EntryLineProps {
   resume?: EntryResume | undefined;
   /** Every line begins with a still, so that channels and titles in one list line up. Otherwise a title has its poster. */
   stills?: boolean;
+  /** Its place in the user's order. */
+  place?: string | undefined;
+  twice?: boolean | undefined;
+  current?: boolean | undefined;
   busy: boolean;
   drag?: DragHandlers | undefined;
   held?: boolean;
@@ -71,8 +82,8 @@ function PlayMark() {
   );
 }
 
-/** A saved channel, movie or show on a line of Favorites or Recently watched. */
-export function EntryLine({ entryKey, entryRef: ref, snapshot, now, strip, source, watched, added, resume, stills, removeLabel, onRemove, ...line }: EntryLineProps) {
+/** A saved channel, movie or show on a line: in Favorites, Recently watched, a channel list. */
+export function EntryLine({ entryKey, entryRef: ref, snapshot, now, note, marks, number, strip, source, watched, added, resume, stills, removeLabel, onRemove, ...line }: EntryLineProps) {
   const { t, i18n } = useTranslation('library');
   const { language } = i18n;
   const still = useScaledPx(STILL_PX);
@@ -86,14 +97,14 @@ export function EntryLine({ entryKey, entryRef: ref, snapshot, now, strip, sourc
   let about: readonly ReactNode[];
   if (channel) {
     name = plainChannelName(snapshot.title, strip);
-    title = <ChannelName name={snapshot.title} strip={strip} title={snapshot.title} />;
+    title = <MarkedName name={snapshot.title} strip={strip} marks={marks} />;
     picture = (
       <Shot still={now?.icon} name={snapshot.title} logo={snapshot.posterUrl} sourceId={ref.sourceId} width={still} className={ROW_PICTURE}>
         <PlayMark />
       </Shot>
     );
     // Nothing until the guide has answered, so the words do not change under the reader.
-    about = [now?.title ?? (now === undefined ? undefined : (snapshot.subtitle ?? t(ref.contentType === 'radio' ? 'typeRadio' : 'typeLive')))];
+    about = [note ?? now?.title ?? (now === undefined ? undefined : (snapshot.subtitle ?? t(ref.contentType === 'radio' ? 'typeRadio' : 'typeLive'))), number !== undefined && t('live:channelNumberHit', { number })];
   } else {
     const known = titleOfEntry({ ref, snapshot });
     name = known.title;
@@ -112,6 +123,8 @@ export function EntryLine({ entryKey, entryRef: ref, snapshot, now, strip, sourc
     about = [t(ref.contentType === 'movie' ? 'typeMovie' : 'typeSeries'), known.year ?? (resume?.episode ? undefined : snapshot.subtitle), resume?.episode, resume && resume.minutesLeft === undefined && t('stoppedAt', { time: resume.at })];
   }
 
+  const signs = channel && marks ? marks.map((m) => m.label) : [];
+  const play = t('playTitle', { title: name });
   return (
     <SavedLine
       {...line}
@@ -123,7 +136,7 @@ export function EntryLine({ entryKey, entryRef: ref, snapshot, now, strip, sourc
       picture={picture}
       facts={[watched, ...about, source, added]}
       {...(channel ? { progress: now?.progress, left: leftText(now?.minutesLeft), airing: true } : { progress: resume?.progress, left: leftText(resume?.minutesLeft) })}
-      openLabel={channel ? t('playTitle', { title: name }) : resume ? t('continueTitle', { title: name, time: resume.at }) : undefined}
+      openLabel={channel ? (signs.length > 0 ? joinList([play, ...signs], language) : play) : resume ? t('continueTitle', { title: name, time: resume.at }) : undefined}
       action={
         <IconButton
           size="sm"

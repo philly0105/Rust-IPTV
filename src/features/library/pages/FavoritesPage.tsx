@@ -24,7 +24,7 @@ import { titleOfEntry } from '@/lib/title';
 import { LibraryPage } from '@/shell/LibraryPage';
 import { usePlayingChannel } from '@/shell/playing';
 
-import { BrowseAction, useFocusWhenEmptied } from '../components/bits';
+import { BrowseAction } from '../components/bits';
 import { ChannelTile, TILE_HEIGHT, TILE_WIDTH, TilesSkeleton } from '../components/ChannelTile';
 import { EntryLine } from '../components/EntryLine';
 import { KIND_TEXT, KindTabs, useKinds } from '../components/KindTabs';
@@ -37,6 +37,7 @@ import { VirtualRows } from '../components/VirtualRows';
 import { Button, EmptyState, ErrorState, QualityFilterNote, SectionHeader, TEXT_LINK, errorDescription, useLiveQuality, useNoSourcesAdding, useRowHeight, useScaledPx, useShortcut, useToast } from '../deps';
 import { useEntryKeys } from '../hooks/useEntryKeys';
 import { useEntryMenus } from '../hooks/useEntryMenus';
+import { useFocusWhenEmptied } from '../hooks/useFocusWhenEmptied';
 import { usePending, useSourcesById } from '../hooks/useLibraryData';
 import { useNowOn } from '../hooks/useNowOn';
 import { landingIndex, useRowDrag } from '../hooks/useRowDrag';
@@ -218,7 +219,7 @@ export function FavoritesPage() {
     },
   });
 
-  useFocusWhenEmptied(query.isSuccess && entries.length === 0);
+  useFocusWhenEmptied(query.isSuccess ? entries.length : undefined);
   const tileHeight = useScaledPx(TILE_HEIGHT);
   const lineHeight = useRowHeight(LINE_HEIGHT, LINE_SPACING);
   const headingHeight = useRowHeight(HEADING_HEIGHT, HEADING_HEIGHT - 24);

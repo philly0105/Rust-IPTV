@@ -255,6 +255,44 @@ describe('the words', () => {
   });
 });
 
+describe('beside a picture shown whole', () => {
+  const words = () => screen.getByRole('heading').parentElement!;
+  /** What the newest picture is, in the words' own terms: the selector they give way by. */
+  const beside = () => document.querySelector<HTMLElement>('[data-hero]')!.querySelector<HTMLElement>(':last-child > [data-hero-framed]')?.dataset.heroFramed;
+  const page = (art: Art) => (
+    <Hero size="home" art={art}>
+      <h1>{art.name}</h1>
+    </Hero>
+  );
+
+  it('the words end before it, so that no button stands on a poster in a small window', () => {
+    const view = render(page(film({ wide: undefined })));
+    // From the start, not once it has loaded: the buttons would move.
+    expect(beside()).toBe('poster');
+    expect(words().className).toContain('group-has-[:last-child>[data-hero-framed=poster]]/hero:max-w-');
+    expect(words().closest('.group\\/hero')).toBe(document.querySelector('[data-hero]'));
+    // One that fills the window leaves them their whole width, also while the poster dissolves under it.
+    view.rerender(page(film({ id: 'next' })));
+    expect(layers()).toHaveLength(2);
+    expect(beside()).toBeUndefined();
+    view.unmount();
+    render(page(film()));
+    load(pictures()[0]!, 480, 270);
+    expect(beside()).toBe('still');
+    expect(words().className).toContain('group-has-[:last-child>[data-hero-framed=still]]/hero:max-w-');
+  });
+
+  it('not while what it is of plays: the moving picture has the whole top', () => {
+    usePlaying.setState({ movable: true });
+    render(
+      <Hero size="home" art={film({ wide: undefined })} playing>
+        <h1>Fathom</h1>
+      </Hero>,
+    );
+    expect(words().className).not.toContain('data-hero-framed');
+  });
+});
+
 describe("a channel's own card", () => {
   /** jsdom drops a colour it cannot parse; the tones are hex, so they stay. */
   const fill = (el: Element) => (el as HTMLElement).style.background;

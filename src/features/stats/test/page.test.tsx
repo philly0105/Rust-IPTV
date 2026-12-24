@@ -90,7 +90,7 @@ describe('stats page', () => {
     expect(within(total).getByText('Watched in the last 7 days')).toBeTruthy();
     expect(screen.getByTestId('stats-average').textContent).toBe('Daily average 29 min');
     const split = screen.getByTestId('stats-split');
-    expect(within(split).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Live 2 hr 30 min', 'Movies and series 50 min']);
+    expect(within(split).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Live 2 hr 30 min', 'Movies and shows 50 min']);
   });
 
   it('shows a skeleton while loading', () => {
@@ -130,7 +130,7 @@ describe('stats page', () => {
     rpc.handlers['stats.summary'] = (raw) => h.summary((raw as { days: 7 | 30 }).days);
     open();
     expect(await screen.findByText('Nothing watched yet')).toBeTruthy();
-    expect(await screen.findByText('Time spent on live TV, movies and series shows up here.')).toBeTruthy();
+    expect(await screen.findByText('The time you spend on live TV, movies and shows is counted here.')).toBeTruthy();
     expect(screen.queryByTestId('stats-show-month')).toBeNull();
     await waitFor(() => expect(screen.getByTestId('stats-watch-live').getAttribute('href')).toBe('/s/src1/live'));
     expect(screen.queryByTestId('stats-clear')).toBeNull();
@@ -199,15 +199,15 @@ describe('stats page', () => {
     const slider = screen.getByRole('slider', { name: 'Watch time per day' });
     expect(slider.children).toHaveLength(7);
     expect(slider.getAttribute('aria-valuenow')).toBe('6');
-    expect(slider.getAttribute('aria-valuetext')).toMatch(/: 1 hr 20 min \(1 hr live, 20 min movies and series\)$/);
+    expect(slider.getAttribute('aria-valuetext')).toMatch(/: 1 hr 20 min \(1 hr live, 20 min movies and shows\)$/);
 
     slider.focus();
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
     expect(slider.getAttribute('aria-valuenow')).toBe('5');
-    expect(screen.getByTestId('stats-readout').textContent).toMatch(/: 1 hr 30 min \(1 hr 30 min live, 0 min movies and series\)$/);
+    expect(screen.getByTestId('stats-readout').textContent).toMatch(/: 1 hr 30 min \(1 hr 30 min live, 0 min movies and shows\)$/);
     fireEvent.keyDown(slider, { key: 'Home' });
     expect(slider.getAttribute('aria-valuenow')).toBe('0');
-    expect(screen.getByTestId('stats-readout').textContent).toMatch(/: 30 min \(0 min live, 30 min movies and series\)$/);
+    expect(screen.getByTestId('stats-readout').textContent).toMatch(/: 30 min \(0 min live, 30 min movies and shows\)$/);
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
     expect(slider.getAttribute('aria-valuenow')).toBe('0');
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
@@ -280,7 +280,8 @@ describe('stats page', () => {
     expect(within(rows[2]!).queryByTestId('stats-play')).toBeNull();
 
     fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Play Jazz FM' }));
-    expect(played.list).toEqual([{ ref: JAZZ, title: 'Jazz FM', isLive: true, isRadio: true, sourceKind: 'xtream' }]);
+    // The full window opens for it.
+    expect(played.list).toEqual([{ ref: JAZZ, title: 'Jazz FM', isLive: true, isRadio: true, sourceKind: 'xtream', fill: true }]);
     fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Play BBC One' }));
     expect(played.list[1]).toMatchObject({ ref: NEWS, posterUrl: 'http://img/bbc.png', isRadio: false });
   });
@@ -315,7 +316,7 @@ describe('stats page', () => {
 
   it('says so when one list is empty', async () => {
     await loaded({ ...FULL(), topTitles: [] });
-    expect(within(screen.getByTestId('stats-top-titles')).getByText('No movies or series watched in this range.')).toBeTruthy();
+    expect(within(screen.getByTestId('stats-top-titles')).getByText('No movies or shows watched in this range.')).toBeTruthy();
     expect(within(screen.getByTestId('stats-top-channels')).getAllByTestId('stats-channel')).toHaveLength(3);
   });
 

@@ -2,7 +2,6 @@ import { memo, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ItemRef, ItemSnapshot } from '@/api/types';
-import { ChannelName } from '@/features/live/components/ChannelLogo';
 import { useLongPress } from '@/features/live/hooks/useLongPress';
 import { plainChannelName } from '@/lib/channelName';
 import { timeLeftText } from '@/lib/timeLeft';
@@ -12,6 +11,8 @@ import { NowTile } from '@/shell/NowTile';
 import { Skeleton, cn } from '@/ui';
 
 import type { NowOn } from '../hooks/useNowOn';
+import { MarkedName, type ChannelMark } from './ChannelMarks';
+import { openHandlers } from './SavedLine';
 
 /** Narrowest a tile gets, and its height, at 100 % UI scale. */
 export const TILE_WIDTH = 330;
@@ -23,12 +24,18 @@ export interface ChannelTileProps {
   snapshot: ItemSnapshot;
   /** What is on it now; null once the guide has answered that it does not know. */
   now: NowOn | null | undefined;
+  /** Said in place of the programme ("Locked"). */
+  note?: string | undefined;
+  /** The signs beside its name. */
+  marks?: readonly ChannelMark[] | undefined;
   /** Its source, where another channel here has the same name. */
   source?: string | undefined;
   /** `settings.stripCountryPrefix`. */
   strip: boolean;
   /** It is what plays. */
   current: boolean;
+  /** It takes a double click (`settings.openStreamOnDoubleClick`). */
+  twice?: boolean | undefined;
   busy: boolean;
   onOpen: () => void;
   onMenu: (pos: { x: number; y: number }) => void;
@@ -39,7 +46,7 @@ export interface ChannelTileProps {
  * is on it now. A press plays it. The box around it is what the keyboard stops at, so nothing in it is in
  * the Tab order.
  */
-export const ChannelTile = memo(function ChannelTile({ entryKey, channel, snapshot, now, source, strip, current, busy, onOpen, onMenu }: ChannelTileProps) {
+export const ChannelTile = memo(function ChannelTile({ entryKey, channel, snapshot, now, note, marks, source, strip, current, twice, busy, onOpen, onMenu }: ChannelTileProps) {
   const { t, i18n } = useTranslation('library');
   const { title, subtitle, posterUrl } = snapshot;
   const name = plainChannelName(title, strip);
@@ -61,11 +68,11 @@ export const ChannelTile = memo(function ChannelTile({ entryKey, channel, snapsh
       <NowTile
         tabIndex={-1}
         data-action="open"
-        onClick={onOpen}
-        aria-label={joinList([t('playTitle', { title: name }), now?.title, left, source], i18n.language)}
-        title={<ChannelName name={title} strip={strip} title={title} />}
+        {...openHandlers(onOpen, twice)}
+        aria-label={joinList([t('playTitle', { title: name }), now?.title, left, source, ...(marks ?? []).map((m) => m.label)], i18n.language)}
+        title={<MarkedName name={title} strip={strip} marks={marks} />}
         // A blank line until the guide has answered, so the words do not change under the reader.
-        line={now?.title ?? (now === undefined ? ' ' : (radio && t('typeRadio')) || subtitle || t('live:noGuideShort'))}
+        line={note ?? now?.title ?? (now === undefined ? ' ' : (radio && t('typeRadio')) || subtitle || t('live:noGuideShort'))}
         left={left}
         {...(source ? { meta: <bdi className="truncate">{source}</bdi> } : { progress: now?.progress })}
         current={current}

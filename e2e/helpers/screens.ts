@@ -18,6 +18,8 @@ export interface Screen {
   stored?: Readonly<Record<string, string>>;
   /** Presses what leads there and waits for what the page is about. Without words: the app may speak any language. */
   ready(page: Page): Promise<unknown>;
+  /** The way there on a phone, where it is another one. */
+  onPhone?(page: Page): Promise<unknown>;
   /** Puts away what would follow to the next page. */
   leave?(page: Page): Promise<unknown>;
   /** Comes up under a resting mouse or by a key, so a phone has none. */
@@ -294,8 +296,23 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
         await searchFor(p, 'news');
         await expect(p.getByTestId('guide-search-panel')).toHaveAttribute('data-state', 'results');
       },
+      onPhone: async (p) => {
+        const field = p.getByTestId('top-bar').getByRole('searchbox');
+        await field.click();
+        await field.fill('news');
+        await expect(p.getByTestId('guide-search-panel')).toHaveAttribute('data-state', 'results');
+      },
     },
-    { name: 'another time in the guide', path: guide, ready: opens('guide-window', 'guide-jump') },
+    {
+      name: 'another time in the guide',
+      path: guide,
+      ready: opens('guide-window', 'guide-jump'),
+      onPhone: async (p) => {
+        await p.getByTestId('top-bar').locator('[aria-haspopup="menu"]').last().click();
+        await p.getByRole('menuitem').first().click();
+        await shown('guide-jump')(p);
+      },
+    },
     {
       name: 'a programme in the guide',
       path: guide,
@@ -352,7 +369,7 @@ export async function walk(page: Page, screens: readonly Screen[], check: (scree
         await page.evaluate((all) => Object.entries(all).forEach(([k, v]) => localStorage.setItem(k, v)), stored);
         await page.reload();
       }
-      await screen.ready(page);
+      await (touch && screen.onPhone ? screen.onPhone(page) : screen.ready(page));
       await atRest(page);
       for (const f of (await check(screen)) ?? []) found.push(`${name}: ${f}`);
       await images.settled();
@@ -403,9 +420,11 @@ export async function atRest(page: Page): Promise<void> {
 function trackImages(page: Page): { settled(): Promise<void> } {
   const inFlight = new Set<Request>();
   page.on('request', (r) => {
-    // What the last page still had under way ends with it, and not every one of those says so.
-    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) inFlight.clear();
     if (r.resourceType() === 'image') inFlight.add(r);
+  });
+  // What the last page still had under way ends as the next one arrives, and not every one of those says so.
+  page.on('response', (r) => {
+    if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) inFlight.clear();
   });
   const done = (r: Request) => inFlight.delete(r);
   page.on('requestfinished', done);

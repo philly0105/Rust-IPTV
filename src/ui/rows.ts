@@ -21,5 +21,8 @@ export const ROW_ACTIONS = 'flex shrink-0 items-center gap-1.5 pe-2 max-sm:ms-au
 /** Several of them side by side where there is room; the rows' own padding lines their pictures up with the page. */
 export const ROW_GRID = '-ms-2 -me-4 grid grid-cols-[repeat(auto-fill,minmax(min(33rem,100%),1fr))] gap-x-6 gap-y-0.5';
 
-/** A quiet surface for forms, settings and long texts: a little darker than the room, with wide corners. */
-export const SHEET = 'rounded-sheet bg-surface room-wash';
+/**
+ * A quiet surface for forms, settings and long texts: a little darker than the room, with wide corners.
+ * The hairline is all that shows it on true black, where the room and its sheets are the same.
+ */
+export const SHEET = 'rounded-sheet bg-surface inset-ring inset-ring-divider room-wash';

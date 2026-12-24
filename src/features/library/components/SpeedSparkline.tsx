@@ -1,5 +1,5 @@
 /**
- * The Downloads header's total speed: the summed live speed of every running transfer as a figure,
+ * The Downloads page's total speed: the summed live speed of every running transfer as a figure,
  * and its last minute as a small line beside it. Shown only while something moved in that minute.
  */
 
@@ -84,7 +84,7 @@ export function SpeedSparkline({ className }: { className?: string }) {
     <div
       role="img"
       aria-label={label}
-      className={cn('flex shrink-0 items-center gap-2 text-caption text-fg-muted', className)}
+      className={cn('flex shrink-0 items-center gap-2 text-body-sm text-fg-muted', className)}
       data-testid="downloads-sparkline"
       data-total={Math.round(total)}
     >

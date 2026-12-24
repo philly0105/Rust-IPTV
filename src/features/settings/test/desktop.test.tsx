@@ -143,14 +143,12 @@ describe('tray wording (desktop)', () => {
   });
 });
 
-describe('Stream format (desktop)', () => {
-  it('says Auto uses MPEG-TS in the built-in player and HLS in mpv and VLC', async () => {
+describe('Live stream format (desktop)', () => {
+  it('says what Auto does for whichever player is chosen, and when to choose HLS', async () => {
     renderAt(settingsRoutes, '/settings/playback');
     await screen.findByTestId('settings-playback');
     expect(
-      screen.getByText(
-        'Xtream live channels. Auto uses MPEG-TS in the built-in player, which starts faster, and HLS in mpv and VLC. Choose HLS if channels freeze or you need subtitles.',
-      ),
+      screen.getByText('How live channels from Xtream sources are sent. Auto picks what suits the player. Choose HLS if channels freeze or subtitles are missing.'),
     ).toBeTruthy();
   });
 });

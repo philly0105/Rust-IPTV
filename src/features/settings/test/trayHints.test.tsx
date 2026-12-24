@@ -45,13 +45,13 @@ describe('tray wording (server mode)', () => {
   });
 });
 
-describe('Stream format (server mode)', () => {
-  it("says Auto's rule for the built-in player alone, without mpv and VLC", async () => {
+describe('Live stream format (server mode)', () => {
+  it('says when to choose HLS, without naming players a browser cannot open', async () => {
     renderAt(settingsRoutes, '/settings/playback');
     await screen.findByTestId('settings-playback');
     expect(
-      screen.getByText('How live channels from Xtream sources are sent. Auto picks the one that starts fastest. Choose HLS if channels freeze or subtitles are missing.'),
+      screen.getByText('How live channels from Xtream sources are sent. Auto picks what suits the player. Choose HLS if channels freeze or subtitles are missing.'),
     ).toBeTruthy();
-    expect(screen.queryByText(/HLS in mpv and VLC/)).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Live stream format' }).closest('[data-settings-row]')!.textContent).not.toMatch(/mpv|VLC/);
   });
 });

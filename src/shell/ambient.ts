@@ -66,6 +66,11 @@ function seedNow(): RoomSeed {
   return focus ?? page ?? DEFAULT_ROOM_SEED;
 }
 
+/** The colour the picture on screen lends, whatever accent is chosen: what "From the picture" looks like now. */
+export function pictureSeed(): RoomSeed {
+  return page ?? DEFAULT_ROOM_SEED;
+}
+
 function store(seed: RoomSeed, theme: RoomTheme): void {
   cancelStore?.();
   cancelStore = whenIdle(() => {

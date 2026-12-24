@@ -213,18 +213,22 @@ describe('Settings > Streaming', () => {
     expect(rowIds()[0]).toBe('netflix');
   });
 
-  it('turned off: dims the rest, says where the sidebar row went, and keeps the choices', async () => {
+  it('turned off: quiets the rest, says where its place in the menus went, and keeps the choices', async () => {
     serve({ enabled: false, ident: false });
     const section = await open();
     expect(await screen.findByTestId('streaming-off-note')).toBeTruthy();
-    expect(screen.getByTestId('streaming-off-note').textContent).toContain('gone from the sidebar');
-    expect(screen.getByTestId('streaming-rest').getAttribute('data-off')).toBe('true');
+    expect(screen.getByTestId('streaming-off-note').textContent).toContain('gone from the menus');
     await screen.findAllByTestId('streaming-tab-row');
-    for (const sw of within(screen.getByTestId('streaming-rest')).getAllByRole('switch')) expect((sw as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId('toggle-streaming-ident').getAttribute('aria-checked')).toBe('false');
     // The page switch itself stays in use and turns it back on.
     const page = within(section).getByTestId('toggle-streaming-enabled');
     expect((page as HTMLButtonElement).disabled).toBe(false);
+    const rest = within(section).getAllByRole('switch').filter((sw) => sw !== page);
+    expect(rest.length).toBeGreaterThan(3);
+    for (const sw of rest) {
+      expect((sw as HTMLButtonElement).disabled, sw.id).toBe(true);
+      expect(document.querySelector(`label[for="${sw.id}"]`)!.className, sw.id).toContain('text-fg-muted');
+    }
+    expect(screen.getByTestId('toggle-streaming-ident').getAttribute('aria-checked')).toBe('false');
     fireEvent.click(page);
     await waitFor(() => expect(lastStreaming()).toEqual({ ...makeStreamingSettings(), ident: false }));
     await waitFor(() => expect(screen.queryByTestId('streaming-off-note')).toBeNull());

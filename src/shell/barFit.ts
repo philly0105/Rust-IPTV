@@ -19,32 +19,35 @@ function fits(bar: HTMLElement): boolean {
 }
 
 /**
- * The step the bar needs now, written to its `data-fit` as well, so its own classes
- * (`group-data-[fit=2]/bar:`) follow in the same frame. `key` is what the bar says (the language and
- * the links): it is measured again when that changes, when the window or the text size does, and once
- * the fonts are in. The measuring waits for the browser's own layout (a ResizeObserver callback, before
- * paint), so opening a page never forces one.
+ * The step the bar needs now, for its `data-fit` and for the words it writes out at that step. `key`
+ * is what the bar says (the language and the links): it is measured again when that changes, when the
+ * window or the text size does, and once the fonts are in. The measuring waits for the browser's own
+ * layout (a ResizeObserver callback, before paint), so opening a page never forces one.
  */
 export function useBarFit(ref: RefObject<HTMLElement | null>, key: string): number {
   const [fit, setFit] = useState(0);
   useLayoutEffect(() => {
     const bar = ref.current;
     if (!bar || typeof ResizeObserver === 'undefined') return;
+    // A span one rem wide: the text size can change without the window doing so.
+    const rem = bar.querySelector<HTMLElement>('[data-bar-rem]');
     let live = true;
+    let step = 0;
+    let room = 0;
     const measure = () => {
       if (!live) return;
-      let step = 0;
-      for (; step < BAR_TIGHTEST; step++) {
-        bar.dataset['fit'] = String(step);
-        if (fits(bar)) break;
+      const now = bar.clientWidth / (rem?.offsetWidth || 1);
+      // With less room it can only need the step it has, or a tighter one.
+      if (now >= room) step = 0;
+      room = now;
+      for (; ; step++) {
+        // Drawn before it is measured: a step also takes words out, not only their margins.
+        flushSync(() => setFit(step));
+        if (step === BAR_TIGHTEST || fits(bar)) return;
       }
-      bar.dataset['fit'] = String(step);
-      flushSync(() => setFit(step));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
-    // A span one rem wide: the text size changed without the window doing so.
-    const rem = bar.querySelector('[data-bar-rem]');
     if (rem) observer.observe(rem);
     void document.fonts?.ready.then(measure);
     return () => {

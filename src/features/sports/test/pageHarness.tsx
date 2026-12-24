@@ -110,15 +110,20 @@ vi.mock('@/features/live/lib/playback', async () => {
     const archive = program && { title: program.title, start: program.start, end: program.end };
     usePlaying.setState({ item: { ref: channel.ref as never, isLive: !program, title: channel.name, ...(archive ? { archive } : {}) } });
   };
+  /** What could not be played is in the player all the same, which says so. */
+  const fails = (channel: { ref: unknown; name: string }, live: boolean) => {
+    usePlaying.setState({ item: { ref: channel.ref as never, isLive: live, title: channel.name, failed: true } });
+    throw player.fail!;
+  };
   return {
     playChannel: async (channel: { ref: unknown; name: string }, kind: string, nowTitle?: string, displayName?: string) => {
-      if (player.fail) throw player.fail;
+      if (player.fail) fails(channel, true);
       if (player.refused) return;
       player.played.push({ channel, kind, nowTitle, displayName });
       start(channel);
     },
     playCatchup: async (channel: { ref: unknown; name: string }, kind: string, program: { start: string; end: string; title: string }, _now?: number, displayName?: string) => {
-      if (player.fail) throw player.fail;
+      if (player.fail) fails(channel, false);
       if (player.refused) return;
       player.catchups.push({ channel, kind, program, displayName });
       start(channel, program);

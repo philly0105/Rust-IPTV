@@ -394,6 +394,31 @@ describe('the strip', () => {
     expect(document.activeElement).toBe(from);
   });
 
+  it('says what a key did for as long as that is new: not again in the full window, nor in the strip after it', () => {
+    vi.useFakeTimers();
+    try {
+      phone(false);
+      playing(live);
+      render(<PlayerDock />);
+      const said = () => screen.queryByTestId('player-osd')?.textContent ?? null;
+      const resize = () => act(() => usePlayerStore.getState().toggleWindowFill());
+      fireEvent.keyDown(window, { key: 'm', code: 'KeyM' });
+      expect(said()).toBe('Muted');
+      // The press of a moment ago is still news in the full window.
+      act(() => void vi.advanceTimersByTime(1000));
+      resize();
+      expect(said()).toBe('Muted');
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(said()).toBeNull();
+      resize();
+      expect(said()).toBeNull();
+      resize();
+      expect(said()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows what the item is until its stream has a picture, and after it failed', () => {
     phone(false);
     render(<PlayerDock />);

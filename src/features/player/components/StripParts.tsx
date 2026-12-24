@@ -16,6 +16,7 @@ import { PlayerChannelName } from './lazyParts';
 import { useOnAir } from './onAir';
 import { useReconnectLabel } from './ReconnectNotice';
 import { useUnmutePromptShown, useUpNextCountdown } from './stripState';
+import { useReadout } from './useReadout';
 
 /*
  * What the bottom strip holds beside the picture (PlayerDock): the name, what is on, and the few
@@ -267,7 +268,7 @@ function StripProgressLine() {
 
 /** What a key just did (a channel number being typed, the volume, a 10 s step), in the strip's free middle. */
 export function StripReadout() {
-  const osd = useMediaStore((s) => s.osd);
+  const osd = useReadout();
   if (!osd || osd.zap) return null;
   const digits = /^\d+$/.test(osd.primary);
   return (

@@ -207,6 +207,8 @@ export interface LivePillProps {
    * animation keeps the compositor busy.
    */
   dot?: 'pulse' | 'still';
+  /** The words beside the dot, where "Live" does not fit the sentence ("On now on BBC One"). */
+  label?: ReactNode;
   className?: string;
 }
 
@@ -215,7 +217,7 @@ export interface LivePillProps {
  * channel is on air now; the player's own status readout (on air, standby, no signal) is a
  * different control.
  */
-export function LivePill({ size = 'md', dot = 'pulse', className }: LivePillProps) {
+export function LivePill({ size = 'md', dot = 'pulse', label, className }: LivePillProps) {
   const { t } = useTranslation('common');
   return (
     <span
@@ -231,7 +233,7 @@ export function LivePill({ size = 'md', dot = 'pulse', className }: LivePillProp
         aria-hidden
         className={cn('shrink-0 rounded-full bg-live-dot', size === 'sm' ? 'size-1.5' : 'size-2', dot === 'pulse' && 'motion-safe:animate-live-pulse')}
       />
-      {t('live')}
+      {label ?? t('live')}
     </span>
   );
 }

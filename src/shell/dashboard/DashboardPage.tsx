@@ -255,6 +255,8 @@ function DashboardBody() {
     return () => clearInterval(id);
   }, [nowNextOn, refetchNowNext]);
   const onNowPending = liveOn && (favorites.isPending || !recentSettled || !fillSettled || (nowRefs.length > 0 && nowNext.isPending));
+  // Every question behind it was answered, so nothing on means that nothing is on (railEmpty.ts).
+  const onNowLoaded = favorites.isSuccess && recent.isSuccess && (!fillWanted || fill.isSuccess) && (nowRefs.length === 0 || nowNext.isSuccess);
   // What each channel airs, at the times the app shows. `minute` is in the lists below, so what has
   // ended goes and the shares and minutes left are worked out again on each tick.
   const airing = useMemo(
@@ -385,10 +387,11 @@ function DashboardBody() {
   // placeholder, so nothing tall shows and collapses on every start (SH-hero-skeleton-flash).
   const [heroWasEmpty] = useState(() => readRailEmpty('hero'));
   const heroLoading = sources.isPending || settings.isPending || hero.loading;
+  const heroLoaded = !anyRailError && (!liveOn || onNowLoaded) && addedMovies.isSuccess && addedSeries.isSuccess;
   useEffect(() => {
     if (hero.picks.length > 0) writeRailEmpty('hero', false);
-    else if (heroOn && hasSources && !heroLoading && !anyRailError) writeRailEmpty('hero', true);
-  }, [hero.picks.length, heroOn, hasSources, heroLoading, anyRailError]);
+    else if (heroOn && hasSources && !heroLoading && heroLoaded) writeRailEmpty('hero', true);
+  }, [hero.picks.length, heroOn, hasSources, heroLoading, heroLoaded]);
   const heroShown = heroOn && !showSharedError && !sources.isError && (hero.picks.length > 0 || (heroLoading && !heroWasEmpty));
 
   const welcome = (sources.isSuccess && !hasSources) || welcomeAdding;
@@ -575,7 +578,7 @@ function DashboardBody() {
           />
         )}
 
-        {onNowShown && <OnNow items={onNowPending || upNextPending ? undefined : onNow} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
+        {onNowShown && <OnNow items={onNowPending || upNextPending ? undefined : onNow} loaded={onNowLoaded} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
         {visible('onNow') && showChannels && topLiveSource && <SourceChannelsRow source={topLiveSource} items={fillChannels} play={play} />}
 
         {/* Run 2 C3: one rail per custom list with "Show on Home" on, in list order. */}

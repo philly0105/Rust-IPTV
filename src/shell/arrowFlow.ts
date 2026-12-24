@@ -159,16 +159,15 @@ function placeOf(el: HTMLElement): Box {
 
 const COLUMN = '[data-arrow-column]';
 
-/** Where an arrow leads from `from`, or null: then the key is the browser's. */
-export function arrowTarget(from: HTMLElement, dir: ArrowDir): HTMLElement | null {
-  const main = document.getElementById('main');
-  if (!main?.contains(from)) return null;
+/** Where an arrow leads from `from` in `page`, or null: then the key is the browser's. */
+export function arrowTarget(from: HTMLElement, dir: ArrowDir, page: Element | null = document.getElementById('main')): HTMLElement | null {
+  if (!page?.contains(from)) return null;
   const at = from.getBoundingClientRect();
   const others = (root: Element) => stops(root).filter((el) => el !== from && !el.contains(from) && !from.contains(el));
   const column = from.closest<HTMLElement>(COLUMN);
   // From a held row itself down is what shows under it, and above it is only the bar.
   const held = from.closest<HTMLElement>(HELD);
-  for (const root of held && dir === 'up' ? [held] : column ? [column, main] : [main]) {
+  for (const root of held && dir === 'up' ? [held] : column ? [column, page] : [page]) {
     const all = others(root);
     const to = all[nextBox(at, all.map((el) => (held ? el.getBoundingClientRect() : placeOf(el))), dir, (i) => !!all[i]!.closest('[data-arrow-loose]'))];
     if (to) return to;
@@ -177,7 +176,7 @@ export function arrowTarget(from: HTMLElement, dir: ArrowDir): HTMLElement | nul
   // The other column has nothing at this height: what is nearest to it there.
   let best: HTMLElement | null = null;
   let score = Infinity;
-  for (const el of others(main)) {
+  for (const el of others(page)) {
     const other = el.closest<HTMLElement>(COLUMN);
     const b = el.getBoundingClientRect();
     const off = apart(at.top, at.bottom, b.top, b.bottom);
@@ -215,6 +214,19 @@ export function arrowMove(e: KeyboardEvent): (() => void) | null {
   if (to) return () => go(to);
   // Up from the first row: the bar.
   return dir === 'up' && document.getElementById('main')?.contains(from) ? () => void focusBar() : null;
+}
+
+/**
+ * The same inside something that lies over the page (the player's panels): to the next control in
+ * `root` and never out of it. The arrows work there from any control that has the focus.
+ */
+export function arrowMoveIn(root: Element, e: Pick<KeyboardEvent, 'key' | 'defaultPrevented' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>): (() => void) | null {
+  const dir = DIRS[e.key];
+  const from = document.activeElement;
+  if (!dir || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
+  if (!(from instanceof HTMLElement) || !root.contains(from) || keepsArrow(from, dir)) return null;
+  const to = arrowTarget(from, dir, root);
+  return to ? () => go(to) : null;
 }
 
 /** For a list whose rows take no focus of their own (`onLeaveTop`): on up from its first row. */

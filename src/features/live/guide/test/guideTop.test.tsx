@@ -215,7 +215,9 @@ describe('the programme the page is about', () => {
     await waitFor(() => expect(title()).toBe('c1 P-1'));
     press(past);
     expect(shell.openPlayer).toHaveBeenCalledTimes(1);
-    fireEvent.click(top().getByRole('button', { name: 'Play from catch-up' }));
+    // What plays in the app keeps one button, and it says what the press does.
+    expect(top().queryByRole('button', { name: 'Play from catch-up' })).toBeNull();
+    fireEvent.click(top().getByRole('button', { name: 'Full window' }));
     expect(shell.openPlayer).toHaveBeenCalledTimes(2);
     expect(rpc.of('xtream.catchupUrl')).toEqual([]);
   });

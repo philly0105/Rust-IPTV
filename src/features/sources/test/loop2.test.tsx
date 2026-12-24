@@ -71,7 +71,7 @@ describe('add toast counts (L2-sources-home-6, w-walkthrough-06)', () => {
       makeSource('new', { name: 'Sample', channelCount: 19_500, radioCount: 500, movieCount: 60_000, seriesCount: 8_000 });
     await addSample('/sources?add=1&kind=m3u');
     await waitFor(() => expect(lastToast()?.title).toBe('Added Sample'));
-    expect(lastToast()?.description).toBe('19,500 channels, 500 stations, 60,000 movies, and 8,000 series imported');
+    expect(lastToast()?.description).toBe('19,500 channels, 500 stations, 60,000 movies, and 8,000 shows imported');
   });
 
   it('leaves out kinds the source has none of', async () => {

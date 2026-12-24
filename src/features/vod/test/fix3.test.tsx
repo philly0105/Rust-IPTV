@@ -261,13 +261,13 @@ describe('U4-fix3: empty seasons hint by source kind', () => {
   it('says the provider sent no seasons, for Xtream and for M3U series (F-M3U-SERIES: M3U has episode lists now)', async () => {
     rpcMock.handlers['xtream.seriesDetail'] = () => seriesDetail([]);
     renderAt('/s/src1/series/s1', seriesRoute);
-    await screen.findByText('The provider sent no seasons for this series. Refresh the source, or check back later.');
+    await screen.findByText('The provider sent no seasons for this show. Refresh the source, or check back later.');
     cleanup();
 
     useKind('m3u');
     rpcMock.handlers['m3u.seriesDetail'] = () => seriesDetail([]);
     renderAt('/s/src1/series/s1', seriesRoute);
-    await screen.findByText('The provider sent no seasons for this series. Refresh the source, or check back later.');
+    await screen.findByText('The provider sent no seasons for this show. Refresh the source, or check back later.');
   });
 });
 

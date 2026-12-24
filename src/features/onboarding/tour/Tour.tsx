@@ -322,13 +322,15 @@ export function Tour({ onClose, coach: startCoach = false }: TourProps) {
         {/* The quiet way out lines up with the text above it: its pill shows only under the pointer. */}
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {coach ? (
-            // One card: nothing to skip and no steps to count; the full tour is offered instead.
-            <Button variant="ghost" onClick={showAround} className="-ms-4 me-auto" data-testid="tour-show-around">
+            // One card: nothing to skip and no steps to count; the full tour is offered instead. The
+            // keys keep this button and Skip two buttons: as one, the focus stayed on it, and a second
+            // Enter skipped the tour that had just begun.
+            <Button key="around" variant="ghost" onClick={showAround} className="-ms-4 me-auto" data-testid="tour-show-around">
               {t('tourShowAround')}
             </Button>
           ) : (
             !last && (
-              <Button variant="ghost" onClick={() => close('skipped')} className="-ms-4 me-auto">
+              <Button key="skip" variant="ghost" onClick={() => close('skipped')} className="-ms-4 me-auto">
                 {t('tourSkip')}
               </Button>
             )

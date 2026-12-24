@@ -341,8 +341,11 @@ describe('Tour', () => {
     expect(screen.getByTestId('tour-next').textContent).toBe('Got it');
     // The new source's page stays on screen until the steps begin.
     expect(h.currentPath()).toBe('/s/src1/live');
+    screen.getByTestId('tour-show-around').focus();
     fireEvent.click(screen.getByTestId('tour-show-around'));
     expect(step()).toBe('places');
+    // A second Enter goes on; it does not skip what has just begun.
+    expect(document.activeElement).toBe(screen.getByTestId('tour-next'));
     expect(h.currentPath()).toBe('/dashboard');
     expect(screen.queryByTestId('tour-show-around')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Skip tour' }));

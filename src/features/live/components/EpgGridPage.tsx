@@ -1429,6 +1429,9 @@ export function EpgGridPage() {
       if (!manualView.current) focusPending.current = true;
       root.focus({ preventScroll: true });
     }
+    // Off screen or not there yet, the cursor's cell takes no Tab: then the grid does, and hands it on (enterGrid).
+    const way = cursorElement(cursor.row, cursor.time) ? -1 : 0;
+    if (root.tabIndex !== way) root.tabIndex = way;
     if (!focusPending.current) return;
     if (!root.contains(document.activeElement)) {
       focusPending.current = false; // focus went elsewhere meanwhile: leave it there
@@ -1583,6 +1586,27 @@ export function EpgGridPage() {
     setRowMenu({ pos: { x: rtl ? r.right - 48 : r.left + 48, y: r.bottom - 8 }, channel: ch, programme: cursorProgram(row, time) });
   };
 
+  /**
+   * The grid itself has been entered, by an arrow key from the tools or by Tab. The focus goes to the
+   * cursor's cell, and where that has been scrolled away to what is on in the first row on screen.
+   */
+  const enterGrid = (root: HTMLElement) => {
+    let { row, time } = cursorRef.current;
+    const p = cursorProgram(row, time);
+    const [viewStart, viewEnd] = shownTime;
+    const top = root.scrollTop;
+    const inRows = (row + 1) * rowH > top && row * rowH < top + root.clientHeight - headerH;
+    if (!inRows || (p && (ms(p.end) <= viewStart || ms(p.start) >= viewEnd))) {
+      row = cursorRowFrom(Math.min(count - 1, Math.ceil(top / rowH)), 1);
+      time = now >= viewStart && now < viewEnd ? now : viewStart + MINUTE;
+      cursorRef.current = { row, time };
+    }
+    virtualizer.scrollToIndex(row, { align: 'auto' });
+    const cell = cursorElement(row, time);
+    if (cell) cell.focus({ preventScroll: true });
+    else focusPending.current = true;
+    setCursor({ row, time });
+  };
   const onGridKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (count === 0 || details) return;
     // A key pressed before the picked programme's cell arrived moves on from it: no detail opens.
@@ -1648,8 +1672,8 @@ export function EpgGridPage() {
     // Up and down pass over provider headings.
     const from = cursorRef.current.row;
     if (row !== from) row = cursorRowFrom(row, row > from ? 1 : -1);
-    // From the first channel up, to the tools; from the last one down, the key is the page's.
-    if (key === 'ArrowUp' && row === from) return leaveUp(e);
+    // From the first channel up, to the tools over the cell; from the last one down, the key is the page's.
+    if (key === 'ArrowUp' && row === from) return leaveUp({ preventDefault: () => e.preventDefault(), currentTarget: e.target });
     if (key === 'ArrowDown' && row === from) return;
     e.preventDefault();
     cursorMoved.current = true;
@@ -2272,12 +2296,15 @@ export function EpgGridPage() {
               role="grid"
               aria-label={title}
               aria-rowcount={count + 1}
-              // Focusable from script only: it holds focus while the cursor's row is still loading.
+              // It holds the focus while the cursor's row is still loading, and is the way in while that
+              // row is off screen (an effect sets which).
               tabIndex={-1}
               onKeyDown={onGridKey}
               onScroll={(e) => onGridScroll(e.currentTarget)}
               onFocus={(e) => {
                 lastFocused.current = e.target as HTMLElement;
+                const from = e.relatedTarget;
+                if (e.target === e.currentTarget && from && !e.currentTarget.contains(from) && !focusPending.current) enterGrid(e.currentTarget);
               }}
               data-testid="epg-grid"
               // The shell's skip link lands on the grid's current cell, past the tools.

@@ -33,8 +33,18 @@ import { subjectKey, type GuideSubject } from './subject';
 /** Its size over a list, and on the one line that is left beside a scrolled grid; on a phone by its own measure. */
 const TITLE = { low: 0.68, tall: 0.42 };
 
-/** The picture is never taller than most of the window: the grid's sheet lies over its foot. */
-const ART = 'h-[min(72vh,56.25vw)] max-sm:h-[max(56.25vw,var(--guide-top))]';
+/**
+ * The picture is never taller than most of the window: the grid's sheet lies over its foot. A channel's
+ * logo, for a programme without a picture, keeps clear of the small picture in the corner, and goes
+ * where the buttons take its place. A phone has no shade under the one line that is left, so there the
+ * picture itself steps back.
+ */
+const ART = cn(
+  'h-[min(72vh,56.25vw)] max-sm:h-[74vw]',
+  'sm:group-data-corner/top:[&_[data-ident]>span]:end-[calc(var(--page-gutter)+21rem)]',
+  'motion-safe:[&_[data-ident]>span]:transition-opacity group-data-tall/top:[&_[data-ident]>span]:opacity-0',
+  'motion-safe:transition-opacity motion-safe:duration-(--duration-slow) max-sm:group-data-tall/top:opacity-35',
+);
 
 function Description({ subject, offsetMs }: { subject: GuideSubject & { program: EpgProgram }; offsetMs: number }) {
   const { description } = useProgramDescription(subject.channel.ref, subject.program, offsetMs);
@@ -130,7 +140,8 @@ function Words({ subject, now, offsetMs, tall }: { subject: GuideSubject; now: n
       <Facts
         data-top-part="facts"
         data-testid="guide-top-facts"
-        className="group-data-tall/top:flex-nowrap group-data-tall/top:overflow-hidden group-data-tall/top:whitespace-nowrap"
+        // One line, which a narrow window cuts with a fade.
+        className="group-data-tall/top:flex-nowrap group-data-tall/top:overflow-hidden group-data-tall/top:whitespace-nowrap group-data-tall/top:*:shrink-0 max-sm:group-data-tall/top:mask-[linear-gradient(to_right,#000_calc(100%-2rem),transparent)] max-sm:group-data-tall/top:rtl:mask-[linear-gradient(to_left,#000_calc(100%-2rem),transparent)]"
         items={
           !program
             ? [<LiveFact key="live" />, channel.number !== undefined && t('channelNumberHit', { number: channel.number }), category(channel.categoryName)]
@@ -169,7 +180,12 @@ function Actions({ subject, source, playing, now, favoriteOverride, onWatch, onC
   return (
     <HeroActions
       data-top-part="actions"
-      className="pointer-events-auto mt-0 w-full group-data-tall/top:w-auto group-data-tall/top:shrink-0 group-data-tall/top:flex-nowrap group-data-tall/top:group-data-corner/top:me-42 max-sm:mt-0 max-sm:group-data-tall/top:hidden"
+      className={cn(
+        'pointer-events-auto mt-0 w-full group-data-tall/top:w-auto group-data-tall/top:shrink-0 group-data-tall/top:flex-nowrap group-data-tall/top:group-data-corner/top:me-42',
+        // A phone keeps them in one row, which runs on past the edge. The padding is for the focus ring.
+        'max-sm:-mx-(--page-gutter) max-sm:-my-2 max-sm:w-[calc(100%+2*var(--page-gutter))] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-(--page-gutter) max-sm:py-2 max-sm:scrollbar-none max-sm:group-data-tall/top:hidden',
+        'max-sm:*:h-11.5 max-sm:*:shrink-0 max-sm:*:gap-1.5 max-sm:*:px-3.5 max-sm:*:text-body-sm',
+      )}
     >
       {when === 'now' ? (
         <Button variant="primary" size="lg" icon={play} disabled={!source} onClick={watch} data-testid="guide-watch">
@@ -214,7 +230,7 @@ function Actions({ subject, source, playing, now, favoriteOverride, onWatch, onC
         onClick={() => {
           if (favorite !== undefined) onToggleFavorite(channel, favorite);
         }}
-        className="group-data-tall/top:max-xl:hidden"
+        className="max-sm:w-11.5 group-data-tall/top:max-xl:hidden"
         data-testid="guide-favorite"
       />
       <IconButton
@@ -225,6 +241,7 @@ function Actions({ subject, source, playing, now, favoriteOverride, onWatch, onC
         icon={<Ellipsis aria-hidden size={20} />}
         aria-haspopup="menu"
         onClick={(e) => onMore(subject, buttonMenuAnchor(e.currentTarget))}
+        className="max-sm:w-11.5"
         data-testid="guide-more"
       />
     </HeroActions>

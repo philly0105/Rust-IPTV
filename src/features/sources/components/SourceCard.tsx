@@ -365,7 +365,8 @@ export const SourceCard = memo(function SourceCard(props: SourceCardProps) {
                     ·
                   </span>
                   <span className="sr-only">, </span>
-                  <span className="min-w-0 truncate" dir="auto" title={origin} data-testid="source-origin">
+                  {/* A file has the direction of its name; a login at a host is the page's own sentence. */}
+                  <span className="min-w-0 truncate" dir={s.kind === 'm3u' ? 'auto' : undefined} title={origin} data-testid="source-origin">
                     {origin}
                   </span>
                 </>

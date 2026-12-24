@@ -45,6 +45,8 @@ async function open() {
 const box = () => screen.getByTestId('add-box');
 const field = () => within(box()).getByRole<HTMLTextAreaElement>('textbox', { name: 'What your provider sent you' });
 const submit = () => within(box()).getByRole<HTMLButtonElement>('button', { name: 'Add source' });
+/** What was recognised, without the marks that keep a login and an address in their own direction. */
+const found = () => screen.getByTestId('paste-found').textContent!.replace(/[\u2068\u2069]/g, '');
 const put = (text: string) => fireEvent.change(field(), { target: { value: text } });
 const file = (text: string, name = 'tv.m3u') => {
   const f = new File([text], name);
@@ -57,7 +59,7 @@ describe('what the box says', () => {
     await open();
     expect(submit().disabled).toBe(true);
     put(LOGIN);
-    expect(screen.getByTestId('paste-found').textContent).toBe('Xtream Codes account·, amber77 at line.example.com:8080');
+    expect(found()).toBe('Xtream Codes account·, amber77 at line.example.com:8080');
     expect(screen.getByTestId('paste-found').getAttribute('role')).toBe('status');
     expect(submit().disabled).toBe(false);
     // An optional name, suggested from the address.

@@ -10,8 +10,18 @@ export function isTextSource(s: Pick<Source, 'm3u'>): boolean {
   return s.m3u?.origin === 'text';
 }
 
+type Translate = (k: string, o?: Record<string, unknown>) => string;
+
+/**
+ * "amber77 at line.example.com", each part kept whole in its own direction: next to an Arabic "at"
+ * the digits of an address change sides.
+ */
+export function accountAt(user: string, host: string, t: Translate): string {
+  return t('originAccount', { user: `\u2068${user}\u2069`, host: `\u2068${host}\u2069` });
+}
+
 /** One-line description of where a source comes from. Never shows secrets. */
-export function sourceOrigin(s: Source, t: (k: string, o?: Record<string, unknown>) => string): string {
+export function sourceOrigin(s: Source, t: Translate): string {
   if (s.kind === 'm3u') {
     if (s.m3u?.origin === 'url') return displayHost(s.m3u.url) ?? t('originUrl');
     if (s.m3u?.origin === 'file') return s.m3u.filePath ? baseName(s.m3u.filePath) : t('originFile');
@@ -19,10 +29,10 @@ export function sourceOrigin(s: Source, t: (k: string, o?: Record<string, unknow
   }
   if (s.kind === 'xtream') {
     const host = displayHost(s.xtream?.serverUrl) ?? '';
-    return s.xtream?.username ? t('originAccount', { host, user: s.xtream.username }) : host;
+    return s.xtream?.username ? accountAt(s.xtream.username, host, t) : host;
   }
   const host = displayHost(s.stalker?.portalUrl) ?? '';
-  return s.stalker?.macAddress ? t('originAccount', { host, user: maskMac(s.stalker.macAddress) }) : host;
+  return s.stalker?.macAddress ? accountAt(maskMac(s.stalker.macAddress), host, t) : host;
 }
 
 /**

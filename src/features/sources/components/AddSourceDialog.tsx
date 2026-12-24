@@ -695,6 +695,69 @@ export function AddSourceDialog({
             </div>
           )}
 
+          {/* How the last try ended stands over the fields: under them it sat below the fold of most windows. */}
+          {cancelled && !submitting ? (
+            <div ref={cancelledRef} tabIndex={-1} role="status" className={cn(FORM_NOTE, 'bg-field')} data-testid="add-source-cancelled">
+              <ImportProgressView
+                entry={{ sourceId: '', phase: 'cancelled', done: 0, at: 0 }}
+                cancelledNote={t(failed ? 'cancelledRetryNote' : 'cancelledAddNote')}
+              />
+            </div>
+          ) : null}
+
+          {submitError ? (
+            <div ref={errorRef} tabIndex={-1} role="alert" className={cn(FORM_NOTE, 'flex gap-3 bg-danger/12')} data-testid="add-source-error">
+              <CircleAlert aria-hidden size={18} className="mt-0.5 shrink-0 text-danger" />
+              <div className="flex min-w-0 flex-col gap-1">
+                {duplicateId ? (
+                  // Nothing failed: the address is already a source. Name it, and offer it right here.
+                  <p className="font-medium text-fg" dir="auto">
+                    {duplicateName ? t('duplicateTitle', { name: duplicateName }) : t('errorSummaryConflict')}
+                  </p>
+                ) : (
+                  <>
+                    <p className="font-medium text-fg">{t('addFailed')}</p>
+                    {submitCause ? (
+                      // The source card's wording: one line that names the host and what to check.
+                      <p className="text-fg" data-testid="add-source-error-message">
+                        {submitCause}
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-fg">{t(summaryKey(submitError))}</p>
+                        <p className="text-fg-muted">{t(nextStepKey(submitError, draft.kind))}</p>
+                      </>
+                    )}
+                    {failed ? (
+                      <p className="text-fg-muted" data-testid="add-source-retry-note">
+                        {t('addRetryNote', { name: failed.name })}
+                      </p>
+                    ) : null}
+                  </>
+                )}
+                {/* The way out comes before the technical details, so it stays in view on a short window. */}
+                {duplicateId ? (
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => openDuplicate(duplicateId)} data-testid="add-source-open-existing">
+                      {t('open')}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => refreshDuplicate(duplicateId)} data-testid="add-source-refresh-existing">
+                      {t('refresh')}
+                    </Button>
+                  </div>
+                ) : failed ? null : (
+                  /* With a failed source on file the footer button already reads "Try again". */
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => void submit()} data-testid="add-source-retry">
+                      {t('tryAgain')}
+                    </Button>
+                  </div>
+                )}
+                <TechnicalDetails className="mt-1">{redactText(submitError.message)}</TechnicalDetails>
+              </div>
+            </div>
+          ) : null}
+
           {/* No disabled copy of the form during the import: it pushed the progress, the one thing
               to watch, under a phone's footer. Its heading names the source, its line the host. */}
           {fields && draft.kind === 'm3u' ? (
@@ -777,68 +840,6 @@ export function AddSourceDialog({
                 onCancel={progress ? onCancelImport : undefined}
                 cancelling={cancellingImport}
               />
-            </div>
-          ) : null}
-
-          {cancelled && !submitting ? (
-            <div ref={cancelledRef} tabIndex={-1} role="status" className={cn(FORM_NOTE, 'bg-field')} data-testid="add-source-cancelled">
-              <ImportProgressView
-                entry={{ sourceId: '', phase: 'cancelled', done: 0, at: 0 }}
-                cancelledNote={t(failed ? 'cancelledRetryNote' : 'cancelledAddNote')}
-              />
-            </div>
-          ) : null}
-
-          {submitError ? (
-            <div ref={errorRef} tabIndex={-1} role="alert" className={cn(FORM_NOTE, 'flex gap-3 bg-danger/12')} data-testid="add-source-error">
-              <CircleAlert aria-hidden size={18} className="mt-0.5 shrink-0 text-danger" />
-              <div className="flex min-w-0 flex-col gap-1">
-                {duplicateId ? (
-                  // Nothing failed: the address is already a source. Name it, and offer it right here.
-                  <p className="font-medium text-fg" dir="auto">
-                    {duplicateName ? t('duplicateTitle', { name: duplicateName }) : t('errorSummaryConflict')}
-                  </p>
-                ) : (
-                  <>
-                    <p className="font-medium text-fg">{t('addFailed')}</p>
-                    {submitCause ? (
-                      // The source card's wording: one line that names the host and what to check.
-                      <p className="text-fg" data-testid="add-source-error-message">
-                        {submitCause}
-                      </p>
-                    ) : (
-                      <>
-                        <p className="text-fg">{t(summaryKey(submitError))}</p>
-                        <p className="text-fg-muted">{t(nextStepKey(submitError, draft.kind))}</p>
-                      </>
-                    )}
-                    {failed ? (
-                      <p className="text-fg-muted" data-testid="add-source-retry-note">
-                        {t('addRetryNote', { name: failed.name })}
-                      </p>
-                    ) : null}
-                  </>
-                )}
-                {/* The way out comes before the technical details, so it stays in view on a short window. */}
-                {duplicateId ? (
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => openDuplicate(duplicateId)} data-testid="add-source-open-existing">
-                      {t('open')}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => refreshDuplicate(duplicateId)} data-testid="add-source-refresh-existing">
-                      {t('refresh')}
-                    </Button>
-                  </div>
-                ) : failed ? null : (
-                  /* With a failed source on file the footer button already reads "Try again". */
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => void submit()} data-testid="add-source-retry">
-                      {t('tryAgain')}
-                    </Button>
-                  </div>
-                )}
-                <TechnicalDetails className="mt-1">{redactText(submitError.message)}</TechnicalDetails>
-              </div>
             </div>
           ) : null}
 

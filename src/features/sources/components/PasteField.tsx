@@ -8,7 +8,7 @@ import { useStable } from '@/features/live/guide/useStable';
 import { Button, IconButton, Input, Textarea, cn, isTypingTarget } from '@/ui';
 
 import { defaultName } from '../lib/draft';
-import { maskMac } from '../lib/origin';
+import { accountAt, maskMac } from '../lib/origin';
 import type { FoundSource, SourcePart } from '../lib/recognize';
 import type { PasteBox } from '../lib/usePasteBox';
 import { displayHost, formatMacInput, hasEdgeSpace } from '../lib/validate';
@@ -83,18 +83,18 @@ function FoundLine({ source }: { source: FoundSource }) {
   const { t } = useTranslation('sources');
   const host = displayHost(source.address || undefined);
   const user = source.kind === 'stalker' ? (source.mac ? maskMac(source.mac) : '') : source.username;
-  const where = host && user ? t('originAccount', { host, user }) : (host ?? user);
+  const where = host && user ? accountAt(user, host, t) : <bdi>{host ?? user}</bdi>;
   return (
     <p className="break-words text-fg-muted">
       <span className="font-semibold text-fg">{t(`kindLabel_${source.kind}`)}</span>
-      {where ? (
+      {host || user ? (
         <>
           {/* A comma is read as a pause; the eye gets the dot the app puts between two facts. */}
           <span aria-hidden className="px-1.5 text-fg-subtle">
             ·
           </span>
           <span className="sr-only">, </span>
-          <bdi>{where}</bdi>
+          {where}
         </>
       ) : null}
     </p>

@@ -16,7 +16,7 @@ import { sameRef, type Channel, type EpgProgram, type Source } from '@/api/types
 import { ProgramActions } from '@/features/recording';
 import HeroStage from '@/features/player/components/HeroStage';
 import { timeLeftText } from '@/lib/timeLeft';
-import { HeroActions, HeroBackdrop, HeroOpen, HeroText, type HeroArt } from '@/shell/Hero';
+import { HeroActions, HeroBackdrop, HeroOpen, HeroPlay, HeroText, type HeroArt } from '@/shell/Hero';
 import { openPlayer } from '@/shell/playFromShell';
 import { usePlaying } from '@/shell/playing';
 import { buttonMenuAnchor } from '@/shell/dashboard/cards';
@@ -174,7 +174,6 @@ function Actions({ subject, source, playing, now, favoriteOverride, onWatch, onC
   const favorite = favoriteOverride ?? (favorites.data ? favorites.data.some((r) => sameRef(r, channel.ref)) : undefined);
   const when = program ? programWhen(program, now) : 'now';
   const archive = !!program && canCatchUp(program, channel, source?.kind, now);
-  const play = <Play aria-hidden size={18} className="fill-current" />;
   return (
     <HeroActions
       data-top-part="actions"
@@ -186,20 +185,17 @@ function Actions({ subject, source, playing, now, favoriteOverride, onWatch, onC
       )}
     >
       {when === 'now' ? (
-        <Button variant="primary" size="lg" icon={play} disabled={!source} onClick={() => onWatch(channel)} data-testid="guide-watch">
+        <HeroPlay playing={playing === 'live'} disabled={!source} onPlay={() => onWatch(channel)} data-testid="guide-watch">
           {t('watchLive')}
-        </Button>
+        </HeroPlay>
       ) : null}
-      {program && archive ? (
-        <Button
-          variant={when === 'past' ? 'primary' : 'secondary'}
-          size="lg"
-          icon={when === 'past' ? play : <RotateCcw aria-hidden size={18} />}
-          // What plays from there already is only given the window: its link again would open a second stream.
-          onClick={() => (when === 'past' && playing === 'archive' ? void openPlayer() : onCatchup(channel, program))}
-          data-testid="guide-catchup"
-        >
-          {when === 'past' ? t('watchCatchup') : t('startOver')}
+      {program && archive && when === 'past' ? (
+        <HeroPlay playing={playing === 'archive'} onPlay={() => onCatchup(channel, program)} data-testid="guide-catchup">
+          {t('watchCatchup')}
+        </HeroPlay>
+      ) : program && archive ? (
+        <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => onCatchup(channel, program)} data-testid="guide-catchup">
+          {t('startOver')}
         </Button>
       ) : null}
       {program && when !== 'past' ? (

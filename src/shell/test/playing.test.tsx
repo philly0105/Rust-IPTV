@@ -16,7 +16,7 @@ vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEven
 
 const { bindPlaying, pictureMoves } = await import('@/features/player/playing');
 const { usePlayerStore } = await import('@/features/player/store');
-const { useIsPlaying, usePlaying, usePlayingChannel, usePlayingKey } = await import('../playing');
+const { playsHere, useIsPlaying, usePlaying, usePlayingChannel, usePlayingKey } = await import('../playing');
 
 const NEWS: ItemRef = { sourceId: 's1', contentType: 'live', itemId: '7' };
 const FILM: ItemRef = { sourceId: 's1', contentType: 'movie', itemId: '9' };
@@ -64,6 +64,21 @@ describe('the player says what plays', () => {
     expect(pictureMoves({ source: undefined, mode: 'inline', status: 'playing' })).toBe(false);
   });
 
+  it('says when it plays in another app or could not be played: then its picture cannot have the window', () => {
+    unbind = bindPlaying();
+    usePlayerStore.setState({ source: source(NEWS), status: 'playing' });
+    expect(playsHere(usePlaying.getState().item)).toBe(true);
+    usePlayerStore.setState({ status: 'paused' });
+    expect(playsHere(usePlaying.getState().item)).toBe(true);
+    usePlayerStore.setState({ status: 'error' });
+    expect(usePlaying.getState().item).toMatchObject({ ref: NEWS, failed: true });
+    expect(playsHere(usePlaying.getState().item)).toBe(false);
+    usePlayerStore.setState({ status: 'playing', mode: 'external' });
+    expect(usePlaying.getState().item).toMatchObject({ ref: NEWS, elsewhere: true });
+    expect(playsHere(usePlaying.getState().item)).toBe(false);
+    expect(playsHere(null)).toBe(false);
+  });
+
   it('is quiet while it only plays on, and through a pause', () => {
     unbind = bindPlaying();
     usePlayerStore.setState({ source: source(NEWS), status: 'playing' });
@@ -93,22 +108,25 @@ describe('a page asks', () => {
     const channel = usePlayingChannel();
     return (
       <p>
-        {String(key)} {String(channel)} {String(useIsPlaying(NEWS))} {String(useIsPlaying(null))}
+        {String(key)} {String(channel)} {String(useIsPlaying(NEWS, true))} {String(useIsPlaying(NEWS))} {String(useIsPlaying(null))}
       </p>
     );
   }
 
   it('which item plays, whether it is this one, and which channel is on air', () => {
     render(<Probe />);
-    expect(screen.getByText('null null false false')).toBeTruthy();
+    expect(screen.getByText('null null false false false')).toBeTruthy();
     act(() => usePlaying.setState({ item: { ref: NEWS, isLive: true, title: 'Harbor News' } }));
     const key = `${NEWS.sourceId}`;
-    expect(screen.getByText(/true false$/).textContent).toContain(key);
+    expect(screen.getByText(/ true true false$/).textContent).toContain(key);
     // An archive of the channel is not the channel on air.
     act(() => usePlaying.setState({ item: { ref: NEWS, isLive: false, title: 'Harbor News' } }));
-    expect(screen.getByText(/ null true false$/)).toBeTruthy();
+    expect(screen.getByText(/ null false true false$/)).toBeTruthy();
     act(() => usePlaying.setState({ item: { ref: FILM, isLive: false, title: 'Fathom' } }));
-    expect(screen.getByText(/ null false false$/)).toBeTruthy();
+    expect(screen.getByText(/ null false false false$/)).toBeTruthy();
+    // In another app it is still the channel on air, but not one this window could show.
+    act(() => usePlaying.setState({ item: { ref: NEWS, isLive: true, title: 'Harbor News', elsewhere: true } }));
+    expect(screen.getByText(/7 .*7 false false false$/)).toBeTruthy();
   });
 
   it('without loading the player', () => {

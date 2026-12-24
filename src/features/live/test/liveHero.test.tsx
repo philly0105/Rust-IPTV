@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, EpgNowNext, ItemRef } from '@/api/types';
 import { CATCHUP_RESUME_KEY } from '@/features/player/catchupResume';
+import { usePlaying } from '@/shell/playing';
 
 import { HOUR, MINUTE } from '../lib/epgTime';
 import { WORDS_AT_ONCE } from '../page/LiveHero';
@@ -237,6 +238,23 @@ describe('while a channel plays', () => {
     expect(await title()).toBe('Early Film');
     playing(makeChannel(4));
     await waitFor(async () => expect(await title()).toBe('Quiz'));
+  });
+
+  it('its button gives it the whole window and starts no second stream', async () => {
+    guide({ c4: show('Quiz') });
+    openLive();
+    playing(makeChannel(4));
+    await waitFor(async () => expect(await title()).toBe('Quiz'));
+    expect(within(await hero()).getByTestId('live-hero-watch').textContent).toBe('Watch live');
+    // The player says so (features/player/playing.ts).
+    act(() => usePlaying.setState({ item: { ref: makeChannel(4).ref, isLive: true, title: 'Channel 4' } }));
+    expect(within(await hero()).getByTestId('live-hero-watch').textContent).toBe('Full window');
+    const toggleWindowFill = vi.fn();
+    usePlayerStore.setState({ isWindowFilled: false, toggleWindowFill } as never);
+    await press('watch');
+    await waitFor(() => expect(toggleWindowFill).toHaveBeenCalledTimes(1));
+    expect(recorded.playItem).toEqual([]);
+    act(() => usePlaying.setState({ item: null }));
   });
 
   it('the page of another source has its own channel at the top at once, which plays as that source does', async () => {

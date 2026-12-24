@@ -1,4 +1,4 @@
-import { CalendarX2, History, Lock, Play, RotateCcw, SearchX } from 'lucide-react';
+import { CalendarX2, History, Lock, RotateCcw, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams } from 'react-router';
@@ -12,7 +12,7 @@ import { usePlayerStore } from '@/features/player';
 import { ProgramActionsView, useProgramActionsShared } from '@/features/recording';
 import { timeLeftText } from '@/lib/timeLeft';
 import { useShellHeader } from '@/shell';
-import { Hero, HeroActions } from '@/shell/Hero';
+import { Hero, HeroActions, HeroPlay } from '@/shell/Hero';
 import { useIsPlaying } from '@/shell/playing';
 import { Tools } from '@/shell/Tools';
 import { Billing, Button, EmptyState, ErrorState, Facts, Skeleton, Tabs, errorDescription, useToast } from '@/ui';
@@ -323,9 +323,9 @@ function ArchiveBrowser({ channel, kind, plain, sourceName, reach }: { channel: 
           {line}
         </p>
         <HeroActions>
-          <Button variant="primary" size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} onClick={() => watchLive(airing?.program.title)} data-testid="archive-live">
+          <HeroPlay playing={playing && !watching} onPlay={() => watchLive(airing?.program.title)} data-testid="archive-live">
             {watching ? t('backToLive') : t('watchLive')}
-          </Button>
+          </HeroPlay>
           {!watching && airing?.state === 'airing' && (
             <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => watchFrom(airing.program)}>
               {t('startOver')}

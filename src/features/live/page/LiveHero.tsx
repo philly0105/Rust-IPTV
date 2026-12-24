@@ -6,7 +6,7 @@ import { Link } from 'react-router';
 import { itemKey, type Channel, type EpgProgram, type SourceKind } from '@/api/types';
 import { ProgramActionsView, useProgramActionsShared, type RecordDialogs } from '@/features/recording';
 import { channelQuality } from '@/lib/channelQuality';
-import { Hero, HeroActions, HeroText } from '@/shell/Hero';
+import { Hero, HeroActions, HeroPlay, HeroText } from '@/shell/Hero';
 import { useIsPlaying } from '@/shell/playing';
 import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, buttonClass, cn } from '@/ui';
 
@@ -196,9 +196,9 @@ export function LiveHero(p: LiveHeroProps) {
         </button>
       )}
       <HeroActions>
-        <Button variant="primary" size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} disabled={!p.kind} onClick={p.onWatch} data-testid="live-hero-watch">
+        <HeroPlay playing={playing && !archive} disabled={!p.kind} onPlay={p.onWatch} data-testid="live-hero-watch">
           {radio ? t('play') : archive ? t('backToLive') : t('watchLive')}
-        </Button>
+        </HeroPlay>
         {resume && !archive && (
           <Button size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} title={resume.title} onClick={p.onResume} data-testid="live-hero-resume">
             {resume.label}

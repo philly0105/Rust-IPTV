@@ -58,7 +58,7 @@ function useChunkExtras(refs: Channel['ref'][], offsetMinutes: number) {
   );
   const favs = useRpcQuery('favorites.contains', { refs }, { enabled: has });
   const favSet = useMemo(() => new Set<ItemKey>((favs.data ?? []).map(itemKey)), [favs.data]);
-  return { nowNext: nowNext.data, favSet };
+  return { nowNext: nowNext.data, pending: has && nowNext.isPending, favSet };
 }
 
 export function useListChannels(listId: string, opts: ListChannelsOptions = {}): ListChannels {
@@ -108,6 +108,14 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
     [channels, exA.favSet, exB.favSet],
   );
 
+  const guidePendingAt = useCallback(
+    (i: number) => {
+      const chunk = Math.floor(i / size);
+      return chunk === a ? exA.pending : chunk === b ? exB.pending : true;
+    },
+    [size, a, b, exA.pending, exB.pending],
+  );
+
   // Refresh now/next once an airing programme has ended (or the next one after a gap began),
   // at most once per clock tick so a core whose clock lags ours cannot make it spin.
   const now = opts.now;
@@ -141,6 +149,8 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
     retry,
     loaded,
     pageSize: size,
+    guidePending: exA.pending || exB.pending,
+    guidePendingAt,
     guideUnavailable: false,
     retryGuide: noop,
     entries,

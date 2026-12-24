@@ -133,14 +133,14 @@ export function RenameDialog({ channel, onClose }: RenameDialogProps) {
         </>
       }
     >
-      <form id={formId} onSubmit={(e) => void save(e)} className="flex flex-col gap-1.5" noValidate data-edits-known={known || undefined}>
+      <form id={formId} onSubmit={(e) => void save(e)} className="flex flex-col gap-2" noValidate data-edits-known={known || undefined}>
         <div className="flex items-baseline justify-between gap-3">
-          <label htmlFor={`${formId}-name`} className="text-sm font-medium text-fg">
+          <label htmlFor={`${formId}-name`} className="text-ui font-medium text-fg">
             {t('nameLabel')}
           </label>
           <span
             aria-hidden
-            className={cn('text-xs tabular-nums', over ? 'font-medium text-danger' : 'text-fg-subtle')}
+            className={cn('text-caption tabular', over ? 'font-medium text-danger' : 'text-fg-subtle')}
             data-testid="channel-rename-count"
           >
             {length}/{NAME_MAX}
@@ -164,18 +164,16 @@ export function RenameDialog({ channel, onClose }: RenameDialogProps) {
         {/* The provider's name is the way back from an edit: shown once there is one (the channel is
             renamed, or the field no longer holds it), not as a copy of the field on open. */}
         {known && (renamed || value.trim() !== provider) ? (
-          <div className="mt-2 min-h-9 rounded-md border border-edge bg-surface-2 px-3 py-2 text-sm" data-testid="channel-rename-provider">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <p className="min-w-0 flex-1 text-fg-muted">
-                {t('providerNameLabel')}{' '}
-                <bdi className="font-medium break-words text-fg">{provider}</bdi>
-              </p>
-              {value.trim() !== provider ? (
-                <Button size="sm" variant="ghost" icon={<RotateCcw aria-hidden size={14} />} onClick={fillProvider} className="-me-2">
-                  {t('useProviderName')}
-                </Button>
-              ) : null}
-            </div>
+          <div className="mt-3 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 text-ui" data-testid="channel-rename-provider">
+            <p className="min-w-0 flex-1 text-fg-muted">
+              {t('providerNameLabel')}{' '}
+              <bdi className="font-medium break-words text-fg">{provider}</bdi>
+            </p>
+            {value.trim() !== provider ? (
+              <Button size="sm" icon={<RotateCcw aria-hidden size={14} />} onClick={fillProvider}>
+                {t('useProviderName')}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </form>

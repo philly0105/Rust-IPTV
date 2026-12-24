@@ -4,16 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { invalidate, useRpcQuery } from '@/api/query';
 import { rpc } from '@/api/transport';
 import type { ContentType } from '@/api/types';
-
-import { Button, Checkbox, Dialog, ErrorState, SearchInput, Select, Skeleton, useListVirtualizer, useRowHeight, useToast, errorDescription } from '@/ui';
 import { intlLocale } from '@/lib/intl';
-import { groupRegions, regionLabel } from '../lib/groupRegion';
-import { filterByName, foldForFilter } from './CategorySidebar';
+import { Button, Checkbox, Dialog, ErrorState, SearchInput, Select, Skeleton, cn, errorDescription, useListVirtualizer, useRowHeight, useToast } from '@/ui';
 
-/** A group row's slot at 100 %. */
-const ROW = 36;
-/** The slot's breathing room around its text-sm line (20 px), which compact density tightens. */
-const ROW_SPACING = 16;
+import { filterByName, foldForFilter } from '../lib/groupFilter';
+import { groupRegions, regionLabel } from '../lib/groupRegion';
+
+/** A group's row at 100 %, as in the Groups panel, and how much of it is air, which compact density tightens. */
+const ROW = 42;
+const ROW_SPACING = 20;
 
 const groupName = (c: { name: string }) => c.name;
 
@@ -34,8 +33,8 @@ export function ManageCategoriesDialog({
   const all = useRpcQuery('catalog.categories', { sourceId, contentType, includeHidden: true }, { enabled: open });
   const [visibleIds, setVisibleIds] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
-  // The region picker of the group column, here too: "hide every group outside the US" is a region
-  // and Hide these, not 900 boxes.
+  // The Groups panel's region picker, here too: "hide every group outside the US" is a region and
+  // Hide these, not 900 boxes.
   const [region, setRegion] = useState('');
   const [saving, setSaving] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -129,16 +128,16 @@ export function ManageCategoriesDialog({
         </>
       }
     >
-      <p className="mb-3 text-sm text-fg-muted">{t('manageCategoriesHint')}</p>
+      <p className="mb-4 text-ui text-fg-muted">{t('manageCategoriesHint')}</p>
       {/* The filter on its own line, the region and the bulk buttons under it: in one row a long
           "All regions" (de, el, es) squeezed the field to its icon and drew over it. The two buttons
           wrap as one pair, never one of them alone. */}
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <SearchInput size="sm" className="basis-full" value={filter} onChange={setFilter} placeholder={t('filterGroups')} label={t('filterGroups')} />
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-2.5">
+        <SearchInput className="basis-full" value={filter} onChange={setFilter} placeholder={t('filterGroups')} label={t('filterGroups')} />
         {regions.length > 0 ? (
           <Select
             aria-label={t('region')}
-            className="h-8 w-auto max-w-48 ps-2 pe-7"
+            className="me-1.5 h-9 w-auto max-w-52"
             value={region}
             onValueChange={setRegion}
             options={[
@@ -148,7 +147,7 @@ export function ManageCategoriesDialog({
             data-testid="manage-groups-region"
           />
         ) : null}
-        <div className="flex gap-2">
+        <div className={cn('flex gap-1', regions.length === 0 && '-ms-3.5')}>
           <Button size="sm" variant="ghost" onClick={() => setMany(true)}>
             {t(narrowed ? 'showThese' : 'selectAll')}
           </Button>
@@ -156,22 +155,22 @@ export function ManageCategoriesDialog({
             {t(narrowed ? 'hideThese' : 'selectNone')}
           </Button>
         </div>
+        <p className="ms-auto text-body-sm text-fg-muted tabular" aria-live="polite">
+          {t('groupsVisibleOf', { visible: visibleIds.size, total })}
+        </p>
       </div>
-      <p className="mb-2 text-xs text-fg-subtle" aria-live="polite">
-        {t('groupsVisibleOf', { visible: visibleIds.size, total })}
-      </p>
       {all.error ? (
         <ErrorState error={all.error} onRetry={() => void all.refetch()} />
       ) : !all.data ? (
-        <div className="flex flex-col gap-2">
+        <div className="mt-4 grid gap-5" aria-busy="true">
           {Array.from({ length: 8 }, (_, i) => (
-            <Skeleton key={i} className="h-6" />
+            <Skeleton key={i} className="h-5" />
           ))}
         </div>
       ) : total === 0 ? (
-        <p className="py-6 text-center text-sm text-fg-muted">{t('noGroups')}</p>
+        <p className="py-8 text-center text-ui text-fg-muted">{t('noGroups')}</p>
       ) : (
-        <div ref={scrollRef} className="h-[min(360px,50vh)] overflow-y-auto rounded-md border border-edge">
+        <div ref={scrollRef} className="-mx-3.5 mt-2.5 h-[min(24rem,50vh)] overflow-y-auto overscroll-contain">
           <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
             {virtualizer.getVirtualItems().map((v) => {
               const c = shown[v.index]!;
@@ -180,7 +179,7 @@ export function ManageCategoriesDialog({
                 <label
                   key={c.id}
                   style={{ position: 'absolute', top: 0, left: 0, right: 0, height: rowHeight, transform: `translateY(${v.start}px)` }}
-                  className="flex cursor-pointer items-center gap-3 px-3 text-sm hover:bg-hover"
+                  className="flex cursor-pointer items-center gap-3.5 rounded-lg px-3.5 text-ui hover:bg-hover"
                 >
                   <Checkbox
                     checked={checked}
@@ -193,8 +192,10 @@ export function ManageCategoriesDialog({
                       })
                     }
                   />
-                  <span dir="auto" className={`flex-1 truncate text-match-parent ${checked ? 'text-fg' : 'text-fg-subtle line-through'}`}>{c.name}</span>
-                  <span className="text-xs tabular-nums text-fg-subtle">{fmt.format(c.itemCount)}</span>
+                  <span dir="auto" title={c.name} className={cn('min-w-0 flex-1 truncate text-match-parent', checked ? 'font-medium text-fg' : 'text-fg-subtle')}>
+                    {c.name}
+                  </span>
+                  <span className="text-body-sm text-fg-subtle tabular">{fmt.format(c.itemCount)}</span>
                 </label>
               );
             })}

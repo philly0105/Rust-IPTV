@@ -127,7 +127,7 @@ describe('NoSourcesState', () => {
   it('draws one short row in the banner layout, with the same actions', () => {
     renderAt([{ path: '/sports', element: <NoSourcesState layout="banner" icon={<span />} title="No sources yet" description="Add a source to watch these games." stateTestId="banner" /> }], '/sports');
     const banner = screen.getByTestId('banner');
-    expect(banner.className).toContain('border-dashed');
+    expect(banner.className).toContain('sm:flex-row');
     expect(screen.getByRole('heading', { name: 'No sources yet' })).toBeTruthy();
     expect(screen.getByTestId('no-sources-add').textContent).toBe('Add a source');
     expect(screen.getByRole('link', { name: 'Import a backup' })).toBeTruthy();

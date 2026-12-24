@@ -243,7 +243,7 @@ describe('palette', () => {
     act(() => useShellStore.getState().setPaletteOpen(true));
     const palette = await screen.findByTestId('command-palette');
     const list = palette.querySelector<HTMLElement>('[cmdk-list]')!;
-    expect(list.className).toContain('max-h-[min(64vh,32rem)]');
+    expect(list.className).toContain('max-h-[min(62vh,36rem)]');
     Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 900 });
     Object.defineProperty(list, 'clientHeight', { configurable: true, value: 400 });
     fireEvent.scroll(list);

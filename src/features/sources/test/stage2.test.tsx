@@ -1,7 +1,7 @@
 /**
  * Sources, second pass of the SaaS audit: on phones the sort and filters sit behind one button
- * that opens a sheet, the card gives its address a line of its own, provider account statuses
- * are translated (SS-18), and the copy says "source" for the entity (SS-11).
+ * that opens a sheet, the card says each fact under its own name, provider account statuses are
+ * translated (SS-18), and the copy says "source" for the entity (SS-11).
  */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,10 +63,8 @@ describe('Sort and filter on phones', () => {
   it('is one button that opens the three selects in a sheet, with the number of active choices', async () => {
     phoneWindow(true);
     localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({ sort: 'name', kind: 'all', status: 'all' }));
-    renderAt(sourcesRoutes, '/sources', { headerActions: true });
+    renderAt(sourcesRoutes, '/sources');
     const button = await screen.findByTestId('sources-view-button');
-    // In the header, with Add and More (no full-width Add bar and no toolbar above the cards).
-    expect(screen.getByTestId('test-header-actions').contains(button)).toBe(true);
     expect(screen.queryByTestId('sources-view')).toBeNull();
     expect(screen.queryByTestId('sources-sort')).toBeNull();
     expect(within(button).getByTestId('sources-view-count').textContent).toBe('1');
@@ -86,15 +84,14 @@ describe('Sort and filter on phones', () => {
     localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({ sort: 'name', kind: 'all', status: 'all' }));
     renderAt(sourcesRoutes, '/sources');
     const trigger = await screen.findByTestId('sources-view-trigger');
-    // No three bordered selects across the toolbar: one sm button at the scale of the ones beside it.
+    // No three selects in a row: one button of the size of the one beside it.
     expect(screen.queryByTestId('sources-sort')).toBeNull();
     expect(screen.queryByTestId('sources-view-button')).toBeNull();
-    expect(trigger.className).toContain('h-8');
+    expect(trigger.className).toContain('h-9');
     expect(trigger.textContent).toContain('Name');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(within(trigger).getByTestId('sources-view-count').textContent).toBe('1');
-    expect(screen.getByTestId('sources-add').className).toContain('h-8');
-    expect(screen.getByTestId('sources-refresh-all').className).toContain('h-8');
+    expect(screen.getByTestId('sources-refresh-all').className).toContain('h-9');
 
     fireEvent.click(trigger);
     const panel = screen.getByRole('dialog', { name: 'Sort and filter' });
@@ -133,25 +130,30 @@ describe('Sort and filter on phones', () => {
     // Focus moving past the panel closes it too.
     fireEvent.click(trigger);
     const panel = screen.getByTestId('sources-view-panel');
-    fireEvent.blur(within(panel).getByLabelText('Status'), { relatedTarget: screen.getByTestId('sources-add') });
+    fireEvent.blur(within(panel).getByLabelText('Status'), { relatedTarget: screen.getByTestId('sources-refresh-all') });
     await waitFor(() => expect(screen.queryByTestId('sources-view-panel')).toBeNull());
   });
 });
 
 describe('Source card status', () => {
-  it('puts the address on its own line and the times after it, without a separator to start a line', async () => {
-    rpcMock.handlers['sources.list'] = () => [makeSource('a', { name: 'Alpha', lastRefreshAt: new Date(Date.now() - 3_600_000).toISOString() })];
+  it('gives a long address the rest of the line after the kind, whose name is short on a narrow card', async () => {
+    rpcMock.handlers['sources.list'] = () => [makeSource('a', { name: 'Alpha' })];
     renderAt(sourcesRoutes, '/sources');
     const card = await screen.findByTestId('source-card');
     const origin = within(card).getByTestId('source-origin');
-    const refreshed = within(card).getByTestId('source-refreshed');
-    // The address is not inside the times' line: on a narrow card they stack.
-    expect(origin.parentElement!.contains(refreshed)).toBe(true);
-    expect(origin.nextElementSibling?.getAttribute('aria-hidden')).toBe('true');
-    expect(origin.nextElementSibling?.className).toContain('@3xl:inline');
+    expect(origin.textContent).toBe('lists.example.com');
+    expect(origin.className).toContain('truncate');
+    expect(origin.getAttribute('title')).toBe('lists.example.com');
+    const kind = within(card).getByTestId('source-kind');
+    expect(origin.parentElement).toBe(kind.parentElement);
+    // The eye gets "M3U" where there is little room, a screen reader the whole name everywhere.
+    expect(kind.querySelector('[aria-hidden]')?.textContent).toBe('M3U');
+    expect(kind.querySelector('[aria-hidden]')?.className).toContain('@2xl:hidden');
+    expect(kind.querySelector(':scope > :not([aria-hidden])')?.textContent).toBe('M3U playlist');
+    expect(kind.querySelector(':scope > :not([aria-hidden])')?.className).toContain('@max-2xl:sr-only');
   });
 
-  it('joins the times on one line that wraps as a MetaLine, across the card, beside a smaller monogram', async () => {
+  it('says when it was updated and when it is next, under one name', async () => {
     rpcMock.handlers['sources.list'] = () => [
       makeSource('a', { name: 'Alpha', autoRefresh: true, lastRefreshAt: new Date(Date.now() - 3_600_000).toISOString() }),
     ];
@@ -160,18 +162,11 @@ describe('Source card status', () => {
     const card = await screen.findByTestId('source-card');
     const next = await within(card).findByTestId('source-next-refresh');
     const refreshed = within(card).getByTestId('source-refreshed');
-    // One MetaLine holds both: its separator travels with "Next refresh", so a wrap never leaves it
-    // at the start of a line, and narrow cards no longer stack the times one per line.
-    const line = refreshed.closest('span.flex-wrap')!;
-    expect(line.contains(next)).toBe(true);
-    expect(line.className).not.toMatch(/flex-col/);
-    // The status row takes the card's width (so a phone fits both times on one line), and the
-    // monogram above it is smaller on a narrow card, so its edge and the name's sit close.
-    const status = within(card).getByTestId('source-origin').parentElement!;
-    expect(status.className).toContain('col-span-full');
-    const mark = within(card).getByTestId('source-monogram');
-    expect(mark.className).toContain('size-9');
-    expect(mark.className).toContain('@3xl:size-11');
+    const fact = within(card).getByText('Updated', { selector: 'dt' }).nextElementSibling!;
+    expect(fact.contains(refreshed)).toBe(true);
+    expect(fact.contains(next)).toBe(true);
+    expect(refreshed.textContent).toBe('1 hour ago');
+    expect(next.textContent).toBe('Next refresh in 5 hours');
   });
 });
 

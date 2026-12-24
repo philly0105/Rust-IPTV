@@ -320,9 +320,9 @@ const START_CHANNELS = 5;
 const START_RESUME = 3;
 
 /**
- * What the palette shows before anything is typed (Raycast and Linear lead the same way): the
- * last few channels, the titles to resume, then a few suggested actions; the destinations come
- * after them in the main list. Listing the twelve rail links first only repeated the sidebar.
+ * What the palette shows before anything is typed: the last few channels, the titles to resume,
+ * then a few suggested actions; the destinations come after them in the main list, since the bar
+ * already has them in view.
  * The channels and titles read Home's own queries (same keys), and only while the palette is open.
  */
 function useStartItems(query: string, open: boolean): PaletteItem[] {
@@ -489,22 +489,22 @@ export function usePaletteItems(): PaletteItem[] {
   const parental = useParentalStatus();
   // Only while a PIN is set and the session is unlocked: there is nothing to lock otherwise.
   const canLockParental = !!parental.data?.enabled && !!parental.data.unlocked;
-  // Live TV, Movies and Series go where the rail's do: the source on show, else the one last opened.
+  // Live, Movies and Shows go where the bar's do: the source on show, else the one last opened.
   const preferredSource = routeSourceId(pathname) ?? readLastSource();
   const streaming = useStreamingNav();
 
   return useMemo(() => {
     const go = (to: string) => () => navigate(to);
     const nav = t('groupNavigation');
-    // The rail's destinations in rail order, with the words people search them by. Keyed by path,
-    // or by section for Live TV, Movies and Series, whose path follows the source.
+    // The bar's places and the Library's, in their order, with the words people search them by.
+    // Keyed by path, or by section for Live, Movies and Shows, whose path follows the source.
     const NAV_EXTRA: Record<string, Pick<PaletteItem, 'keywords' | 'shortcut'>> = {
       '/dashboard': { keywords: ['home'] },
       '/search': { shortcut: 'mod+f' },
       live: { keywords: ['channels', 'tv'] },
       '/epg': { keywords: ['epg', 'tv guide', 'schedule'] },
       movies: { keywords: ['films', 'vod'] },
-      series: { keywords: ['shows', 'tv shows', 'episodes'] },
+      series: { keywords: ['series', 'shows', 'tv shows', 'episodes'] },
       '/sports': { keywords: ['sports', 'nfl', 'nba', 'mlb', 'college football', 'cfb', 'scores', 'games'] },
       '/multiview': { keywords: ['multiview', 'wall', 'split screen', 'mosaic'] },
       '/streaming': { keywords: ['streaming', 'services', ...streaming.services.map((s) => SERVICE_NAMES[s.id])] },
@@ -557,7 +557,7 @@ export function usePaletteItems(): PaletteItem[] {
 
     const srcGroup = t('groupSources');
     for (const s of sources.data ?? []) {
-      // An M3U source lists Radio only when it has stations, as in the rail.
+      // An M3U source lists Radio only when it has stations.
       for (const l of railLinks(s, { hasRadio: (s.radioCount ?? 0) > 0 })) {
         items.push({
           id: `source.${s.id}.${l.id}`,
@@ -748,30 +748,30 @@ export function CommandPalette() {
   // The library and the guide answer after a pause and can rank above the rows already shown.
   // cmdk keeps its selection on the row it had, so that row slid down and Enter no longer ran
   // the top match: until the user picks a row (the arrows, the pointer), each new answer puts
-  // the selection back on the first row, as a new query does.
+  // the selection back on the first row, as a new query does. A row picked with the arrows stays
+  // picked and is brought back into view, since those answers push it down the list.
   const listRef = useRef<HTMLDivElement>(null);
-  const steered = useRef(false);
+  const steered = useRef<'keys' | 'pointer' | null>(null);
   const lastQuery = useRef(query);
   useLayoutEffect(() => {
     const list = listRef.current;
     if (lastQuery.current !== query) {
       lastQuery.current = query;
-      steered.current = false;
+      steered.current = null;
     }
-    if (!list || steered.current) return;
-    list.scrollTop = 0;
+    if (!list || steered.current === 'pointer') return;
+    if (!steered.current) list.scrollTop = 0;
     const raf = requestAnimationFrame(() => {
-      if (steered.current) return;
-      list.scrollTop = 0;
-      const first = list.querySelector<HTMLElement>('[cmdk-item]')?.getAttribute('data-value');
-      if (first != null) setSelected(first);
+      if (steered.current === 'pointer') return;
+      if (!steered.current) {
+        list.scrollTop = 0;
+        const first = list.querySelector<HTMLElement>('[cmdk-item]')?.getAttribute('data-value');
+        if (first != null) setSelected(first);
+      }
       list.querySelector<HTMLElement>('[cmdk-item][data-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(raf);
   }, [query, ranked]);
-  const steer = () => {
-    steered.current = true;
-  };
 
   // The list fades out at its bottom edge while more of it is below, so the row the edge cuts
   // reads as continuing, not as a layout fault (the shortcut reference fades the same way).
@@ -801,9 +801,12 @@ export function CommandPalette() {
     setTimeout(fn, 0);
   };
 
-  const row = 'flex h-10 cursor-pointer items-center gap-3 rounded-md px-2 text-sm text-fg';
-  const iconTile = 'flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-edge bg-surface-2 text-fg-muted';
-  const detailText = 'max-w-40 shrink-0 truncate text-xs text-fg-subtle';
+  const row = 'flex h-12 cursor-pointer items-center gap-3 rounded-lg px-3.5 text-ui text-fg max-sm:h-14';
+  const iconTile = 'grid size-8 shrink-0 place-items-center overflow-hidden rounded-sm text-fg-muted';
+  const titleText = 'min-w-0 flex-1 truncate text-match-parent max-sm:flex-none';
+  // Beside the title; under it on a phone, where a line has room for one of the two.
+  const details = 'flex shrink-0 gap-3 max-sm:min-w-0 max-sm:shrink max-sm:gap-2';
+  const detailText = 'max-w-44 shrink-0 truncate text-body-sm text-fg-subtle max-sm:min-w-0 max-sm:shrink max-sm:text-caption';
 
   return (
     <Dialog
@@ -829,38 +832,40 @@ export function CommandPalette() {
         value={selected}
         onValueChange={setSelected}
         onKeyDown={(e) => {
-          if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) steer();
+          if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) steered.current = 'keys';
         }}
         className="flex flex-col"
       >
-        <div className="flex items-center gap-3 border-b border-divider px-4">
-          <Search aria-hidden size={18} className="shrink-0 text-fg-subtle" />
+        <div className="flex items-center gap-4 border-b border-divider px-6">
+          <Search aria-hidden size={22} className="shrink-0 text-fg-muted" />
           <Cmdk.Input
             data-autofocus=""
             value={query}
             onValueChange={setQuery}
             placeholder={t('palettePlaceholder')}
-            className="h-14 min-w-0 flex-1 bg-transparent text-body text-fg outline-none placeholder:text-fg-subtle focus-visible:shadow-none focus-visible:outline-none"
+            className="h-17 min-w-0 flex-1 bg-transparent text-title-sm font-normal text-fg outline-none placeholder:text-fg-subtle focus-visible:shadow-none focus-visible:outline-none"
           />
           <Kbd combo="escape" className="pointer-coarse:hidden" />
         </div>
         <Cmdk.List
           ref={listRef}
-          onPointerMove={steer}
+          onPointerMove={() => {
+            steered.current = 'pointer';
+          }}
           data-fade-bottom={moreBelow || undefined}
           style={fadeMask(false, moreBelow)}
           // Tall enough on a 900 px window for the first suggested action to show whole.
-          className="max-h-[min(64vh,32rem)] overflow-y-auto overscroll-contain p-2"
+          className="max-h-[min(62vh,36rem)] overflow-y-auto overscroll-contain p-2.5"
         >
           {/*
             Only shows with a query, and then "Search for …" is always right under it: one quiet
             line on the group headings' inset, not a 7rem block that pushed the one row left to
             press halfway down the list.
           */}
-          <Cmdk.Empty data-testid="palette-empty" className="flex items-center gap-2 px-[calc(14rem/15)] pt-3 pb-1 text-sm text-fg-muted">
+          <Cmdk.Empty data-testid="palette-empty" className="flex items-center gap-2 px-3.5 pt-3 pb-1 text-ui text-fg-muted">
             {searching ? (
               <>
-                <LoaderCircle aria-hidden size={14} className="shrink-0 motion-safe:animate-spin" />
+                <LoaderCircle aria-hidden size={16} className="shrink-0 motion-safe:animate-spin" />
                 {t('vod:searching')}
               </>
             ) : (
@@ -874,42 +879,48 @@ export function CommandPalette() {
                 return (
                   <Cmdk.Item key={it.id} value={`${it.title}${VALUE_SEP}${it.id}`} keywords={it.keywords} onSelect={() => run(it.run)} className={row}>
                     {it.channel ? (
-                      <span aria-hidden className="flex size-7 shrink-0">
-                        <ChannelLogo src={it.image?.src} name={it.title} size={28} sourceId={it.image?.sourceId} />
+                      <span aria-hidden className="flex size-8 shrink-0">
+                        <ChannelLogo src={it.image?.src} name={it.title} size={32} sourceId={it.image?.sourceId} />
                       </span>
                     ) : (
                       <span aria-hidden className={iconTile}>
                         {it.image?.poster ? (
-                          <Poster src={it.image.src} sourceId={it.image.sourceId} width={28} alt="" label={it.title} aspect="square" className="size-full after:hidden" rounded="sm" />
+                          <Poster src={it.image.src} sourceId={it.image.sourceId} width={32} alt="" label={it.title} aspect="square" className="size-full after:hidden" rounded="sm" />
                         ) : it.image ? (
-                          <Poster src={it.image.src} sourceId={it.image.sourceId} width={28} alt="" label={it.title} aspect="square" fit="contain" kind="live" className="bg-transparent after:hidden [&_img]:p-0.5" rounded="sm" />
+                          <Poster src={it.image.src} sourceId={it.image.sourceId} width={32} alt="" label={it.title} aspect="square" fit="contain" kind="live" className="bg-transparent after:hidden [&_img]:p-0.5" rounded="sm" />
                         ) : (
-                          Icon && <Icon size={16} />
+                          Icon && <Icon size={20} />
                         )}
                       </span>
                     )}
-                    {it.channel ? (
-                      <ChannelName name={it.title} strip={prefs.stripCountryPrefix} title={it.title} className="min-w-0 flex-1 truncate text-match-parent" />
-                    ) : (
-                      <span dir="auto" title={it.title} className="min-w-0 flex-1 truncate text-match-parent">
-                        {it.title}
-                      </span>
-                    )}
-                    {/* Capped, so a long channel group or source name never squeezes the title. */}
-                    {it.detailGroup && <ChannelName name={it.detailGroup} title={it.detailGroup} className={detailText} />}
-                    {it.detail?.map((d, i) => (
-                      <span key={i} dir="auto" title={d} className={detailText}>
-                        {d}
-                      </span>
-                    ))}
-                    {it.detailChannel && (
-                      <ChannelName name={it.detailChannel} strip={prefs.stripCountryPrefix} title={it.detailChannel} className={detailText} />
-                    )}
-                    {it.wideDetail && (
-                      <span dir="auto" title={it.wideDetail} className={cn(detailText, 'max-sm:hidden')}>
-                        {it.wideDetail}
-                      </span>
-                    )}
+                    <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-0">
+                      {it.channel ? (
+                        <ChannelName name={it.title} strip={prefs.stripCountryPrefix} title={it.title} className={titleText} />
+                      ) : (
+                        <span dir="auto" title={it.title} className={titleText}>
+                          {it.title}
+                        </span>
+                      )}
+                      {/* Capped, so a long channel group or source name never squeezes the title. */}
+                      {(it.detailGroup || it.detail?.length || it.detailChannel || it.wideDetail) && (
+                        <span className={details}>
+                          {it.detailGroup && <ChannelName name={it.detailGroup} title={it.detailGroup} className={detailText} />}
+                          {it.detail?.map((d, i) => (
+                            <span key={i} dir="auto" title={d} className={detailText}>
+                              {d}
+                            </span>
+                          ))}
+                          {it.detailChannel && (
+                            <ChannelName name={it.detailChannel} strip={prefs.stripCountryPrefix} title={it.detailChannel} className={detailText} />
+                          )}
+                          {it.wideDetail && (
+                            <span dir="auto" title={it.wideDetail} className={cn(detailText, 'max-sm:hidden')}>
+                              {it.wideDetail}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </span>
                     {it.shortcut && <Kbd combo={it.shortcut} className="pointer-coarse:hidden" />}
                   </Cmdk.Item>
                 );
@@ -925,7 +936,7 @@ export function CommandPalette() {
                 className={row}
               >
                 <span aria-hidden className={iconTile}>
-                  <Search size={16} />
+                  <Search size={20} />
                 </span>
                 {/* No Enter glyph: Enter runs the highlighted row, which the footer says. */}
                 <span className="min-w-0 flex-1 truncate">{t('searchFor', { query: query.trim() })}</span>
@@ -933,7 +944,7 @@ export function CommandPalette() {
             </Cmdk.Group>
           )}
         </Cmdk.List>
-        <div className="flex items-center gap-4 border-t border-divider bg-surface-2/50 px-4 py-2 text-xs text-fg-subtle pointer-coarse:hidden">
+        <div className="flex items-center gap-5 border-t border-divider px-6 py-3 text-caption text-fg-muted pointer-coarse:hidden">
           <span className="flex items-center gap-1.5">
             <Kbd combo="arrowup" />
             <Kbd combo="arrowdown" />

@@ -2,7 +2,7 @@
  * Test doubles for the live feature's imports from @/ui, @/shell, @/features/player and @/features/player/remote.
  * Signatures follow C8, C11 and C16; `playItem` and `playSource` are spies-friendly no-ops.
  */
-import { useEffect, useRef, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react';
 import { create } from 'zustand';
 
 import { rpc } from '@/api/transport';
@@ -170,7 +170,11 @@ export function useToast(): {
 
 export interface ShellHeader {
   title: string;
-  subtitle?: string;
+  subtitle?: string | undefined;
+  /** The page has a top of its own: its title is only read out. */
+  bare?: boolean;
+  /** Back, in the bar. */
+  back?: { label: string; onClick(): void };
   actions?: ReactNode;
   stepAside?: boolean;
   search?: {
@@ -242,6 +246,11 @@ export function HeaderSlot() {
 
 export function useShell(): { setHeader(h: ShellHeader): void; setContextPanel(node: ReactNode | null): void } {
   return { setHeader: recordHeader, setContextPanel: () => undefined };
+}
+
+export function useShellHeader(h: ShellHeader, deps: readonly unknown[]): void {
+  // h is rebuilt each render; deps decide when to push it.
+  useLayoutEffect(() => recordHeader(h), [...deps]);
 }
 
 export interface Command {

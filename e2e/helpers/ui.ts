@@ -4,15 +4,11 @@ import type { EpgSourceStatus, Source } from '../../src/api/types';
 import { listSources, rpc } from './api';
 import { M3U_URL, STALKER, XTREAM } from './env';
 
-/** The add-source dialog, opened through the Sources page button (or the onboarding tile on a fresh install). */
+/** The add-source dialog with its form, opened from the Sources page ("Enter the details myself"). */
 export async function openAddSourceDialog(page: Page): Promise<Locator> {
   await page.goto('/sources');
   await expect(page.getByTestId('sources-page')).toBeVisible();
-  const add = page.getByTestId('sources-add');
-  const tile = page.getByTestId('onboard-m3u');
-  await expect(add.or(tile).first()).toBeVisible();
-  if (await add.isVisible()) await add.click();
-  else await tile.click();
+  await page.getByTestId('sources-add').click();
   const dialog = page.getByRole('dialog', { name: 'Add a source' });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -189,7 +185,7 @@ export function escapeRe(s: string): string {
 /** The named source card's visible stat whose label matches `label` (`channels`, `radio`) reads `value`. */
 export async function expectCardStat(page: Page, name: string, label: RegExp, value: number): Promise<void> {
   const stats = page.getByTestId('source-card').filter({ hasText: name }).locator('dl:visible');
-  const stat = stats.locator('div').filter({ has: page.locator('dt').filter({ hasText: label }) });
+  const stat = stats.locator('div').filter({ has: page.locator('dt').filter({ hasText: new RegExp(label.source, 'i') }) });
   await expect(stat.locator('dd')).toContainText(String(value));
 }
 

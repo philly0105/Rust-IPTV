@@ -12,6 +12,7 @@ vi.mock('@/api/transport', async (orig) => ({
 }));
 
 const { PreviewPanel } = await import('../components/PreviewPanel');
+const { Disclosure } = await import('../components/parts');
 const { usePlaylistPreview } = await import('../lib/usePreview');
 
 function Harness({ text }: { text: string }) {
@@ -78,15 +79,34 @@ describe('border contract (D23)', () => {
 
 describe('disclosures', () => {
   it('source form disclosures show hover and pressed states and mirror their chevron in RTL', () => {
-    for (const f of ['HeadersFields.tsx', 'StalkerForm.tsx']) {
-      const src = readFileSync(join(__dirname, '..', 'components', f), 'utf8');
-      const summary = /<summary className="([^"]+)"/.exec(src)?.[1] ?? '';
-      expect(summary, f).toMatch(/hover:bg-hover/);
-      expect(summary, f).toMatch(/active:bg-active/);
-      const chevron = /<ChevronRight[^>]*className="([^"]+)"/.exec(src)?.[1] ?? '';
-      expect(chevron, f).toContain('rtl:-scale-x-100');
-      expect(chevron, f).toContain('rtl:group-open:-rotate-90');
-      expect(chevron, f).toContain('ltr:group-open:rotate-90');
+    const read = (f: string) => readFileSync(join(__dirname, '..', 'components', f), 'utf8');
+    const src = read('parts.tsx');
+    const summary = /<summary className="([^"]+)"/.exec(src)?.[1] ?? '';
+    expect(summary).toMatch(/hover:bg-hover/);
+    expect(summary).toMatch(/active:bg-active/);
+    const chevron = /<ChevronRight[^>]*className="([^"]+)"/.exec(src)?.[1] ?? '';
+    expect(chevron).toContain('rtl:-scale-x-100');
+    expect(chevron).toContain('rtl:group-open:-rotate-90');
+    expect(chevron).toContain('ltr:group-open:rotate-90');
+    // Every fold in the forms is that one.
+    for (const f of ['HeadersFields.tsx', 'StalkerForm.tsx', 'CatchupOverrideFields.tsx', 'AccountPanel.tsx']) {
+      expect(read(f), f).toContain('<Disclosure');
+      expect(read(f), f).not.toContain('<summary');
     }
+  });
+
+  it('unfolds for a value and stays open under the hand that empties it', () => {
+    const folded = (open: boolean) => (
+      <Disclosure label="More" open={open}>
+        field
+      </Disclosure>
+    );
+    const { container, rerender } = render(folded(false));
+    const details = container.querySelector('details')!;
+    expect(details.open).toBe(false);
+    rerender(folded(true));
+    expect(details.open).toBe(true);
+    rerender(folded(false));
+    expect(details.open).toBe(true);
   });
 });

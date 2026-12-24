@@ -41,6 +41,17 @@ export function absoluteTime(iso: string | undefined, lang: string): string | un
   }
 }
 
+/** The day alone: "Mar 3, 2027". */
+export function formatDate(iso: string | undefined, lang: string): string | undefined {
+  const at = iso ? new Date(iso) : undefined;
+  if (!at || Number.isNaN(at.getTime())) return undefined;
+  try {
+    return dateTimeFormat(intlLocale(lang), { dateStyle: 'medium' }).format(at);
+  } catch {
+    return at.toLocaleDateString();
+  }
+}
+
 /**
  * "12 hours", "7 days" in the UI language, without plural keys. Through the formatter cache
  * (P2-BOOT-4): the Sources page's two source dialogs format the auto-refresh hint on every render

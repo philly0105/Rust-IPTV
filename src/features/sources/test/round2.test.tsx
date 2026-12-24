@@ -23,7 +23,7 @@ vi.mock('@/api/events', () => ({
 
 const sourcesRoutes = await eagerRoutes((await import('../routes')).sourcesRoutes);
 const { useShellStore } = await import('@/shell/store');
-const { statColumnsOf } = await import('../components/SourceCard');
+const { statColumnsOf } = await import('../lib/stats');
 
 const PHONE = '(max-width: 639.98px)';
 const realMatchMedia = window.matchMedia;
@@ -60,48 +60,51 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('the header', () => {
-  it('shows the count with its noun, as every header does', async () => {
+describe('the head of the page', () => {
+  it('counts the sources beside "Your sources", with the noun for a screen reader', async () => {
     renderAt(sourcesRoutes, '/sources');
     await screen.findAllByTestId('source-card');
-    await waitFor(() => expect(useShellStore.getState().header?.subtitle).toBe('3 sources'));
-    expect(useShellStore.getState().header?.title).toBe('Sources');
+    expect(screen.getByRole('heading', { level: 2, name: /^Your sources/ }).textContent).toBe('Your sources3, 3 sources');
+    expect(screen.getByTestId('sources-count').querySelector('[aria-hidden]')?.textContent).toBe('3');
+    const header = useShellStore.getState().header;
+    expect(header?.title).toBe('Sources');
+    // The way back stands where the wordmark is, and nothing else crowds the head.
+    expect(header?.back).toBeTruthy();
+    expect(header?.actions).toBeUndefined();
   });
 
-  it('has no count while the list is empty', async () => {
-    rpcMock.handlers['sources.list'] = () => [];
+  it('has no count, order or bulk actions for one source, which has its own right there', async () => {
+    rpcMock.handlers['sources.list'] = () => [three()[0]!];
     renderAt(sourcesRoutes, '/sources');
-    await screen.findByTestId('sources-onboarding');
-    expect(useShellStore.getState().header?.title).toBe('Sources');
-    expect(useShellStore.getState().header?.subtitle).toBeUndefined();
+    await screen.findByTestId('source-card');
+    expect(screen.queryByTestId('sources-count')).toBeNull();
+    expect(screen.queryByTestId('sources-view')).toBeNull();
+    expect(screen.queryByTestId('sources-toolbar-actions')).toBeNull();
+    expect(screen.queryByTestId('source-actions')?.querySelector('[data-testid="source-refresh"]')).toBeTruthy();
   });
 });
 
 describe('the empty state', () => {
-  it('takes the headline size; display is for hero and detail titles', async () => {
+  it('starts with the box, then offers the three kinds and a backup', async () => {
     rpcMock.handlers['sources.list'] = () => [];
     renderAt(sourcesRoutes, '/sources');
-    const heading = await screen.findByRole('heading', { name: 'Add your first source' });
-    expect(heading.className).toContain('text-headline');
-    expect(heading.className).not.toMatch(/text-display/);
+    const others = await screen.findByTestId('sources-onboarding');
+    const box = screen.getByRole('form', { name: 'Add your first source' });
+    expect(box.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(others).getAllByRole('button')).toHaveLength(3);
+    expect(within(others).getByRole('link', { name: 'Import a backup' }).getAttribute('href')).toBe('/settings/backup');
   });
 });
 
 describe('on a phone', () => {
-  it('puts Add, the sort and filters, and More in the header, with nothing above the cards', async () => {
+  it('keeps the sort and filters and More beside "Your sources", and Refresh all in More', async () => {
     phoneWindow(true);
-    renderAt(sourcesRoutes, '/sources', { headerActions: true });
+    renderAt(sourcesRoutes, '/sources');
     await screen.findAllByTestId('source-card');
-    const actions = await screen.findByTestId('test-header-actions');
-    // Add is a header icon button, not a full-width amber bar over the list.
-    const add = within(actions).getByRole('button', { name: 'Add a source' });
-    expect(add.dataset['testid']).toBe('sources-add');
-    expect(add.className).not.toMatch(/bg-accent-solid/);
-    expect(within(actions).getByTestId('sources-view-button').className).not.toMatch(/bg-surface-2/);
-    expect(within(actions).getByRole('button', { name: 'More source actions' })).toBeTruthy();
-    expect(screen.getAllByTestId('sources-add')).toHaveLength(1);
-    expect(screen.queryByTestId('sources-toolbar-actions')).toBeNull();
-    // Refresh all waits in More.
+    const actions = screen.getByTestId('sources-toolbar-actions');
+    expect(within(actions).getAllByRole('button')).toHaveLength(2);
+    expect(within(actions).getByTestId('sources-view-button')).toBeTruthy();
+    expect(screen.queryByTestId('sources-refresh-all')).toBeNull();
     fireEvent.click(within(actions).getByRole('button', { name: 'More source actions' }));
     expect(await screen.findByRole('menuitem', { name: 'Refresh all' })).toBeTruthy();
   });
@@ -115,13 +118,35 @@ describe('on a phone', () => {
     expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeTruthy();
   });
 
-  it('opens the Add dialog from the header', async () => {
+  it('keeps every action of a card in its menu, Remove last', async () => {
     phoneWindow(true);
-    const { router } = renderAt(sourcesRoutes, '/sources', { headerActions: true });
-    await screen.findAllByTestId('source-card');
-    fireEvent.click(within(await screen.findByTestId('test-header-actions')).getByTestId('sources-add'));
-    await screen.findByTestId('add-source-dialog');
-    expect(router.state.location.search).toBe('?add=');
+    renderAt(sourcesRoutes, '/sources');
+    const [alpha] = await screen.findAllByTestId('source-card');
+    expect(within(alpha!).queryByTestId('source-remove')).toBeNull();
+    fireEvent.click(within(alpha!).getByRole('button', { name: 'More actions for Alpha' }));
+    await screen.findByRole('menuitem', { name: 'Refresh' });
+    expect(screen.getAllByRole('menuitem').map((e) => e.textContent)).toEqual([
+      'Refresh',
+      'Edit',
+      'Subscription details',
+      'Hidden and renamed channels',
+      'Move up',
+      'Move down',
+      'Remove',
+    ]);
+  });
+
+  it('moves a card from its menu, for a finger that cannot drag', async () => {
+    phoneWindow(true);
+    rpcMock.handlers['sources.reorder'] = () => null;
+    renderAt(sourcesRoutes, '/sources');
+    const [alpha] = await screen.findAllByTestId('source-card');
+    fireEvent.click(within(alpha!).getByRole('button', { name: 'More actions for Alpha' }));
+    expect(screen.getByRole('menuitem', { name: 'Move up' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
+    await waitFor(() => expect(rpcMock.callsOf('sources.reorder')).toEqual([{ ids: ['b', 'a', 'c'] }]));
+    // Focus stays with the card that moved, on the menu that moved it.
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('More actions for Alpha'));
   });
 
   it('brings a running Refresh all onto the page, with its progress and Stop', async () => {
@@ -131,9 +156,9 @@ describe('on a phone', () => {
       new Promise((resolve) => {
         release = () => resolve(three().find((s) => s.id === (a as { id: string }).id));
       });
-    renderAt(sourcesRoutes, '/sources', { headerActions: true });
+    renderAt(sourcesRoutes, '/sources');
     await screen.findAllByTestId('source-card');
-    fireEvent.click(within(await screen.findByTestId('test-header-actions')).getByRole('button', { name: 'More source actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More source actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Refresh all' }));
     const progress = await screen.findByTestId('sources-refresh-all');
     expect(progress.textContent).toContain('1 of 3');
@@ -146,14 +171,13 @@ describe('on a phone', () => {
   });
 });
 
-describe('the toolbar on a wider window', () => {
-  it("puts its More in the cards' More column", async () => {
+describe('the row over the list on a wider window', () => {
+  it('holds the order, Refresh all and More', async () => {
     renderAt(sourcesRoutes, '/sources');
     await screen.findAllByTestId('source-card');
-    // The cards' actions sit inside their padding (p-3, p-4 from @2xl) less -me-1.
     const group = screen.getByTestId('sources-toolbar-actions');
-    expect(group.className).toContain('pe-2');
-    expect(group.className).toContain('@2xl:pe-3');
+    expect(within(group).getByTestId('sources-view-trigger')).toBeTruthy();
+    expect(within(group).getByTestId('sources-refresh-all')).toBeTruthy();
     expect(within(group).getByRole('button', { name: 'More source actions' })).toBeTruthy();
   });
 });
@@ -163,7 +187,7 @@ describe('refresh times', () => {
     const at = new Date().toISOString();
     rpcMock.handlers['sources.list'] = () => [makeSource('a', { name: 'Alpha', lastRefreshAt: at, lastError: 'HTTP 404', lastErrorAt: at })];
     renderAt(sourcesRoutes, '/sources');
-    expect((await screen.findByTestId('source-refreshed')).textContent).toBe('Refreshed just now');
+    expect((await screen.findByTestId('source-refreshed')).textContent).toBe('Just now');
     expect(screen.getByTestId('source-failed-at').textContent).toBe('Failed just now');
   });
 });

@@ -59,7 +59,7 @@ export function PanelToggle({ className }: { className?: string }) {
  * The page's own search field (header.search). Ctrl+F and `/` focus it (data-shell-search). On a
  * phone it folds into a magnifier until it is used.
  */
-export function HeadField({ search, phone = false }: { search: NonNullable<HeaderState['search']>; phone?: boolean }) {
+export function HeadField({ search, phone = false, className }: { search: NonNullable<HeaderState['search']>; phone?: boolean; className?: string }) {
   return (
     <SearchInput
       className={cn(
@@ -73,8 +73,10 @@ export function HeadField({ search, phone = false }: { search: NonNullable<Heade
         phone && [
           'w-11 min-w-0 shrink-0 focus-within:flex-1 has-[input:not(:placeholder-shown)]:flex-1',
           '[&:not(:focus-within):has(input:placeholder-shown)>svg]:start-[calc(50%-8px)]',
-          '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input::placeholder]:text-transparent',
+          // The field's own padding is wider than the button: with it the input would run past the bar's end.
+          '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input:placeholder-shown]:px-0 [&:not(:focus-within)>input::placeholder]:text-transparent',
         ],
+        className,
       )}
       value={search.value}
       onChange={search.onChange}

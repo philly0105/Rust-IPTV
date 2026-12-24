@@ -116,6 +116,36 @@ describe('shortcut dispatch', () => {
   });
 });
 
+describe('the keys of a page the player covers', () => {
+  it('rest while the page is inert, whatever their priority, and the player and the app keep theirs', () => {
+    const page = vi.fn();
+    const app = vi.fn();
+    const player = vi.fn();
+    shortcutRegistry.register('digit', player, opts);
+    shortcutRegistry.register('digit', page, { ...opts, page: true, priority: 1 });
+    shortcutRegistry.register('t', page, { ...opts, page: true });
+    shortcutRegistry.register('mod+b', page, { ...opts, page: true });
+    shortcutRegistry.register('?', app, opts);
+    const row = mount('div');
+    row.innerHTML = '<main id="main"></main>';
+    row.setAttribute('inert', '');
+    press(document.body, '5', { code: 'Digit5' });
+    // Not claimed either: what the key means to the browser is the browser's.
+    expect(press(document.body, 't', { code: 'KeyT' }).defaultPrevented).toBe(false);
+    press(document.body, 'b', { code: 'KeyB', ctrlKey: true });
+    press(document.body, '?', { code: 'Slash', shiftKey: true });
+    expect(page).not.toHaveBeenCalled();
+    expect(player).toHaveBeenCalledOnce();
+    expect(app).toHaveBeenCalledOnce();
+    row.removeAttribute('inert');
+    press(document.body, '5', { code: 'Digit5' });
+    press(document.body, 't', { code: 'KeyT' });
+    press(document.body, 'b', { code: 'KeyB', ctrlKey: true });
+    expect(page).toHaveBeenCalledTimes(3);
+    expect(player).toHaveBeenCalledOnce();
+  });
+});
+
 describe('shortcuts while typing', () => {
   it.each([
     ['input', () => mount('input', { type: 'text' })],

@@ -20,3 +20,4 @@ export { PlayerDock } from './components/lazyParts';
 export { PlayerStage, type PlayerStageProps } from './components/PlayerStage';
 export { ExternalPlaybackFooter } from './components/ExternalPlaybackFooter';
 export { stopExternalPlayback } from './external';
+export { leaveFullWindow } from './windowHistory';

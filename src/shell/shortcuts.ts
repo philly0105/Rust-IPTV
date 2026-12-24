@@ -9,7 +9,7 @@
  * `digit` (any 0-9 without modifiers; read the digit from `e.key`) or a range of digits (`1-4`).
  */
 
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { isTypingTarget } from '@/ui/focus';
 
@@ -36,6 +36,8 @@ export interface ShortcutOptions {
    * use it to beat app-wide ones that may register after the page mounted.
    */
   priority?: number;
+  /** A key of the page, which rests while the player covers it ({@link pageCovered}). `useShortcut` sets it from {@link PageKeys}. */
+  page?: boolean;
 }
 
 export interface ShortcutInfo {
@@ -169,6 +171,14 @@ export function modalOpen(): boolean {
   return typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]') !== null;
 }
 
+/** True for what the shell draws as the page (its `<main>`), whose keys are the page's. */
+export const PageKeys = createContext(false);
+
+/** The page is out of sight and out of reach: the player has the whole window or the screen (PlayerDock makes it inert). */
+export function pageCovered(): boolean {
+  return typeof document !== 'undefined' && !!document.getElementById('main')?.closest('[inert]');
+}
+
 const ACTIVATABLE_ROLES = new Set([
   'button',
   'link',
@@ -252,12 +262,15 @@ export function findShortcut(e: KeyboardEvent): ShortcutEntry | undefined {
   // Looked up once a shortcut matches that a modal would block, not on every keydown: a held
   // arrow key auto-repeats, and most keys match nothing (performance audit SH-7).
   let modal: boolean | undefined;
+  let covered: boolean | undefined;
   let best: ShortcutEntry | undefined;
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i]!;
     if (entry.enabled === false) continue;
     if (!matches(entry.parsed, e)) continue;
     if (best && (entry.priority ?? 0) <= (best.priority ?? 0)) continue;
+    // A digit over a film does not tune what the page under it lists, whatever the page's priority.
+    if (entry.page && (covered ??= pageCovered())) continue;
     if (!entry.global) {
       if (typing && !entry.allowInInput) continue;
       if (activation && isBareActivationKey(entry.parsed)) continue;
@@ -335,6 +348,7 @@ export function useShortcut(combo: string, handler: (e: KeyboardEvent) => void, 
   whenRef.current = opts.when;
   const { description, area, enabled = true, allowInInput = false, allowInModal, global, priority } = opts;
   const hasWhen = !!opts.when;
+  const page = useContext(PageKeys);
   useEffect(() => {
     if (!enabled) return;
     return shortcutRegistry.register(combo, (e) => handlerRef.current(e), {
@@ -345,9 +359,10 @@ export function useShortcut(combo: string, handler: (e: KeyboardEvent) => void, 
       allowInModal,
       global,
       priority,
+      page,
       when: hasWhen ? (e) => whenRef.current?.(e) ?? true : undefined,
     });
-  }, [combo, description, area, enabled, allowInInput, allowInModal, global, priority, hasWhen]);
+  }, [combo, description, area, enabled, allowInInput, allowInModal, global, priority, page, hasWhen]);
 }
 
 /** Live list of registered shortcuts. */

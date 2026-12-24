@@ -138,6 +138,12 @@ function httpUrl(v: unknown): string | null {
   return s && /^https?:\/\//i.test(s) ? s : null;
 }
 
+/** A colour without its '#': it ends up in a style. */
+function hex(v: unknown): string | null {
+  const s = str(v);
+  return s && /^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(s) ? s : null;
+}
+
 /** First-note prefixes that announce a kickoff window rather than an event ("FLEX: 3:30 - 4:30pm OR 6 - 8pm ET start"). */
 const TIME_NOTE = /^(EARLY|FLEX|NIGHT|LATE)\b/i;
 
@@ -192,7 +198,6 @@ function teamOf(c: Json, league: League, scored: boolean): GameTeam | null {
   const name = str(t.name) ?? '';
   const abbreviation = str(t.abbreviation) ?? '';
   const displayName = str(t.displayName) ?? (`${location} ${name}`.trim() || abbreviation);
-  const color = str(t.color);
   const rank = league === 'cfb' ? num(obj(c.curatedRank)?.current) : null;
   const total = arr(c.records).map(obj).find((r) => r?.type === 'total');
   const rawScore = obj(c.score)?.value ?? c.score;
@@ -203,8 +208,9 @@ function teamOf(c: Json, league: League, scored: boolean): GameTeam | null {
     shortDisplayName: str(t.shortDisplayName) ?? (name || displayName),
     name,
     location,
-    logo: httpUrl(t.logo),
-    color: color && /^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color) ? color : null,
+    logo: httpUrl(t.logoDark) ?? httpUrl(t.logo),
+    color: hex(t.color),
+    alternateColor: hex(t.alternateColor),
     score: scored ? num(rawScore) : null,
     winner: typeof c.winner === 'boolean' ? c.winner : null,
     record: str(total?.summary),

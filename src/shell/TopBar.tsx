@@ -195,11 +195,12 @@ function passWheel(e: WheelEvent): void {
   document.getElementById('main')?.scrollBy({ top: e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY });
 }
 
+/** What passes under the bar fades out behind it. A row of tools held under it has a ground of its own (Tools.tsx), and this one would shade its chips. */
 function Backing() {
   return (
     <span
       aria-hidden
-      className="pointer-events-none! absolute inset-x-0 top-0 -bottom-5 -z-1 bg-bg opacity-0 room-wash mask-[linear-gradient(#000_60%,transparent)] group-data-solid/bar:opacity-100 motion-safe:transition-opacity"
+      className="pointer-events-none! absolute inset-x-0 top-0 -bottom-5 -z-1 bg-bg opacity-0 room-wash mask-[linear-gradient(#000_60%,transparent)] group-data-solid/bar:opacity-100 motion-safe:transition-opacity [:root:has([data-page-tools][data-stuck])_&]:opacity-0"
     />
   );
 }

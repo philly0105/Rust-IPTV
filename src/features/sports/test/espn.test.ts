@@ -214,8 +214,9 @@ describe('normalizeScoreboard: NFL', () => {
         shortDisplayName: 'Bears',
         name: 'Bears',
         location: 'Chicago',
-        logo: 'https://a.espncdn.com/i/teamlogos/nfl/500/scoreboard/chi.png',
+        logo: 'https://a.espncdn.com/i/teamlogos/nfl/500-dark/scoreboard/chi.png',
         color: '0b1c3a',
+        alternateColor: 'e64100',
         score: null,
         winner: null,
         record: '4-2',
@@ -228,8 +229,9 @@ describe('normalizeScoreboard: NFL', () => {
         shortDisplayName: 'Patriots',
         name: 'Patriots',
         location: 'New England',
-        logo: 'https://a.espncdn.com/i/teamlogos/nfl/500/scoreboard/ne.png',
+        logo: 'https://a.espncdn.com/i/teamlogos/nfl/500-dark/scoreboard/ne.png',
         color: '002a5c',
+        alternateColor: 'c60c30',
         score: null,
         winner: null,
         record: '4-2',
@@ -549,6 +551,7 @@ describe('normalizeScoreboard: missing and odd fields', () => {
       location: '',
       logo: null,
       color: null,
+      alternateColor: null,
       score: null,
       winner: null,
       record: null,
@@ -594,12 +597,25 @@ describe('normalizeScoreboard: missing and odd fields', () => {
     const e = eventOf(nba, '401909093');
     e.links = [{ rel: ['summary'], href: 'javascript:alert(1)' }];
     team(e, 0).logo = 'data:image/png;base64,AAAA';
+    team(e, 0).logoDark = 'javascript:alert(1)';
     team(e, 0).color = 'red;background:url(x)';
+    team(e, 0).alternateColor = '#008853';
     const [g] = normalizeScoreboard('nba', board(e));
     expect(g!.gamecastUrl).toBeNull();
     expect(g!.home.logo).toBeNull();
     expect(g!.home.color).toBeNull();
+    expect(g!.home.alternateColor).toBeNull();
     expect(g!.away.color).toBe('860038');
+  });
+
+  it("takes a team's logo for dark grounds, and the plain one where ESPN has no other", () => {
+    const e = eventOf(nba, '401909093');
+    team(e, 0).logoDark = 'https://a.espncdn.com/dark.png';
+    delete team(e, 1).logoDark;
+    team(e, 1).logo = 'https://a.espncdn.com/plain.png';
+    const [g] = normalizeScoreboard('nba', board(e));
+    expect(g!.home.logo).toBe('https://a.espncdn.com/dark.png');
+    expect(g!.away.logo).toBe('https://a.espncdn.com/plain.png');
   });
 
   it('reads numeric scores and season objects, and ignores unparsable scores', () => {

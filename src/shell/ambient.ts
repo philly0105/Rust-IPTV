@@ -30,6 +30,8 @@ export interface RoomArt {
   sourceId?: string;
   /** A colour that is already known, such as a team's. */
   seed?: RoomSeed | null;
+  /** The colour for want of a picture, instead of the name's: two teams have theirs. */
+  fallback?: RoomSeed | null | undefined;
   /** The name of what has no picture, for the tint its monogram has. */
   name?: string | null;
 }
@@ -110,6 +112,9 @@ export function applyRoomToDocument(next: { theme: RoomTheme; accent: Accent; of
   paint();
 }
 
+/** The colour of what has no picture, or one that did not load. */
+const plainSeed = (art: RoomArt): RoomSeed | null => art.fallback ?? (art.name ? nameSeed(art.name) : null);
+
 /** The colour an art has now, or undefined while its picture has not been read. */
 function seedOf(art: RoomArt): RoomSeed | null | undefined {
   if (art.seed) return art.seed;
@@ -117,7 +122,7 @@ function seedOf(art: RoomArt): RoomSeed | null | undefined {
     const known = knownArtSeed(art.url, art.sourceId);
     if (known !== null) return known;
   }
-  return art.name ? nameSeed(art.name) : null;
+  return plainSeed(art);
 }
 
 /** Runs `use` with the art's colour, now or once its picture has been read. Returns the cancel function. */
@@ -127,7 +132,7 @@ function withSeed(art: RoomArt, use: (seed: RoomSeed) => void): () => void {
   if (seed) use(seed);
   else if (seed === undefined) {
     void readArtSeed(art.url, art.sourceId).then((read) => {
-      const late = read ?? (art.name ? nameSeed(art.name) : null);
+      const late = read ?? plainSeed(art);
       if (live && late) use(late);
     });
   }
@@ -146,13 +151,17 @@ export function useRoom(art: RoomArt | null | undefined): void {
   const name = art?.name ?? null;
   const c = art?.seed?.c;
   const h = art?.seed?.h;
+  const fallbackC = art?.fallback?.c;
+  const fallbackH = art?.fallback?.h;
   useEffect(() => {
-    if (!url && !name && c === undefined) return;
-    return withSeed({ url, name, ...(sourceId ? { sourceId } : {}), ...(c !== undefined && h !== undefined ? { seed: { c, h } } : {}) }, (seed) => {
-      page = seed;
+    if (!url && !name && c === undefined && fallbackC === undefined) return;
+    const seed = c !== undefined && h !== undefined ? { c, h } : null;
+    const fallback = fallbackC !== undefined && fallbackH !== undefined ? { c: fallbackC, h: fallbackH } : null;
+    return withSeed({ url, name, seed, fallback, ...(sourceId ? { sourceId } : {}) }, (next) => {
+      page = next;
       paint();
     });
-  }, [url, sourceId, name, c, h]);
+  }, [url, sourceId, name, c, h, fallbackC, fallbackH]);
 }
 
 let focusTimer: ReturnType<typeof setTimeout> | null = null;

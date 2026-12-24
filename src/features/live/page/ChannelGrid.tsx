@@ -443,7 +443,7 @@ export function ChannelGrid(props: ChannelGridProps) {
                 const open = cards ? opening.at(index) : undefined;
                 return (
                   <div key={index} role="listitem" aria-setsize={count} aria-posinset={index + 1} data-open-cell={cards ? index : undefined} className="relative min-w-0">
-                    {cards ? <LiveCard {...shared} width={cell} /> : <LiveLine {...shared} wide={next} />}
+                    {cards ? <LiveCard {...shared} width={cell} /> : <LiveLine {...shared} wide={next} hearts={!live.allFavorites} />}
                     {open && channel && !isSeparatorName(channel.name) && (
                       <OpenLiveCard
                         at={open}

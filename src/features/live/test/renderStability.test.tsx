@@ -1,140 +1,79 @@
 /**
- * Render stability of the guide ribbon: a parent render with nothing new for a block leaves the
- * block alone, and a page's now/next and favourite keys are hashed once. Blocks count their renders
- * through `canCatchUp` (one call per render).
+ * What is not drawn again: the page's channels, while the one that plays goes on playing. And a page's
+ * now/next and favourite keys are hashed once.
  */
-import { hashKey, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { hashKey } from '@tanstack/react-query';
+import { act, cleanup, configure, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { usePlayerStore } from '@/features/player';
+import { queryClient } from '@/api/query';
+import type { ItemRef } from '@/api/types';
 
 import { refsKeyHash } from '../hooks/usePagedChannels';
-import { EpgRibbon } from '../components/EpgRibbon';
-import { MINUTE } from '../lib/epgTime';
-import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
+import { HOUR, MINUTE } from '../lib/epgTime';
+import { answers, group, handlers } from './core';
+import { usePlayerStore } from './fakes';
+import { installDomStubs, makeChannel, program, settings } from './harness';
+import { channelAt, forgetLive, openLive } from './page';
 
-const counts = vi.hoisted(() => ({ catchUps: 0, ribbonHeaders: 0 }));
-
-const rpcMock = vi.hoisted(() => {
-  const handlers: Record<string, (args: unknown) => unknown> = {};
-  const call = async (cmd: string, args?: unknown) => {
-    const h = handlers[cmd];
-    if (!h) throw new Error(`unmocked rpc ${cmd}`);
-    return h(args);
-  };
-  return { handlers, call };
-});
-
-vi.mock('@/api/transport', () => ({
-  rpc: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
-  rpcRaw: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
-  isDesktop: false,
-  RpcError: class RpcError extends Error {},
-  proxiedUrl: (s: { url: string }) => s.url,
-}));
-vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEvent: () => () => undefined }));
-vi.mock('@/ui', async (orig) => ({ ...(await orig<object>()), ...(await import('./fakes')) }));
+vi.mock('@/api/transport', async () => (await import('./core')).transport);
+vi.mock('@/api/events', async () => (await import('./core')).events);
 vi.mock('@/shell', async () => await import('./fakes'));
 vi.mock('@/features/player', async () => await import('./fakes'));
-vi.mock('@/features/player/remote', async () => await import('./fakes'));
-// The ribbon header's actions render once per ribbon render: they count the ribbon's renders.
-vi.mock('@/features/recording', async (orig) => {
-  const real = await orig<typeof import('@/features/recording')>();
+// Every card, every line and the channel at the top works out what is on once each time it is drawn.
+const drawn = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../page/channelView', async (orig) => {
+  const real = await orig<typeof import('../page/channelView')>();
   return {
     ...real,
-    RibbonActions: (props: Parameters<typeof real.RibbonActions>[0]) => {
-      counts.ribbonHeaders++;
-      return real.RibbonActions(props);
-    },
-  };
-});
-vi.mock('../lib/epgTime', async (orig) => {
-  const real = await orig<typeof import('../lib/epgTime')>();
-  return {
-    ...real,
-    canCatchUp: (...args: Parameters<typeof real.canCatchUp>) => {
-      counts.catchUps++;
-      return real.canCatchUp(...args);
+    onAir: (...args: Parameters<typeof real.onAir>) => {
+      drawn.count++;
+      return real.onAir(...args);
     },
   };
 });
 
-beforeAll(installDomStubs);
+const NOW = Date.now();
+const CHANNELS = Array.from({ length: 24 }, (_, i) => makeChannel(i));
+
+vi.setConfig({ testTimeout: 15_000 });
+beforeAll(() => {
+  installDomStubs();
+  configure({ asyncUtilTimeout: 5000 });
+});
 beforeEach(() => {
-  const h = rpcMock.handlers;
-  for (const k of Object.keys(h)) delete h[k];
-  h['sources.get'] = () => ({ id: 'src1', kind: 'm3u', name: 'Demo', epg: { detectedUrls: [], manualUrls: [], disabledUrls: [] } });
-  h['sources.list'] = () => [h['sources.get']!({})];
-  h['settings.get'] = () => settings();
-  h['settings.update'] = () => settings();
-  h['reminders.list'] = () => [];
-  h['recordings.list'] = () => [];
-  counts.catchUps = 0;
+  forgetLive();
+  answers(CHANNELS, [group('g1', 'News', CHANNELS.length)], settings());
+  handlers['epg.nowNext'] = ({ refs }: { refs: ItemRef[] }) =>
+    Object.fromEntries(refs.map((r) => [`${r.sourceId}|${r.contentType}|${r.itemId}`, { now: { ...program(`Show ${r.itemId}`, NOW - 10 * MINUTE, NOW + HOUR), icon: 'https://pictures.example/show.jpg' } }]));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  usePlayerStore.setState({ source: undefined, status: 'idle', positionSeconds: 0 });
+});
 
-const noop = () => undefined;
+const stream = (i: number, extra: object = {}) => ({ url: `http://h/c${i}.ts`, kind: 'direct' as const, title: `Channel ${i}`, isLive: true, isRadio: false, ref: makeChannel(i).ref, ...extra });
 
-describe('the guide ribbon timeline', () => {
-  it('leaves its blocks alone when the page re-renders it with the same channel', async () => {
-    const now = Date.now();
-    rpcMock.handlers['epg.programs'] = () => [
-      program('Early', now - 70 * MINUTE, now - 10 * MINUTE),
-      program('Airing', now - 10 * MINUTE, now + 50 * MINUTE),
-      program('Later', now + 50 * MINUTE, now + 110 * MINUTE),
-    ];
-    const channel = makeChannel(0);
-    let bump: () => void = noop;
-    let client: QueryClient | undefined;
-    function Harness() {
-      client = useQueryClient();
-      const [n, setN] = useState(0);
-      bump = () => setN((v) => v + 1);
-      // A new props object (and a new handler) on every page render, as Live passes it.
-      return <EpgRibbon key="ribbon" channel={channel} sourceKind="m3u" watchingLive={n < 0} onPlayLive={() => undefined} onMapEpg={() => undefined} />;
-    }
-    renderAt('/', [{ path: '/', element: <Harness /> }]);
-    expect(await screen.findByRole('button', { name: /Airing/ })).toBeTruthy();
-    const blocks = screen.getAllByRole('button').filter((b) => b.hasAttribute('data-start')).length;
-    expect(blocks).toBeGreaterThan(0);
-    // Let the reminders and recordings answers land first: a new schedule index re-renders the blocks, rightly.
-    await waitFor(() => expect(client?.isFetching()).toBe(0));
-    await act(() => new Promise((r) => setTimeout(r, 20)));
-    counts.catchUps = 0;
-    act(() => bump());
-    act(() => bump());
-    // Each block rendered again on every page render before (its click handler changed identity).
-    expect(counts.catchUps).toBe(0);
-  });
-
-  it("re-renders for the player only when what it shows of the channel changes", async () => {
-    const now = Date.now();
-    rpcMock.handlers['epg.programs'] = () => [program('Airing', now - 10 * MINUTE, now + 50 * MINUTE)];
-    const channel = makeChannel(0);
-    const other = makeChannel(1);
-    const stream = (ch: typeof channel, extra: object = {}) => ({ url: `http://h/${ch.ref.itemId}.ts`, kind: 'direct' as const, title: ch.name, isLive: true, isRadio: false, ref: ch.ref, ...extra });
-    act(() => usePlayerStore.setState({ source: stream(channel), status: 'playing', positionSeconds: 5 }));
-    let client: QueryClient | undefined;
-    function Harness() {
-      client = useQueryClient();
-      return <EpgRibbon channel={channel} sourceKind="m3u" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} />;
-    }
-    renderAt('/', [{ path: '/', element: <Harness /> }]);
-    expect(await screen.findByRole('button', { name: /Airing/ })).toBeTruthy();
-    await waitFor(() => expect(client?.isFetching()).toBe(0));
-    await act(() => new Promise((r) => setTimeout(r, 20)));
-    counts.ribbonHeaders = 0;
-    // Live playback moving on, the status, and a new programme title on the same stream.
+describe('the page while a channel plays', () => {
+  it('draws its channels again for another channel on air, not for what the player does', async () => {
+    usePlayerStore.setState({ source: stream(2), status: 'playing', positionSeconds: 5 });
+    openLive();
+    await screen.findByTestId('live-hero');
+    await waitFor(() => expect(channelAt(2)?.getAttribute('aria-current')).toBe('true'));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    drawn.count = 0;
+    // Seconds that go by, buffering, and the next programme's title on the same stream.
     act(() => usePlayerStore.setState({ positionSeconds: 25 }));
     act(() => usePlayerStore.setState({ status: 'loading' }));
-    act(() => usePlayerStore.setState({ source: stream(channel, { subtitle: 'Airing' }) }));
-    expect(counts.ribbonHeaders).toBe(0);
-    // Another channel playing is news for it.
-    act(() => usePlayerStore.setState({ source: stream(other) }));
-    expect(counts.ribbonHeaders).toBeGreaterThan(0);
-    act(() => usePlayerStore.setState({ source: undefined, status: 'idle', positionSeconds: 0 }));
+    act(() => usePlayerStore.setState({ status: 'playing' }));
+    expect(drawn.count).toBe(0);
+    act(() => usePlayerStore.setState({ source: stream(2, { subtitle: 'Show c2' }) }));
+    // The channel at the top at most: none of the cards.
+    expect(drawn.count).toBeLessThanOrEqual(1);
+    act(() => usePlayerStore.setState({ source: stream(3) }));
+    await waitFor(() => expect(channelAt(3)?.getAttribute('aria-current')).toBe('true'));
+    expect(drawn.count).toBeGreaterThan(1);
   });
 });
 

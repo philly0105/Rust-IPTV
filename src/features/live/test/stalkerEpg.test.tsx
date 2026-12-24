@@ -1,12 +1,12 @@
-import { act, cleanup, fireEvent, screen, waitFor, configure } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 
 import { EpgGridPage } from '../components/EpgGridPage';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { HOUR, MINUTE } from '../lib/epgTime';
+import { ProgramsSheet } from '../page/ProgramsSheet';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 // Under CPU load (a cargo build alongside) the 1 s findBy/waitFor default and the 5 s test default
@@ -91,20 +91,42 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ribbon = (kind: 'stalker' | 'xtream', watchingLive = true) => (
-  <EpgRibbon channel={makeChannel(0)} sourceKind={kind} watchingLive={watchingLive} onPlayLive={() => undefined} onMapEpg={() => undefined} />
-);
+/** The programmes of channel `i`, opened. */
+async function programmes(kind: 'stalker' | 'xtream', i = 0) {
+  const now = Date.now();
+  renderAt('/', [
+    {
+      path: '/',
+      element: (
+        <ProgramsSheet
+          channel={makeChannel(i)}
+          kind={kind}
+          locked={false}
+          now={now}
+          guideHref="/epg"
+          from="/s/src1/live"
+          onClose={() => undefined}
+          onWatch={() => undefined}
+          onMapGuide={() => undefined}
+        />
+      ),
+    },
+  ]);
+  return screen.findByRole('dialog', { name: `Programmes on Channel ${i}` });
+}
+/** What the sheet lists: each programme, and whether it is over, on, or to come. */
+const listed = (sheet: HTMLElement) => [...sheet.querySelectorAll<HTMLElement>('[data-when]')].map((r) => `${r.dataset['when']}: ${within(r).getByTitle(/./).textContent}`);
 
-describe('EpgRibbon on a Stalker source', () => {
-  it("shows the portal's own guide when there is no XMLTV", async () => {
-    renderAt('/', [{ path: '/', element: ribbon('stalker') }]);
-    expect(await screen.findByRole('button', { name: /^Portal c0,.*on now/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Portal next c0,/ })).toBeTruthy();
+describe('the programmes of a channel on a Stalker source', () => {
+  it("are the portal's own when there is no XMLTV", async () => {
+    const sheet = await programmes('stalker');
+    await within(sheet).findByText('Portal c0');
+    expect(listed(sheet)).toEqual(['now: Portal c0', 'future: Portal next c0']);
     expect(screen.queryByText(/No guide data/)).toBeNull();
     expect(stalkerCalls()[0]?.args).toMatchObject({ ref: makeChannel(0).ref, limit: 50 });
   });
 
-  it('asks the portal for the archived past of a catch-up channel and lays it over XMLTV', async () => {
+  it('are asked for since this evening on a catch-up channel, and lie over XMLTV', async () => {
     const now = Date.now();
     rpcMock.handlers['stalker.epg'] = (a) => {
       const { from } = a as { from?: string };
@@ -112,68 +134,69 @@ describe('EpgRibbon on a Stalker source', () => {
       return from ? [program('Portal morning', now - 2 * HOUR, now - 10 * MINUTE), ...upcoming] : upcoming;
     };
     rpcMock.handlers['epg.programs'] = () => [program('Xml morning', now - 2 * HOUR, now - 10 * MINUTE)];
-    renderAt('/', [{ path: '/', element: ribbon('stalker') }]);
-    expect(await screen.findByRole('button', { name: /^Portal morning,.*catch-up available/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Xml morning/ })).toBeNull();
-    // `from` is the ribbon's start: the 48 h archive window before the floored now.
+    const sheet = await programmes('stalker');
+    expect(await within(sheet).findByRole('button', { name: 'Watch: Portal morning' })).toBeTruthy();
+    expect(within(sheet).queryByText('Xml morning')).toBeNull();
+    // `from` is where the sheet begins: six hours before the quarter of an hour it is in.
     const from = Date.parse((stalkerCalls()[0]?.args as { from: string }).from);
-    expect(from).toBeLessThanOrEqual(now - 48 * HOUR);
-    expect(from).toBeGreaterThan(now - 48 * HOUR - 15 * MINUTE);
+    expect(from).toBeLessThanOrEqual(now - 6 * HOUR);
+    expect(from).toBeGreaterThan(now - 6 * HOUR - 15 * MINUTE);
   });
 
-  it('does not ask for the past on a channel without an archive', async () => {
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={makeChannel(5)} sourceKind="stalker" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> }]);
-    await screen.findByRole('button', { name: /^Portal c5,/ });
+  it('are not asked for the past on a channel without an archive', async () => {
+    const sheet = await programmes('stalker', 5);
+    await within(sheet).findByText('Portal c5');
     expect(stalkerCalls()[0]?.args).toEqual({ ref: makeChannel(5).ref, limit: 50 });
   });
 
-  it('offers start-over on the airing programme and plays it through stalker.catchupUrl', async () => {
+  it('start over through stalker.catchupUrl', async () => {
     rpcMock.handlers['stalker.catchupUrl'] = () => ({ url: 'http://portal/archive.ts', kind: 'direct', title: 'Channel 0', isLive: false, isRadio: false });
-    renderAt('/', [{ path: '/', element: ribbon('stalker') }]);
-    fireEvent.click(await screen.findByRole('button', { name: /^Portal c0,.*start over available/ }));
+    const sheet = await programmes('stalker');
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Start over' }));
     await waitFor(() => expect(fakes.recorded.playSource.length).toBe(1));
     expect(rpcMock.calls.find((c) => c.cmd === 'stalker.catchupUrl')?.args).toMatchObject({ ref: makeChannel(0).ref, durationMinutes: 30 });
     expect(fakes.recorded.playSource[0]).toMatchObject({ url: 'http://portal/archive.ts', subtitle: 'Portal c0', isLive: false });
   });
 
-  it('merges a global XMLTV guide: portal wins on overlap, XMLTV adds the past for catch-up', async () => {
+  it('merge with a global XMLTV guide: the portal wins on overlap, XMLTV adds the past for catch-up', async () => {
     const now = Date.now();
     rpcMock.handlers['epg.programs'] = () => [
       program('Xml morning', now - 2 * HOUR, now - 10 * MINUTE),
       program('Xml clash', now - 10 * MINUTE, now + 20 * MINUTE),
     ];
     rpcMock.handlers['stalker.catchupUrl'] = () => ({ url: 'http://portal/morning.ts', kind: 'direct', title: 'Channel 0', isLive: false, isRadio: false });
-    renderAt('/', [{ path: '/', element: ribbon('stalker') }]);
-    const past = await screen.findByRole('button', { name: /^Xml morning,.*catch-up available/ });
-    expect(screen.getByRole('button', { name: /^Portal c0,/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Xml clash/ })).toBeNull();
+    const sheet = await programmes('stalker');
+    const past = await within(sheet).findByRole('button', { name: 'Watch: Xml morning' });
+    await waitFor(() => expect(listed(sheet)).toEqual(['past: Xml morning', 'now: Portal c0', 'future: Portal next c0']));
     fireEvent.click(past);
     await waitFor(() => expect(fakes.recorded.playSource.length).toBe(1));
     expect(rpcMock.calls.some((c) => c.cmd === 'stalker.catchupUrl')).toBe(true);
     expect(rpcMock.calls.some((c) => c.cmd === 'xtream.catchupUrl')).toBe(false);
   });
 
-  it('still shows XMLTV when the portal guide fails', async () => {
+  it('are still the ones of XMLTV when the portal guide fails', async () => {
     const now = Date.now();
     rpcMock.handlers['stalker.epg'] = () => {
       throw new Error('portal down');
     };
     rpcMock.handlers['epg.programs'] = () => [program('Xml now', now - 10 * MINUTE, now + 20 * MINUTE)];
-    renderAt('/', [{ path: '/', element: ribbon('stalker') }]);
-    expect(await screen.findByRole('button', { name: /^Xml now,.*on now/ })).toBeTruthy();
+    const sheet = await programmes('stalker');
+    await within(sheet).findByText('Xml now');
+    expect(listed(sheet)).toEqual(['now: Xml now']);
   });
 
-  it('shows the error with retry when both guides fail or are empty', async () => {
+  it('say so, with a way to ask again, when the portal fails and there is nothing else', async () => {
     rpcMock.handlers['stalker.epg'] = () => {
       throw new Error('portal down');
     };
-    renderAt('/', [{ path: '/', element: ribbon('stalker') }]);
-    expect(await screen.findByText(/portal down/)).toBeTruthy();
+    const sheet = await programmes('stalker');
+    expect(await within(sheet).findByText(/portal down/)).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it('never asks the portal for other source kinds', async () => {
-    renderAt('/', [{ path: '/', element: ribbon('xtream') }]);
-    await screen.findByText(/No guide data/);
+  it('are never asked of a portal for other source kinds', async () => {
+    const sheet = await programmes('xtream');
+    await within(sheet).findByText(/No guide data/);
     expect(stalkerCalls()).toHaveLength(0);
   });
 });
@@ -189,7 +212,7 @@ describe('LivePage on a Stalker source', () => {
     expect(rowCalls.length).toBeLessThanOrEqual(30);
   });
 
-  it("a tune asks the portal once for the playing channel's now/next and the ribbon (LV-8)", async () => {
+  it("a tune asks the portal once for the programmes of the channel at the top (LV-8)", async () => {
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
     await screen.findByText('Channel 0');
     const c5 = makeChannel(5);

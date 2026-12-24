@@ -110,7 +110,7 @@ describe('Live TV quality picker', () => {
     await screen.findByText('Channel 0');
     const button = await screen.findByRole('button', { name: 'Channel quality, Any quality' });
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
-    const pale = () => trigger().className.split(' ').includes('on-pale');
+    const pale = () => trigger().hasAttribute('data-on');
     expect(pale()).toBe(false);
 
     fireEvent.click(button);

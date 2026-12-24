@@ -9,8 +9,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, EpgProgram } from '@/api/types';
 import { useToastStore } from '@/ui';
 
+import { MINUTE } from '../lib/epgTime';
 import { ProgramsSheet } from '../page/ProgramsSheet';
-import { answers, asked, group, handlers, refOf } from './core';
+import { answers, asked, group, handlers, hold, refOf } from './core';
 import { recorded, usePlayerStore } from './fakes';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
@@ -62,7 +63,7 @@ function Sheet({ of }: { of: Channel }) {
     />
   );
 }
-async function open(channel: Channel, guide: () => EpgProgram[] = () => EVENING) {
+async function open(channel: Channel, guide: (ask: { from: string; to: string }) => EpgProgram[] = () => EVENING) {
   handlers['epg.programs'] = guide;
   renderAt('/', [{ path: '*', element: <Sheet of={channel} /> }]);
   return screen.findByTestId('programs-sheet');
@@ -129,6 +130,23 @@ describe('the programmes of a channel', () => {
     await row(sheet, 'Evening News');
     expect(within(sheet).queryByText('Tea time')).toBeNull();
     expect(rows(sheet).map((r) => r.dataset['when'])).toEqual(['past', 'now', 'future', 'future']);
+  });
+});
+
+describe('under an offset of the guide', () => {
+  /** A guide that only answers for the window it is asked about, like the core, at its own times. */
+  const windowed = (all: EpgProgram[]) => ({ from, to }: { from: string; to: string }) => all.filter((p) => p.end > from && p.start < to);
+
+  it.each([
+    ['later', 300],
+    ['earlier', -720],
+  ])('the programmes stand at the times the app shows, %s than the guide has them', async (_, offset) => {
+    handlers['settings.get'] = () => settings({ epgOffsetMinutes: offset });
+    const own = EVENING.map((p) => program(p.title, Date.parse(p.start) - offset * MINUTE, Date.parse(p.end) - offset * MINUTE));
+    const sheet = await open(PLAIN, windowed(own));
+    expect((await row(sheet, 'Evening News')).dataset['when']).toBe('now');
+    expect(rows(sheet).map((r) => within(r).getByTitle(/./).textContent)).toEqual(['Evening News', 'The film', 'Night owls']);
+    expect(asked<{ from: string }>('epg.programs').at(-1)!.from).toBe(new Date(at(20) - offset * MINUTE).toISOString());
   });
 });
 
@@ -210,6 +228,18 @@ describe('without programmes to show', () => {
     fireEvent.click(await within(sheet).findByRole('button', { name: 'Match guide channel' }));
     expect(mapped.map((c) => c.name)).toEqual(['Channel 5']);
     expect(within(sheet).getByRole('link', { name: 'Guide settings' }).getAttribute('href')).toBe('/settings/epg');
+  });
+
+  it('a guide on its way keeps their places', async () => {
+    handlers['epg.programs'] = () => EVENING;
+    const answer = hold('epg.programs');
+    renderAt('/', [{ path: '*', element: <Sheet of={PLAIN} /> }]);
+    const sheet = await screen.findByTestId('programs-sheet');
+    expect(within(sheet).getByRole('status', { name: 'Loading guide' }).getAttribute('aria-busy')).toBe('true');
+    expect(within(sheet).queryByText('No guide data')).toBeNull();
+    answer();
+    expect(await row(sheet, 'Evening News')).toBeTruthy();
+    expect(within(sheet).queryByRole('status', { name: 'Loading guide' })).toBeNull();
   });
 
   it('a guide that cannot be read says so, and is read again on request', async () => {

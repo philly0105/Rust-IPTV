@@ -38,7 +38,6 @@
   "remove": "Удалить «{{title}}» из моего списка",
   "dragHandle": "Перетащите, чтобы изменить порядок",
   "addedAgo": "Добавлено {{time}}",
-  "filterLabel": "Показать",
   "filterAll": "Все",
   "filterMovies": "Фильмы",
   "filterSeries": "Сериалы",

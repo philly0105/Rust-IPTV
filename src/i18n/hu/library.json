@@ -158,6 +158,7 @@
   "searchLibrary": "Keresés a Saját videók között",
   "filterLabel": "Saját videók szűrése",
   "filterAll": "Összes",
+  "filterByType": "Megjelenítés",
   "filterMovies": "Filmek",
   "filterSeries": "Sorozatok",
   "filterMissing": "Hiányzó fájlok",

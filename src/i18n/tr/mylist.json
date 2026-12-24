@@ -36,7 +36,6 @@
   "remove": "Listemden kaldır: {{title}}",
   "dragHandle": "Sıralamak için sürükleyin",
   "addedAgo": "{{time}} eklendi",
-  "filterLabel": "Göster",
   "filterAll": "Tümü",
   "filterMovies": "Filmler",
   "filterSeries": "Diziler",

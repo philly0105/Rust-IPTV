@@ -12,11 +12,11 @@ import { useTranslation } from 'react-i18next';
 import { itemKey, type WatchlistEntry } from '@/api/types';
 import { GridMyListProvider } from '@/features/vod/components/PosterCard';
 import { useRailCardBase } from '@/features/vod/hooks/useRailCardWidth';
+import { titleOfEntry } from '@/lib/title';
 import { RailPoster, useOpenPosters } from '@/shell/dashboard/cards';
 
 import { DashboardRail, usePendingRemovals, useSettings } from '../deps';
 import { useMyList } from '../hooks/useMyList';
-import { titleOfEntry } from '../lib/entry';
 import { MY_LIST_PATH } from '../paths';
 
 /** Same cap as the dashboard's other rails; the page shows everything. */

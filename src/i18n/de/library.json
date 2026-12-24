@@ -158,6 +158,7 @@
   "searchLibrary": "Meine Videos durchsuchen",
   "filterLabel": "Meine Videos filtern",
   "filterAll": "Alle",
+  "filterByType": "Anzeigen",
   "filterMovies": "Filme",
   "filterSeries": "Serien",
   "filterMissing": "Fehlende Dateien",

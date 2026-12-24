@@ -1,5 +1,5 @@
-import { EllipsisVertical, GripVertical } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Ellipsis, GripVertical } from 'lucide-react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { buttonMenuAnchor } from '@/shell/dashboard/cards';
@@ -13,7 +13,10 @@ import { Facts } from './Facts';
 /** The height of a line at 100 % UI scale: its picture (a poster 48 units wide, or a still) with a little room. */
 export const LINE_HEIGHT = 86;
 /** The part of {@link LINE_HEIGHT} that compact density tightens: all but the small text under the title. */
-export const LINE_SPACING = 56;
+export const LINE_SPACING = 50;
+
+/** Lines stand side by side while each keeps this width, in a list that is only read, not put in order. */
+export const LINE_COLUMN = 480;
 
 /** The poster of a movie or a show at the start of a line. */
 export const LINE_POSTER = 'relative aspect-[2/3] w-12 shrink-0 overflow-hidden rounded-md';
@@ -28,9 +31,10 @@ export interface SavedLineProps {
   picture: ReactNode;
   /** Short facts under the title. */
   facts: readonly ReactNode[];
-  /** How far it was watched, 0..1, and what is left of it in words. */
+  /** How far it has got, 0..1, and what is left of it in words. `airing`: that is a programme's time, not the user's. */
   progress?: number | undefined;
   left?: string | undefined;
+  airing?: boolean;
   /** Its place in the user's order. */
   place?: string | undefined;
   /** The line's own button; the menu's stands after it. */
@@ -54,8 +58,9 @@ export interface SavedLineProps {
  *
  * The line around it (VirtualRows) is what the keyboard stops at, so nothing in it is in the Tab order.
  */
-export function SavedLine({ entryKey, name, title, picture, facts, progress, left, place, action, openLabel, busy, drag, held, drop, onOpen, onMenu, testId, contentType }: SavedLineProps) {
+export function SavedLine({ entryKey, name, title, picture, facts, progress, left, airing, place, action, openLabel, busy, drag, held, drop, onOpen, onMenu, testId, contentType }: SavedLineProps) {
   const { t } = useTranslation('library');
+  const id = useId();
   return (
     <div
       className={cn(ROW, 'h-full in-focus-visible:bg-hover max-sm:flex-nowrap max-sm:gap-x-2', held && 'opacity-40', busy && 'opacity-60')}
@@ -100,6 +105,8 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
         tabIndex={-1}
         onClick={onOpen}
         aria-label={openLabel}
+        // With a name of its own the button no longer says the words in it.
+        aria-describedby={openLabel && `${id}-facts ${id}-left`}
         className={cn(ROW_HIT, 'after:absolute after:inset-0')}
         data-action="open"
       >
@@ -108,13 +115,17 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
           <span dir="auto" className={ROW_TITLE} title={name}>
             {title ?? name}
           </span>
-          <span className={ROW_LINE}>
+          <span id={`${id}-facts`} className={ROW_LINE}>
             <Facts parts={facts} />
           </span>
-          {progress !== undefined && progress > 0 && (
+          {!!(progress || left) && (
             <span className="mt-1 flex min-w-0 items-center gap-2.5 text-caption text-fg-muted">
-              <ProgressBar value={progress} max={1} size="xs" tone="fg" className="w-28 shrink-0 max-sm:w-16" decorative />
-              {left && <span className="tabular min-w-0 truncate">{left}</span>}
+              {!!progress && <ProgressBar value={progress} max={1} size="xs" tone={airing ? 'quiet' : 'fg'} className="w-28 shrink-0 max-sm:w-16" decorative />}
+              {left && (
+                <span id={`${id}-left`} className="tabular min-w-0 truncate">
+                  {left}
+                </span>
+              )}
             </span>
           )}
         </span>
@@ -126,7 +137,7 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
           tabIndex={-1}
           label={t('entryMenu', { title: name })}
           aria-haspopup="menu"
-          icon={<EllipsisVertical aria-hidden size={18} />}
+          icon={<Ellipsis aria-hidden size={18} />}
           onClick={(e) => onMenu(buttonMenuAnchor(e.currentTarget))}
           data-action="menu"
         />

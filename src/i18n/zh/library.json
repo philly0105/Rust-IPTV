@@ -158,6 +158,7 @@
   "searchLibrary": "搜索我的视频",
   "filterLabel": "筛选我的视频",
   "filterAll": "全部",
+  "filterByType": "显示",
   "filterMovies": "电影",
   "filterSeries": "剧集",
   "filterMissing": "文件缺失",

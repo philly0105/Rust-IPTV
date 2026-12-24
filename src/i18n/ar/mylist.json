@@ -40,7 +40,6 @@
   "remove": "إزالة {{title}} من قائمتي",
   "dragHandle": "اسحب لإعادة الترتيب",
   "addedAgo": "أُضيف {{time}}",
-  "filterLabel": "عرض",
   "filterAll": "الكل",
   "filterMovies": "الأفلام",
   "filterSeries": "المسلسلات",

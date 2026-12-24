@@ -35,7 +35,6 @@
   "remove": "從我的片單移除{{title}}",
   "dragHandle": "拖曳以重新排序",
   "addedAgo": "{{time}}加入",
-  "filterLabel": "顯示",
   "filterAll": "全部",
   "filterMovies": "電影",
   "filterSeries": "影集",

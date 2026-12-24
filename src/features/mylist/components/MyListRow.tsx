@@ -3,9 +3,9 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { itemKey, type Source, type WatchlistEntry } from '@/api/types';
+import { titleOfEntry } from '@/lib/title';
 
-import { Button, LINE_HEIGHT, LINE_POSTER, LINE_SPACING, Poster, PosterCellWidthContext, SavedLine, cn, usePosterWidthBox, useRowHeight, useScaledPx, type DragHandlers, type DropSide } from '../deps';
-import { titleOfEntry } from '../lib/entry';
+import { Button, LINE_POSTER, Poster, PosterCellWidthContext, SavedLine, cn, usePosterWidthBox, useScaledPx, type DragHandlers, type DropSide } from '../deps';
 
 /** The poster's width in px at 100 %: 12 spacing steps. */
 const POSTER_PX = 45;
@@ -97,23 +97,3 @@ export const MyListRow = memo(function MyListRow({ entry, rank, source, added, a
     />
   );
 });
-
-/** Lines in the shape of the ones to come. */
-export function MyListSkeleton({ rows = 7, label }: { rows?: number; label: string }) {
-  const height = useRowHeight(LINE_HEIGHT, LINE_SPACING);
-  return (
-    <div role="status" aria-busy="true" className="-mx-2 flex max-w-5xl flex-col" data-testid="mylist-loading">
-      <span className="sr-only">{label}</span>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} aria-hidden className="flex items-center gap-4 p-2" style={{ height }}>
-          <span className="w-7 shrink-0" />
-          <span className={cn(LINE_POSTER, 'skeleton-surface motion-safe:animate-shimmer')} />
-          <span className="flex min-w-0 flex-1 flex-col gap-2.5">
-            <span className="skeleton-surface h-3.5 rounded-sm motion-safe:animate-shimmer" style={{ width: `${46 - (i % 3) * 9}%` }} />
-            <span className="skeleton-surface h-3 w-1/3 rounded-sm opacity-70 motion-safe:animate-shimmer" />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}

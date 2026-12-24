@@ -36,7 +36,6 @@
   "remove": "Αφαίρεση του {{title}} από τη λίστα μου",
   "dragHandle": "Σύρετε για αναδιάταξη",
   "addedAgo": "Προστέθηκε {{time}}",
-  "filterLabel": "Εμφάνιση",
   "filterAll": "Όλα",
   "filterMovies": "Ταινίες",
   "filterSeries": "Σειρές",

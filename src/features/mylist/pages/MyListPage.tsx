@@ -20,11 +20,12 @@ import { itemKey, sameRef, type ItemKey, type PlaybackPosition, type WatchlistEn
 import { ContextMenu, type MenuEntry } from '@/features/live/components/ContextMenu';
 import { intlLocale, numberFormat } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
+import { titleOfEntry } from '@/lib/title';
 import { itemPath } from '@/shell/dashboard/cards';
 import { minutesLeft, watchedFraction } from '@/shell/dashboard/progress';
 
 import { MyListEmpty } from '../components/MyListEmpty';
-import { MyListRow, MyListSkeleton } from '../components/MyListRow';
+import { MyListRow } from '../components/MyListRow';
 import {
   Button,
   ContinueRow,
@@ -34,6 +35,7 @@ import {
   LINE_HEIGHT,
   LINE_SPACING,
   LibraryPage,
+  LinesSkeleton,
   SectionHeader,
   Select,
   SkeletonGrid,
@@ -49,6 +51,7 @@ import {
   usePendingRemovals,
   useRowDrag,
   useRowHeight,
+  useSavedView,
   useSettings,
   useShortcut,
   useToast,
@@ -59,9 +62,7 @@ import { useListParams } from '../hooks/useListParams';
 import { useMyList } from '../hooks/useMyList';
 import { useMyListActions } from '../hooks/useMyListActions';
 import { readList } from '../lib/cache';
-import { titleOfEntry } from '../lib/entry';
 import { buildView, FILTERS, moveInSubset, relativeTime, SORTS, type MyListFilter, type MyListSort } from '../lib/list';
-import { readView, writeView, type MyListView } from '../lib/view';
 
 /** The continue-watching answer the VOD grids read too (the same arguments, so one request serves both). */
 const RESUME_LOOKUP = { limit: 500 } as const;
@@ -96,11 +97,7 @@ export function MyListPage() {
   const hiddenSources = usePendingRemovals((s) => s.ids);
   const [params, setParams] = useListParams();
   const { pending, remove, toggleWatched, reorder } = useMyListActions();
-  const [layout, setLayoutState] = useState<MyListView>(readView);
-  const setLayout = useCallback((v: MyListView) => {
-    setLayoutState(v);
-    writeView(v);
-  }, []);
+  const [layout, setLayout] = useSavedView('mylist.view');
   const coverWidth = useCoverWidth(useSettings().data?.coverSize);
   const rowHeight = useRowHeight(LINE_HEIGHT, LINE_SPACING);
 
@@ -311,7 +308,7 @@ export function MyListPage() {
 
   let body;
   if (loading) {
-    body = layout === 'grid' ? <SkeletonGrid count={14} aspect={2 / 3} minColumnWidth={coverWidth} captionHeight={0} /> : <MyListSkeleton label={t('loading')} />;
+    body = layout === 'grid' ? <SkeletonGrid count={14} aspect={2 / 3} minColumnWidth={coverWidth} captionHeight={0} /> : <LinesSkeleton placed label={t('loading')} className="-mx-2 max-w-5xl" testId="mylist-loading" />;
   } else if (query.isError && !all) {
     body = <ErrorState error={query.error} hint={t('errorHint')} onRetry={() => void query.refetch()} retrying={query.isFetching} />;
   } else if (view.base.length === 0) {
@@ -400,7 +397,7 @@ export function MyListPage() {
       tools={
         tools && (
           <Tabs
-            label={t('filterLabel')}
+            label={t('library:filterByType')}
             value={params.filter}
             onChange={(id) => setParams({ filter: id as MyListFilter })}
             className="min-w-0"

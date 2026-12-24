@@ -35,7 +35,6 @@
   "remove": "내 목록에서 {{title}} 삭제",
   "dragHandle": "드래그하여 순서 변경",
   "addedAgo": "{{time}} 추가됨",
-  "filterLabel": "표시",
   "filterAll": "전체",
   "filterMovies": "영화",
   "filterSeries": "시리즈",

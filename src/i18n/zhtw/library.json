@@ -158,6 +158,7 @@
   "searchLibrary": "搜尋我的影片",
   "filterLabel": "篩選我的影片",
   "filterAll": "全部",
+  "filterByType": "顯示",
   "filterMovies": "電影",
   "filterSeries": "影集",
   "filterMissing": "檔案遺失",

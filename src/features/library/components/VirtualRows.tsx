@@ -61,8 +61,11 @@ interface Line {
   size: number;
 }
 
-/** The buttons and links of a row besides the one that opens it, which the row itself stands for. */
-const ROW_BUTTONS = ':is(button, a[href]):not(:disabled, [aria-hidden="true"], [data-action="open"])';
+/**
+ * The buttons and links of a row besides the one that opens it, which the row itself stands for. A tile's
+ * menu button is no stop between two tiles: the menu key opens the same.
+ */
+const ROW_BUTTONS = ':is(button, a[href]):not(:disabled, [aria-hidden="true"], [data-action="open"], [data-card-menu])';
 
 export function VirtualRows<R extends RowBase>({ rows, rowHeight, renderRow, isFocusable, label, onRowKeyDown, columnWidth, className, testId }: VirtualRowsProps<R>) {
   const listRef = useRef<HTMLDivElement>(null);

@@ -158,6 +158,7 @@
   "searchLibrary": "내 동영상 검색",
   "filterLabel": "내 동영상 필터",
   "filterAll": "전체",
+  "filterByType": "표시",
   "filterMovies": "영화",
   "filterSeries": "시리즈",
   "filterMissing": "파일 없음",

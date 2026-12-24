@@ -36,7 +36,6 @@
   "remove": "{{title}} eltávolítása a Saját listából",
   "dragHandle": "Húzza az átrendezéshez",
   "addedAgo": "Hozzáadva: {{time}}",
-  "filterLabel": "Megjelenítés",
   "filterAll": "Összes",
   "filterMovies": "Filmek",
   "filterSeries": "Sorozatok",

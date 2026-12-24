@@ -18,7 +18,6 @@ const h = await import('./harness');
 const rpc = h.createRpcMock();
 rpcMock.current = rpc;
 const { MyListPage } = await import('../pages/MyListPage');
-const { VIEW_KEY } = await import('../lib/view');
 const { shortcutRegistry } = await import('@/shell/shortcuts');
 
 const m = (id: string, sourceId = 'src1'): ItemRef => ({ sourceId, contentType: 'movie', itemId: id });
@@ -67,7 +66,7 @@ beforeAll(h.installDomStubs);
 beforeEach(() => {
   rpc.reset();
   h.resetShared();
-  localStorage.removeItem(VIEW_KEY);
+  localStorage.removeItem('mylist.view');
   rpc.handlers['positions.get'] = () => null;
   rpc.handlers['positions.forSeries'] = () => [];
   rpc.handlers['catalog.item'] = () => null;
@@ -163,7 +162,7 @@ describe('My List as posters', () => {
     await open([ARRIVAL, DARK]);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name: 'List' }));
     expect(await screen.findAllByTestId('mylist-row')).toHaveLength(2);
-    expect(localStorage.getItem(VIEW_KEY)).toBe('list');
+    expect(localStorage.getItem('mylist.view')).toBe('list');
     cleanup();
 
     await open([ARRIVAL, DARK]);
@@ -171,7 +170,7 @@ describe('My List as posters', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
     act(() => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'View' })).getByRole('radio', { name: 'Grid' })));
     expect(names()).toHaveLength(2);
-    expect(localStorage.getItem(VIEW_KEY)).toBeNull();
+    expect(localStorage.getItem('mylist.view')).toBeNull();
   });
 });
 

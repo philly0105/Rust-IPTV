@@ -5,8 +5,7 @@ import { PHONE_QUERY } from '@/shell/navigation';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { IconButton, SegmentedControl } from '@/ui';
 
-/** Saved titles as pictures side by side, or one line each. */
-export type SavedView = 'grid' | 'list';
+import type { SavedView } from '../hooks/useSavedView';
 
 /** Pictures or lines, at the end of a page's tools. On a phone one button: it leads to the other of the two. */
 export function ViewSwitch({ view, onView, testId }: { view: SavedView; onView: (view: SavedView) => void; testId?: string }) {

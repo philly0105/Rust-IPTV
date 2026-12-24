@@ -158,6 +158,7 @@
   "searchLibrary": "マイビデオを検索",
   "filterLabel": "マイビデオを絞り込む",
   "filterAll": "すべて",
+  "filterByType": "表示",
   "filterMovies": "映画",
   "filterSeries": "シリーズ",
   "filterMissing": "ファイルなし",

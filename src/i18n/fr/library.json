@@ -175,6 +175,7 @@
   "searchLibrary": "Rechercher dans Mes vidéos",
   "filterLabel": "Filtrer Mes vidéos",
   "filterAll": "Tout",
+  "filterByType": "Afficher",
   "filterMovies": "Films",
   "filterSeries": "Séries",
   "filterMissing": "Fichiers manquants",

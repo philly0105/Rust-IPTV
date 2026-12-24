@@ -192,6 +192,7 @@
   "searchLibrary": "Поиск в «Моих видео»",
   "filterLabel": "Фильтр «Моих видео»",
   "filterAll": "Все",
+  "filterByType": "Показать",
   "filterMovies": "Фильмы",
   "filterSeries": "Сериалы",
   "filterMissing": "Отсутствующие файлы",

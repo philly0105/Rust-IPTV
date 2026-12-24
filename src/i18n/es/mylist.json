@@ -37,7 +37,6 @@
   "remove": "Quitar {{title}} de Mi lista",
   "dragHandle": "Arrastra para reordenar",
   "addedAgo": "Añadido {{time}}",
-  "filterLabel": "Mostrar",
   "filterAll": "Todo",
   "filterMovies": "Películas",
   "filterSeries": "Series",

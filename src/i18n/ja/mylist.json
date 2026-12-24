@@ -35,7 +35,6 @@
   "remove": "{{title}}をマイリストから削除",
   "dragHandle": "ドラッグして並べ替え",
   "addedAgo": "{{time}}追加",
-  "filterLabel": "表示",
   "filterAll": "すべて",
   "filterMovies": "映画",
   "filterSeries": "シリーズ",

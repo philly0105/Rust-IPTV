@@ -130,7 +130,8 @@ function Section({ id, title, action, ...grid }: GridProps & { id: string; title
   if (games.length === 0) return null;
   return (
     <section aria-labelledby={`sports-${id}-heading`} className="flex flex-col gap-3" data-testid={`sports-${id}`}>
-      <SectionHeader id={`sports-${id}-heading`} title={title} count={games.length} action={action} />
+      {/* On a phone a button too long to share the line with the heading takes the next one, whole. */}
+      <SectionHeader id={`sports-${id}-heading`} title={title} count={games.length} action={action} className="max-sm:flex-wrap max-sm:[&>div]:grow" />
       <ul className={CARD_GRID} data-testid="sports-grid" data-skip-target="first">
         {games.map((g) => {
           const { streams, loading } = streamsOf(g);
@@ -426,7 +427,7 @@ export function SportsPage() {
       games={live}
       action={
         together > 1 ? (
-          <Button icon={<LayoutGrid aria-hidden size={16} />} onClick={() => setSharing(true)} data-testid="sports-share">
+          <Button icon={<LayoutGrid aria-hidden size={16} />} onClick={() => setSharing(true)} className="max-sm:grow" data-testid="sports-share">
             {t('watchGames', { count: together })}
           </Button>
         ) : undefined

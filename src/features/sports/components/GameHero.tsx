@@ -6,7 +6,7 @@
  */
 
 import { Bell, Circle, Clock, Ellipsis, History, Maximize2, Play, RotateCcw, RotateCw, Star, TriangleAlert, Tv } from 'lucide-react';
-import { useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { plainChannelName } from '@/lib/channelName';
@@ -43,6 +43,9 @@ import { LEAGUE_KEYS } from './LeagueFilter';
 import { MatchBackdrop, TeamMark } from './MatchArt';
 import { ScoreStrip, type StripGame } from './ScoreStrip';
 import { NoStreams, QualityTag } from './StreamList';
+
+/** How long the picture waits for the guide's still of a game before the teams' colours take its place. */
+const STILL_WAIT_MS = 2_500;
 
 /** How large the two names are set: nearly all fit their line at full size, a long college's give way. */
 function nameScale(names: readonly string[], full: number): number {
@@ -102,7 +105,7 @@ function Board({ game }: { game: Game }) {
                 {team.record ? <span className="shrink-0 text-body font-medium tracking-normal text-white/74 tabular max-sm:hidden">{team.record}</span> : null}
               </span>
               <FollowStar game={game} team={team} />
-              <span aria-hidden className={cn('ps-3 text-[min(3rem,6.2vh)] leading-none tracking-[-0.02em] tabular empty:hidden max-sm:ps-0 max-sm:text-end max-sm:text-[1.875rem]', dim)} data-testid="sports-board-score">
+              <span aria-hidden className={cn('ps-3 text-[min(3rem,6.2vh)] leading-none tracking-[-0.02em] tabular empty:ps-0 max-sm:ps-0 max-sm:text-end max-sm:text-[1.875rem]', dim)} data-testid="sports-board-score">
                 {team.score}
               </span>
             </div>
@@ -160,10 +163,18 @@ export function GameHero({ game, strip, streams, streamsLoading, showStreams, ct
   const canRemind = !!best && !!remind && ctx.remindersOn && (!!reminder || ms(remind.start) > ctx.now);
   const recording = !!best && !!record && ctx.isRecording(best.channel.ref, record);
 
+  const still = shown?.program?.icon;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!streamsLoading) return;
+    const wait = setTimeout(() => setWaited(true), STILL_WAIT_MS);
+    return () => clearTimeout(wait);
+  }, [streamsLoading]);
   const art: HeroArt = {
     id: game.key,
     name: title,
-    wide: shown?.program?.icon,
+    wide: still,
+    pending: showStreams && streamsLoading && !still && !plays && !waited,
     ...(shown ? { sourceId: shown.sourceId } : {}),
     live: plays,
     backdrop: <MatchBackdrop game={game} />,

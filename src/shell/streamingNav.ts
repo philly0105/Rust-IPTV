@@ -1,8 +1,8 @@
 /**
- * Whether the Streaming row shows in the rail, the phone's More sheet and the palette, and which
- * tabs the palette offers. The row shows while the page is on in Settings and at least one service
- * with titles is not hidden. Until both answers are in, the value remembered from last time stands
- * in (hidden when never known), so the rail does not grow a row a moment after it draws.
+ * Whether Streaming shows in the top bar, the phone's More sheet and the palette, and which tabs the
+ * palette offers. It shows while the page is on in Settings and at least one service with titles is
+ * not hidden. Until both answers are in, the value remembered from last time stands in (hidden when
+ * never known), so the bar does not grow a place a moment after it draws.
  */
 
 import { useEffect, useMemo } from 'react';

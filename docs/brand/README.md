@@ -1,6 +1,6 @@
 # Brand mark
 
-The Tsrust IPTV mark is an amber tuning dial on an ink-navy tile: a screen frame, a dial scale and a lit needle. It joins the two marks the app used to have (the favicon's TV outline and the rail's needle over a baseline) and replaces the blue play triangle the app and PWA icons used to show. It follows the "Night Tuner" design language in `src/styles/tokens.css`: navy surfaces and one amber accent.
+The Tsrust IPTV mark is a cinema's marquee over its post, lit from the sign down, on a green tile. The two shapes make a T. It goes with the app's look, where every title is billed over its picture, and with the green room the app starts in before a picture gives it a colour (`src/ui/room.ts`). It replaces the amber tuning dial.
 
 The masters live here, not under `crates/iptv-tauri/icons` or `public/`, because they feed both the desktop and the web icons, and nothing in `docs/` ships in either build.
 
@@ -17,16 +17,15 @@ Two inline copies of `mark.svg` exist so they paint without a request: the boot 
 
 ## Construction
 
-- The tile is 64 units with a 14-unit corner radius. Its gradient runs `#1d283b` to `#111827` to `#0a0e17`, around the app background `#0c1320`. A 1-unit white rim fades out from the top edge, and a faint amber glow sits behind the needle.
-- The frame is a 4-unit stroke whose outer edge sits on the 4-unit grid (x 12 to 52, y 16 to 44). At 16 px, 4 units make one pixel, so the frame stays sharp at 16 and 32 px without a separate small drawing.
-- The frame runs from `#ffc964` at the top to `#e3972a` at the bottom. The needle runs from `#fff4da` to `#f5b544` (the amber accent token) and is the brightest thing in the mark.
-- The needle stands at x 34, a little right of centre, over a scale tick.
+- The tile is 64 units with a 14-unit corner radius. Its gradient runs from the upper left to the lower right, `#2f9a72` to `#0f5a45` to `#06281f`. A 1-unit white rim fades out from the top edge.
+- The sign is white, 48 by 16 units with 5-unit corners. The post is 16 by 16 with its lower corners rounded by 3, 4 units under the sign, and darkens from `#e8f7ef` to `#a6d5bf` as it leaves the light.
+- Every edge sits on the 4-unit grid. At 16 px, 4 units make one pixel, so the mark stays sharp at 16 and 32 px without a separate small drawing.
 
 ## Use
 
-- The colour mark looks the same in every theme and with every accent. Don't tint it with the user's accent colour.
-- Use `variant="mono"` on coloured or busy surfaces, and wherever the mark should take the text colour.
-- The smallest size is 16 px. Below 24 px the scale ticks blur into a line, and that is fine.
+- The colour mark looks the same in every theme, room and accent. Don't tint it with the colour of the room.
+- Use `variant="mono"` on pictures and busy surfaces, and wherever the mark should take the text colour, as beside the name in the top bar.
+- The smallest size is 16 px.
 
 ## Regenerating the icons
 

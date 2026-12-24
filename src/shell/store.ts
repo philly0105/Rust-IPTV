@@ -69,6 +69,8 @@ export interface HeaderState {
    * (or `documentTitle`) throughout.
    */
   section?: string;
+  /** The page is a centred column (`<Page width="column">`), and its head keeps to that column. */
+  column?: boolean;
   /**
    * The page draws its own top: a picture that starts at the window's edge, under the floating top
    * bar, with its own title and tools (Home, Live TV, a movie's page). No page head is drawn; the

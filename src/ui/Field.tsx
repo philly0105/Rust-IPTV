@@ -170,7 +170,10 @@ export interface SelectProps extends Omit<ComponentPropsWithRef<'select'>, 'chil
   wrapperClassName?: string;
 }
 
-/** Native select (best keyboard and screen reader support), restyled. */
+/**
+ * Native select (best keyboard and screen reader support), restyled. Enter opens its list, as Space
+ * does in every browser: the shell's arrow keys go past a closed one.
+ */
 export function Select({
   options,
   label,
@@ -181,6 +184,7 @@ export function Select({
   wrapperClassName,
   onChange,
   onValueChange,
+  onKeyDown,
   ...rest
 }: SelectProps) {
   const autoId = useId();
@@ -216,6 +220,12 @@ export function Select({
           onChange={(e) => {
             onChange?.(e);
             onValueChange?.(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            onKeyDown?.(e);
+            if (e.key !== 'Enter' || e.defaultPrevented || !('showPicker' in e.currentTarget)) return;
+            e.preventDefault();
+            e.currentTarget.showPicker();
           }}
           {...rest}
         >

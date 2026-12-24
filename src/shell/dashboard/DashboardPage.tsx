@@ -37,7 +37,7 @@ import type { PlayFn } from './play';
 import { readRailEmpty, writeRailEmpty } from './railEmpty';
 import { StableNavigateProvider, useStableNavigate } from './stableNavigate';
 import { favoriteItems, halfItems, takingTurns } from './upNext';
-import { useHomePicks, useLocked } from './useHomePicks';
+import { useHomePicks } from './useHomePicks';
 
 // First run only: the welcome brings the Sources onboarding tiles and the add flow with it, in
 // a chunk of its own, so a returning user's Home never downloads them.
@@ -266,33 +266,45 @@ function DashboardBody() {
   // The top of the page: what they most likely want, and a few others (picks.ts). What asks for the
   // PIN stays out of it: its name and picture would fill the window for everyone in the room.
   const playing = usePlaying((s) => s.item);
-  const offered = useMemo(
-    () => (heroOn ? [...(playing ? [playing] : []), ...continueRows, ...(liveOn ? [...liveFavorites, ...recentLive, ...fillChannels] : []), ...savedRows.slice(0, RAIL_LIMIT), ...recentlyAdded].map((e) => e.ref) : []),
-    [heroOn, playing, continueRows, liveOn, liveFavorites, recentLive, fillChannels, savedRows, recentlyAdded],
-  );
-  const locked = useLocked(offered);
   const myListOn = show('myList');
   const saved = useMemo(() => savedRows.slice(0, RAIL_LIMIT), [savedRows]);
   const none = useMemo(() => [], []);
-  const hero = useHomePicks({
-    playing,
-    half: continueWatching.isPending ? undefined : continueRows,
-    favorites: !liveOn ? none : favorites.isPending ? undefined : liveFavorites,
-    saved: !myListOn ? none : myList.isPending ? undefined : saved,
-    recent: !liveOn ? none : recentSettled ? recentLive : undefined,
-    arrivals: addedMovies.isPending || addedSeries.isPending ? undefined : recentlyAdded,
-    channels: !fillWanted ? none : fillSettled ? fillChannels : undefined,
-    airing,
-    locked,
-  });
+  const hero = useHomePicks(
+    {
+      playing,
+      half: continueWatching.isPending ? undefined : continueRows,
+      favorites: !liveOn ? none : favorites.isPending ? undefined : liveFavorites,
+      saved: !myListOn ? none : myList.isPending ? undefined : saved,
+      recent: !liveOn ? none : recentSettled ? recentLive : undefined,
+      arrivals: addedMovies.isPending || addedSeries.isPending ? undefined : recentlyAdded,
+      channels: !fillWanted ? none : fillSettled ? fillChannels : undefined,
+      airing,
+      sources: sourceById,
+    },
+    heroOn,
+  );
+
+  // Rail queries actually on screen (each query once), for the shared-error collapse.
+  const railQueries = [
+    ...(heroOn || halfOn ? [continueWatching] : []),
+    ...(liveOn || show('favoriteMoviesAndSeries') ? [favorites] : []),
+    ...(recentLiveOn ? [recent] : []),
+    ...(show('recentlyAdded') ? [addedMovies, addedSeries] : []),
+    ...(show('tmdbTrending') && tmdbEnabled ? [trending] : []),
+  ];
+  const sharedError = hasSources ? sharedRailError(railQueries.map((q) => q.error)) : undefined;
+  const showSharedError = sharedError !== undefined;
 
   // The first row. The one that filled the window when they came stays out of it, and the row stays
-  // as it is when another one takes its place there.
-  const lead = heroOn ? hero.lead : null;
+  // as it is when another one takes its place there. One that comes after the rows have drawn (it waited
+  // for a slow list) takes no card away from them, and without the picture (the shared error is in its
+  // place) every one of them has its card.
+  const inRows = useRef(new Set<string>());
+  const lead = heroOn && !showSharedError && hero.lead !== null && !inRows.current.has(hero.lead) ? hero.lead : null;
   const halfNext = useMemo(() => (halfOn ? halfItems(continueRows, lead) : []), [halfOn, continueRows, lead]);
   const liveNext = useMemo(() => (liveOn ? favoriteItems(liveFavorites, lead, airing) : []), [liveOn, liveFavorites, lead, airing]);
   const upNext = useMemo(() => takingTurns(halfNext, liveNext), [halfNext, liveNext]);
-  const upNextPending = (halfOn && continueWatching.isPending) || (liveOn && favorites.isPending) || (heroOn && lead === null && hero.loading);
+  const upNextPending = (halfOn && continueWatching.isPending) || (liveOn && favorites.isPending) || (heroOn && hero.leadPending);
 
   const phone = useMediaQuery(PHONE_QUERY);
   const onNowSize = useOnNowSize(phone);
@@ -312,24 +324,23 @@ function DashboardBody() {
     const drop = new Set(shownKeys.split('\u0000'));
     return recentLive.filter((r) => !drop.has(itemKey(r.ref)));
   }, [onNowPending, upNextPending, recentLive, shownKeys]);
+  // Mostly nothing: what is on air is in On now. The row then stays as it is on the minute tick (SH-4).
+  const recentAiring = useMemo(() => (airing && recentShown?.some((r) => airing.has(itemKey(r.ref))) ? airing : NO_AIRING), [airing, recentShown]);
+  useEffect(() => {
+    if (upNextPending) return;
+    for (const p of halfNext) inRows.current.add(itemKey(p.position.ref));
+    for (const n of liveNext) inRows.current.add(n.key);
+    if (!onNowPending) for (const c of onNow) inRows.current.add(itemKey(c.ref));
+    for (const r of recentShown ?? []) inRows.current.add(itemKey(r.ref));
+  }, [upNextPending, onNowPending, halfNext, liveNext, onNow, recentShown]);
   // No guide data and nothing personal yet: the most used source's channels themselves.
   const showChannels = liveOn && !onNowPending && onNow.length === 0 && liveFavorites.length === 0 && recentLive.length === 0 && fillChannels.length > 0;
 
-  // Rail queries actually on screen (each query once), for the shared-error collapse.
-  const railQueries = [
-    ...(heroOn || halfOn ? [continueWatching] : []),
-    ...(liveOn || show('favoriteMoviesAndSeries') ? [favorites] : []),
-    ...(recentLiveOn ? [recent] : []),
-    ...(show('recentlyAdded') ? [addedMovies, addedSeries] : []),
-    ...(show('tmdbTrending') && tmdbEnabled ? [trending] : []),
-  ];
-  const sharedError = hasSources ? sharedRailError(railQueries.map((q) => q.error)) : undefined;
-  // My List stays out of the collapse: an empty list draws no rail, so its answer must not
+  // My List stays out of the shared error: an empty list draws no rail, so its answer must not
   // split one shared error back into five; it still counts as a rail for the quiet state.
   const anyRailError = railQueries.some((q) => q.isError) || (myListOn && myList.isError);
   /** Per-rail error, hidden when the dashboard shows the shared one. */
   const railError = (err: unknown) => (sharedError ? undefined : err);
-  const showSharedError = sharedError !== undefined;
   const uiScale = useUiScale();
   const density = useDensity();
   const firstScreenDone = useFirstScreenSettled(false);
@@ -531,12 +542,20 @@ function DashboardBody() {
             </div>
           </div>
         )}
-        {heroShown &&
-          (hero.picks.length > 0 ? (
-            <HomeHero picks={hero.picks} chosen={hero.chosen} onChoose={hero.choose} sourceById={sourceById} favorites={favoriteKeys} play={play} menuFor={pickMenu} />
-          ) : (
-            <HomeHeroSkeleton />
-          ))}
+        {/* There while it is on, so that it hands the focus on when it goes with the last thing it offered. */}
+        {heroOn && (
+          <HomeHero
+            picks={heroShown ? hero.picks : none}
+            chosen={hero.chosen}
+            onChoose={hero.choose}
+            loading={heroShown && hero.picks.length === 0}
+            more={hero.pending}
+            sourceById={sourceById}
+            favorites={favoriteKeys}
+            play={play}
+            menuFor={pickMenu}
+          />
+        )}
 
         {/* account: subscription expiry alerts, before anything else they could press. */}
         {hasSources && <AccountAlerts sources={sources.data ?? []} />}
@@ -600,7 +619,7 @@ function DashboardBody() {
           <RailDeferContext.Provider value={deferred('recentlyWatchedLive')}>
             <RecentLiveRow
               items={recentShown}
-              airing={airing}
+              airing={recentAiring}
               loading={recent.isPending || !recentShown}
               loaded={recent.isSuccess}
               error={railError(recent.error)}

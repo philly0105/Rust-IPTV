@@ -36,6 +36,7 @@ export type { MenuAction } from '@/ui';
 export { useShell } from '@/shell/store';
 export { useShortcut } from '@/shell/shortcuts';
 export { useVisibleSources } from '@/shell/useVisibleSources';
+export { swallowDoubleClick } from '@/shell/playFromShell';
 export { DashboardRail } from '@/shell/dashboard/DashboardRail';
 export { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';
 export { ChannelCard } from '@/shell/dashboard/cards';

@@ -1,6 +1,6 @@
 /**
- * Intent prefetch for links to pages: the rail's links, a source's links, the phone tab bar and
- * Live's group links. When the pointer rests on one for ROUTE_REST_MS, or it keeps focus that
+ * Intent prefetch for links to pages: the top bar's, a source's, the phone tab bar's and Live's
+ * group links. When the pointer rests on one for ROUTE_REST_MS, or it keeps focus that
  * long, the page's route chunk starts loading and so does its first data (`prefetchScreenData`,
  * under the keys the page reads), so the click lands on a page whose code and rows are on their
  * way or in. Links that scroll under a still pointer (Live's group list) are not intent: a scroll

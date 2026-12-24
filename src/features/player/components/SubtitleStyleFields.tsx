@@ -1,11 +1,11 @@
 /**
- * Subtitle look controls (C6), shared by the Playback settings group (`tone="page"`) and the
+ * Subtitle look controls (C6), shared by Settings > Subtitles (`tone="page"`) and the
  * player menu's "Subtitle style..." view (`tone="glass"`): size, colour, background and
  * position, plus the settings page's live preview. Values map through subtitles/style.ts, so
  * the swatches and samples show exactly what the players draw.
  */
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -19,6 +19,7 @@ import {
   type SubtitleSize,
 } from '@/api/types';
 
+import { Slider } from '@/ui/Field';
 import { SegmentedControl } from '@/ui/Segmented';
 
 import { cn } from '../cn';
@@ -32,11 +33,12 @@ const COLOR_KEY: Record<SubtitleColor, string> = { white: 'colorWhite', yellow: 
 const BG_KEY: Record<SubtitleBackground, string> = { shadow: 'backgroundShadow', box: 'backgroundBox', solid: 'backgroundSolid' };
 
 /**
- * On the settings page, a narrow column (a phone) lays the choices out as an even grid that spans
- * the row, so four never wrap to three and an orphan; from @md they sit side by side at their own
- * width. The player menu keeps its compact row.
+ * The name beside a sample on the settings page. In a narrow column (a phone) four samples with
+ * their names do not fit one line, so there the samples stand alone: the segment's accessible name
+ * and the preview above say what each one is.
  */
-const PAGE_GRID = { 2: 'grid w-full grid-cols-2 @md:inline-flex @md:w-fit', 3: 'grid w-full grid-cols-3 @md:inline-flex @md:w-fit' } as const;
+const PAGE_NAME = '@max-md:hidden';
+const PAGE_SEGMENT = 'px-3 @max-md:min-w-12';
 
 /** The CSS variables of a style as an inline style object. */
 function varsOf(style: SubtitleStyle): CSSProperties {
@@ -60,7 +62,6 @@ function ChoiceGroup<T extends string>({
   onChange,
   tone,
   testId,
-  className,
 }: {
   id?: string;
   label: string;
@@ -70,7 +71,6 @@ function ChoiceGroup<T extends string>({
   onChange(v: T): void;
   tone: FieldTone;
   testId: string;
-  className?: string;
 }) {
   return (
     <SegmentedControl<T>
@@ -82,7 +82,7 @@ function ChoiceGroup<T extends string>({
       onChange={onChange}
       tone={tone === 'page' ? 'default' : 'glass'}
       testId={testId}
-      className={cn('flex-wrap', className)}
+      className={tone === 'page' ? 'max-w-full' : 'flex-wrap'}
     />
   );
 }
@@ -94,7 +94,6 @@ export function SizeChoice(props: { id?: string; describedBy?: string; value: Su
       {...props}
       label={t('subtitleStyle.size')}
       testId="subtitle-size"
-      className={props.tone === 'page' ? PAGE_GRID[2] : undefined}
       options={SUBTITLE_SIZES.map((v) => {
         const label = t(`subtitleStyle.${SIZE_KEY[v]}`);
         return {
@@ -106,10 +105,10 @@ export function SizeChoice(props: { id?: string; describedBy?: string; value: Su
               <span aria-hidden className="font-display leading-none" style={{ fontSize: `${0.8 * SUBTITLE_SCALE[v]}rem` }}>
                 A
               </span>
-              {props.tone === 'page' && <span>{label}</span>}
+              {props.tone === 'page' ? <span className={PAGE_NAME}>{label}</span> : null}
             </>
           ),
-          className: props.tone === 'page' ? 'px-3' : 'w-11 px-0',
+          className: props.tone === 'page' ? PAGE_SEGMENT : 'w-11 px-0',
         };
       })}
     />
@@ -123,7 +122,6 @@ export function ColorChoice(props: { id?: string; describedBy?: string; value: S
       {...props}
       label={t('subtitleStyle.color')}
       testId="subtitle-color"
-      className={props.tone === 'page' ? PAGE_GRID[2] : undefined}
       options={SUBTITLE_COLORS.map((v) => {
         const label = t(`subtitleStyle.${COLOR_KEY[v]}`);
         return {
@@ -133,10 +131,10 @@ export function ColorChoice(props: { id?: string; describedBy?: string; value: S
             <>
               {/* The swatch is the subtitle colour itself (data, not chrome). */}
               <span aria-hidden className="size-4 rounded-full ring-1 ring-black/40" style={{ backgroundColor: SUBTITLE_HEX[v] }} />
-              {props.tone === 'page' && <span>{label}</span>}
+              {props.tone === 'page' ? <span className={PAGE_NAME}>{label}</span> : null}
             </>
           ),
-          className: props.tone === 'page' ? 'px-3' : 'w-11 px-0',
+          className: props.tone === 'page' ? PAGE_SEGMENT : 'w-11 px-0',
         };
       })}
     />
@@ -161,7 +159,6 @@ export function BackgroundChoice(props: {
       tone={props.tone}
       label={t('subtitleStyle.background')}
       testId="subtitle-background"
-      className={props.tone === 'page' ? PAGE_GRID[3] : undefined}
       options={SUBTITLE_BACKGROUNDS.map((v) => {
         const label = t(`subtitleStyle.${BG_KEY[v]}`);
         return {
@@ -173,10 +170,10 @@ export function BackgroundChoice(props: {
               <span aria-hidden className="inline-flex h-6 items-center rounded-xs bg-black/70 px-1" style={varsOf({ size: 'medium', color: props.color, background: v, position: 0 })}>
                 <span className={cn('rounded-[2px] px-0.5 text-xs leading-tight font-semibold', SAMPLE_CLASS)}>Aa</span>
               </span>
-              <span className={props.tone === 'glass' ? 'text-caption' : undefined}>{label}</span>
+              <span className={props.tone === 'glass' ? 'text-caption' : PAGE_NAME}>{label}</span>
             </>
           ),
-          className: props.tone === 'page' ? 'px-2.5' : 'px-1.5',
+          className: props.tone === 'page' ? PAGE_SEGMENT : 'px-1.5',
         };
       })}
     />
@@ -216,52 +213,55 @@ export function PositionSlider({
     // Saved even when it equals `value`: a preview may already have put it there.
     onCommit(draft);
   };
-  const fill = `${((draft - SUBTITLE_POSITION_MIN) / (SUBTITLE_POSITION_MAX - SUBTITLE_POSITION_MIN)) * 100}%`;
+  const move = (raw: number): void => {
+    const v = clampSubtitlePosition(raw);
+    editing.current = true;
+    setDraft(v);
+    onPreview?.(v);
+  };
+  const range = {
+    id,
+    min: SUBTITLE_POSITION_MIN,
+    max: SUBTITLE_POSITION_MAX,
+    step: 1,
+    value: draft,
+    'aria-label': t('subtitleStyle.position'),
+    'aria-describedby': describedBy,
+    'aria-valuetext': readout(draft),
+    'data-testid': 'subtitle-position',
+    onPointerUp: commit,
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      // In the player's menus Up/Down move between rows (the menu takes them, as it does for
+      // the radio groups); the slider keeps Left/Right, Home/End and Page keys. On the page
+      // it owns every arrow. Neither the menu nor the player's shortcuts take the keys it keeps.
+      if (tone === 'glass' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
+      if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key.startsWith('Page')) e.stopPropagation();
+    },
+    onKeyUp: (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key.startsWith('Page')) commit();
+    },
+    onBlur: commit,
+  };
+  const words = (className: string): ReactNode => (
+    <output htmlFor={id} aria-live="polite" data-testid="subtitle-position-value" className={cn('tabular-nums', className)}>
+      {readout(draft)}
+    </output>
+  );
 
-  return (
-    <div className={cn('flex flex-col gap-1', tone === 'page' && 'w-full @2xl:w-72')}>
-      <div className="flex items-baseline justify-between gap-3">
-        <output
-          htmlFor={id}
-          aria-live="polite"
-          data-testid="subtitle-position-value"
-          className={cn('tabular-nums', tone === 'page' ? 'text-body-sm font-medium text-fg' : 'text-caption text-on-glass-muted')}
-        >
-          {readout(draft)}
-        </output>
+  if (tone === 'page') {
+    return (
+      <div className="flex w-full items-center gap-4 @md:w-auto">
+        <Slider {...range} onValueChange={move} className="min-w-0 flex-1 @md:w-56 @md:flex-none" />
+        {/* Wide enough for its longest words, so the track stays put as they change. */}
+        {words('min-w-28 shrink-0 text-end text-ui font-medium text-fg')}
       </div>
-      <input
-        id={id}
-        type="range"
-        min={SUBTITLE_POSITION_MIN}
-        max={SUBTITLE_POSITION_MAX}
-        step={1}
-        value={draft}
-        aria-label={t('subtitleStyle.position')}
-        aria-describedby={describedBy}
-        aria-valuetext={readout(draft)}
-        data-testid="subtitle-position"
-        onChange={(e) => {
-          const v = clampSubtitlePosition(Number(e.currentTarget.value));
-          editing.current = true;
-          setDraft(v);
-          onPreview?.(v);
-        }}
-        onPointerUp={commit}
-        onKeyDown={(e) => {
-          // In the player's menus Up/Down move between rows (the menu takes them, as it does for
-          // the radio groups); the slider keeps Left/Right, Home/End and Page keys. On the page
-          // it owns every arrow. Neither the menu nor the player's shortcuts take the keys it keeps.
-          if (tone === 'glass' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
-          if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key.startsWith('Page')) e.stopPropagation();
-        }}
-        onKeyUp={(e) => {
-          if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key.startsWith('Page')) commit();
-        }}
-        onBlur={commit}
-        className={cn('w-full cursor-pointer', tone === 'page' ? 'h-6 accent-accent' : 'player-range')}
-        style={tone === 'glass' ? ({ ['--fill' as string]: fill } as CSSProperties) : undefined}
-      />
+    );
+  }
+  const fill = `${((draft - SUBTITLE_POSITION_MIN) / (SUBTITLE_POSITION_MAX - SUBTITLE_POSITION_MIN)) * 100}%`;
+  return (
+    <div className="flex flex-col gap-1">
+      {words('text-caption text-on-glass-muted')}
+      <input type="range" {...range} onChange={(e) => move(Number(e.currentTarget.value))} className="player-range w-full cursor-pointer" style={{ ['--fill' as string]: fill } as CSSProperties} />
     </div>
   );
 }
@@ -276,7 +276,7 @@ export function SubtitlePreview({ style }: { style: SubtitleStyle }) {
     <figure
       data-testid="subtitle-preview"
       aria-label={t('subtitleStyle.preview')}
-      className="@container/preview relative aspect-video w-full overflow-hidden rounded-lg border border-edge bg-bg"
+      className="@container/preview relative aspect-video w-full overflow-hidden rounded-lg bg-bg outline -outline-offset-1 outline-edge"
       style={varsOf(style)}
     >
       {/* A night scene from theme tokens: bright and dark areas, so legibility shows on both. */}

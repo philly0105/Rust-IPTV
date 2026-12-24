@@ -153,8 +153,10 @@ export function EpgMappingDialog({ channel, onClose }: { channel: Channel | null
                   >
                     <ChannelLogo src={m.icon} name={m.displayName} size={28} sourceId={channel?.ref.sourceId} />
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-sm text-fg">{m.displayName}</span>
-                      <span className="truncate text-xs text-fg-subtle">{joinList([m.channelId, hostOf(m.epgUrl)], i18n.language)}</span>
+                      <span dir="auto" className="truncate text-ui font-semibold text-match-parent text-fg">
+                        {m.displayName}
+                      </span>
+                      <span className="truncate text-caption text-fg-subtle">{joinList([m.channelId, hostOf(m.epgUrl)], i18n.language)}</span>
                     </span>
                     {selected ? <Check className="size-4 text-accent" aria-label={t('mappingSelected')} /> : null}
                   </button>
@@ -204,7 +206,7 @@ export function EpgMappingDialog({ channel, onClose }: { channel: Channel | null
 }
 
 const RESULT_ROW =
-  'flex w-full items-center gap-3 rounded-md px-2 py-2 text-start hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40';
+  'flex w-full items-center gap-3 rounded-md px-3 py-2 text-start hover:bg-hover active:bg-active focus-visible:-outline-offset-3 focus-visible:shadow-none disabled:cursor-not-allowed disabled:opacity-42';
 
 /** Match automatically and No guide: rows like the guide channels under them, where one tap applies. */
 function ChoiceRow({
@@ -224,7 +226,7 @@ function ChoiceRow({
     <button type="button" disabled={disabled} onClick={onClick} className={cn(RESULT_ROW, 'min-h-11')}>
       {/* As wide as a guide channel's logo, so the labels line up with the channel names. */}
       <span aria-hidden className="w-7 shrink-0" />
-      <span className="min-w-0 flex-1 truncate text-sm text-fg">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-ui font-semibold text-fg">{label}</span>
       {selected ? <Check className="size-4 text-accent" aria-label={selectedLabel} /> : null}
     </button>
   );

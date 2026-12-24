@@ -5,11 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { cursorInViewport } from '@/api/window';
 import { plainChannelName } from '@/lib/channelName';
 import { intlLocale } from '@/lib/intl';
+import { useMediaQuery } from '@/shell/useMediaQuery';
 
 import { cn } from '../cn';
 import { bindInputModality, focusFromPointer, focusIfPlayerOwnsFocus, focusIsLost, formatTime, pressKeepsFocus, SEEK_STEP_JL } from '../format';
 import { showOsd, useMediaStore } from '../media';
 import { consumeMenuDismiss } from '../menuDismiss';
+import { closePanel } from '../panel';
 import { useStageEndedAction } from '../stage';
 import { exitPip, usePipStore } from '../pip';
 import {
@@ -27,18 +29,23 @@ import {
 import { useStreamInfoStore } from '../streamInfo';
 import { hideZapBanner } from '../zapBanner';
 import { useRetryWhenOnline, useStreamError } from '../useStreamError';
+import { CinemaChrome } from './cinema/CinemaChrome';
+import { Opening } from './cinema/Opening';
+import { PlayerPanels } from './cinema/PlayerPanels';
 import { BarReadout, Controls, CtlButton, InlineSpinner, retryPlayback } from './Controls';
 import { ErrorActions } from './ErrorActions';
 import { glassButton } from './glassButton';
 import { InlinePlayer } from './InlinePlayer';
-import { FullscreenChannelPanel, LiveProgrammeLine, PlayerChannelName, RadioPlayer, SleepPrompt, StreamInfoPanel, TitleLogo, VideoContextMenu, ZapBanner } from './lazyParts';
+import { LiveProgrammeLine, PlayerChannelName, RadioPlayer, SleepPrompt, StreamInfoPanel, TitleLogo, VideoContextMenu, ZapBanner } from './lazyParts';
 import { MpvSurface } from './MpvSurface';
 import { ReconnectNotice, useReconnectLabel } from './ReconnectNotice';
 import { useUnmutePromptShown, useUpNextCountdown } from './stripState';
-import { SHORT_PLAYER_PX, useNarrow, useSmallPlayer } from './useNarrow';
+import { SHORT_PLAYER_PX, STACKED_QUERY, useLowWindow, useNarrow, useSmallPlayer } from './useNarrow';
 import { useZapBannerShown, useZapHover } from './zapHooks';
 
 const HIDE_AFTER_MS = 2600;
+/** ...and with the pointer resting on one of the full window's controls. */
+const HELD_HIDE_AFTER_MS = 7000;
 /** How often fullscreen mpv checks whether the mouse moved over the native video window. */
 const CURSOR_POLL_MS = 200;
 
@@ -127,10 +134,11 @@ function useTopClearOfZapBanner(ref: RefObject<HTMLElement | null>): number | un
  * Live page's stage) has its title bar across the top corner the readout uses, so it shows in the
  * middle of the picture instead, a size smaller.
  */
-function Osd({ short = false }: { short?: boolean }) {
+function Osd({ short = false, cinema = false }: { short?: boolean; cinema?: boolean }) {
   const osd = useMediaStore((s) => s.osd);
-  if (!osd) return null;
-  return <OsdReadout key={osd.key} primary={osd.primary} secondary={osd.secondary} locked={!!osd.locked} zap={!!osd.zap} short={short} />;
+  // The full window's own foot names the channel a zap lands on.
+  if (!osd || (cinema && osd.zap)) return null;
+  return <OsdReadout key={osd.key} primary={osd.primary} secondary={osd.secondary} locked={!!osd.locked} zap={!!osd.zap} short={short} cinema={cinema} />;
 }
 
 /** `locked`: a zap passing a channel parental controls lock; a lock stands before its number. */
@@ -140,12 +148,14 @@ function OsdReadout({
   locked = false,
   zap = false,
   short,
+  cinema,
 }: {
   primary: string;
   secondary?: string | undefined;
   locked?: boolean;
   zap?: boolean;
   short: boolean;
+  cinema: boolean;
 }) {
   const { t } = useTranslation('player');
   const ref = useRef<HTMLDivElement>(null);
@@ -163,17 +173,15 @@ function OsdReadout({
       // channel number keeps the tuner's big digits with only a shadow.
       className={cn(
         'player-osd player-chrome pointer-events-none absolute z-20 max-w-[min(40rem,calc(100%-3rem))] [overflow-wrap:anywhere]',
-        short ? 'inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 text-center' : 'top-5 end-6 text-end',
-        digits
-          ? '[text-shadow:0_2px_12px_rgb(0_0_0/0.8)]'
-          : 'rounded-lg border border-glass-border bg-glass-strong px-3 py-2 text-on-glass shadow-2',
+        short ? 'inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 text-center' : cinema ? 'end-(--cine-side) top-[calc(var(--bar-height)+0.5rem)] text-end' : 'top-5 end-6 text-end',
+        digits ? '[text-shadow:0_2px_12px_rgb(0_0_0/0.8)]' : 'cine-plate rounded-3xl px-5 py-2.5',
       )}
       style={top === undefined || short ? undefined : { top }}
     >
       <div
         className={cn(
-          'font-numeric leading-none tabular-nums',
-          digits ? 'text-6xl text-accent-hover' : short ? 'text-title' : 'text-2xl',
+          'leading-none font-bold tracking-tight tabular-nums',
+          digits ? 'text-7xl text-fg' : 'text-title',
           locked && cn('flex items-center gap-3', short ? 'justify-center' : 'justify-end'),
         )}
       >
@@ -185,7 +193,7 @@ function OsdReadout({
         )}
         {primary}
       </div>
-      {secondary && <div className={cn('mt-1 line-clamp-2', short ? 'text-body' : 'text-title-sm')}>{secondary}</div>}
+      {secondary && <div className={cn('mt-1 line-clamp-2 text-fg-muted', short ? 'text-ui' : 'text-body')}>{secondary}</div>}
     </div>
   );
 }
@@ -197,8 +205,6 @@ function OsdReadout({
 function UpNextCard({ variant = 'overlay', compact = false, short = false }: { variant?: 'overlay' | 'strip'; compact?: boolean; short?: boolean }) {
   const { t } = useTranslation('player');
   const upNext = useUpNextCountdown();
-  // Clear of the bar, which is taller in fullscreen.
-  const fullscreen = usePlayerStore((s) => s.isFullscreen || s.isWindowFilled);
   // Play now takes focus only when the player has it: an episode ending in the mini player
   // must not pull focus out of the list the user is browsing.
   const playNowRef = useRef<HTMLButtonElement>(null);
@@ -226,10 +232,7 @@ function UpNextCard({ variant = 'overlay', compact = false, short = false }: { v
           : topStrip
             ? 'absolute inset-x-0 top-0 z-30 border-b motion-safe:animate-fade-in'
             : variant === 'overlay'
-              ? cn(
-                  'player-glass-edge glass-blur absolute z-30 w-72 max-w-[calc(100%-2rem)] rounded-lg border motion-safe:animate-pop-in',
-                  fullscreen ? 'end-10 bottom-44' : 'end-4 bottom-28',
-                )
+              ? 'player-glass-edge absolute end-4 bottom-28 z-30 w-72 max-w-[calc(100%-2rem)] rounded-lg border motion-safe:animate-pop-in'
               : 'shrink-0 border-t',
       )}
       onClick={(e) => e.stopPropagation()}
@@ -242,7 +245,7 @@ function UpNextCard({ variant = 'overlay', compact = false, short = false }: { v
       }}
     >
       <div className="h-0.5 bg-white/10">
-        <div className="h-full bg-accent motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${progress * 100}%` }} />
+        <div className="h-full bg-accent-mark motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${progress * 100}%` }} />
       </div>
       <div className={variant === 'overlay' && !tight && !topStrip ? 'p-3.5' : 'flex items-center gap-3 px-3 py-2'}>
         <div className="min-w-0 flex-1">
@@ -299,11 +302,10 @@ function UpNextCard({ variant = 'overlay', compact = false, short = false }: { v
  * with a way out (a detail page's watch stage) says the item finished and offers it beside Replay,
  * so a finished movie is not a dead end (PV-09).
  */
-function EndedOverlay({ compact, short = false }: { compact: boolean; short?: boolean }) {
+function EndedOverlay({ compact, short = false, cinema = false }: { compact: boolean; short?: boolean; cinema?: boolean }) {
   const { t } = useTranslation('player');
   const ended = usePlayerStore(selectEnded);
   const upNext = useMediaStore((s) => s.upNext);
-  const fullscreen = usePlayerStore((s) => s.isFullscreen || s.isWindowFilled);
   const action = useStageEndedAction();
   // The way on takes focus when the player had it (or the page did): it stayed on the page's
   // body, so Enter did nothing, as UpNextCard's Play now already does.
@@ -313,6 +315,14 @@ function EndedOverlay({ compact, short = false }: { compact: boolean; short?: bo
     if (shown) focusIfPlayerOwnsFocus(primary.current);
   }, [shown]);
   if (!shown) return null;
+  // The full window's controls stay up by themselves then, with Replay as the large key.
+  if (cinema) {
+    return (
+      <div data-testid="ended-overlay" role="status" className="pointer-events-none absolute inset-0 z-[4] bg-black/55 motion-safe:animate-fade-in">
+        <span className="sr-only">{t('playbackFinished')}</span>
+      </div>
+    );
+  }
   const small = compact || short;
   if (action && !compact) {
     return (
@@ -321,7 +331,7 @@ function EndedOverlay({ compact, short = false }: { compact: boolean; short?: bo
         role="status"
         className={cn(
           'player-chrome absolute inset-0 z-[8] flex flex-col items-center justify-center bg-black/55 motion-safe:animate-fade-in',
-          short ? 'gap-2 pb-12' : fullscreen ? 'gap-4 pb-36' : 'gap-3 pb-20',
+          short ? 'gap-2 pb-12' : 'gap-3 pb-20',
         )}
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
@@ -344,7 +354,7 @@ function EndedOverlay({ compact, short = false }: { compact: boolean; short?: bo
       data-testid="ended-overlay"
       className={cn(
         'absolute inset-0 z-[8] flex items-center justify-center bg-black/55 motion-safe:animate-fade-in',
-        compact ? 'pb-8' : short ? 'pb-12' : fullscreen ? 'pb-36' : 'pb-20',
+        compact ? 'pb-8' : short ? 'pb-12' : 'pb-20',
       )}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -359,10 +369,10 @@ function EndedOverlay({ compact, short = false }: { compact: boolean; short?: bo
         <span
           className={cn(
             'flex items-center justify-center rounded-full bg-glass-strong ring-1 ring-white/20 group-hover:bg-accent-solid group-hover:text-accent-solid-fg group-hover:ring-transparent group-active:bg-accent-solid-pressed motion-safe:transition-colors',
-            small ? 'size-11' : fullscreen ? 'size-20' : 'size-16',
+            small ? 'size-11' : 'size-16',
           )}
         >
-          <RotateCcw className={small ? 'size-5' : fullscreen ? 'size-9' : 'size-7'} aria-hidden />
+          <RotateCcw className={small ? 'size-5' : 'size-7'} aria-hidden />
         </span>
         {!small && <span className="text-body-sm font-medium [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]">{t('replay')}</span>}
       </button>
@@ -392,7 +402,7 @@ function useMpvBuffering(): boolean {
   return useMediaStore((s) => !!s.mpv?.loaded && !!s.mpv.buffering) && (status === 'playing' || status === 'paused');
 }
 
-function MpvNotices({ compact, overlay = false }: { compact: boolean; overlay?: boolean }) {
+function MpvNotices({ compact, overlay = false, cinema = false }: { compact: boolean; overlay?: boolean; cinema?: boolean }) {
   const { t } = useTranslation('player');
   const status = usePlayerStore((s) => s.status);
   const error = usePlayerStore((s) => s.error);
@@ -410,9 +420,10 @@ function MpvNotices({ compact, overlay = false }: { compact: boolean; overlay?: 
     if (isError) focusIfPlayerOwnsFocus(retryRef.current);
   }, [isError]);
 
-  if (upNext && status !== 'error') return <UpNextCard variant="strip" />;
+  // The full window's own foot has the next episode, and Replay as its large key.
+  if (upNext && status !== 'error') return cinema ? null : <UpNextCard variant="strip" />;
 
-  const strip = 'player-glass-strong flex shrink-0 items-center gap-2 border-t px-3 py-1.5 text-body-sm text-on-glass';
+  const strip = cn('flex shrink-0 items-center gap-2 text-body-sm text-on-glass', cinema ? 'mb-4 rounded-md bg-white/10 px-4 py-2' : 'player-glass-strong border-t px-3 py-1.5');
   if (status === 'error') {
     return (
       <div role="alert" data-mpv-reserved="" data-error-class={view.cls} className={cn(strip, 'flex-wrap')}>
@@ -459,7 +470,7 @@ function MpvNotices({ compact, overlay = false }: { compact: boolean; overlay?: 
       </div>
     );
   }
-  if (ended) {
+  if (ended && !cinema) {
     return (
       <div role="status" data-mpv-reserved="" className={strip}>
         <span className="min-w-0 flex-1 truncate text-on-glass-muted">{t('playbackFinished')}</span>
@@ -504,9 +515,11 @@ function MpvNotices({ compact, overlay = false }: { compact: boolean; overlay?: 
  * stream at its edge can stall and resume every few seconds, and the surface around it (the bar,
  * the media element) has no use for that (P2-PLAYER-3).
  */
-function LoadingDial({ status }: { status: PlayerState['status'] }) {
+function LoadingDial({ status, stallsOnly }: { status: PlayerState['status']; stallsOnly: boolean }) {
   const { t } = useTranslation('player');
   const waiting = useMediaStore((s) => s.waiting);
+  // The full window says what it opens instead (cinema/Opening).
+  if (stallsOnly && status === 'loading') return null;
   if (status !== 'loading' && !(waiting && status === 'playing')) return null;
   return <Tuning label={status === 'loading' ? t('loading') : t('buffering')} />;
 }
@@ -515,7 +528,7 @@ function LoadingDial({ status }: { status: PlayerState['status'] }) {
 function Tuning({ label }: { label: string }) {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center" role="status" aria-label={label}>
-      <svg viewBox="0 0 48 48" className="size-12 text-accent motion-safe:animate-spin" style={{ animationDuration: '1.4s' }} aria-hidden>
+      <svg viewBox="0 0 48 48" className="size-12 text-white motion-safe:animate-spin" style={{ animationDuration: '1.4s' }} aria-hidden>
         <circle cx="24" cy="24" r="20" fill="none" stroke="rgb(255 255 255 / 0.15)" strokeWidth="3" />
         <path d="M24 4 a20 20 0 0 1 20 20" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
       </svg>
@@ -532,10 +545,9 @@ function Tuning({ label }: { label: string }) {
  * pointer is on the bar, a menu is open, or playback is not running. The surface stays the
  * first child in every layout, so switching never remounts it (that would restart mpv).
  */
-function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
+function MpvPlayer({ compact, thumb, channelList }: { compact: boolean; thumb: boolean; channelList: boolean }) {
   const { t } = useTranslation('player');
   const isFullscreen = usePlayerStore((s) => s.isFullscreen || s.isWindowFilled);
-  const isWindowFilled = usePlayerStore((s) => s.isWindowFilled);
   const status = usePlayerStore((s) => s.status);
   // The PiP bar's title: a live (or catch-up) channel's in the toasts' plain form, "ESPN2 FHD (US)" (a drag region holds text only).
   const title = usePlayerStore((s) => (s.source?.isLive || s.source?.catchupProgramStart ? plainChannelName(s.source.title, false) : s.source?.title));
@@ -554,7 +566,12 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
   const smallPlayer = useSmallPlayer(rootEl);
   /** Short (any width): the zap banner is the one-line chip (see PlayerSurface). */
   const shortPlayer = useNarrow(rootEl, Number.POSITIVE_INFINITY, SHORT_PLAYER_PX);
+  const low = useLowWindow(rootEl);
   const overlay = (isFullscreen || pip) && !compact;
+  /** The full window and full screen: the controls of components/cinema, in solid bands. */
+  const cinema = overlay && !pip && !thumb;
+  const panelOpen = useMediaStore((s) => !!s.panel) && cinema;
+  const zapShown = useZapBannerShown();
   const small = compact || pip;
   const focusPin = useKeyboardFocusPin();
   const buffering = useMpvBuffering();
@@ -563,11 +580,20 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
   const lastCtl = useRef<string | null>(null);
   const statsOpen = useStreamInfoStore((x) => x.open);
 
+  const onControls = useRef(false);
   const poke = useCallback((): void => {
     setIdle(false);
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setIdle(true), HIDE_AFTER_MS);
+    // As over the built-in player: a pointer at rest on the controls holds them for longer, not for ever.
+    hideTimer.current = setTimeout(() => setIdle(true), onControls.current ? HELD_HIDE_AFTER_MS : HIDE_AFTER_MS);
   }, []);
+  const holdControls = useCallback(
+    (on: boolean): void => {
+      onControls.current = on;
+      poke();
+    },
+    [poke],
+  );
 
   // Windows' native video window swallows DOM mouse moves, so poll the desktop cursor there.
   // macOS passes moves through to the webview; the root's pointer handler reacts at once.
@@ -599,9 +625,12 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
   }, [overlay, poke]);
 
   // A stall keeps the chrome up, like a pause: its readout is the only sign of it over the video.
-  // A Fill window click leaves the pointer over the bar. Its hover state must not hold the
-  // chrome open forever when the pointer rests there; activity still restarts the idle timer.
-  const chromeShown = !overlay || !idle || (onBar && !isWindowFilled) || volumeDragging || menuOpen || focusPin.pinned || buffering || status !== 'playing';
+  useEffect(() => {
+    setOnBar(false);
+    onControls.current = false;
+  }, [cinema, pip]);
+  const chromeShown =
+    !overlay || !idle || (onBar && !cinema) || volumeDragging || menuOpen || panelOpen || focusPin.pinned || buffering || (cinema && zapShown) || status !== 'playing';
   // The PiP bar's title, while it is drawn (hiding it sends no pointerleave).
   const titleHover = useZapHover(overlay && pip && chromeShown && !buffering);
 
@@ -636,6 +665,10 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
       tabIndex={-1}
       data-testid="mpv-player"
       data-player-focus=""
+      data-cinema={cinema ? 'solid' : undefined}
+      data-chrome={chromeShown ? 'shown' : 'hidden'}
+      data-panel={panelOpen ? '' : undefined}
+      data-low={cinema && low ? '' : undefined}
       className={cn('relative h-full w-full bg-black outline-none', !overlay && 'flex flex-col')}
       onPointerMove={overlay ? poke : undefined}
       onFocus={(e) => {
@@ -649,7 +682,7 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
         focusPin.onBlur(e);
       }}
     >
-      <div className={cn('min-h-0', overlay ? 'absolute inset-0' : 'relative flex-1')}>
+      <div className={cn('min-h-0', overlay ? 'player-picture' : 'relative flex-1')}>
         <MpvSurface className={overlay ? 'absolute! inset-0' : undefined} />
         {/* Notices cover the bottom of the picture; the native view keeps one steady size. The bottom strip says them beside it. */}
         {!overlay && !thumb && (
@@ -665,13 +698,20 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
           <StreamInfoPanel
             big={overlay && !small}
             columns={shortPlayer && !smallPlayer && !small}
-            className={cn(pip ? 'start-2 top-11 max-h-[calc(100%-3.5rem)]' : 'start-3 top-3 max-h-[calc(100%-5rem)]', small && 'w-56')}
+            className={cn(
+              pip
+                ? 'start-2 top-11 max-h-[calc(100%-3.5rem)]'
+                : cinema
+                  ? 'start-(--cine-side) top-[calc(var(--bar-height)+0.75rem)] max-h-[calc(100%-var(--bar-height)-1.5rem)]'
+                  : 'start-3 top-3 max-h-[calc(100%-5rem)]',
+              small && 'w-56',
+            )}
           />
           {/*
             Zap banner (C5): over the picture's top corner, cut out of the native video while up. The
             mini player says it in its header instead; a short player gets the one-line chip.
           */}
-          {!compact && (
+          {!compact && !cinema && (
             <ZapBanner
               compact={pip}
               chip={shortPlayer && !pip}
@@ -685,8 +725,24 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
             />
           )}
           {/* Sleep timer's last-minute prompt where toasts cannot be seen (fullscreen, PiP). */}
-          {overlay && <SleepPrompt small={small} className={pip ? 'bottom-14' : 'bottom-28'} />}
-          {overlay ? (
+          {overlay && <SleepPrompt small={small} className={pip ? 'bottom-14' : 'top-[calc(var(--bar-height)+0.75rem)]'} />}
+          {cinema ? (
+            <>
+              {chromeShown && (
+                <CinemaChrome
+                  solid
+                  visible
+                  low={low}
+                  channelList={channelList}
+                  onHold={holdControls}
+                  onVolumeDragChange={setVolumeDragging}
+                  notice={<MpvNotices compact={false} overlay cinema />}
+                  readout={<BarReadout className="me-0 text-ui font-semibold" fallback={buffering ? <BufferingLabel /> : undefined} />}
+                />
+              )}
+              <PlayerPanels channelList={channelList} />
+            </>
+          ) : overlay ? (
             chromeShown && (
               <>
                 {pip && (
@@ -758,7 +814,7 @@ function MpvPlayer({ compact, thumb }: { compact: boolean; thumb: boolean }) {
  * hides after a few seconds, so moving pictures with no sound and no reason were all there was.
  * The one call to action over the picture until sound is back; any volume change clears it.
  */
-function UnmutePrompt({ compact }: { compact: boolean }) {
+function UnmutePrompt({ compact, cinema = false }: { compact: boolean; cinema?: boolean }) {
   const { t } = useTranslation('player');
   const shown = useUnmutePromptShown();
   if (!shown) return null;
@@ -775,8 +831,10 @@ function UnmutePrompt({ compact }: { compact: boolean }) {
       }}
       onDoubleClick={(e) => e.stopPropagation()}
       className={cn(
-        'absolute z-[25] inline-flex items-center rounded-full bg-accent-solid font-medium text-accent-solid-fg shadow-2 hover:bg-accent-solid-hover active:bg-accent-solid-pressed motion-safe:animate-pop-in',
-        compact ? 'end-2 top-2 gap-1.5 px-2.5 py-1 text-caption' : 'end-3 top-3 gap-2 px-3.5 py-2 text-body-sm sm:end-4 sm:top-4 pointer-coarse:min-h-[calc(44rem/15)]',
+        'absolute z-[25] inline-flex items-center rounded-full font-semibold on-white hover:halo motion-safe:animate-pop-in',
+        compact
+          ? 'end-2 top-2 gap-1.5 px-2.5 py-1 text-caption'
+          : cn('gap-2 px-4 py-2 text-ui pointer-coarse:min-h-[calc(44rem/15)]', cinema ? 'end-(--cine-side) top-[calc(var(--bar-height)+0.5rem)]' : 'end-3 top-3 sm:end-4 sm:top-4'),
       )}
     >
       <VolumeX aria-hidden className={compact ? 'size-3.5' : 'size-4'} />
@@ -855,15 +913,21 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   const source = usePlayerStore((s) => s.source);
   const status = usePlayerStore((s) => s.status);
   const isFullscreen = usePlayerStore((s) => s.isFullscreen || s.isWindowFilled);
-  const isWindowFilled = usePlayerStore((s) => s.isWindowFilled);
   const inStage = usePlayerStore((s) => s.dock === 'stage');
-  const panelOpen = useMediaStore((s) => s.channelPanelOpen);
+  const panel = useMediaStore((s) => s.panel);
   const statsOpen = useStreamInfoStore((s) => s.open);
   const pip = usePipStore((s) => s.active);
   const zapShown = useZapBannerShown();
+  /** The full window and full screen: the controls of components/cinema, in place of the bar and the title over it. */
+  const cinema = isFullscreen && !compact && !pip && !thumb;
+  /** A phone held upright: the controls are under the picture, so nothing has to get out of its way. */
+  const stacked = useMediaQuery(STACKED_QUERY) && cinema;
+  const panelOpen = cinema && !!panel;
   const [idle, setIdle] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [onBar, setOnBar] = useState(false);
+  /** The pointer is on one of the full window's controls. */
+  const onControls = useRef(false);
   const [volumeDragging, setVolumeDragging] = useState(false);
   /** The video's own right-click menu (PL-NATIVE-CONTEXT-MENU), where it was opened. */
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
@@ -871,6 +935,8 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   const focusPin = useKeyboardFocusPin();
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClick = useRef<{ at: number; wasPaused: boolean } | null>(null);
+  /** When the picture had the first click of a double click: one that began on a button gone since is not the picture's. */
+  const firstClickAt = useRef(0);
   /** The press behind the coming click was a touch: whether the chrome showed before it. */
   const touchPress = useRef<{ chromeWasVisible: boolean } | null>(null);
   /** The last touch tap, for a double tap on the left or right third (PL-TOUCH-ERGONOMICS). */
@@ -888,8 +954,9 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
     setRootEl(el);
   }, []);
   const smallPlayer = useSmallPlayer(rootEl);
+  const low = useLowWindow(rootEl) && cinema;
   /** Short (any width): a stream error packs into the room the bar leaves, over the title. */
-  const shortPlayer = useNarrow(rootEl, Number.POSITIVE_INFINITY, SHORT_PLAYER_PX);
+  const shortPlayer = useNarrow(rootEl, Number.POSITIVE_INFINITY, SHORT_PLAYER_PX) || low || stacked;
   const shortError = shortPlayer && !compact && status === 'error';
   const endedNow = usePlayerStore(selectEnded);
   const upNextShown = useMediaStore((s) => !!s.upNext);
@@ -899,17 +966,20 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   // (unless the bar is in use, or playback paused or ended), the new channel's tuning included.
   // The bar comes back when the chip goes, the stream fails, or the pointer moves over the
   // picture, which takes the chip down (see `onPointerActivity`).
-  const zapChip = smallPlayer && !compact && !pip && zapShown;
-  const inUse = menuOpen || focusPin.pinned || (onBar && !isWindowFilled) || volumeDragging || panelOpen;
-  const chromeVisible = inUse || (zapChip ? !playing && status !== 'loading' : !idle || !playing);
+  const zapChip = smallPlayer && !compact && !pip && !cinema && zapShown;
+  const inUse = menuOpen || !!menuAt || focusPin.pinned || (onBar && !cinema) || volumeDragging || panelOpen;
+  // In the full window the controls name the channel a zap lands on, so they show for as long as the banner would.
+  const chromeVisible = inUse || stacked || (cinema && zapShown) || (zapChip ? !playing && status !== 'loading' : !idle || !playing);
   // The title takes the pointer only while the chrome shows it.
   const titleHover = useZapHover(chromeVisible);
 
-  const poke = (): void => {
+  const poke = useCallback((): void => {
     setIdle(false);
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setIdle(true), HIDE_AFTER_MS);
-  };
+    // Opening the full window leaves the pointer where its button was, over the controls: at rest
+    // there it holds them up for longer, not for ever.
+    hideTimer.current = setTimeout(() => setIdle(true), onControls.current ? HELD_HIDE_AFTER_MS : HIDE_AFTER_MS);
+  }, []);
   /**
    * The pointer moved or pressed over the player: the bar comes back. While the zap chip holds it
    * down, the chip steps aside for it (the title above the bar names the channel), unless the
@@ -961,14 +1031,20 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   const overlays = useMemo(
     () => (
       <>
-        <Osd short={shortPlayer} />
-        <UnmutePrompt compact={compact} />
+        <Osd short={shortPlayer} cinema={cinema} />
+        <UnmutePrompt compact={compact} cinema={cinema} />
         {/* A short player (the Live page's stage) gives it the height above the bar, over the title. */}
         <StreamInfoPanel
           big={isFullscreen && !pip}
           columns={shortPlayer && !smallPlayer && !compact && !pip}
           className={
-            compact ? 'start-2 top-2 max-h-[calc(100%-4rem)] w-56' : shortPlayer ? 'start-3 top-3 max-h-[calc(100%-4.5rem)]' : 'start-4 top-16 max-h-[calc(100%-9rem)]'
+            compact
+              ? 'start-2 top-2 max-h-[calc(100%-4rem)] w-56'
+              : cinema && !stacked
+                ? 'start-(--cine-side) top-(--bar-height) max-h-[calc(100%-var(--bar-height)-1rem)]'
+                : shortPlayer
+                  ? 'start-3 top-3 max-h-[calc(100%-4.5rem)]'
+                  : 'start-4 top-16 max-h-[calc(100%-9rem)]'
           }
         />
         {/*
@@ -976,29 +1052,37 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
           holds it. The mini player says it in its header instead; a short player gets the
           one-line chip.
         */}
-        {!compact && (
+        {!compact && !cinema && (
           <ZapBanner
             compact={pip}
             chip={shortPlayer && !pip}
             className={
-              pip || smallPlayer
-                ? 'inset-x-2 top-2'
-                : cn(shortPlayer ? SHORT_CHIP : 'top-3 sm:top-4', panelOpen || statsOpen ? 'end-3 sm:end-4' : 'start-3 sm:start-4')
+              pip || smallPlayer ? 'inset-x-2 top-2' : cn(shortPlayer ? SHORT_CHIP : 'top-3 sm:top-4', statsOpen ? 'end-3 sm:end-4' : 'start-3 sm:start-4')
             }
           />
         )}
         {/* Sleep timer's last-minute prompt where toasts cannot be seen (fullscreen, PiP). */}
-        {!compact && <SleepPrompt small={pip} className={pip ? 'bottom-16' : isFullscreen ? 'bottom-44' : 'bottom-32'} />}
-        <EndedOverlay compact={compact} short={shortPlayer} />
-        <UpNextCard compact={compact} short={shortPlayer} />
+        {!compact && <SleepPrompt small={pip} className={pip ? 'bottom-16' : cinema && !stacked ? 'top-[calc(var(--bar-height)+0.75rem)]' : 'bottom-4'} />}
+        <EndedOverlay compact={compact} short={shortPlayer} cinema={cinema} />
+        {!cinema && <UpNextCard compact={compact} short={shortPlayer} />}
       </>
     ),
-    [compact, pip, shortPlayer, smallPlayer, panelOpen, statsOpen, isFullscreen],
+    [compact, pip, shortPlayer, smallPlayer, statsOpen, cinema, stacked],
   );
-  const channelPanel = useMemo(
-    () => <FullscreenChannelPanel available={channelPanelAvailable && isFullscreen && !compact} />,
-    [channelPanelAvailable, isFullscreen, compact],
+  // A page that moved under a resting pointer tells of it with an enter alone: the wait starts anew here too.
+  const holdControls = useCallback(
+    (on: boolean): void => {
+      onControls.current = on;
+      poke();
+    },
+    [poke],
   );
+  // The bar and the full window's controls take each other's place under a pointer that never left
+  // the one that went: where it is now, the next `pointerenter` says.
+  useEffect(() => {
+    setOnBar(false);
+    onControls.current = false;
+  }, [cinema]);
 
   if (!source) return null;
 
@@ -1012,7 +1096,7 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   }
 
   if (mode === 'embedded-mpv') {
-    return <MpvPlayer compact={compact} thumb={thumb} />;
+    return <MpvPlayer compact={compact} thumb={thumb} channelList={channelPanelAvailable} />;
   }
 
   if (mode === 'external') return null;
@@ -1052,11 +1136,19 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   // toggles fullscreen (C6). Waiting out the double-click time instead made clicks feel slow,
   // and any wait shorter than the system's (500 ms on Windows) both paused and went fullscreen.
   const onSurfaceClick = (e: MouseEvent): void => {
+    if (e.detail <= 1) firstClickAt.current = Date.now();
     const touch = touchPress.current;
     touchPress.current = null;
     // The press only closed a menu (PL-MENU-OUTSIDE-CLICK): nothing else happens, and the
     // double click it may start does not go fullscreen.
     if (consumeMenuDismiss(e.target)) {
+      lastClick.current = null;
+      lastTap.current = null;
+      swallowDoubleUntil.current = Date.now() + DOUBLE_CLICK_MS;
+      return;
+    }
+    // So does a press on the picture beside an open panel.
+    if (closePanel()) {
       lastClick.current = null;
       lastTap.current = null;
       swallowDoubleUntil.current = Date.now() + DOUBLE_CLICK_MS;
@@ -1085,7 +1177,8 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
     st.togglePlay();
   };
   const onSurfaceDouble = (): void => {
-    if (Date.now() < swallowDoubleUntil.current) return;
+    const whole = Date.now() - firstClickAt.current < DOUBLE_CLICK_MS;
+    if (!whole || Date.now() < swallowDoubleUntil.current) return;
     if (replayTimer.current) clearTimeout(replayTimer.current);
     replayTimer.current = null;
     const lc = lastClick.current;
@@ -1101,7 +1194,7 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
   const liveRef = source.isLive ? source.ref : undefined;
   // A phone's Live stage: the page's Now strip right under the picture says what airs and how far
   // in, so the title over a 220 px picture is the channel's name alone.
-  const nameOnly = smallPlayer && inStage && !isFullscreen;
+  const nameOnly = smallPlayer && inStage;
 
   return (
     <div
@@ -1110,6 +1203,11 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
       // a target with no role, so Space is play/pause there and the player's keys stay live.
       tabIndex={-1}
       data-player-focus=""
+      data-cinema={cinema ? 'over' : undefined}
+      data-chrome={chromeVisible ? 'shown' : 'hidden'}
+      data-panel={panelOpen ? '' : undefined}
+      data-stacked={stacked ? '' : undefined}
+      data-low={low ? '' : undefined}
       className="relative h-full w-full overflow-hidden bg-black outline-none select-none"
       onPointerMove={onPointerActivity}
       onPointerDown={(e) => {
@@ -1132,31 +1230,37 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
         setMenuAt({ x: e.clientX, y: e.clientY });
       }}
     >
-      <InlinePlayer as="video" compact={compact} short={shortPlayer} thumb={thumb} />
-      {/* In the bottom strip the picture is alone (see `thumb`). */}
+      {/* The first child in every layout, whose box alone changes: a remount would start the stream again. */}
+      <div className="player-picture">
+        <InlinePlayer as="video" compact={compact} short={shortPlayer} thumb={thumb} opening={!cinema} />
+        {/* In the bottom strip the picture is alone (see `thumb`). */}
+        {!thumb && (
+          <>
+            {/* Click surface sits above the video so clicks never reach native controls. */}
+            <div className="absolute inset-0 z-[5]" onClick={onSurfaceClick} onDoubleClick={onSurfaceDouble} aria-hidden />
+            {ripple && <TapSeekRipple key={ripple.key} side={ripple.side} seconds={ripple.seconds} onDone={endRipple} />}
+            {cinema ? <Opening low={shortPlayer} /> : null}
+            <LoadingDial status={status} stallsOnly={cinema} />
+            {/* failover: smart reconnect / failover progress under the dial. */}
+            {!(cinema && status === 'loading') && reconnectNotice}
+          </>
+        )}
+      </div>
       {!thumb && (
         <>
-          {/* Click surface sits above the video so clicks never reach native controls. */}
-          <div className="absolute inset-0 z-[5]" onClick={onSurfaceClick} onDoubleClick={onSurfaceDouble} aria-hidden />
-          {ripple && <TapSeekRipple key={ripple.key} side={ripple.side} seconds={ripple.seconds} onDone={endRipple} />}
-          <LoadingDial status={status} />
-          {/* failover: smart reconnect / failover progress under the dial. */}
-          {reconnectNotice}
-
-          {!compact && (
+          {!compact && !cinema && (
             <div
               data-testid="player-titlebar"
               className={cn(
-                'player-chrome player-scrim-top pointer-events-none absolute inset-x-0 top-0 z-10 motion-safe:transition-opacity motion-safe:duration-(--duration-base)',
-                // Fullscreen: further in from the edges and larger, like the bar. A short player's
-                // shade fades out sooner, so the two scrims do not meet over the middle of the picture.
-                isFullscreen ? 'px-4 pt-4 pb-20 sm:px-10 sm:pt-8' : cn('px-4 pt-3 sm:px-5 sm:pt-4', shortPlayer ? 'pb-8' : 'pb-14'),
+                'player-chrome player-scrim-top pointer-events-none absolute inset-x-0 top-0 z-10 px-4 pt-3 motion-safe:transition-opacity motion-safe:duration-(--duration-base) sm:px-5 sm:pt-4',
+                // A short player's shade fades out sooner, so the two scrims do not meet over the middle of the picture.
+                shortPlayer ? 'pb-8' : 'pb-14',
                 titleHidden && 'opacity-0',
               )}
             >
-              <div className={cn('flex min-w-0 items-center', isFullscreen ? 'gap-4' : 'gap-3')}>
+              <div className="flex min-w-0 items-center gap-3">
                 {/* The channel's logo where the LIVE pill was: the bar's badge is the one live mark (PL-DUPLICATE-CHROME). */}
-                {liveRef && <TitleLogo channel={liveRef} posterUrl={source.posterUrl} big={isFullscreen} />}
+                {liveRef && <TitleLogo channel={liveRef} posterUrl={source.posterUrl} />}
                 <div className="min-w-0 flex-1">
                   {/*
                     Hovering the channel title brings up the zap banner (live TV) and, like the bar,
@@ -1166,11 +1270,7 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
                   <h2
                     data-testid="player-title"
                     dir="auto"
-                    className={cn(
-                      'w-fit max-w-full truncate [text-shadow:0_1px_3px_rgb(0_0_0/0.5)]',
-                      isFullscreen ? 'text-title' : 'text-title-sm',
-                      chromeVisible && 'pointer-events-auto',
-                    )}
+                    className={cn('w-fit max-w-full truncate text-title-sm [text-shadow:0_1px_3px_rgb(0_0_0/0.5)]', chromeVisible && 'pointer-events-auto')}
                     onClick={onSurfaceClick}
                     onDoubleClick={onSurfaceDouble}
                     onPointerEnter={() => {
@@ -1202,26 +1302,22 @@ export function PlayerSurface({ compact, channelPanelAvailable, thumb = false }:
 
           {overlays}
 
-          <div
-            data-testid="overlay-chrome"
-            // Only the bar's pane takes the pointer (Controls): the scrim above it lets it through.
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-20"
-            // Resting the pointer on the bar (volume slider, time, a held scrub) keeps it up.
-            onPointerEnter={() => setOnBar(true)}
-            onPointerLeave={() => setOnBar(false)}
-          >
-            <Controls
-              variant="overlay"
-              visible={chromeVisible}
-              compact={compact}
-              short={shortPlayer}
-              onMenuOpenChange={setMenuOpen}
-              onVolumeDragChange={setVolumeDragging}
-              channelPanel={channelPanelAvailable && isFullscreen && !compact}
-            />
-          </div>
+          {cinema ? (
+            <CinemaChrome visible={chromeVisible} low={low} channelList={channelPanelAvailable} onHold={holdControls} onVolumeDragChange={setVolumeDragging} />
+          ) : (
+            <div
+              data-testid="overlay-chrome"
+              // Only the bar's pane takes the pointer (Controls): the scrim above it lets it through.
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-20"
+              // Resting the pointer on the bar (volume slider, time, a held scrub) keeps it up.
+              onPointerEnter={() => setOnBar(true)}
+              onPointerLeave={() => setOnBar(false)}
+            >
+              <Controls variant="overlay" visible={chromeVisible} compact={compact} short={shortPlayer} onMenuOpenChange={setMenuOpen} onVolumeDragChange={setVolumeDragging} />
+            </div>
+          )}
 
-          {channelPanel}
+          {cinema && <PlayerPanels channelList={channelPanelAvailable} />}
           {menuAt && <VideoContextMenu at={menuAt} onClose={closeMenu} />}
         </>
       )}

@@ -14,7 +14,7 @@ import { applyStatus, currentStatus } from '@/features/parental/status';
 import { Button, Dialog, useToast, errorDescription } from '@/ui';
 import { downloadText, readFileText } from '../../sources/lib/files';
 import { absoluteTime, formatCount } from '../../sources/lib/format';
-import { Segmented, SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../components';
+import { Segmented, SettingsBlock, SettingsGroup, SettingsNote, SettingsRow, SettingsSection, SwitchRow } from '../components';
 import { MAX_BACKUP_BYTES, backupFileName, chooseBackupSavePath, inspectBackup, parentalOptionsDiffer, type BackupSummary } from '../lib/backup';
 import { ImageCacheRow } from './ImageCacheRow';
 import { ResetGroup } from './ResetGroup';
@@ -218,7 +218,7 @@ export function BackupSection({ update }: SectionProps) {
         title={t('backupExport')}
         description={t('backupExportHint')}
         actions={
-          <Button variant="secondary" icon={<Download aria-hidden size={16} />} loading={exporting} onClick={() => void exportBackup()} data-testid="backup-export">
+          <Button variant="secondary" icon={<Download aria-hidden size={18} />} loading={exporting} onClick={() => void exportBackup()} data-testid="backup-export">
             {t('backupExportButton')}
           </Button>
         }
@@ -251,7 +251,7 @@ export function BackupSection({ update }: SectionProps) {
             />
           )}
         </SettingsRow>
-        <div className="flex flex-col gap-3 px-4 py-4">
+        <SettingsBlock className="flex flex-col gap-3 pb-5">
           <input
             ref={fileRef}
             type="file"
@@ -266,10 +266,10 @@ export function BackupSection({ update }: SectionProps) {
             }}
           />
           {picked ? (
-            <div className="flex flex-col gap-1 rounded-md border border-edge bg-surface-2/60 p-3 text-body-sm" data-testid="backup-summary">
-              <div className="flex items-center gap-2">
-                <FileJson aria-hidden size={16} className="shrink-0 text-fg-muted" />
-                <span className="min-w-0 flex-1 truncate font-medium text-fg" title={picked.name}>
+            <div className="flex flex-col gap-1.5 rounded-xl bg-field p-5 text-body-sm" data-testid="backup-summary">
+              <div className="flex items-center gap-2.5">
+                <FileJson aria-hidden size={20} className="shrink-0 text-fg-muted" />
+                <span className="min-w-0 flex-1 truncate text-match-parent text-body font-medium text-fg" dir="auto" title={picked.name}>
                   {picked.name}
                 </span>
               </div>
@@ -298,14 +298,13 @@ export function BackupSection({ update }: SectionProps) {
                 ) : null}
               </div>
               {/* The file's actions end the card: no row of its own holding only a button. */}
-              <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-                <Button ref={chooseAnotherRef} size="sm" variant="ghost" onClick={choose} disabled={importing} data-testid="backup-choose-another">
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                <Button ref={chooseAnotherRef} variant="ghost" onClick={choose} disabled={importing} data-testid="backup-choose-another">
                   {t('backupChooseAnother')}
                 </Button>
                 <Button
-                  size="sm"
                   variant={mode === 'replace' ? 'danger' : 'primary'}
-                  icon={<Upload aria-hidden size={16} />}
+                  icon={<Upload aria-hidden size={18} />}
                   loading={importing}
                   onClick={start}
                   aria-describedby={summaryId}
@@ -318,11 +317,10 @@ export function BackupSection({ update }: SectionProps) {
           ) : (
             // A drop zone as well as a button: a backup is usually a file the user already has open in a folder.
             <div
-              // A container, so the decorative edge at rest (the control border is for controls), firming
-              // up on hover; one radius step under the group it sits in.
+              // Sunk into the sheet like a field, since something goes into it; a file held over it rings it.
               className={clsx(
-                'flex flex-col items-center gap-2 rounded-md border border-dashed px-4 py-6 text-center motion-safe:transition-colors',
-                dragOver ? 'border-focus bg-hover' : 'border-edge hover:border-border',
+                'flex flex-col items-center gap-2.5 rounded-xl px-4 py-7 text-center motion-safe:transition-[background-color,box-shadow]',
+                dragOver ? 'bg-hover inset-ring-3 inset-ring-focus' : 'bg-field',
               )}
               onDragOver={(e) => {
                 if (!e.dataTransfer.types.includes('Files')) return;
@@ -337,10 +335,10 @@ export function BackupSection({ update }: SectionProps) {
               }}
               data-testid="backup-dropzone"
             >
-              <Upload aria-hidden size={18} className="text-fg-subtle" />
+              <Upload aria-hidden size={24} className="text-fg-subtle" />
               {/* Nothing to drag on a touch screen: the button alone. */}
               <p className="text-body-sm text-fg-muted pointer-coarse:hidden">{t('backupDropHint')}</p>
-              <Button ref={chooseFileRef} size="sm" variant="secondary" aria-describedby={fileHintId} onClick={choose} disabled={importing}>
+              <Button ref={chooseFileRef} variant="secondary" aria-describedby={fileHintId} onClick={choose} disabled={importing}>
                 {t('backupChooseFile')}
               </Button>
               <span id={fileHintId} className="text-caption text-fg-subtle">
@@ -354,55 +352,51 @@ export function BackupSection({ update }: SectionProps) {
               {t(pickError)}
             </p>
           ) : null}
-        </div>
-      </SettingsGroup>
+        </SettingsBlock>
 
-      {importError ? (
-        <div role="alert" className="flex flex-wrap items-start gap-3 rounded-lg border border-danger/50 bg-danger/10 p-4 text-body-sm" data-testid="backup-import-error">
-          <CircleAlert aria-hidden size={16} className="mt-0.5 shrink-0 text-danger" />
-          <div className="min-w-0 flex-1">
-            <p className="font-medium text-fg">{t('backupImportFailed')}</p>
-            {/* SS-18: the translated hint for the core's error code leads; its own words follow, small. */}
-            <p className="text-fg-muted">{errorDescription(importError)}</p>
+        {importError ? (
+          <SettingsBlock testId="backup-import-error">
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-body-sm">
+              <CircleAlert aria-hidden size={20} className="shrink-0 text-danger" />
+              <div className="min-w-0 flex-1">
+                <p className="text-body font-medium text-fg">{t('backupImportFailed')}</p>
+                {/* SS-18: the translated hint for the core's error code leads; its own words follow, small. */}
+                <p className="text-fg-muted">{errorDescription(importError)}</p>
+              </div>
+              {picked ? (
+                <Button size="sm" variant="secondary" loading={importing} onClick={start} data-testid="backup-import-retry">
+                  {t('retry')}
+                </Button>
+              ) : null}
+            </div>
+          </SettingsBlock>
+        ) : null}
+
+        {result ? (
+          <div ref={resultRef} tabIndex={-1} className="flex flex-col gap-3 px-5 py-4 outline-none @md:px-7" aria-live="polite" data-testid="backup-result">
+            <p className="flex items-center gap-2.5 text-body font-medium text-fg">
+              <CircleCheck aria-hidden size={20} className="shrink-0 text-success" />
+              {t('backupResult', { imported: formatCount(result.imported, lang), skipped: formatCount(result.skipped, lang) })}
+            </p>
+            {result.warnings.length > 0 ? (
+              // The core writes these notes in English: a translated count leads, the notes themselves fold away.
+              <details className="group" data-testid="backup-warnings">
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-xs text-body-sm font-medium text-warning [&::-webkit-details-marker]:hidden">
+                  <ChevronRight aria-hidden size={16} className="group-open:rotate-90 motion-safe:transition-transform rtl:rotate-180 rtl:group-open:rotate-90" />
+                  {t('backupWarnings', { count: result.warnings.length })}
+                </summary>
+                <ul className="mt-2 flex max-h-64 flex-col gap-1.5 overflow-y-auto rounded-xl bg-field p-4 text-body-sm text-fg-muted">
+                  {result.warnings.map((w, i) => (
+                    <li key={i} dir="auto">
+                      {w}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
           </div>
-          {picked ? (
-            <Button size="sm" variant="secondary" loading={importing} onClick={start} data-testid="backup-import-retry">
-              {t('retry')}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {result ? (
-        <div
-          ref={resultRef}
-          tabIndex={-1}
-          className="flex flex-col gap-3 rounded-lg border border-edge bg-surface p-4 outline-none"
-          aria-live="polite"
-          data-testid="backup-result"
-        >
-          <p className="flex items-center gap-2 font-medium text-fg">
-            <CircleCheck aria-hidden size={18} className="shrink-0 text-success" />
-            {t('backupResult', { imported: formatCount(result.imported, lang), skipped: formatCount(result.skipped, lang) })}
-          </p>
-          {result.warnings.length > 0 ? (
-            // The core writes these notes in English: a translated count leads, the notes themselves fold away.
-            <details className="group" data-testid="backup-warnings">
-              <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-xs text-body-sm font-medium text-warning [&::-webkit-details-marker]:hidden">
-                <ChevronRight aria-hidden size={14} className="group-open:rotate-90 motion-safe:transition-transform rtl:rotate-180 rtl:group-open:rotate-90" />
-                {t('backupWarnings', { count: result.warnings.length })}
-              </summary>
-              <ul className="mt-1.5 flex max-h-64 flex-col gap-1 overflow-y-auto rounded-md bg-surface-2 p-3 text-body-sm text-fg-muted">
-                {result.warnings.map((w, i) => (
-                  <li key={i} dir="auto">
-                    {w}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-        </div>
-      ) : null}
+        ) : null}
+      </SettingsGroup>
 
       <Dialog
         open={askParental}

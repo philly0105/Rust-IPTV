@@ -37,6 +37,8 @@ function coarsePointer(): boolean {
 export interface ScopePickerListProps {
   label: string;
   value: string;
+  /** See ScopePickerProps.also. */
+  also?: readonly string[];
   sections: readonly PickerSection[];
   filterLabel?: string;
   filterFrom: number;
@@ -47,7 +49,7 @@ export interface ScopePickerListProps {
   onPick(value: string): void;
 }
 
-export function ScopePickerList({ label, value, sections, filterLabel, filterFrom, listId, maxHeight, regionScope, onPick }: ScopePickerListProps) {
+export function ScopePickerList({ label, value, also, sections, filterLabel, filterFrom, listId, maxHeight, regionScope, onPick }: ScopePickerListProps) {
   const { t, i18n } = useTranslation('live');
   const fmt = useMemo(() => new Intl.NumberFormat(intlLocale(i18n.language)), [i18n.language]);
   const [query, setQuery] = useState('');
@@ -112,7 +114,7 @@ export function ScopePickerList({ label, value, sections, filterLabel, filterFro
       className="flex min-h-0 flex-col"
     >
       <div
-        className={filterable ? 'flex gap-1.5 border-b border-divider p-1.5' : 'sr-only'}
+        className={filterable ? 'flex gap-1.5 p-1.75 pb-0' : 'sr-only'}
         onKeyDown={(e) => {
           // Tab steps from the filter to the region and back; past either end the popover closes.
           if (e.key !== 'Tab' || regions.length === 0) return;
@@ -129,14 +131,14 @@ export function ScopePickerList({ label, value, sections, filterLabel, filterFro
           onValueChange={filterable ? setQuery : undefined}
           readOnly={!filterable}
           placeholder={filterable ? (filterLabel ?? t('filterGroups')) : undefined}
-          className={fieldClass('sm', 'min-w-0 flex-1 bg-surface-2')}
+          className={fieldClass('sm', 'min-w-0 flex-1')}
         />
         {filterable && regions.length > 0 ? (
           <Select
             ref={regionRef}
             aria-label={t('region')}
             title={t('region')}
-            className="h-8 w-auto max-w-32 bg-surface-2 ps-2 pe-7 pointer-coarse:max-w-36"
+            className="h-9 w-auto max-w-32 ps-3 pe-8 text-sm pointer-coarse:max-w-36"
             value={region ?? ''}
             onKeyDown={(e) => {
               // The select's own arrows, not the list's: cmdk moves its highlight on them.
@@ -155,33 +157,33 @@ export function ScopePickerList({ label, value, sections, filterLabel, filterFro
           />
         ) : null}
       </div>
-      <Cmdk.List ref={listRef} id={listId} tabIndex={-1} aria-label={label} className="min-h-0 overflow-y-auto overscroll-contain p-1" style={{ maxHeight }}>
+      <Cmdk.List ref={listRef} id={listId} tabIndex={-1} aria-label={label} className="min-h-0 overflow-y-auto overscroll-contain p-1.75" style={{ maxHeight }}>
         {shownCount === 0 ? <div className="px-3 py-6 text-center text-sm text-fg-muted">{t('noGroupsMatch', { query: query.trim() })}</div> : null}
         {shown.map((s) => (
           <Cmdk.Group key={s.id} heading={s.heading}>
             {s.options.map((o) => {
-              const chosen = o.value === value;
+              const chosen = o.value === value || !!also?.includes(o.value);
               return (
                 <Cmdk.Item
                   key={o.value}
                   value={itemValue(o.value)}
                   onSelect={() => onPick(o.value)}
                   data-chosen={chosen || undefined}
-                  className={cn('flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-sm text-fg-muted hover:bg-hover', TOUCH_TARGET)}
+                  className={cn('flex h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-ui text-fg select-none', TOUCH_TARGET)}
                 >
                   <span aria-hidden className="flex w-4 shrink-0 justify-center text-fg-muted">
                     {o.icon ?? null}
                   </span>
                   {s.id === 'groups' ? (
                     // A group as a channel row draws its name: the place's tag after it, quiet (w-realdata-13).
-                    <ChannelName name={o.label} title={o.label} className={cn('min-w-0 flex-1 truncate text-match-parent', chosen && 'font-medium text-fg')} />
+                    <ChannelName name={o.label} title={o.label} className={cn('min-w-0 flex-1 truncate text-match-parent', chosen && 'font-semibold')} />
                   ) : (
-                    <span dir="auto" className={cn('min-w-0 flex-1 truncate text-match-parent', chosen && 'font-medium text-fg')}>
+                    <span dir="auto" className={cn('min-w-0 flex-1 truncate text-match-parent', chosen && 'font-semibold')}>
                       {o.label}
                     </span>
                   )}
-                  {o.count !== undefined ? <span className="shrink-0 text-caption tabular-nums text-fg-subtle">{fmt.format(o.count)}</span> : null}
-                  <Check aria-hidden size={14} className={cn('shrink-0 text-fg-muted', !chosen && 'invisible')} />
+                  {o.count !== undefined ? <span className="shrink-0 text-caption tabular text-fg-subtle">{fmt.format(o.count)}</span> : null}
+                  <Check aria-hidden size={16} className={cn('shrink-0', !chosen && 'invisible')} />
                 </Cmdk.Item>
               );
             })}

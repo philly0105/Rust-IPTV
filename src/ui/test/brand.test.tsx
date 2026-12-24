@@ -115,7 +115,7 @@ describe('BrandMark', () => {
     const [color, mono] = container.querySelectorAll('svg');
     expect(drawing(color!)).toEqual(drawing(master('mark.svg')));
     expect(drawing(mono!)).toEqual(drawing(master('mark-mono.svg')));
-    expect(mono!.getAttribute('stroke')).toBe('currentColor');
+    expect(mono!.getAttribute('fill')).toBe('currentColor');
   });
 
   it('gives each instance its own gradient ids, and every reference stays inside its own svg', () => {

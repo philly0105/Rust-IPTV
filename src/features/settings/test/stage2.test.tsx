@@ -25,7 +25,7 @@ vi.mock('@/api/events', () => ({
 }));
 
 const settingsRoutes = await eagerRoutes((await import('../routes')).settingsRoutes);
-const { mergeByDescription } = await import('../sections/ShortcutsSection');
+const { mergeShortcutRows } = await import('@/shell/ShortcutOverlay');
 const { SECTION_IDS } = await import('../sections/types');
 
 let current: Settings;
@@ -85,8 +85,8 @@ describe('TMDB while it is off (SS-9)', () => {
     const key = screen.getByTestId('input-tmdb-key') as HTMLInputElement;
     expect(key.disabled).toBe(true);
     expect(key.closest('[data-settings-row]')!.getAttribute('data-dimmed')).toBe('true');
-    // The attribution is the group's footer, inside the card.
-    expect(screen.getByTestId('tmdb-attribution').closest('.rounded-lg')).toBeTruthy();
+    // The attribution stands with the settings it is about, on their sheet.
+    expect(screen.getByTestId('settings-metadata').contains(screen.getByTestId('tmdb-attribution'))).toBe(true);
     fireEvent.click(screen.getByTestId('toggle-tmdb'));
     await waitFor(() => expect(screen.queryByTestId('tmdb-off-note')).toBeNull());
     expect((screen.getByTestId('input-tmdb-key') as HTMLInputElement).closest('[data-settings-row]')!.hasAttribute('data-dimmed')).toBe(false);
@@ -140,7 +140,7 @@ describe('Remote control state (critique)', () => {
     expect(within(status).getByTestId('remote-url').textContent).toBe('http://127.0.0.1:7310/');
     expect(within(status).getByRole('button', { name: 'Copy link' })).toBeTruthy();
     // The same group as the switch: no separate Status group.
-    expect(status.parentElement!.contains(screen.getByTestId('toggle-remote'))).toBe(true);
+    expect(status.closest('[data-settings-group]')!.contains(screen.getByTestId('toggle-remote'))).toBe(true);
     expect(screen.queryByRole('heading', { name: 'Status' })).toBeNull();
   });
 });
@@ -161,12 +161,12 @@ describe('Backup import (critique)', () => {
   });
 });
 
-describe('Recording padding (critique)', () => {
+describe('Extra recording minutes (critique)', () => {
   it('is one row whose two selects are named by the row and their own label', async () => {
     renderAt(settingsRoutes, '/settings/recording');
     await screen.findByTestId('settings-recording');
-    expect(screen.getByRole('combobox', { name: 'Recording padding Before' })).toBe(screen.getByTestId('recording-padding-before'));
-    expect(screen.getByRole('combobox', { name: 'Recording padding After' })).toBe(screen.getByTestId('recording-padding-after'));
+    expect(screen.getByRole('combobox', { name: 'Extra minutes Before' })).toBe(screen.getByTestId('recording-padding-before'));
+    expect(screen.getByRole('combobox', { name: 'Extra minutes After' })).toBe(screen.getByTestId('recording-padding-after'));
     fireEvent.change(screen.getByTestId('recording-padding-after'), { target: { value: '10' } });
     await waitFor(() => expect(current.recordingPaddingAfterMinutes).toBe(10));
   });
@@ -175,7 +175,7 @@ describe('Recording padding (critique)', () => {
 describe('Shortcut rows (critique)', () => {
   it('merge keys that do the same thing into one row, in order', () => {
     expect(
-      mergeByDescription([
+      mergeShortcutRows([
         { combo: 'shift+f10', description: 'Open the menu', area: 'live' },
         { combo: 'enter', description: 'Play', area: 'live' },
         { combo: 'contextmenu', description: 'Open the menu', area: 'live' },
@@ -195,10 +195,13 @@ describe('Shortcut rows (critique)', () => {
     expect(merged!.textContent).toContain('or');
   });
 
-  it('flow down two columns on a wide column, each area kept whole, with the page widened for it', async () => {
+  it('flow down two columns where there is room for two, each area kept whole', async () => {
     renderAt(settingsRoutes, '/settings/shortcuts');
     const list = await screen.findByTestId('shortcuts-list');
-    expect(list.className).toContain('@min-[52rem]:columns-2');
+    // The width that counts is the list's own box, not the window's: the ? overlay shows it too.
+    expect(list.className).toContain('@min-[44rem]:columns-2');
+    expect(list.className).not.toMatch(/(^|\s)columns-2/);
+    expect(list.parentElement!.className).toContain('@container');
     const areas = within(list).getAllByTestId('shortcut-area');
     expect(areas.length).toBeGreaterThan(1);
     // An area never splits across the two columns; each still holds its own titled group.
@@ -206,21 +209,11 @@ describe('Shortcut rows (critique)', () => {
       expect(a.className).toContain('break-inside-avoid');
       expect(a.querySelector('h3')).toBeTruthy();
     }
-    // Only this reference takes the width beside the nav; other sections keep 46rem.
-    expect(list.closest('.\\@container')!.className).toContain('max-w-[72rem]');
-    // Until two columns fit, the one column stays as wide as before (at 1280 it ran 732 px, with
-    // keys even further from their labels), and only the two columns take the extra width.
-    expect(list.className).toContain('max-w-[46rem]');
-    expect(list.className).toContain('@min-[52rem]:max-w-none');
-    cleanup();
-    renderAt(settingsRoutes, '/settings/general');
-    const general = await screen.findByTestId('settings-general');
-    expect(general.closest('.\\@container')!.className).toContain('max-w-[46rem]');
   });
 });
 
 describe('Settings controls come from the kit (SS-9)', () => {
-  it.each(SECTION_IDS.filter((id) => id !== 'players'))('%s: every text field and select wears the kit field look, every switch is the kit Switch', async (id) => {
+  it.each(SECTION_IDS.filter((id) => id !== 'players'))('%s: every text field and select wears the kit look, every switch is the kit Switch', async (id) => {
     rpcMock.handlers['remote.status'] = () => ({ running: false, port: 7310 });
     rpcMock.handlers['app.info'] = () => ({ version: '0.2.0', dataDir: '/data', platform: 'linux', isDesktop: false, logFile: '/data/log' });
     renderAt(settingsRoutes, `/settings/${id}`);
@@ -228,8 +221,10 @@ describe('Settings controls come from the kit (SS-9)', () => {
     await waitFor(() => expect(page.querySelector('[data-testid="settings-loading"]')).toBeNull());
     const fields = page.querySelectorAll<HTMLElement>('input:not([type=range]):not([type=file]):not([type=radio]):not([type=checkbox]), select, textarea');
     for (const f of fields) {
-      // fieldClass / Input / Select / SecretInput all carry the shared border, hover and focus border.
-      expect(f.className, `${id}: ${f.outerHTML.slice(0, 120)}`).toMatch(/\bborder-border\b/);
+      // What is typed into is sunk with the control border (fieldClass / Input / SecretInput); what is
+      // pressed first (Select, SearchInput) is a pill like the buttons beside it.
+      const pill = f.matches('select, [type=search]');
+      expect(f.className, `${id}: ${f.outerHTML.slice(0, 120)}`).toMatch(pill ? /\bpill-dark\b/ : /\bborder-border\b/);
       expect(f.className, `${id}: ${f.outerHTML.slice(0, 120)}`).toContain('focus-visible:border-focus');
     }
     for (const sw of page.querySelectorAll('[role="switch"]')) expect(sw.querySelector('[data-switch-knob]'), id).toBeTruthy();

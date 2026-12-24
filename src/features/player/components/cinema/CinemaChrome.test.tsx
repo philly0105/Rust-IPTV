@@ -334,6 +334,32 @@ describe('the keys', () => {
     expect(button('Unmute').getAttribute('aria-pressed')).toBe('true');
     expect(slider.getAttribute('aria-valuetext')).toBe('Volume 0%');
   });
+
+  it('a press on the volume or on the line leaves the keys with the player', async () => {
+    play(film, { positionSeconds: 60, durationSeconds: 600 });
+    mount(false);
+    const player = document.querySelector<HTMLElement>('[data-player-focus]')!;
+    player.focus();
+    /** As a browser does it: the focus goes along unless the page says no. */
+    const hold = (el: HTMLElement): void => {
+      el.setPointerCapture = el.releasePointerCapture = () => undefined;
+      fireEvent.pointerDown(el, { button: 0 });
+      if (fireEvent.mouseDown(el, { button: 0 })) el.focus();
+    };
+    const letGo = async (): Promise<void> => {
+      fireEvent.pointerUp(document.body, { button: 0 });
+      await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+    };
+    const volume = within(foot()).getByRole('slider', { name: 'Volume' });
+    hold(volume);
+    expect(document.activeElement).toBe(volume);
+    await letGo();
+    expect(document.activeElement).toBe(player);
+
+    hold(within(screen.getByTestId('cine-scrub-row')).getByRole('slider', { name: 'Seek' }));
+    expect(document.activeElement).toBe(player);
+    await letGo();
+  });
 });
 
 describe('the line', () => {

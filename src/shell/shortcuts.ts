@@ -204,7 +204,8 @@ export function isActivationTarget(target: EventTarget | null): boolean {
   const tag = target.tagName;
   if (tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'SELECT') return true;
   if (tag === 'A' && target.hasAttribute('href')) return true;
-  if (tag === 'INPUT') return true;
+  // A slider takes the arrow keys ({@link isArrowTarget}) and nothing else.
+  if (tag === 'INPUT') return (target as HTMLInputElement).type !== 'range';
   const role = target.getAttribute('role');
   return role !== null && ACTIVATABLE_ROLES.has(role);
 }

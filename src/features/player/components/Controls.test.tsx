@@ -481,6 +481,15 @@ describe('Controls volume', () => {
     expect(screen.getByTestId('volume-readout').textContent).toBe('42%');
   });
 
+  it('keeps no key from the player while it has the focus', () => {
+    render(<Controls variant="dock" visible />);
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Volume' }), { key: 'Escape' });
+    window.removeEventListener('keydown', heard);
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
   it('the compact bar has no room for the readout', () => {
     render(<Controls variant="dock" visible compact />);
     expect(screen.queryByTestId('volume-readout')).toBeNull();

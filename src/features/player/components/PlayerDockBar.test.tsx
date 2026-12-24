@@ -367,6 +367,33 @@ describe('the strip', () => {
     expect(region().querySelector('[data-testid="overlay-chrome"]')).toBeNull();
   });
 
+  it("its volume gives the focus back to the page after a press, and takes no key but the slider's own", async () => {
+    phone(false);
+    playing(live);
+    render(
+      <>
+        <button type="button">On the page</button>
+        <PlayerDock />
+      </>,
+    );
+    const from = screen.getByRole('button', { name: 'On the page' });
+    from.focus();
+    const volume = screen.getByRole('slider', { name: 'Volume' });
+    fireEvent.pointerDown(volume, { button: 0 });
+    // The browser's own part of the press.
+    volume.focus();
+    fireEvent.keyDown(volume, { key: 'm', code: 'KeyM' });
+    expect(usePlayerStore.getState().muted).toBe(true);
+    fireEvent.keyDown(volume, { key: ' ', code: 'Space' });
+    expect(usePlayerStore.getState().status).toBe('paused');
+    const level = usePlayerStore.getState().volume;
+    expect(fireEvent.keyDown(volume, { key: 'ArrowDown' })).toBe(true);
+    expect(usePlayerStore.getState().volume).toBe(level);
+    fireEvent.pointerUp(document.body, { button: 0 });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+    expect(document.activeElement).toBe(from);
+  });
+
   it('shows what the item is until its stream has a picture, and after it failed', () => {
     phone(false);
     render(<PlayerDock />);

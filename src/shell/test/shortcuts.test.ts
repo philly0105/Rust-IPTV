@@ -228,6 +228,9 @@ describe('shortcuts and focused controls', () => {
     expect(isActivationTarget(mount('a'))).toBe(false);
     expect(isActivationTarget(mount('div', { role: 'option' }))).toBe(true);
     expect(isActivationTarget(mount('div'))).toBe(false);
+    expect(isActivationTarget(mount('input', { type: 'checkbox' }))).toBe(true);
+    // Space does nothing to a slider: the player's play/pause may have it.
+    expect(isActivationTarget(mount('input', { type: 'range' }))).toBe(false);
     expect(isArrowTarget(mount('select'))).toBe(true);
     expect(isArrowTarget(mount('input', { type: 'text' }))).toBe(false);
     expect(isArrowTarget(mount('input', { type: 'radio' }))).toBe(true);

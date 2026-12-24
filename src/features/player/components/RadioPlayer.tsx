@@ -6,7 +6,7 @@ import { useImageChain } from '@/ui/image';
 import { Tooltip } from '@/ui/Tooltip';
 
 import { cn } from '../cn';
-import { safeImageUrl } from '../format';
+import { pressReturnsFocus, safeImageUrl } from '../format';
 import { useMediaStore } from '../media';
 import { usePlayerStore, zap } from '../store';
 import { ScreenshotButton } from './lazyParts';
@@ -185,7 +185,7 @@ export function RadioPlayer({ variant = 'stage', className }: RadioPlayerProps) 
             aria-label={t('volume')}
             aria-valuetext={t('volumePercent', { percent: Math.round(shown * 100) })}
             onChange={(e) => store.setVolume(Number(e.target.value) / 100)}
-            onKeyDown={(e) => e.stopPropagation()}
+            onPointerDown={pressReturnsFocus}
             className="player-range min-w-0 flex-1"
             style={{ ['--fill' as string]: `${Math.round(shown * 100)}%` }}
           />

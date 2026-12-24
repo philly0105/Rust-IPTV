@@ -53,7 +53,7 @@ import { useToast } from '@/ui/Toast';
 import { Tooltip } from '@/ui/Tooltip';
 import { errorDescription } from '@/ui/States';
 import { cn } from '../cn';
-import { focusFromPointer, formatTime, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pressKeepsFocus, SEEK_STEP_JL } from '../format';
+import { focusFromPointer, formatTime, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pressKeepsFocus, pressReturnsFocus, SEEK_STEP_JL } from '../format';
 import { setHistoryOpen, useHistoryStore, watchLive } from '../history';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { useMediaStore, type TimeRange } from '../media';
@@ -285,10 +285,10 @@ const VolumeControl = memo(function VolumeControl({ compact, onDragChange }: { c
         aria-label={t('volume')}
         aria-valuetext={t('volumePercent', { percent })}
         onChange={(e) => usePlayerStore.getState().setVolume(Number(e.target.value) / 100)}
-        onKeyDown={(e) => e.stopPropagation()}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           drag(true);
+          pressReturnsFocus(e);
         }}
         onPointerUp={() => drag(false)}
         onPointerCancel={() => drag(false)}

@@ -8,7 +8,7 @@ import { Button, IconButton } from '@/ui/Button';
 import { Poster } from '@/ui/Poster';
 
 import { cn } from '../cn';
-import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV } from '../format';
+import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pressReturnsFocus } from '../format';
 import { useMediaStore } from '../media';
 import { cancelUpNext, isLockedZap, playUpNextNow, replay, selectEnded, usePlayerStore, zap, type PlayerState } from '../store';
 import { liveWindowOf, PositionSeekBar, retryPlayback } from './Controls';
@@ -193,8 +193,7 @@ export function StripVolume() {
         aria-label={t('volume')}
         aria-valuetext={t('volumePercent', { percent })}
         onChange={(e) => usePlayerStore.getState().setVolume(Number(e.target.value) / 100)}
-        // The arrows are the slider's own here, not the player's 10 s steps.
-        onKeyDown={(e) => e.stopPropagation()}
+        onPointerDown={pressReturnsFocus}
         className="player-range me-2 hidden w-24 xl:block"
         style={{ ['--fill' as string]: `${percent}%` }}
       />

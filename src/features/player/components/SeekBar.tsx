@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } 
 import { useTranslation } from 'react-i18next';
 
 import { cn } from '../cn';
-import { formatTime, positionReadout, SEEK_STEP, SEEK_STEP_LARGE } from '../format';
+import { formatTime, positionReadout, pressKeepsFocus, SEEK_STEP, SEEK_STEP_LARGE } from '../format';
 import type { TimeRange } from '../media';
 
 export interface SeekBarProps {
@@ -121,6 +121,8 @@ export function useScrub({ min, max, value, from = min, to = max, onSeek }: Scru
       'aria-valuemax': Math.floor(max),
       'aria-valuenow': Math.floor(shown),
       'data-scrubbing': preview !== null ? '' : undefined,
+      // A press does not take the focus with it: Up and Down after it are the volume, not ten seconds more.
+      onMouseDown: pressKeepsFocus,
       onPointerDown,
       onPointerMove,
       onPointerUp,

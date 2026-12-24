@@ -60,7 +60,7 @@ The places are in the bar along the top of the window: Home, Live, Guide, Movies
 
 ## Sources
 
-"Sources and settings" at the end of the top bar (on a phone, Sources under More) opens the Sources page; Settings is the tab beside it. A dot on that button means that a source needs a look: its last refresh failed, or its subscription has ended or soon will.
+"Sources and settings" at the end of the top bar (on a phone, under Sources in More) opens the Sources page; Settings is the tab beside it. A dot on that button means that a source needs a look: its last refresh failed, or its subscription has ended or soon will.
 
 - The box at the top adds a source, as on [first start](#getting-started).
 - Each source says how many channels, movies and shows it has and when it was last updated. Press its name to open it.
@@ -340,12 +340,13 @@ Below 640 px the places are in a tab bar at the bottom: Home, Live (the source y
 In a window that is narrow but not a phone, the top bar closes up step by step: first its spacing, then only the place you are in keeps its name and the others show their icons. Point at an icon for its name.
 
 - The strip of what plays sits above the tab bar, with the picture, the name, play and Close. A tap opens the page of what plays, and a swipe down closes the player.
-- In the player, a tap shows or hides the controls instead of pausing; use the play button to pause. A double tap goes fullscreen. Mouse clicks still pause.
+- In the player, a tap shows or hides the controls instead of pausing; use the play button to pause. A double tap in the middle goes fullscreen, and one near the left or right edge goes 10 seconds back or ahead. Mouse clicks still pause.
 - A long press opens the menu that a right-click opens with a mouse.
+- Settings starts with the list of its sections. Press one to open it; Back returns to the list.
 
 ## Appearance, language and startup
 
-- Settings opens on Everyday, the few settings most people change; the other sections have the rest, and "Search settings" finds one by name.
+- Settings opens on Everyday, the few settings most people change (on a phone, on the list of its sections). The other sections have the rest, and "Search settings" finds one by name.
 - Settings > Look: a dark or light theme, or the one your device uses, and "True black" for the dark theme. "Color" is "From the picture", so the app takes the colour of what is on screen, or one of six colours that stay. "Spacing" can be compact, "Text and button size" goes from 90 to 125 %, and you choose the size of posters and what Home shows.
 - The UI ships in 19 languages (Settings > General > Language; English is the fallback). English is bundled with the app; every other locale is loaded when you pick it or on start-up, and the first frame waits for it, so there is no English flash.
 - Settings > General > "English only" hides channels, movies and shows whose name or group marks another language. Anything without a clear language still shows.
@@ -371,7 +372,7 @@ Press `?` in the app for the full list. The main ones:
 | ? | Shortcut help |
 | Ctrl+B | Open or close the groups (live TV) |
 | T | Jump to a date and time (TV guide) |
-| 0-9 | Type a channel number to zap; Enter zaps at once instead of waiting. In the TV guide, go to that channel's row |
+| 0-9 | Type a channel's number to switch to it, in live TV or over any page that live TV covers; Enter switches at once instead of waiting. In the TV guide, go to that channel's row |
 | Page Up / Page Down | Previous / next channel (live TV; from a custom list, the list's order) |
 | Shift+Page Up / Shift+Page Down | Page through the focused channel list (plain Page Up / Page Down change the channel while live TV plays) |
 | Space or K | Play / pause |

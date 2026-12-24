@@ -6,7 +6,7 @@
  * `catalog.categories` call (L3-perf-desktop-7). List logos ask for a resized copy
  * (L3-serve-ui-4) and start through the image fetch gate (L3-live-ch-x3).
  */
-import { act, cleanup, configure, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -98,6 +98,7 @@ beforeEach(() => {
   h['channels.edits'] = () => [];
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: { itemId: string } }).ref.itemId.slice(1)));
   resetChannelListMemory();
+  resetChannelGridMemory();
   fakes.usePlayerStore.setState({ source: undefined, zapContext: undefined, mode: 'inline' });
 });
 afterEach(() => {
@@ -105,6 +106,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Waits for a channel of the list; the top of the page may name it too. */
+const inList = async (name: string) => within(await screen.findByTestId('channel-list')).findByText(name);
 const callsOf = (cmd: string) => rpcMock.calls.filter((c) => c.cmd === cmd).map((c) => c.args);
 const rowButton = (i: number) => document.querySelector<HTMLButtonElement>(`button[data-row-index="${i}"]`);
 const live = (i: number) => ({ url: '', kind: 'hls' as const, title: `Channel ${i}`, ref: makeChannel(i).ref, isLive: true, isRadio: false });
@@ -118,7 +121,7 @@ describe('PageUp and PageDown zap while a live channel plays (L3-player-1)', () 
   it('the list leaves plain PageDown to the playback shortcuts and pages on Shift+PageDown', async () => {
     fakes.usePlayerStore.setState({ source: live(0) });
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     await waitFor(() => expect(rowButton(0)?.getAttribute('aria-current')).toBe('true'));
     act(() => rowButton(0)!.focus());
 
@@ -133,7 +136,7 @@ describe('PageUp and PageDown zap while a live channel plays (L3-player-1)', () 
 
   it('with nothing playing, PageDown pages the list as before', async () => {
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     act(() => rowButton(0)!.focus());
     const e = key(rowButton(0)!, { key: 'PageDown' });
     expect(e.defaultPrevented).toBe(true);
@@ -143,7 +146,7 @@ describe('PageUp and PageDown zap while a live channel plays (L3-player-1)', () 
   it('a video that is not live keeps PageDown for the list', async () => {
     fakes.usePlayerStore.setState({ source: { ...live(0), isLive: false, ref: { sourceId: 'src1', contentType: 'movie', itemId: 'm1' } } });
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     act(() => rowButton(0)!.focus());
     expect(key(rowButton(0)!, { key: 'PageDown' }).defaultPrevented).toBe(true);
   });
@@ -218,7 +221,7 @@ describe('a zap burst asks details only for the channel it settles on (L3-live-7
   it('skips the placeholders a burst shows and asks for the settled channel', async () => {
     fakes.usePlayerStore.setState({ source: live(1) });
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     const itemCalls = () => callsOf('catalog.item').map((a) => (a as { ref: { itemId: string } }).ref.itemId);
     const singleNowNext = () =>
       callsOf('epg.nowNext')
@@ -268,10 +271,10 @@ describe('a number longer than any channel (L3-live-9)', () => {
 });
 
 describe('groups from one catalog.categories call (L3-perf-desktop-7)', () => {
-  it('asks once, with the hidden groups, and leaves those out of the sidebar', async () => {
+  it('asks once, with the hidden groups, and leaves those out of the chips', async () => {
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    await screen.findAllByText('News');
+    await inList('Channel 0');
+    expect(within(screen.getByTestId('live-chips')).getByRole('link', { name: 'News' })).toBeTruthy();
     expect(callsOf('catalog.categories')).toEqual([{ sourceId: 'src1', contentType: 'live', includeHidden: true }]);
     expect(screen.queryByText('Sport')).toBeNull();
   });

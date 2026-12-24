@@ -255,7 +255,8 @@ export function Hero({ size, art, playing = false, children, words, aside, below
   const live = !!art?.live;
   return (
     <section data-hero={size} className={cn('relative -mt-(--top-bar) grid shrink-0 grid-cols-[minmax(0,1fr)]', HEIGHT[size], className)} {...rest}>
-      <HeroBackdrop art={art} playing={playing} className="h-[min(92vh,56.25vw)] max-sm:h-[74vw]" />
+      {/* A channel's logo stands above what `aside` puts at the same end. */}
+      <HeroBackdrop art={art} playing={playing} className={cn('h-[min(92vh,56.25vw)] max-sm:h-[74vw]', aside && 'sm:[--ident-at:30%]')} />
       {movable && <HeroOpen />}
       <div
         className={cn(
@@ -268,7 +269,7 @@ export function Hero({ size, art, playing = false, children, words, aside, below
           <div key={art?.id} {...words} className={cn('pointer-events-auto grid min-w-0 flex-[1_1_18rem] grid-cols-[minmax(0,1fr)] gap-3 words-in max-sm:gap-2.5', size === 'title' ? 'max-w-[58rem]' : 'max-w-[41rem]')}>
             {children}
           </div>
-          {aside && <div className="pointer-events-auto flex shrink-0 flex-wrap items-center gap-2.5">{aside}</div>}
+          {aside && <div className="pointer-events-auto flex max-w-full shrink-0 flex-wrap items-center gap-2.5">{aside}</div>}
         </div>
         {below && <div className="pointer-events-auto min-w-0">{below}</div>}
       </div>

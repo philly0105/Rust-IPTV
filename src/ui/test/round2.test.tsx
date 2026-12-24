@@ -316,6 +316,8 @@ describe('Slider', () => {
     expect(block).toMatch(/-moz-range-thumb \{[^}]*background: var\(--color-accent-mark\)/);
     // A 1rem thumb: the Appearance UI scale ticks place themselves for it.
     expect(block).toMatch(/--slider-thumb:\s*1rem/);
+    // As high as a button for a finger (DS-TOUCH-TARGETS).
+    expect(block).toMatch(/@media \(pointer: coarse\) \{\s*height: calc\(44rem \/ 15\);/);
   });
 });
 

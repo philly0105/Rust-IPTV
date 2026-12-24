@@ -2,7 +2,7 @@ import { Check, ChevronDown, Minus, Search, X } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, type ComponentPropsWithRef, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { TOUCH_TARGET, TOUCH_TARGET_SQUARE } from './Button';
+import { TOUCH_BAND, TOUCH_TARGET, TOUCH_TARGET_SQUARE } from './Button';
 import { cn } from './cn';
 import { Kbd } from './Misc';
 import { useMergedRef } from './Tooltip';
@@ -313,7 +313,8 @@ export function Switch({ checked, onCheckedChange, className, onClick, ...rest }
         if (!e.defaultPrevented) onCheckedChange(!checked);
       }}
       className={cn(
-        'relative inline-flex h-8 w-13.5 shrink-0 items-center rounded-full border motion-safe:transition-[background-color,box-shadow]',
+        'inline-flex h-8 w-13.5 shrink-0 items-center rounded-full border motion-safe:transition-[background-color,box-shadow]',
+        TOUCH_BAND,
         'disabled:cursor-not-allowed disabled:opacity-42',
         tones.track,
         'forced-color-adjust-none',

@@ -63,6 +63,12 @@ export const BUTTON_ON = 'aria-pressed:on-pale aria-pressed:shadow-none aria-pre
  */
 export const TOUCH_TARGET = 'pointer-coarse:min-h-[calc(44rem/15)]';
 export const TOUCH_TARGET_SQUARE = 'pointer-coarse:min-h-[calc(44rem/15)] pointer-coarse:min-w-[calc(44rem/15)]';
+/**
+ * The same reach for something that has to stay lower than that (a switch, a link in a line of facts): a
+ * press a little above or below it still meets it, and nothing moves. Not for a box that clips.
+ */
+export const TOUCH_BAND =
+  'relative pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-[calc(44rem/15)] pointer-coarse:before:-translate-y-1/2';
 
 /** `sm` inside rows, cards and sheets; `md` for toolbars and dialogs; `lg` under a hero's words. */
 const sizes: Record<ButtonSize, string> = {

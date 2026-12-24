@@ -41,6 +41,7 @@ import {
   fieldClass,
   useTooltip,
 } from '..';
+import { TOUCH_BAND } from '../Button';
 import { SWITCH_TONES } from '../Field';
 import { MENU_BOX } from '../Menu';
 import { chipClass } from '../Misc';
@@ -343,6 +344,18 @@ describe('IconButton tooltip', () => {
     const height = /pointer-coarse:min-h-\[calc\(([\d.]+)rem\/15\)\]/.exec(cls)![1];
     const band = /pointer-coarse:before:-inset-y-\[calc\(([\d.]+)rem\/15\)\]/.exec(cls)![1];
     expect(Number(height) + 2 * Number(band)).toBeGreaterThanOrEqual(44);
+  });
+});
+
+describe('TOUCH_BAND', () => {
+  it('reaches 44 px around what stays lower than that, and lets the pages’ own height be', () => {
+    render(<Switch aria-label="Autoplay" checked onCheckedChange={() => {}} />);
+    const cls = screen.getByRole('switch', { name: 'Autoplay' }).className;
+    expect(cls.split(' ')).toEqual(expect.arrayContaining(['h-8', ...TOUCH_BAND.split(' ')]));
+    // The band is in the middle of what it belongs to, and no box of its own in the page.
+    expect(TOUCH_BAND.split(' ')).toEqual(
+      expect.arrayContaining(['relative', ...['absolute', 'top-1/2', '-translate-y-1/2', 'h-[calc(44rem/15)]'].map((c) => `pointer-coarse:before:${c}`)]),
+    );
   });
 });
 

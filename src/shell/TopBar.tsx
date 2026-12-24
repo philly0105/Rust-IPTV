@@ -324,8 +324,8 @@ export const PhoneBar = memo(function PhoneBar() {
 
 /**
  * The way back to the bar while a page has the whole window (header.stepAside, Multi-view on a
- * phone held sideways): a round Menu button in the corner, on glass, which opens the bar over the
- * page. It takes focus back when the bar it opened closes (Escape, a press on the page).
+ * phone held sideways): a round Menu button in the corner, dark so it shows over any picture, which
+ * opens the bar over the page. It takes focus back when the bar it opened closes (Escape, a press on the page).
  */
 export function BarAsideButton() {
   const { t } = useTranslation('shell');
@@ -339,6 +339,7 @@ export function BarAsideButton() {
   return (
     <IconButton
       ref={ref}
+      variant="secondary"
       label={t('showMenu')}
       tooltipSide="inline-end"
       tooltipTone="glass"

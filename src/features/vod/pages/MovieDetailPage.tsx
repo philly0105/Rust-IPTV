@@ -14,9 +14,9 @@ import { useLockMenuItems } from '@/features/parental/lockMenu';
 import { intlLocale, listSeparator } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
 import { HeroPlay } from '@/shell/Hero';
-import { Button, Page, TEXT_LINK, errorDescription, useToast, type MenuItem } from '@/ui';
+import { Button, Page, errorDescription, useToast, type MenuItem } from '@/ui';
 
-import { AboutSection } from '../components/detail/AboutSection';
+import { AboutSection, FACT_LINK } from '../components/detail/AboutSection';
 import { MoreMenu, TrailerButton, TrailerSlot, useDownloadItem, useFavoriteItem, useWatchedItem } from '../components/detail/actions';
 import { CastRow } from '../components/detail/CastRow';
 import { ClosedTitle, isClosed } from '../components/detail/ClosedTitle';
@@ -289,7 +289,7 @@ export function MovieDetailPage() {
               {
                 label: t('detailCategory'),
                 value: categoryName && categoryHref && (
-                  <Link to={categoryHref} className={TEXT_LINK}>
+                  <Link to={categoryHref} className={FACT_LINK}>
                     {sectionlessCategoryName(categoryName, 'movie')}
                   </Link>
                 ),
@@ -298,7 +298,7 @@ export function MovieDetailPage() {
               {
                 label: t('otherSourcesTitle'),
                 value: others.length > 0 && (
-                  <button type="button" onClick={() => setOthersOpen(true)} className={TEXT_LINK} data-testid="vod-other-sources">
+                  <button type="button" onClick={() => setOthersOpen(true)} className={FACT_LINK} data-testid="vod-other-sources">
                     {[...new Set(others.map((o) => sources.get(o.ref.sourceId)?.name ?? o.ref.sourceId))].join(listSeparator(i18n.language))}
                   </button>
                 ),

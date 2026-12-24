@@ -16,9 +16,9 @@ import { intlLocale, listSeparator } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
 import { HeroPlay } from '@/shell/Hero';
 import { openPlayer } from '@/shell/playFromShell';
-import { Button, Page, TEXT_LINK, errorDescription, useToast, type MenuItem } from '@/ui';
+import { Button, Page, errorDescription, useToast, type MenuItem } from '@/ui';
 
-import { AboutSection } from '../components/detail/AboutSection';
+import { AboutSection, FACT_LINK } from '../components/detail/AboutSection';
 import { MoreMenu, TrailerButton, TrailerSlot, useFavoriteItem, useWatchedItem } from '../components/detail/actions';
 import { CastRow } from '../components/detail/CastRow';
 import { ClosedTitle, isClosed } from '../components/detail/ClosedTitle';
@@ -429,7 +429,7 @@ export function SeriesDetailPage() {
               {
                 label: t('detailCategory'),
                 value: categoryName && categoryHref && (
-                  <Link to={categoryHref} className={TEXT_LINK}>
+                  <Link to={categoryHref} className={FACT_LINK}>
                     {sectionlessCategoryName(categoryName, 'series')}
                   </Link>
                 ),

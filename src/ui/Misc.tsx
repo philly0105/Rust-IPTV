@@ -142,14 +142,15 @@ export interface BadgeProps extends ComponentPropsWithRef<'span'> {
   variant?: BadgeVariant;
 }
 
-const badgeVariants: Record<BadgeVariant, string> = {
+/** Exported for src/ui/test/contrast.test.ts. */
+export const BADGE_VARIANTS: Record<BadgeVariant, string> = {
   neutral: 'bg-active text-fg',
   accent: 'on-pale',
   // White on the solid red, for the few places where the red dot of LivePill has no room to read.
   live: 'bg-live-solid text-white',
-  success: 'bg-success/15 text-success',
-  warning: 'bg-warning/15 text-warning',
-  danger: 'bg-danger/15 text-danger',
+  success: 'bg-success/12 text-success',
+  warning: 'bg-warning/12 text-warning',
+  danger: 'bg-danger/12 text-danger',
   outline: 'border border-edge text-fg-muted',
 };
 
@@ -187,7 +188,7 @@ export function Badge({ variant = 'neutral', className, children, ...rest }: Bad
     <span
       className={cn(
         'inline-flex h-5.5 shrink-0 items-center gap-1 rounded-xs px-2 text-caption leading-none font-semibold tabular',
-        badgeVariants[variant],
+        BADGE_VARIANTS[variant],
         className,
       )}
       {...rest}

@@ -58,7 +58,7 @@
   --color-hover: rgb(255 255 255 / 0.09);
   --color-active: rgb(255 255 255 / 0.16);
   --color-field: rgb(0 0 0 / 0.28);
-  --color-track: rgb(255 255 255 / 0.3);
+  --color-track: rgb(255 255 255 / 0.22);
   --color-scrim: rgb(0 0 0 / 0.6);
   --color-focus: #ffffff;
   --color-glow: rgb(0 0 0 / 0.45);
@@ -72,7 +72,7 @@
   --color-glass-strong: rgb(9 19 13 / 0.9);
   --color-glass-border: rgb(255 255 255 / 0.14);
   --color-on-glass: #ffffff;
-  --color-on-glass-muted: #d3d5d3;
+  --color-on-glass-muted: #d8d9d8;
   --color-glass-accent: #ffffff;
   --color-glass-accent-fg: #0c0d0b;
   --blur-glass: 10px;

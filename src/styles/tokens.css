@@ -81,7 +81,7 @@
   --color-accent-fg: #111b15;
   --color-glass: rgb(9 19 13 / 0.74);
   --color-glass-strong: rgb(9 19 13 / 0.9);
-  --color-on-glass-muted: #d3d5d3;
+  --color-on-glass-muted: #d8d9d8;
 
   /* The same in every room. */
   --color-fg: #ffffff;
@@ -109,7 +109,7 @@
   /* What a text field is filled with: a shadow, so it reads as sunk in, on the page and in a dialog. */
   --color-field: rgb(0 0 0 / 0.28);
   /* The rest of a progress bar, on the page and on sheets; `on-pale` and `on-white` turn it round. */
-  --color-track: rgb(255 255 255 / 0.3);
+  --color-track: rgb(255 255 255 / 0.22);
 
   --color-scrim: rgb(0 0 0 / 0.6);
   --color-focus: #ffffff;
@@ -159,10 +159,13 @@
   --color-accent-fg: #111b15;
   --color-glass: rgb(30 41 34 / 0.74);
   --color-glass-strong: rgb(30 41 34 / 0.9);
-  --color-on-glass-muted: #d7d8d7;
+  --color-on-glass-muted: #dbdddc;
 
   --color-hover: rgb(255 255 255 / 0.08);
   --color-active: rgb(255 255 255 / 0.13);
+  --color-track: rgb(255 255 255 / 0.2);
+  --color-danger: #ffccc5;
+  --color-live: #ffccc5;
 }
 
 /*
@@ -192,7 +195,7 @@
   --color-accent-fg: #131a16;
   --color-glass: rgb(6 13 9 / 0.74);
   --color-glass-strong: rgb(6 13 9 / 0.9);
-  --color-on-glass-muted: #d2d3d3;
+  --color-on-glass-muted: #d7d8d8;
 
   --color-scrim: rgb(0 0 0 / 0.78);
 

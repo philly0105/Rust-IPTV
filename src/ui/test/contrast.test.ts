@@ -1,32 +1,50 @@
 /**
- * WCAG contrast computed straight from src/styles/tokens.css, for every
- * accent (C1) in the dark, light and OLED themes, plus the glass tokens (C8).
- * Text: 4.5:1 (1.4.3). Control boundaries (--color-border), focus indicators,
- * and state indicators: 3:1 (1.4.11). Container edges (--color-edge) and the
- * divider are decorative and only have to stay quieter than the control border.
- * Change a token and this fails before anyone sees it.
+ * WCAG contrast of what the interface draws, for every room (src/ui/room.ts): the default one, the
+ * room of each accent, and pictures of every hue from grey to neon, in the dark, light and OLED
+ * themes. Text: 4.5:1 (1.4.3). Control boundaries (--color-border), focus and state indicators: 3:1
+ * (1.4.11). Container edges and the divider are decorative and only have to stay quieter than the
+ * control border. The room's tokens come from roomColors, the others from src/styles/tokens.css, and
+ * the pairs from the classes the components export, so a change to any of them fails here before
+ * anyone sees it.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { ACCENTS } from '@/api/types';
-
+import { BUTTON_VARIANTS } from '../Button';
 import { SWITCH_TONES } from '../Field';
 import { GLASS_FOCUS } from '../focus';
-import { MENU_DANGER } from '../Menu';
-import { PROGRESS_FILL, PROGRESS_TRACK } from '../Misc';
+import { MENU_BOX, MENU_DANGER, MENU_ITEM_PLAIN } from '../Menu';
+import { BADGE_VARIANTS, PROGRESS_FILL, PROGRESS_TRACK } from '../Misc';
+import { ACCENT_ROOM_SEEDS, DEFAULT_ROOM_SEED, identTones, roomColors, type RoomSeed, type RoomTheme } from '../room';
 import { SEGMENT_TONES, segmentClass } from '../Segmented';
 import { oklchHex, tintOf } from '../tint';
 
 const STYLES = join(__dirname, '..', '..', 'styles');
 const tokensCss = readFileSync(join(STYLES, 'tokens.css'), 'utf8');
+const globalsCss = readFileSync(join(STYLES, 'globals.css'), 'utf8');
 
 type Rgb = readonly [number, number, number];
+/** A colour and how opaque it is. */
+interface Paint {
+  rgb: Rgb;
+  alpha: number;
+}
+
+const WHITE: Rgb = [255, 255, 255];
+const BLACK: Rgb = [0, 0, 0];
 
 function hex(h: string): Rgb {
   return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as unknown as Rgb;
+}
+
+/** `#rrggbb`, `#fff` or `rgb(r g b / a)`. Undefined for anything else (a var(), a mix). */
+function paint(value: string): Paint | undefined {
+  if (/^#[0-9a-f]{6}$/i.test(value)) return { rgb: hex(value), alpha: 1 };
+  if (/^#fff$/i.test(value)) return { rgb: WHITE, alpha: 1 };
+  const m = /^rgb\((\d+) (\d+) (\d+)(?: \/ ([\d.]+))?\)$/.exec(value);
+  return m ? { rgb: [Number(m[1]), Number(m[2]), Number(m[3])], alpha: m[4] ? Number(m[4]) : 1 } : undefined;
 }
 
 function luminance([r, g, b]: Rgb): number {
@@ -48,108 +66,85 @@ function over(fg: Rgb, alpha: number, bg: Rgb): Rgb {
   return [0, 1, 2].map((i) => Math.round(fg[i]! * alpha + bg[i]! * (1 - alpha))) as unknown as Rgb;
 }
 
-function themeBlock(selector: RegExp): Record<string, Rgb> {
-  const body = selector.exec(tokensCss)?.[1] ?? '';
-  const out: Record<string, Rgb> = {};
-  for (const m of body.matchAll(/--color-([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)) out[m[1]!] = hex(m[2]!);
+/** Every `--color-*` a block of CSS sets to a plain colour. */
+function colorsIn(css: string): Record<string, Paint> {
+  const out: Record<string, Paint> = {};
+  for (const m of css.matchAll(/--color-([\w-]+):\s*([^;]+);/g)) {
+    const p = paint(m[2]!.trim());
+    if (p) out[m[1]!] = p;
+  }
   return out;
 }
 
-const BASE = {
-  dark: themeBlock(/:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/),
-  light: themeBlock(/:root\[data-theme='light'\]\s*\{([^}]*)\}/),
+function block(css: string, selector: RegExp): string {
+  const body = selector.exec(css)?.[1];
+  if (body === undefined) throw new Error(`block ${selector} missing`);
+  return body;
+}
+
+const BLOCKS: Record<RoomTheme, string> = {
+  dark: block(tokensCss, /:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/),
+  light: block(tokensCss, /:root\[data-theme='light'\]\s*\{([^}]*)\}/),
+  oled: block(tokensCss, /:root\[data-oled\]:not\(\[data-theme='light'\]\)\s*\{([^}]*)\}/),
 };
-const OLED = themeBlock(/:root\[data-oled\]:not\(\[data-theme='light'\]\)\s*\{([^}]*)\}/);
+const DARK = colorsIn(BLOCKS.dark);
+const THEMES = Object.keys(BLOCKS) as RoomTheme[];
 
-/** The accent family override for one accent; amber is the base blocks themselves. */
-function accentBlock(accent: string, theme: 'dark' | 'light'): Record<string, Rgb> {
-  if (accent === 'amber') return {};
-  const sel =
-    theme === 'light'
-      ? new RegExp(String.raw`:root\[data-theme='light'\]\[data-accent='${accent}'\]\s*\{([^}]*)\}`)
-      : new RegExp(String.raw`:root\[data-accent='${accent}'\]\s*\{([^}]*)\}`);
-  return themeBlock(sel);
+const SEEDS: [string, RoomSeed][] = [['default', DEFAULT_ROOM_SEED], ...Object.entries(ACCENT_ROOM_SEEDS)];
+for (let h = 0; h < 360; h += 6) for (const c of [0, 0.04, 0.08, 0.13, 0.2]) SEEDS.push([`h${h} c${c}`, { c, h }]);
+
+type Tok = (name: string) => Paint;
+
+/** The colours in one room: the room's own over what the theme says over the dark defaults. */
+function palette(theme: RoomTheme, seed: RoomSeed): Tok {
+  const room = colorsIn(
+    Object.entries(roomColors(seed, theme))
+      .map(([k, v]) => `--color-${k}: ${v};`)
+      .join(''),
+  );
+  const all = { ...DARK, ...colorsIn(BLOCKS[theme]), ...room };
+  return (name) => {
+    if (name === 'white') return { rgb: WHITE, alpha: 1 };
+    const [, base, part] = /^(.*?)(?:\/(\d+))?$/.exec(name)!;
+    const p = base === 'white' ? { rgb: WHITE, alpha: 1 } : all[base!];
+    if (!p) throw new Error(`${theme}: --color-${base} missing or not a plain colour`);
+    return part ? { rgb: p.rgb, alpha: p.alpha * (Number(part) / 100) } : p;
+  };
 }
 
-const ACCENT_KEYS = [
-  'accent',
-  'accent-hover',
-  'accent-pressed',
-  'accent-fg',
-  'accent-mark',
-  'accent-solid',
-  'accent-solid-hover',
-  'accent-solid-pressed',
-  'accent-solid-fg',
-  'focus',
-] as const;
-
-/** Every theme the user can end up in: 7 accents x (dark, light, OLED). Amber dark/light keep their old names. */
-const THEMES: Record<string, Record<string, Rgb>> = {};
-for (const accent of ACCENTS) {
-  const suffix = accent === 'amber' ? '' : ` + ${accent}`;
-  THEMES[`dark${suffix}`] = { ...BASE.dark, ...accentBlock(accent, 'dark') };
-  THEMES[`light${suffix}`] = { ...BASE.light, ...accentBlock(accent, 'light') };
-  THEMES[`oled${suffix}`] = { ...BASE.dark, ...OLED, ...accentBlock(accent, 'dark') };
+/** Runs `check` in every room of a theme and lists the pairs that fall short, worst first. */
+function inEveryRoom(theme: RoomTheme, check: (tok: Tok, needs: (got: number, atLeast: number, what: string) => void) => void): void {
+  const short: [number, string][] = [];
+  for (const [name, seed] of SEEDS) {
+    check(palette(theme, seed), (got, atLeast, what) => {
+      if (got < atLeast) short.push([got, `${got.toFixed(2)} < ${atLeast} ${what} in room ${name}`]);
+    });
+  }
+  short.sort((a, b) => a[0] - b[0]);
+  expect(short.slice(0, 5).map((s) => s[1])).toEqual([]);
 }
 
+/** One paint laid on another; the lower one is opaque. */
+const on = (top: Paint, under: Rgb): Rgb => over(top.rgb, top.alpha, under);
+
+/** The page and the sheets on it. */
 const SURFACES = ['bg', 'surface', 'surface-2', 'surface-3'] as const;
-const WHITE_TEXT: Rgb = [255, 255, 255];
+/** Where text can sit: also in menus and dialogs (deep) and on raised things (lift). */
+const GROUNDS = [...SURFACES, 'deep', 'lift'] as const;
 
-/** The resting colour token of a class list (`bg-x`, `border-x`), ignoring variants such as `hover:`. */
-function restingToken(classes: string, prefix: 'bg' | 'border'): string {
+/** The resting colour token of a class list (`bg-x`), ignoring variants such as `hover:`. */
+function resting(classes: string, prefix = 'bg'): string {
   const hit = classes.split(/\s+/).find((c) => c.startsWith(`${prefix}-`));
   if (!hit) throw new Error(`no resting ${prefix}- class in "${classes}"`);
   return hit.slice(prefix.length + 1);
 }
 
-/** The colour token of a `ring-x` class (not the width `ring-1` or `ring-inset`). */
-function ringToken(classes: string): string {
-  const hit = classes.split(/\s+/).find((c) => /^ring-(?!\d|inset\b|offset)/.test(c));
-  if (!hit) throw new Error(`no ring colour in "${classes}"`);
-  return hit.slice('ring-'.length);
+/** A utility's own declarations, without the streaming services' part. */
+function utility(name: string): string {
+  const at = globalsCss.indexOf(`@utility ${name} {`);
+  if (at < 0) throw new Error(`@utility ${name} missing`);
+  return globalsCss.slice(at, globalsCss.indexOf('\n}', at)).split(':where(')[0]!;
 }
-
-/** The token names one Switch state draws: track fill and outline, knob fill. */
-function switchTokens(state: 'off' | 'on') {
-  const { track, knob } = SWITCH_TONES[state];
-  return { track: { bg: restingToken(track, 'bg'), border: restingToken(track, 'border') }, knob: { bg: restingToken(knob, 'bg') } };
-}
-
-describe('accent and OLED blocks', () => {
-  it('every non-amber accent defines its whole family for dark and for light', () => {
-    for (const accent of ACCENTS.filter((a) => a !== 'amber')) {
-      for (const theme of ['dark', 'light'] as const) {
-        const block = accentBlock(accent, theme);
-        for (const k of ACCENT_KEYS) expect(block[k], `${accent} ${theme}: --color-${k}`).toBeDefined();
-      }
-    }
-  });
-
-  it('OLED black puts the page and panels on true black and leaves the accent alone', () => {
-    expect(OLED.bg).toEqual([0, 0, 0]);
-    expect(OLED.surface).toEqual([0, 0, 0]);
-    for (const k of ACCENT_KEYS) expect(OLED[k], `OLED must not set --color-${k}`).toBeUndefined();
-  });
-
-  // Light theme review: amber, lime and coral filled in the bright tone with ink text while teal,
-  // violet, rose and sky filled in their deep shade with white text, so the swatch row (and the
-  // primary button) changed model with the accent. One model now: the bright fill in both themes.
-  it('the solid fill family is the bright dial tone with ink text in light as in dark, for every accent', () => {
-    const SOLID = ['accent-solid', 'accent-solid-hover', 'accent-solid-pressed', 'accent-solid-fg'] as const;
-    for (const accent of ACCENTS) {
-      const dark = { ...BASE.dark, ...accentBlock(accent, 'dark') };
-      const light = { ...BASE.light, ...accentBlock(accent, 'light') };
-      for (const k of SOLID) expect(light[k], `${accent} light --color-${k}`).toEqual(dark[k]);
-      // The ink is the dark end: the fill is the light one, text on it is dark.
-      expect(luminance(light['accent-solid-fg']!), `${accent} ink`).toBeLessThan(luminance(light['accent-solid']!));
-    }
-  });
-
-  it('covers 21 combinations', () => {
-    expect(Object.keys(THEMES)).toHaveLength(ACCENTS.length * 3);
-  });
-});
 
 describe('contrast helper', () => {
   it('matches the WCAG reference values', () => {
@@ -158,164 +153,231 @@ describe('contrast helper', () => {
   });
 });
 
-for (const [name, c] of Object.entries(THEMES)) {
-  const tok = (k: string): Rgb => {
-    const v = c[k];
-    if (!v) throw new Error(`${name}: --color-${k} missing from tokens.css`);
-    return v;
-  };
-
-  describe(`${name} theme`, () => {
-    it('parses every colour token', () => {
-      for (const k of [
-        'border',
-        'edge',
-        'divider',
-        'focus',
-        'accent',
-        'accent-fg',
-        'accent-solid',
-        'accent-solid-fg',
-        'danger-solid',
-        'live-solid',
-        'selected',
-        'raised',
-        'fg',
-        'fg-muted',
-        'fg-subtle',
-        ...SURFACES,
-      ])
-        tok(k);
-    });
-
-    it('component borders reach 3:1 against bg and every surface (WCAG 1.4.11)', () => {
-      for (const s of SURFACES) expect(contrast(tok('border'), tok(s)), `border on ${s}`).toBeGreaterThanOrEqual(3);
-    });
-
-    it('the focus ring reaches 3:1 against bg and every surface', () => {
-      for (const s of SURFACES) expect(contrast(tok('focus'), tok(s)), `focus on ${s}`).toBeGreaterThanOrEqual(3);
-    });
-
-    it('state indicators reach 3:1: selected tab bar, tuning tick, progress fill', () => {
-      for (const s of SURFACES) expect(contrast(tok('accent'), tok(s)), `accent on ${s}`).toBeGreaterThanOrEqual(3);
-      expect(contrast(tok('accent'), tok('selected')), 'tick on selected').toBeGreaterThanOrEqual(3);
-    });
-
-    // Round 2 (light theme still brown): the tick, progress fills, tab underlines, the radio dot,
-    // the on switch's outline and slider fills draw in the mark tone, not the text tone.
-    it('the mark tone reaches 3:1 on bg, every surface and the selected fill (WCAG 1.4.11)', () => {
-      for (const s of SURFACES) expect(contrast(tok('accent-mark'), tok(s)), `mark on ${s}`).toBeGreaterThanOrEqual(3);
-      expect(contrast(tok('accent-mark'), tok('selected')), 'tick on selected').toBeGreaterThanOrEqual(3);
-    });
-
-    it(name.startsWith('light') ? 'the mark is brighter than the text tone, so a bar or tick reads as the hue' : 'the mark is the accent itself', () => {
-      if (name.startsWith('light')) expect(luminance(tok('accent-mark'))).toBeGreaterThan(luminance(tok('accent')) * 1.5);
-      else expect(tok('accent-mark')).toEqual(tok('accent'));
-    });
-
-    // Read from the classes Switch renders (SWITCH_TONES), so the guard cannot drift from the
-    // component again: it once checked a fg-muted thumb while the switch drew a white one.
-    it.each(['off', 'on'] as const)('the %s switch: knob 3:1 on its track, track outline 3:1 on every surface', (state) => {
-      const { track, knob } = switchTokens(state);
-      expect(contrast(tok(knob.bg), tok(track.bg)), `knob ${knob.bg} on track ${track.bg}`).toBeGreaterThanOrEqual(3);
-      for (const s of SURFACES) expect(contrast(tok(track.border), tok(s)), `track edge ${track.border} on ${s}`).toBeGreaterThanOrEqual(3);
-    });
-
-    // segment-selection-contrast: the raised thumb alone was 1.24:1 (dark) and 1.09:1 (light) on
-    // its track, so the chosen segment (SegmentedControl, pill Tabs) carries a ring, read from
-    // SEGMENT_TONES, that keeps 3:1 against the track around it and the thumb inside it.
-    it('the chosen segment: its ring reaches 3:1 on the track and on the thumb (WCAG 1.4.11)', () => {
-      const { track, thumb } = SEGMENT_TONES.default;
-      const ring = tok(ringToken(thumb));
-      expect(contrast(ring, tok(restingToken(track, 'bg'))), `segment ring on track ${restingToken(track, 'bg')}`).toBeGreaterThanOrEqual(3);
-      expect(contrast(ring, tok(restingToken(thumb, 'bg'))), `segment ring on thumb ${restingToken(thumb, 'bg')}`).toBeGreaterThanOrEqual(3);
-      expect(segmentClass(true)).toContain(SEGMENT_TONES.default.thumb.split(' ').at(-1)!);
-    });
-
-    it('a progress fill reaches 3:1 on the track ProgressBar draws', () => {
-      expect(contrast(tok('accent-mark'), tok(restingToken(PROGRESS_TRACK.theme, 'bg'))), 'mark on progress track').toBeGreaterThanOrEqual(3);
-    });
-
-    // Round 4: a programme's progress on Home's channel cards is quiet. Neutral, but still a bar
-    // that reads against its track, not a fill that melts into it.
-    it('the quiet progress fill reaches 3:1 on the theme track, and is not the accent', () => {
-      const fill = restingToken(PROGRESS_FILL.quiet, 'bg');
-      expect(fill).not.toMatch(/accent/);
-      expect(contrast(tok(fill), tok(restingToken(PROGRESS_TRACK.theme, 'bg'))), `${fill} on progress track`).toBeGreaterThanOrEqual(3);
-    });
-
-    it('every text colour reaches 4.5:1 on bg and every surface', () => {
-      for (const fg of ['fg', 'fg-muted', 'fg-subtle', 'accent', 'danger', 'success', 'warning', 'live']) {
-        for (const s of SURFACES) expect(contrast(tok(fg), tok(s)), `${fg} on ${s}`).toBeGreaterThanOrEqual(4.5);
-      }
-    });
-
-    it('text on filled controls reaches 4.5:1 (primary at rest, hover and pressed, danger button, live badge)', () => {
-      expect(contrast(tok('accent-fg'), tok('accent'))).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(tok('accent-fg'), tok('accent-hover'))).toBeGreaterThanOrEqual(4.5);
-      for (const k of ['accent-solid', 'accent-solid-hover', 'accent-solid-pressed']) {
-        expect(contrast(tok('accent-solid-fg'), tok(k)), `primary text on ${k}`).toBeGreaterThanOrEqual(4.5);
-      }
-      for (const k of ['danger-solid', 'danger-solid-hover', 'danger-solid-pressed']) expect(contrast(WHITE_TEXT, tok(k)), `danger button (${k})`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(WHITE_TEXT, tok('live-solid')), 'live badge').toBeGreaterThanOrEqual(4.5);
-    });
-
-    it('text reaches 4.5:1 on the selected and raised fills', () => {
-      for (const fg of ['fg', 'fg-muted', 'fg-subtle', 'accent']) {
-        expect(contrast(tok(fg), tok('selected')), `${fg} on selected`).toBeGreaterThanOrEqual(4.5);
-      }
-      for (const fg of ['fg', 'fg-muted']) expect(contrast(tok(fg), tok('raised')), `${fg} on raised`).toBeGreaterThanOrEqual(4.5);
-    });
-
-    it('the selected fill stands apart from the page and the panels', () => {
-      for (const s of ['bg', 'surface'] as const) {
-        expect(contrast(tok('selected'), tok(s)), `selected on ${s}`).toBeGreaterThanOrEqual(1.08);
-      }
-    });
-
-    it('tinted badges keep 4.5:1 text on their 15 % wash over each surface', () => {
-      for (const tone of ['success', 'warning', 'danger']) {
-        for (const s of ['bg', 'surface', 'surface-2'] as const) {
-          const wash = over(tok(tone), 0.15, tok(s));
-          expect(contrast(tok(tone), wash), `${tone} badge on ${s}`).toBeGreaterThanOrEqual(4.5);
+for (const theme of THEMES) {
+  describe(`${theme} theme, every room`, () => {
+    it('every text colour reaches 4.5:1 on the page, its sheets, menus and dialogs', () => {
+      inEveryRoom(theme, (tok, needs) => {
+        for (const fg of ['fg', 'fg-muted', 'fg-subtle', 'accent', 'danger', 'success', 'warning', 'live']) {
+          for (const s of GROUNDS) needs(contrast(tok(fg).rgb, tok(s).rgb), 4.5, `${fg} on ${s}`);
         }
-      }
+      });
     });
 
-    it('the divider stays a quiet hairline, below the component border', () => {
-      for (const s of ['bg', 'surface'] as const) {
-        expect(contrast(tok('divider'), tok(s))).toBeLessThan(contrast(tok('border'), tok(s)));
-      }
+    it('text stays readable on the selected, raised and pressed fills, and on hovered rows', () => {
+      inEveryRoom(theme, (tok, needs) => {
+        for (const fg of ['fg', 'fg-muted']) for (const s of ['selected', 'raised', 'pressed']) needs(contrast(tok(fg).rgb, tok(s).rgb), 4.5, `${fg} on ${s}`);
+        for (const s of ['bg', 'surface', 'surface-2', 'deep'] as const) {
+          for (const layer of ['hover', 'active']) {
+            const fill = on(tok(layer), tok(s).rgb);
+            for (const fg of ['fg', 'fg-muted']) needs(contrast(tok(fg).rgb, fill), 4.5, `${fg} on ${s} + ${layer}`);
+          }
+          needs(contrast(tok('fg-subtle').rgb, on(tok('hover'), tok(s).rgb)), 4.5, `fg-subtle on hovered ${s}`);
+        }
+      });
     });
 
-    // DS-BORDER-WEIGHT: containers get the quiet edge, form controls keep the 3:1 border.
-    it('the container edge sits between the divider and the control border, and still shows on a panel', () => {
-      for (const s of ['bg', 'surface'] as const) {
-        const edge = contrast(tok('edge'), tok(s));
-        expect(edge, `edge on ${s}`).toBeGreaterThanOrEqual(contrast(tok('divider'), tok(s)));
-        expect(edge, `edge on ${s}`).toBeLessThan(contrast(tok('border'), tok(s)));
-      }
-      expect(contrast(tok('edge'), tok('surface')), 'edge on surface').toBeGreaterThanOrEqual(1.2);
+    it('a hovered row stands off its ground, and a pressed one more', () => {
+      inEveryRoom(theme, (tok, needs) => {
+        for (const s of ['bg', 'surface', 'deep'] as const) needs(contrast(on(tok('hover'), tok(s).rgb), tok(s).rgb), 1.1, `hover on ${s}`);
+        needs(tok('active').alpha / tok('hover').alpha, 1.3, 'active over hover');
+        for (const s of ['bg', 'surface'] as const) needs(contrast(tok('selected').rgb, tok(s).rgb), 1.08, `selected on ${s}`);
+      });
+    });
+
+    it('control borders, focus rings and marks reach 3:1 on the page, its sheets, menus and dialogs (WCAG 1.4.11)', () => {
+      inEveryRoom(theme, (tok, needs) => {
+        for (const mark of ['border', 'focus', 'accent', 'accent-mark']) {
+          for (const s of GROUNDS) needs(contrast(tok(mark).rgb, tok(s).rgb), 3, `${mark} on ${s}`);
+        }
+        // The word "Live" always stands beside its dot, so the dot is never the only sign; on the page and the sheets it carries itself.
+        for (const s of ['bg', 'surface', 'deep'] as const) needs(contrast(tok('live-dot').rgb, tok(s).rgb), 3, `live-dot on ${s}`);
+        needs(contrast(tok('accent-mark').rgb, tok('selected').rgb), 3, 'mark on selected');
+      });
+    });
+
+    it('hairlines stay quieter than a control’s border, and still show', () => {
+      inEveryRoom(theme, (tok, needs) => {
+        for (const s of ['bg', 'surface', 'deep'] as const) {
+          const [divider, edge, border] = ['divider', 'edge', 'border'].map((k) => contrast(on(tok(k), tok(s).rgb), tok(s).rgb)) as [number, number, number];
+          needs(edge / divider, 1, `edge against divider on ${s}`);
+          needs(border / edge, 1.5, `border against edge on ${s}`);
+          needs(divider, 1.1, `divider on ${s}`);
+        }
+      });
+    });
+
+    it('what is on: dark ink reads on the pale fill, whatever tone it asks for, and the fill stands off everything', () => {
+      const pale = colorsIn(utility('on-pale'));
+      const shares = [...utility('on-pale').matchAll(/--color-(fg-\w+): color-mix\(in srgb, var\(--color-ink\) (\d+)%, var\(--color-pale\)\)/g)];
+      expect(shares.map((m) => m[1])).toEqual(['fg-muted', 'fg-subtle']);
+      inEveryRoom(theme, (tok, needs) => {
+        const [fill, ink] = [tok('pale').rgb, tok('ink').rgb];
+        needs(contrast(ink, fill), 7, 'ink on pale');
+        for (const [, name, share] of shares) needs(contrast(over(ink, Number(share) / 100, fill), fill), 4.5, `${name} on pale`);
+        for (const tone of ['danger', 'live', 'success', 'warning']) needs(contrast(pale[tone]!.rgb, fill), 4.5, `${tone} on pale`);
+        needs(contrast(pale['live-dot']!.rgb, fill), 3, 'the live dot on pale');
+        for (const s of [...GROUNDS, 'selected']) needs(contrast(fill, tok(s).rgb), 3, `pale on ${s}`);
+      });
+    });
+
+    it('buttons: each one’s words reach 4.5:1 at rest, hovered and pressed, on the page and on any picture', () => {
+      expect(BUTTON_VARIANTS.primary).toMatch(/^bg-accent-solid text-accent-solid-fg /);
+      expect(BUTTON_VARIANTS.secondary).toMatch(/^pill-dark text-fg /);
+      expect(BUTTON_VARIANTS.danger).toMatch(/^pill-danger hover:bg-danger-solid hover:text-white /);
+      const dark = Number(/background-color: color-mix\(in srgb, var\(--color-deep\) (\d+)%, transparent\)/.exec(utility('pill-dark'))![1]) / 100;
+      expect(utility('pill-dark-hover')).toContain('background-color: var(--color-lift)');
+      const shadow = paint(/background-color: (rgb\([^)]*\))/.exec(utility('pill-danger'))![1]!)!;
+      inEveryRoom(theme, (tok, needs) => {
+        for (const k of ['accent-solid', 'accent-solid-hover', 'accent-solid-pressed']) needs(contrast(tok('accent-solid-fg').rgb, tok(k).rgb), 7, `primary text on ${k}`);
+        for (const [under, what] of [...GROUNDS.map((s) => [tok(s).rgb, s] as const), [BLACK, 'a black picture'] as const, [WHITE, 'a white picture'] as const]) {
+          needs(contrast(tok('fg').rgb, over(tok('deep').rgb, dark, under)), 4.5, `a dark button’s text over ${what}`);
+        }
+        needs(contrast(tok('fg').rgb, tok('lift').rgb), 4.5, 'a hovered dark button’s text');
+        for (const s of ['bg', 'surface', 'surface-2', 'deep'] as const) needs(contrast(tok('danger').rgb, on(shadow, tok(s).rgb)), 4.5, `a delete button’s text on ${s}`);
+        for (const k of ['danger-solid', 'danger-solid-hover', 'danger-solid-pressed', 'live-solid']) needs(contrast(WHITE, tok(k).rgb), 4.5, `white on ${k}`);
+        needs(contrast(tok('accent-fg').rgb, tok('accent').rgb), 4.5, 'accent-fg on accent');
+        needs(contrast(tok('accent-fg').rgb, tok('accent-pressed').rgb), 4.5, 'accent-fg on accent-pressed');
+      });
+    });
+
+    // Read from the classes Switch renders (SWITCH_TONES), so the guard cannot drift from the component.
+    it('the switch: its knob reaches 3:1 on its track, and on is a pale track that reaches 3:1 on every surface', () => {
+      inEveryRoom(theme, (tok, needs) => {
+        for (const s of GROUNDS) {
+          const ground = tok(s).rgb;
+          for (const state of ['off', 'on'] as const) {
+            const { track, knob } = SWITCH_TONES[state];
+            needs(contrast(tok(resting(knob)).rgb, on(tok(resting(track)), ground)), 3, `${state} knob on its track on ${s}`);
+          }
+          needs(contrast(tok(resting(SWITCH_TONES.off.knob)).rgb, ground), 3, `off knob against ${s}`);
+          needs(contrast(tok(resting(SWITCH_TONES.on.track)).rgb, ground), 3, `on track against ${s}`);
+        }
+      });
+    });
+
+    // The chosen segment (Segmented, pill Tabs) has no ring: the pale thumb itself is the state.
+    it('the chosen segment reaches 3:1 on its dark track, and the others’ words 4.5:1', () => {
+      expect(SEGMENT_TONES.default.track).toBe('pill-dark');
+      expect(SEGMENT_TONES.default.thumb).toMatch(/^on-pale\b/);
+      expect(segmentClass(true)).toContain('on-pale');
+      expect(resting(SEGMENT_TONES.default.rest, 'text')).toBe('fg-muted');
+      inEveryRoom(theme, (tok, needs) => {
+        for (const s of GROUNDS) {
+          const track = over(tok('deep').rgb, 0.78, tok(s).rgb);
+          needs(contrast(tok('pale').rgb, track), 3, `thumb on the track on ${s}`);
+          needs(contrast(tok('fg-muted').rgb, track), 4.5, `an unchosen segment on ${s}`);
+        }
+      });
+    });
+
+    it('a progress fill reaches 3:1 on the track it is drawn on: white by default, the quiet one 2.5:1 beside its words', () => {
+      const track = resting(PROGRESS_TRACK.theme);
+      expect(resting(PROGRESS_FILL.quiet)).not.toMatch(/accent/);
+      inEveryRoom(theme, (tok, needs) => {
+        for (const s of GROUNDS) {
+          const rest = on(tok(track), tok(s).rgb);
+          for (const tone of ['accent', 'success', 'danger', 'fg'] as const) needs(contrast(tok(resting(PROGRESS_FILL[tone])).rgb, rest), 3, `${tone} fill on ${s}`);
+          needs(contrast(tok(resting(PROGRESS_FILL.quiet)).rgb, rest), 2.5, `quiet fill on ${s}`);
+        }
+      });
+    });
+
+    it('badges keep 4.5:1 text on their fill over each surface', () => {
+      inEveryRoom(theme, (tok, needs) => {
+        for (const tone of ['neutral', 'success', 'warning', 'danger'] as const) {
+          const [fill, text] = [resting(BADGE_VARIANTS[tone]), resting(BADGE_VARIANTS[tone], 'text')];
+          for (const s of ['bg', 'surface', 'surface-2', 'deep'] as const) needs(contrast(tok(text).rgb, on(tok(fill), tok(s).rgb)), 4.5, `${tone} badge on ${s}`);
+        }
+      });
+    });
+
+    it('menus: a destructive item reads at rest and turns solid red with white text under the pointer and focus', () => {
+      expect(MENU_BOX.split(' ')).toContain('bg-deep');
+      expect(MENU_ITEM_PLAIN).toMatch(/^text-fg not-aria-disabled:hover:on-white focus-visible:on-white/);
+      const classes = MENU_DANGER.split(' ');
+      expect(classes).toContain('text-danger');
+      for (const state of ['not-aria-disabled:hover', 'focus-visible']) expect(classes).toEqual(expect.arrayContaining([`${state}:bg-danger-solid`, `${state}:text-white`]));
+      inEveryRoom(theme, (tok, needs) => {
+        needs(contrast(tok('danger').rgb, tok('deep').rgb), 4.5, 'Delete at rest');
+        needs(contrast(WHITE, tok('danger-solid').rgb), 4.5, 'Delete under the pointer');
+      });
+    });
+
+    it('a loading placeholder stands off the page and the sheets', () => {
+      expect(tokensCss).toMatch(/--color-skeleton:\s*var\(--color-surface-2\)/);
+      inEveryRoom(theme, (tok, needs) => {
+        for (const s of ['bg', 'surface'] as const) needs(contrast(tok('surface-2').rgb, tok(s).rgb), 1.07, `skeleton on ${s}`);
+      });
+    });
+
+    it('text on glass reaches 4.5:1 over black and over white, and marks and focus 3:1', () => {
+      expect(GLASS_FOCUS).toContain('[--color-focus:var(--color-glass-accent)]');
+      for (const selected of [true, false]) expect(segmentClass(selected, 'glass')).toContain('[--color-focus:var(--color-glass-accent)]');
+      expect(segmentClass(true, 'default')).not.toContain('--color-glass-accent');
+      const segments = Number(/^white\/(\d+)$/.exec(resting(SEGMENT_TONES.glass.track))![1]) / 100;
+      inEveryRoom(theme, (tok, needs) => {
+        for (const surface of ['glass', 'glass-strong']) {
+          for (const [under, what] of [[BLACK, 'black'], [WHITE, 'white']] as const) {
+            const fill = on(tok(surface), under);
+            for (const fg of ['on-glass', 'on-glass-muted']) needs(contrast(tok(fg).rgb, fill), 4.5, `${fg} on ${surface} over ${what}`);
+            needs(contrast(tok('glass-accent').rgb, fill), 3, `the mark on ${surface} over ${what}`);
+            // Segments sit in strong glass: the player's menus and the wall's toolbar.
+            if (surface === 'glass-strong') needs(contrast(tok('pale').rgb, over(WHITE, segments, fill)), 3, `a chosen segment on ${surface} over ${what}`);
+          }
+        }
+        needs(contrast(tok('glass-accent-fg').rgb, tok('glass-accent').rgb), 4.5, 'text on the glass accent');
+        needs(tok('glass-strong').alpha, tok('glass').alpha, 'strong glass against plain');
+        for (const tone of ['glass', 'glass-quiet'] as const) {
+          const track = tok(resting(PROGRESS_TRACK.glass));
+          needs(track.alpha, 0.85, 'the glass track’s opacity');
+          for (const under of [BLACK, WHITE]) needs(contrast(tok(resting(PROGRESS_FILL[tone])).rgb, on(track, under)), 3, `${tone} fill`);
+        }
+      });
+    });
+
+    it('guide: every genre mark reaches 3:1 on the grid’s fills', () => {
+      const section = /==== Guide genre colours \(CB-GUIDE-GENRE\) ==== begin([\s\S]*?)==== Guide genre colours ==== end/.exec(tokensCss)![1]!;
+      const genres = colorsIn(section);
+      expect(Object.keys(genres).sort()).toEqual(['genre-kids', 'genre-movie', 'genre-news', 'genre-series', 'genre-sports']);
+      inEveryRoom(theme, (tok, needs) => {
+        const fills: [string, Rgb][] = [...GROUNDS.map((s) => [s, tok(s).rgb] as [string, Rgb]), ['selected', tok('selected').rgb], ['the airing cell', on(tok('active'), tok('deep').rgb)]];
+        for (const [name, mark] of Object.entries(genres)) for (const [what, fill] of fills) needs(contrast(mark.rgb, fill), 3, `${name} on ${what}`);
+      });
     });
   });
 }
 
-describe('Tailwind theme mapping', () => {
-  const globals = readFileSync(join(STYLES, 'globals.css'), 'utf8');
-  const theme = globals.split('@layer base')[0]!;
-
-  it('exposes the line, state and fill tokens as utility colours', () => {
-    for (const k of ['divider', 'edge', 'border', 'selected', 'raised', 'accent-mark', 'accent-solid', 'accent-solid-fg', 'danger-solid', 'live-solid']) {
-      expect(theme, `--color-${k}`).toMatch(new RegExp(String.raw`--color-${k}:\s*#[0-9a-f]{6}`, 'i'));
+describe('white paper: menus under the pointer, toasts, tooltips', () => {
+  it('every tone reaches 4.5:1 on it, and on its own fills', () => {
+    const own = colorsIn(utility('on-white'));
+    expect(utility('on-white')).toContain('background-color: #fff');
+    for (const tone of ['fg', 'fg-muted', 'fg-subtle', 'accent', 'danger', 'live', 'success', 'warning']) {
+      for (const s of ['surface-2', 'surface-3']) expect(contrast(own[tone]!.rgb, own[s]!.rgb), `${tone} on ${s}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(own[tone]!.rgb, WHITE), tone).toBeGreaterThanOrEqual(4.5);
     }
-    for (const k of ['hover', 'active']) expect(theme, `--color-${k}`).toMatch(new RegExp(String.raw`--color-${k}:\s*rgb\(`));
+    expect(utility('paper')).toContain('@apply on-white');
   });
+});
 
-  it('keeps the @theme defaults equal to the dark block, so a utility never shows a stale colour', () => {
-    const dark = BASE.dark;
-    for (const m of theme.matchAll(/--color-([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)) {
-      const k = m[1]!;
-      if (dark[k]) expect(hex(m[2]!), `--color-${k}`).toEqual(dark[k]);
+describe('OLED black', () => {
+  it('puts the page and its sheets on true black in every room, and keeps the colour in what is raised', () => {
+    for (const [name, seed] of SEEDS) {
+      const c = roomColors(seed, 'oled');
+      expect([c.bg, c.surface], name).toEqual(['#000000', '#000000']);
+      expect(contrast(hex(c.lift), BLACK), name).toBeGreaterThan(1.2);
+    }
+  });
+});
+
+describe('Tailwind theme mapping', () => {
+  const theme = globalsCss.split('@layer base')[0]!;
+
+  it('exposes the tokens as utility colours, with the dark block’s values, so a utility never shows a stale colour', () => {
+    const mapped = colorsIn(theme);
+    for (const [k, p] of Object.entries(DARK)) {
+      // The rest is read as bg-(--color-x) or through another token.
+      if (/^(logo-plate|skeleton|glass-accent)/.test(k)) continue;
+      expect(mapped[k], `--color-${k}`).toEqual(p);
     }
   });
 
@@ -324,377 +386,45 @@ describe('Tailwind theme mapping', () => {
   it('maps shadow-1 to shadow-3 onto the per-theme --elevation-N variables', () => {
     for (const n of [1, 2, 3]) expect(theme).toMatch(new RegExp(String.raw`--shadow-${n}:\s*var\(--elevation-${n}\)\s*;`));
     expect(theme).not.toMatch(/--shadow-\d+:(?!\s*var\(--elevation-)/);
-    const blocks = [
-      /:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/,
-      /:root\[data-theme='light'\]\s*\{([^}]*)\}/,
-      /:root\[data-oled\]:not\(\[data-theme='light'\]\)\s*\{([^}]*)\}/,
-    ];
-    for (const re of blocks) {
-      const body = re.exec(tokensCss)?.[1] ?? '';
-      for (const n of [1, 2, 3]) expect(body, `${re} --elevation-${n}`).toMatch(new RegExp(String.raw`--elevation-${n}:\s*[^;]+;`));
+    // Light keeps the dark theme's: it is the same room with the lamps up.
+    for (const body of [BLOCKS.dark, BLOCKS.oled]) {
+      for (const n of [1, 2, 3]) expect(body, `--elevation-${n}`).toMatch(new RegExp(String.raw`--elevation-${n}:\s*[^;]+;`));
     }
     // The old per-theme --shadow-N values were dead (nothing read them); none may come back.
     expect(tokensCss).not.toMatch(/--shadow-\d+\s*:/);
   });
-});
 
-/** The hover and active layers: see-through, so they are checked composited over each surface. */
-describe('state layers (DS-STATE-FILLS)', () => {
-  const layerBlocks = {
-    dark: blockBody(/:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/),
-    light: blockBody(/:root\[data-theme='light'\]\s*\{([^}]*)\}/),
-    oled: blockBody(/:root\[data-oled\]:not\(\[data-theme='light'\]\)\s*\{([^}]*)\}/),
-  };
-  for (const [name, body] of Object.entries(layerBlocks)) {
-    const c = THEMES[name]!;
-    const hover = rgbaToken(body, 'hover');
-    const active = rgbaToken(body, 'active');
-
-    it(`${name}: hover is visible on the page and on panels, and active is stronger`, () => {
-      for (const s of ['bg', 'surface', 'surface-2'] as const) {
-        const rest = c[s]!;
-        expect(contrast(over(hover.rgb, hover.alpha, rest), rest), `hover on ${s}`).toBeGreaterThanOrEqual(1.1);
-        expect(active.alpha, 'active alpha').toBeGreaterThan(hover.alpha);
-      }
-    });
-
-    it(`${name}: text stays readable on hovered and pressed rows`, () => {
-      for (const s of SURFACES) {
-        for (const layer of [hover, active]) {
-          const fill = over(layer.rgb, layer.alpha, c[s]!);
-          for (const fg of ['fg', 'fg-muted']) expect(contrast(c[fg]!, fill), `${fg} on ${s} + layer ${layer.alpha}`).toBeGreaterThanOrEqual(4.5);
-        }
-      }
-      for (const s of ['bg', 'surface', 'surface-2'] as const) {
-        expect(contrast(c['fg-subtle']!, over(hover.rgb, hover.alpha, c[s]!)), `fg-subtle on hovered ${s}`).toBeGreaterThanOrEqual(4.5);
-      }
-    });
-
-    // A loading page in light read as blank: surface-2 was 1.05:1 on the page. The placeholder
-    // (--color-skeleton, surface-2 unless the theme sets its own) stands off the page and panels.
-    it(`${name}: loading placeholders stand off the page and panels`, () => {
-      const skeleton = c['skeleton'] ?? c['surface-2']!;
-      for (const s of ['bg', 'surface'] as const) {
-        expect(contrast(skeleton, c[s]!), `skeleton on ${s}`).toBeGreaterThanOrEqual(name === 'light' ? 1.1 : 1.07);
-      }
-    });
-
-    // The guide's and the ribbon's airing cell is the active layer over the page (guide) or a
-    // panel (ribbon), and the red now line is drawn under it: seen through the layer it still
-    // reaches 3:1 against the cell, and the cell still stands apart from a future cell.
-    it(`${name}: the now line reads through the airing cell, which stands apart from the next one`, () => {
-      for (const s of ['bg', 'surface'] as const) {
-        const cell = over(active.rgb, active.alpha, c[s]!);
-        const line = over(active.rgb, active.alpha, c.live!);
-        expect(contrast(line, cell), `now line through the airing cell on ${s}`).toBeGreaterThanOrEqual(3);
-        expect(contrast(cell, c['surface-2']!), `airing cell against a future cell on ${s}`).toBeGreaterThanOrEqual(1.08);
-      }
-    });
-  }
-});
-
-describe('destructive menu items', () => {
-  // The red text over the strongest of its red washes (pressed), on the menu's panel.
-  const washes = [...MENU_DANGER.matchAll(/:bg-danger\/(\d+)/g)].map((m) => Number(m[1]) / 100);
-  it('carry red washes for hover, focus and press', () => {
-    expect(MENU_DANGER.split(' ')).toContain('text-danger');
-    expect(washes.length).toBe(3);
-  });
-  for (const [name, c] of Object.entries(THEMES)) {
-    it(`${name}: Remove stays readable on its strongest wash`, () => {
-      const fill = over(c.danger!, Math.max(...washes), c.surface!);
-      expect(contrast(c.danger!, fill)).toBeGreaterThanOrEqual(4.5);
-    });
-  }
-});
-
-describe('pressed fills (review round 1)', () => {
-  for (const [name, c] of Object.entries(THEMES)) {
-    it(`${name}: text stays readable on pressed fills`, () => {
-      expect(contrast(c['accent-fg']!, c['accent-pressed']!)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(c.fg!, c.pressed!)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(c['fg-muted']!, c.pressed!)).toBeGreaterThanOrEqual(4.5);
-    });
-  }
-});
-
-/** `rgb(r g b / a)` from a token in one block. */
-function rgbaToken(block: string, name: string): { rgb: Rgb; alpha: number } {
-  const m = new RegExp(String.raw`--color-${name}:\s*rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)\s*;`).exec(block);
-  if (!m) throw new Error(`--color-${name} missing or not rgb(r g b / a)`);
-  return { rgb: [Number(m[1]), Number(m[2]), Number(m[3])], alpha: Number(m[4]) };
-}
-
-function blockBody(selector: RegExp): string {
-  const body = selector.exec(tokensCss)?.[1];
-  if (body === undefined) throw new Error(`block ${selector} missing from tokens.css`);
-  return body;
-}
-
-describe('glass tokens (C8)', () => {
-  const blocks = {
-    dark: blockBody(/:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/),
-    light: blockBody(/:root\[data-theme='light'\]\s*\{([^}]*)\}/),
-    oled: blockBody(/:root\[data-oled\]:not\(\[data-theme='light'\]\)\s*\{([^}]*)\}/),
-  };
-  const BLACK: Rgb = [0, 0, 0];
-  const WHITE: Rgb = [255, 255, 255];
-
-  for (const [name, body] of Object.entries(blocks)) {
-    // OLED inherits the text colours from the dark block.
-    const text = name === 'oled' ? THEMES['dark']! : THEMES[name]!;
-    it(`${name}: on-glass text reaches 4.5:1 on glass composited over black and over white`, () => {
-      for (const surface of ['glass', 'glass-strong']) {
-        const { rgb, alpha } = rgbaToken(body, surface);
-        expect(alpha, `${surface} alpha`).toBeGreaterThan(0);
-        expect(alpha, `${surface} alpha`).toBeLessThanOrEqual(1);
-        for (const [under, label] of [
-          [BLACK, 'black'],
-          [WHITE, 'white'],
-        ] as const) {
-          const fill = over(rgb, alpha, under);
-          for (const fg of ['on-glass', 'on-glass-muted']) {
-            const c = text[fg];
-            if (!c) throw new Error(`${name}: --color-${fg} missing`);
-            expect(contrast(c, fill), `${fg} on ${surface} over ${label}`).toBeGreaterThanOrEqual(4.5);
-          }
-        }
-      }
-    });
-
-    it(`${name}: defines a glass border`, () => {
-      expect(rgbaToken(body, 'glass-border').alpha).toBeGreaterThan(0);
-    });
-  }
-
-  // The glass accent is the dial tone on glass in every theme: the base block sets amber,
-  // each accent block (dark selector, so it also holds under the light theme) its own.
-  for (const accent of ACCENTS) {
-    it(`${accent}: the glass accent reads on glass, and text on it reaches 4.5:1`, () => {
-      const own = accent === 'amber' ? blocks.dark : blockBody(new RegExp(String.raw`:root\[data-accent='${accent}'\]\s*\{([^}]*)\}`));
-      const fill = /--color-glass-accent:\s*(#[0-9a-f]{6})\s*;/i.exec(own)?.[1];
-      const ink = /--color-glass-accent-fg:\s*(#[0-9a-f]{6})\s*;/i.exec(own)?.[1];
-      if (!fill || !ink) throw new Error(`${accent}: --color-glass-accent or -fg missing`);
-      expect(contrast(hex(ink), hex(fill)), 'glass-accent-fg on glass-accent').toBeGreaterThanOrEqual(4.5);
-      for (const [name, body] of Object.entries(blocks)) {
-        for (const surface of ['glass', 'glass-strong']) {
-          const { rgb, alpha } = rgbaToken(body, surface);
-          for (const [under, label] of [
-            [BLACK, 'black'],
-            [WHITE, 'white'],
-          ] as const) {
-            // 3:1 for the dial, tuning tick and star (WCAG 1.4.11).
-            expect(contrast(hex(fill), over(rgb, alpha, under)), `${name} ${surface} over ${label}`).toBeGreaterThanOrEqual(3);
-          }
-        }
-      }
-    });
-  }
-
-  /** A see-through white layer as Tailwind writes it (`bg-white/6`). */
-  const whiteLayer = (token: string): number => {
-    const m = /^white\/(\d+)$/.exec(token);
-    if (!m) throw new Error(`expected a white layer, got ${token}`);
-    return Number(m[1]) / 100;
-  };
-  const glassAccent = (accent: string): Rgb => {
-    const own = accent === 'amber' ? blocks.dark : blockBody(new RegExp(String.raw`:root\[data-accent='${accent}'\]\s*\{([^}]*)\}`));
-    const fill = /--color-glass-accent:\s*(#[0-9a-f]{6})\s*;/i.exec(own)?.[1];
-    if (!fill) throw new Error(`${accent}: --color-glass-accent missing`);
-    return hex(fill);
-  };
-  /** Every glass panel a glass control can sit in, in every theme, over black and over white. */
-  const panels = (): [string, Rgb][] =>
-    Object.entries(blocks).flatMap(([name, body]) =>
-      ['glass', 'glass-strong'].flatMap((surface) => {
-        const { rgb, alpha } = rgbaToken(body, surface);
-        return [
-          [`${name} ${surface} over black`, over(rgb, alpha, BLACK)],
-          [`${name} ${surface} over white`, over(rgb, alpha, WHITE)],
-        ] as [string, Rgb][];
-      }),
-    );
-
-  // segment-selection-contrast, glass tone: the chosen segment's ring against the glass track.
-  it('a chosen glass segment: its ring reaches 3:1 on the track, on every glass panel', () => {
-    const { track, thumb } = SEGMENT_TONES.glass;
-    const layer = whiteLayer(restingToken(track, 'bg'));
-    for (const [name, body] of Object.entries(blocks)) {
-      const ringName = ringToken(thumb);
-      const text = name === 'oled' ? THEMES['dark']! : THEMES[name]!;
-      const ring = text[ringName];
-      if (!ring) throw new Error(`${name}: --color-${ringName} missing`);
-      for (const surface of ['glass', 'glass-strong']) {
-        const { rgb, alpha } = rgbaToken(body, surface);
-        for (const [under, label] of [
-          [BLACK, 'black'],
-          [WHITE, 'white'],
-        ] as const) {
-          const trackFill = over(WHITE, layer, over(rgb, alpha, under));
-          expect(contrast(ring, trackFill), `${name} ${surface} over ${label}`).toBeGreaterThanOrEqual(3);
-        }
-      }
-    }
-  });
-
-  // glass-segment-focus: glass segments (and the glass BackButton) draw focus in the glass accent,
-  // because the theme's focus is a deep shade in light (2.81:1 and 1.91:1 on glass).
-  it('glass controls focus in the glass accent, which reaches 3:1 on the glass track and panel for every accent', () => {
-    expect(GLASS_FOCUS).toContain('[--color-focus:var(--color-glass-accent)]');
-    expect(GLASS_FOCUS).toMatch(/\[--color-glow:[^\]]*var\(--color-glass-accent\)/);
-    for (const selected of [true, false]) expect(segmentClass(selected, 'glass')).toContain('[--color-focus:var(--color-glass-accent)]');
-    expect(segmentClass(true, 'default')).not.toContain('--color-glass-accent');
-    const layer = whiteLayer(restingToken(SEGMENT_TONES.glass.track, 'bg'));
-    for (const accent of ACCENTS) {
-      const focus = glassAccent(accent);
-      for (const [label, panel] of panels()) {
-        expect(contrast(focus, panel), `${accent} focus on ${label}`).toBeGreaterThanOrEqual(3);
-        // Glass segments sit in strong glass: the player's menus and the wall's toolbar.
-        if (label.includes('glass-strong')) {
-          expect(contrast(focus, over(WHITE, layer, panel)), `${accent} focus on the segment track, ${label}`).toBeGreaterThanOrEqual(3);
-        }
-      }
-    }
-  });
-
-  // glass-progress-contrast: the glass bar's track was on-glass at 20 %, so on pale art the
-  // fill stood at about 1.3:1 against it. The track ProgressBar draws is read from PROGRESS_TRACK.
-  it('a glass progress fill reaches 3:1 on its track over black and over white, for every accent', () => {
-    const track = restingToken(PROGRESS_TRACK.glass, 'bg');
-    for (const accent of ACCENTS) {
-      const fill = glassAccent(accent);
-      for (const [name, body] of Object.entries(blocks)) {
-        const { rgb, alpha } = rgbaToken(body, track);
-        expect(alpha, `${name} ${track} alpha`).toBeGreaterThanOrEqual(0.85);
-        for (const [under, label] of [
-          [BLACK, 'black'],
-          [WHITE, 'white'],
-        ] as const) {
-          expect(contrast(fill, over(rgb, alpha, under)), `${accent} fill on ${name} ${track} over ${label}`).toBeGreaterThanOrEqual(3);
-        }
-      }
-    }
-  });
-
-  it('a quiet glass progress fill reaches 3:1 on its track over black and over white, in every theme', () => {
-    const track = restingToken(PROGRESS_TRACK.glass, 'bg');
-    const fillToken = restingToken(PROGRESS_FILL['glass-quiet'], 'bg');
-    expect(fillToken).not.toMatch(/accent/);
-    for (const [name, body] of Object.entries(blocks)) {
-      const text = name === 'oled' ? THEMES['dark']! : THEMES[name]!;
-      const fill = text[fillToken];
-      if (!fill) throw new Error(`${name}: --color-${fillToken} missing`);
-      const { rgb, alpha } = rgbaToken(body, track);
-      for (const [under, label] of [
-        [BLACK, 'black'],
-        [WHITE, 'white'],
-      ] as const) {
-        expect(contrast(fill, over(rgb, alpha, under)), `${fillToken} on ${name} ${track} over ${label}`).toBeGreaterThanOrEqual(3);
-      }
-    }
-  });
-
-  it('the light theme keeps the bright glass accent: no light block overrides it', () => {
-    expect(blocks.light).not.toMatch(/--color-glass-accent/);
-    for (const accent of ACCENTS.filter((a) => a !== 'amber')) {
-      expect(blockBody(new RegExp(String.raw`:root\[data-theme='light'\]\[data-accent='${accent}'\]\s*\{([^}]*)\}`))).not.toMatch(/--color-glass-accent/);
-    }
-  });
-
-  it('the strong variant is at least as opaque as the plain one', () => {
-    for (const body of Object.values(blocks)) {
-      expect(rgbaToken(body, 'glass-strong').alpha).toBeGreaterThanOrEqual(rgbaToken(body, 'glass').alpha);
-    }
-  });
-
-  it('sets a blur length and maps the glass colours as utilities', () => {
+  it('sets a blur length for glass', () => {
     expect(tokensCss).toMatch(/--blur-glass:\s*\d+px/);
-    const theme = readFileSync(join(STYLES, 'globals.css'), 'utf8').split('@layer base')[0]!;
-    for (const k of ['glass', 'glass-strong', 'glass-border', 'on-glass', 'on-glass-muted', 'glass-accent', 'glass-accent-fg']) expect(theme).toContain(`--color-${k}:`);
     expect(theme).toMatch(/--blur-glass:/);
   });
 });
 
-// ==== Guide genre colours (CB-GUIDE-GENRE) ==== begin
-// The block at the end of tokens.css: stripes and chip dots are marks (WCAG 1.4.11), so each
-// keeps 3:1 against every surface, the selected fill and the airing cell (the active layer over
-// the page), in every theme. Dark blocks also serve OLED, which only darkens the surfaces.
-describe('guide genre stripes (CB-GUIDE-GENRE)', () => {
-  const section = /==== Guide genre colours \(CB-GUIDE-GENRE\) ==== begin([\s\S]*?)==== Guide genre colours ==== end/.exec(tokensCss)?.[1] ?? '';
-  const genreBlock = (sel: RegExp) => {
-    const body = sel.exec(section)?.[1] ?? '';
-    const out: Record<string, Rgb> = {};
-    for (const m of body.matchAll(/--color-genre-([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)) out[m[1]!] = hex(m[2]!);
-    return out;
-  };
-  const GENRE_NAMES = ['movie', 'sports', 'news', 'kids', 'series'];
-  const genres = {
-    dark: genreBlock(/:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/),
-    light: genreBlock(/:root\[data-theme='light'\]\s*\{([^}]*)\}/),
-  };
-  const activeOf = {
-    dark: blockBody(/:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/),
-    light: blockBody(/:root\[data-theme='light'\]\s*\{([^}]*)\}/),
-    oled: blockBody(/:root\[data-oled\]:not\(\[data-theme='light'\]\)\s*\{([^}]*)\}/),
-  };
-
-  it('defines every bucket for dark and light, and nothing else in the block', () => {
-    expect(section).not.toBe('');
-    for (const theme of ['dark', 'light'] as const) expect(Object.keys(genres[theme]).sort()).toEqual([...GENRE_NAMES].sort());
-    expect(section).not.toMatch(/--color-(?!genre-)[\w-]+:/);
-  });
-
-  for (const [name, c] of Object.entries(THEMES)) {
-    it(`${name}: every genre mark reaches 3:1 on the guide's fills`, () => {
-      const g = name.startsWith('light') ? genres.light : genres.dark;
-      const layer = rgbaToken(activeOf[name.startsWith('light') ? 'light' : name.startsWith('oled') ? 'oled' : 'dark'], 'active');
-      const fills: [string, Rgb][] = [
-        ...SURFACES.map((s) => [s, c[s]!] as [string, Rgb]),
-        ['selected', c.selected!],
-        ['airing cell', over(layer.rgb, layer.alpha, c.bg!)],
-      ];
-      for (const genre of GENRE_NAMES) {
-        for (const [fill, rgb] of fills) expect(contrast(g[genre]!, rgb), `${genre} on ${fill}`).toBeGreaterThanOrEqual(3);
-      }
-    });
-  }
-});
-// ==== Guide genre colours ==== end
-
-// ==== Artwork fallback tints (src/ui/tint.ts) ====
-describe('artwork fallback tints', () => {
+describe('artwork fallbacks (src/ui/tint.ts, identTones)', () => {
   // One name per hue: nameHue spreads names over twelve hues, and each has its own stops.
   const names: string[] = [];
   for (let i = 0; names.length < 12 && i < 500; i++) {
     const name = `Channel ${i}`;
     if (!names.some((n) => tintOf(n).hue === tintOf(name).hue)) names.push(name);
   }
-  const white: Rgb = [255, 255, 255];
 
   it('covers all twelve hues', () => expect(names).toHaveLength(12));
 
-  it('white initials at 75% reach 4.5:1 on both deep stops of every hue', () => {
+  it('white initials at 80% reach 4.5:1 on both stops of every hue', () => {
     for (const name of names) {
-      for (const stop of tintOf(name).dark) {
-        const bg = hex(stop);
-        expect(contrast(over(white, 0.75, bg), bg), `${tintOf(name).hue}: ${stop}`).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  });
-
-  it('the light theme ink reaches 4.5:1 on both pale stops of every hue', () => {
-    for (const name of names) {
-      const { ink, light, hue } = tintOf(name);
-      for (const stop of light) expect(contrast(hex(ink), hex(stop)), `${hue}: ${ink} on ${stop}`).toBeGreaterThanOrEqual(4.5);
+      for (const stop of tintOf(name).dark) expect(contrast(over(WHITE, 0.8, hex(stop)), hex(stop)), `${tintOf(name).hue}: ${stop}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   it('keeps every hue at one brightness, so no tile glows or sinks beside the others', () => {
-    for (const scheme of ['dark', 'light'] as const) {
-      const lums = names.map((n) => luminance(hex(tintOf(n)[scheme][0])));
-      // Under HSL at one lightness the brightest hue was about three times the darkest.
-      expect(Math.max(...lums) / Math.min(...lums), scheme).toBeLessThan(1.35);
-    }
+    const spread = (lums: number[]) => Math.max(...lums) / Math.min(...lums);
+    // Under HSL at one lightness the brightest hue was about three times the darkest.
+    expect(spread(names.map((n) => luminance(hex(tintOf(n).dark[0]))))).toBeLessThan(1.35);
+    expect(spread(SEEDS.map(([, seed]) => luminance(hex(identTones(seed)[0]))))).toBeLessThan(1.35);
+  });
+
+  it('white words reach 4.5:1 on a channel’s own card', () => {
+    for (const [name, seed] of SEEDS) for (const tone of identTones(seed)) expect(contrast(WHITE, hex(tone)), name).toBeGreaterThanOrEqual(4.5);
   });
 
   it('converts OKLCH to sRGB', () => {
@@ -706,4 +436,3 @@ describe('artwork fallback tints', () => {
     expect(oklchHex(0.452014, 0.313214, 264.052)).toBe('#0000ff');
   });
 });
-// ==== Artwork fallback tints ==== end

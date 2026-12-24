@@ -1,22 +1,6 @@
 /**
- * Wall geometry. Three layouts, each a fixed number of slots; tiles fill the slots in order
- * and the rest show an "Add channel" frame.
- *
- * Sizing: the wall host is a size container (named `wall`). Below 42rem of width the slots stack
- * in one column at 16:9 and the host scrolls; free slots then shrink to one short row (FreeSlot). From 42rem the whole wall is fitted into the host
- * (`cqw`/`cqh`) at the aspect ratio that keeps every slot 16:9, and centered, like a monitor
- * wall: nothing is letterboxed twice and nothing scrolls.
- *
- * Ratios (gaps ignored, the video letterboxes the last pixels):
- * - 1x2: two 16:9 slots in a row, 32:9.
- * - 2x2: 16:9.
- * - 1+3 on a host wider than 16:9: a 3/4-width slot beside three stacked ones, 64:27.
- * - 1+3 otherwise (from 42rem): the large slot on top, three below, 4:3.
- *
- * 1+3 picks its arrangement by the host's shape, not its width: beside the others the large slot
- * is 3/4 of a wall fitted to the width, on top it is a wall fitted to the height, so beside wins
- * exactly when the host is wider than 16:9 (0.75 W > 4/3 H). At 1440x900 the host is about 3:2
- * and the large slot on top is about 44% bigger than beside.
+ * The wall's three layouts, each with a fixed number of slots that tiles fill in order. Where the
+ * slots go on screen, and how large they are, is wall.css.
  *
  * Focus moves by geometry (`neighbour`), so arrow keys follow what is on screen in every
  * layout, width and writing direction.
@@ -49,6 +33,11 @@ export function fitLayout(layout: MultiviewLayout, count: number): MultiviewLayo
   return layoutFits(layout, count) ? layout : '2x2';
 }
 
+/** "Same size": side by side while two channels are up, the grid from the third on. */
+export function sameSizeLayout(count: number): MultiviewLayout {
+  return layoutFits('1x2', count) ? '1x2' : '2x2';
+}
+
 /** The next layout in the cycle that holds `count` tiles (the `L` shortcut). */
 export function nextLayout(layout: MultiviewLayout, count: number): MultiviewLayout {
   const start = LAYOUTS.indexOf(layout);
@@ -57,41 +46,6 @@ export function nextLayout(layout: MultiviewLayout, count: number): MultiviewLay
     if (layoutFits(candidate, count)) return candidate;
   }
   return layout;
-}
-
-/**
- * Classes every wall grid has, whatever the layout. The host is a flex row, so a grid left to
- * stretch takes the host's height and splits it into rows that disagree with the 16:9 slots
- * (shorter rows overlap the slots, taller ones leave bands between them). Stacked, the grid
- * keeps to its content instead (`self-start`, rows packed at the top) and the host scrolls.
- * From 42rem WALL_CLASSES give it a size and the auto margins centre it.
- */
-export const WALL_BASE = 'grid w-full gap-2 self-start content-start @2xl:mx-auto @2xl:my-auto';
-
-/** Grid classes of the wall per layout (see the module comment for the ratios). */
-export const WALL_CLASSES: Record<MultiviewLayout, string> = {
-  '1x2':
-    'grid-cols-1 @2xl:grid-cols-2 @2xl:grid-rows-1 @2xl:w-[min(100cqw,calc(100cqh*32/9))] @2xl:h-[min(100cqh,calc(100cqw*9/32))]',
-  '2x2':
-    'grid-cols-1 @2xl:grid-cols-2 @2xl:grid-rows-2 @2xl:w-[min(100cqw,calc(100cqh*16/9))] @2xl:h-[min(100cqh,calc(100cqw*9/16))]',
-  // Tailwind reads class names from the source, so the two container queries are spelled out in full.
-  '1+3':
-    'grid-cols-1 ' +
-    '[@container_wall_(min-width:42rem)_and_(not_(min-aspect-ratio:16/9))]:grid-cols-3 [@container_wall_(min-width:42rem)_and_(not_(min-aspect-ratio:16/9))]:grid-rows-[3fr_1fr] ' +
-    '[@container_wall_(min-width:42rem)_and_(not_(min-aspect-ratio:16/9))]:w-[min(100cqw,calc(100cqh*4/3))] [@container_wall_(min-width:42rem)_and_(not_(min-aspect-ratio:16/9))]:h-[min(100cqh,calc(100cqw*3/4))] ' +
-    '[@container_wall_(min-width:42rem)_and_(min-aspect-ratio:16/9)]:grid-cols-[3fr_1fr] [@container_wall_(min-width:42rem)_and_(min-aspect-ratio:16/9)]:grid-rows-3 ' +
-    '[@container_wall_(min-width:42rem)_and_(min-aspect-ratio:16/9)]:w-[min(100cqw,calc(100cqh*64/27))] [@container_wall_(min-width:42rem)_and_(min-aspect-ratio:16/9)]:h-[min(100cqh,calc(100cqw*27/64))]',
-};
-
-/**
- * Classes of one slot: 16:9 when stacked, the grid cell from 42rem; the large 1+3 slot spans.
- * `min-h-0` only from 42rem: stacked, the slot's 16:9 height (or its content, if taller) is
- * what sizes its row.
- */
-export function slotClass(layout: MultiviewLayout, index: number): string {
-  const base = 'aspect-video min-w-0 @2xl:aspect-auto @2xl:min-h-0';
-  if (layout === '1+3' && index === 0) return `${base} [@container_wall_(min-width:42rem)_and_(not_(min-aspect-ratio:16/9))]:col-span-3 [@container_wall_(min-width:42rem)_and_(min-aspect-ratio:16/9)]:row-span-3`;
-  return base;
 }
 
 export type Direction = 'left' | 'right' | 'up' | 'down';

@@ -1,24 +1,20 @@
 /**
- * Live list polish (B3): kept place on return, no skeleton flash while searching, row-shaped
- * loading state, error with retry, empty states, search keyboard path, cursor following the
+ * Live's list (B3): kept place on return, no skeleton flash while searching, a loading state in the
+ * shape of what comes, error with retry, empty states, search keyboard path, cursor following the
  * playing channel, and the 10k-channel responsiveness budget (SC7).
  */
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { queryClient } from '@/api/query';
 import type { Category, Channel, Page, PageQuery } from '@/api/types';
-
-import { CategorySidebar } from '../components/CategorySidebar';
-import { resetChannelListMemory } from '../components/ChannelList';
 import { scaleRowPx, setUiScaleState } from '@/ui/scale';
 
-import { CHANNEL_ROW_HEIGHT, CHANNEL_ROW_SPACING } from '../components/ChannelRow';
 import { EpgGridPage } from '../components/EpgGridPage';
-import { EpgRibbon } from '../components/EpgRibbon';
-import { LivePage } from '../components/LivePage';
 import { ManageCategoriesDialog } from '../components/ManageCategoriesDialog';
-import { HOUR, MINUTE } from '../lib/epgTime';
-import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
+import { cardHeight, lineHeight } from '../page/layout';
+import { installDomStubs, makeChannel, renderAt, settings } from './harness';
+import { address, forgetLive, goTo, openChip, openLive, scrollPage } from './page';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -50,8 +46,6 @@ vi.mock('@/features/player/remote', async () => await import('./fakes'));
 
 const fakes = await import('./fakes');
 
-const ROUTE = [{ path: '/s/:sourceId/live', element: <LivePage /> }];
-
 /** Serves `all` like the core does: case-insensitive name search, offset paging. */
 function serve(all: Channel[]) {
   return (a: unknown) => {
@@ -74,22 +68,23 @@ function baseHandlers(total = 500) {
   h['catalog.channels'] = serve(Array.from({ length: total }, (_, i) => makeChannel(i)));
   h['epg.nowNext'] = () => ({});
   h['epg.programs'] = () => [];
+  h['epg.search'] = () => [];
   h['favorites.contains'] = () => [];
+  h['favorites.list'] = () => [];
+  h['recent.list'] = () => [];
+  h['catalog.channelByNumber'] = () => null;
   h['remote.status'] = () => ({ running: false, port: 7310 });
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: { itemId: string } }).ref.itemId.slice(1)));
 }
 
+/** A channel's line at 100 %, in px. */
+const LINE = lineHeight({ rem: 15, space: 15 });
 const list = () => screen.getByTestId('channel-list');
+/** Waits for a channel of the list; the top of the page may name it too. */
+const inList = async (name: string) => within(await screen.findByTestId('channel-list')).findByText(name);
 const rowButton = (i: number) => document.querySelector<HTMLButtonElement>(`[data-testid="channel-list"] [data-row-index="${i}"]`);
 const cursorIndex = () => Number(document.querySelector('[data-testid="channel-list"] [data-row-index][tabindex="0"]')?.getAttribute('data-row-index'));
 const searchBox = () => screen.getByRole('searchbox', { name: 'Search channels' }) as HTMLInputElement;
-
-/** jsdom has no scrolling: give the list a scrollTop that sticks, then tell the virtualizer. */
-function scrollListTo(top: number) {
-  const el = list();
-  Object.defineProperty(el, 'scrollTop', { configurable: true, value: top, writable: true });
-  fireEvent.scroll(el);
-}
 
 vi.setConfig({ testTimeout: 15_000 });
 beforeAll(() => {
@@ -99,7 +94,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   baseHandlers();
-  resetChannelListMemory();
+  forgetLive();
   fakes.usePlayerStore.setState({ source: undefined, zapContext: undefined });
   fakes.recorded.playItem.length = 0;
 });
@@ -109,65 +104,68 @@ afterEach(() => {
 });
 
 describe('Live list: place kept on return', () => {
-  it('restores the keyboard cursor after leaving and coming back', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+  const down = (times: number) => {
     rowButton(0)!.focus();
-    for (let i = 0; i < 5; i++) fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    for (let i = 0; i < times; i++) fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+  };
+
+  it('restores the keyboard cursor after leaving and coming back, and the focus with it', async () => {
+    openLive();
+    await inList('Channel 0');
+    down(5);
     await waitFor(() => expect(cursorIndex()).toBe(5));
 
-    cleanup();
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 5');
+    goTo('/elsewhere');
+    goTo(-1);
+    await inList('Channel 5');
     expect(cursorIndex()).toBe(5);
+    await waitFor(() => expect(document.activeElement).toBe(rowButton(5)));
   });
 
-  it('restores the scroll offset so the same rows are on screen at first paint', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    scrollListTo(CHANNEL_ROW_HEIGHT * 200);
-    await screen.findByText('Channel 200');
+  it('restores the scroll offset, so the same channels are on screen', async () => {
+    openLive();
+    await inList('Channel 0');
+    await scrollPage(LINE * 200);
+    await inList('Channel 200');
 
-    cleanup();
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 200');
-    // The list's rows (the idle card above may name the cursor's channel).
-    expect(within(screen.getByTestId('channel-list')).queryByText('Channel 0')).toBeNull();
+    goTo('/elsewhere');
+    goTo(-1);
+    await inList('Channel 200');
+    // The list's channels: the top of the page is about the first one.
+    expect(within(list()).queryByText('Channel 0')).toBeNull();
   });
 
   it('Live and Radio on the same source keep separate places', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    rowButton(0)!.focus();
-    for (let i = 0; i < 4; i++) fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    openLive();
+    await inList('Channel 0');
+    down(4);
     await waitFor(() => expect(cursorIndex()).toBe(4));
 
-    cleanup();
-    renderAt('/s/src1/radio', [{ path: '/s/:sourceId/radio', element: <LivePage mode="radio" /> }]);
-    // The row, not its tile on the idle stage's station shelf.
-    await within(await screen.findByTestId('channel-list')).findByText('Channel 0');
+    goTo('/s/src1/radio');
+    await screen.findByRole('list', { name: 'All stations' });
+    await inList('Channel 0');
     expect(cursorIndex()).toBe(0);
-    rowButton(0)!.focus();
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    down(1);
     await waitFor(() => expect(cursorIndex()).toBe(1));
 
-    cleanup();
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 4');
+    goTo('/s/src1/live');
+    await screen.findByRole('list', { name: 'All channels' });
+    await inList('Channel 4');
     expect(cursorIndex()).toBe(4);
   });
 
-  it('a remembered cursor past the end of a shrunken list is clamped to the last row', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    rowButton(0)!.focus();
-    for (let i = 0; i < 9; i++) fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+  it('a remembered cursor past the end of a shrunken list is clamped to the last channel', async () => {
+    openLive();
+    await inList('Channel 0');
+    down(9);
     await waitFor(() => expect(cursorIndex()).toBe(9));
 
-    cleanup();
+    goTo('/elsewhere');
+    // The source was read again meanwhile.
     rpcMock.handlers['catalog.channels'] = serve(Array.from({ length: 3 }, (_, i) => makeChannel(i)));
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 2');
+    act(() => queryClient.clear());
+    goTo(-1);
+    await inList('Channel 2');
     await waitFor(() => expect(cursorIndex()).toBe(2));
     rowButton(2)!.focus();
     fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
@@ -176,29 +174,41 @@ describe('Live list: place kept on return', () => {
   });
 
   it('a different group starts at the top with its own cursor', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    rowButton(0)!.focus();
-    for (let i = 0; i < 3; i++) fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    openLive();
+    await inList('Channel 0');
+    down(3);
     await waitFor(() => expect(cursorIndex()).toBe(3));
 
-    cleanup();
-    renderAt('/s/src1/live/g1', [{ path: '/s/:sourceId/live/:categoryId', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
+    goTo('/s/src1/live/g1');
+    await screen.findByRole('list', { name: 'News' });
     expect(cursorIndex()).toBe(0);
   });
 });
 
 describe('Live list: states', () => {
-  it('loading shows row-shaped skeletons at the real row height', async () => {
-    rpcMock.handlers['catalog.channels'] = () => new Promise(() => undefined);
-    renderAt('/s/src1/live', ROUTE);
-    const loading = await screen.findByTestId('channel-list-loading');
+  it.each([
+    { layout: 'list', channels: 500, height: LINE },
+    // Few enough channels to stand as cards without a picture in the guide: 4 columns, 15 px apart.
+    { layout: 'cards', channels: 12, height: cardHeight(Math.floor((1024 - 2 * 1024 * 0.045 - 3 * 15) / 4), { rem: 15, space: 15 }) },
+  ])('loading shows what comes as $layout: skeletons as high as the channels', async ({ layout, channels, height }) => {
+    localStorage.setItem('live.layout', layout);
+    rpcMock.handlers['catalog.categories'] = () => [{ id: 'g1', sourceId: 'src1', contentType: 'live', name: 'News', hidden: false, itemCount: channels, position: 0 }];
+    const ok = serve(Array.from({ length: channels }, (_, i) => makeChannel(i)));
+    let release!: () => void;
+    const answer = new Promise<void>((done) => (release = done));
+    rpcMock.handlers['catalog.channels'] = async (a) => {
+      await answer;
+      return ok(a);
+    };
+    openLive();
+    const loading = await screen.findByRole('status', { name: 'All channels' });
     expect(loading.getAttribute('aria-busy')).toBe('true');
-    expect(loading.getAttribute('aria-label')).toBe('Loading channels');
-    const rows = [...loading.children] as HTMLElement[];
-    expect(rows.length).toBeGreaterThan(5);
-    for (const r of rows) expect(r.style.height).toBe(`${CHANNEL_ROW_HEIGHT}px`);
+    const places = [...loading.firstElementChild!.children] as HTMLElement[];
+    expect(places.length).toBeGreaterThan(5);
+    for (const place of places) expect(place.style.height).toBe(`${height}px`);
+    release();
+    await inList('Channel 0');
+    expect(rowButton(0)!.closest<HTMLElement>('[role="presentation"]')!.style.height).toBe(`${height}px`);
   });
 
   it('a failed list shows the error and Retry loads it', async () => {
@@ -208,24 +218,24 @@ describe('Live list: states', () => {
       if (fail) throw new Error('Portal timed out');
       return ok(a);
     };
-    renderAt('/s/src1/live', ROUTE);
+    openLive();
     expect(await screen.findByText('Portal timed out')).toBeTruthy();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Channel 0')).toBeTruthy();
+    expect(await inList('Channel 0')).toBeTruthy();
   });
 
   it('a source with no channels says so and links to Sources', async () => {
     rpcMock.handlers['catalog.categories'] = () => [];
     rpcMock.handlers['catalog.channels'] = serve([]);
-    renderAt('/s/src1/live', ROUTE);
+    openLive();
     expect(await screen.findByText('No channels in this source')).toBeTruthy();
     expect(screen.getByRole('link', { name: /sources/i }).getAttribute('href')).toBe('/sources');
   });
 
   it('a search with no hits offers Clear search, which brings the list back', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    openLive();
+    await inList('Channel 0');
     fireEvent.change(searchBox(), { target: { value: 'zzz' } });
     expect(await screen.findByText('No channels match "zzz"', undefined, { timeout: 4000 })).toBeTruthy();
     // Or the search of everything, which looks in the other sources and the guide too.
@@ -236,73 +246,62 @@ describe('Live list: states', () => {
     expect(searchBox().value).toBe('');
   });
 
-  it('a new search keeps the old rows up (dimmed, busy) instead of flashing a skeleton', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+  it('a new search keeps the old channels up (dimmed, busy) instead of flashing a skeleton', async () => {
+    openLive();
+    await inList('Channel 0');
     let release: () => void = () => undefined;
     const ok = rpcMock.handlers['catalog.channels']!;
     rpcMock.handlers['catalog.channels'] = (a) =>
       (a as { query: PageQuery }).query.search ? new Promise((res) => (release = () => res(ok(a)))) : ok(a);
 
-    fireEvent.change(searchBox(), { target: { value: 'Channel 42' } });
-    await waitFor(() => expect(list().getAttribute('aria-busy')).toBe('true'));
-    expect(screen.queryByTestId('channel-list-loading')).toBeNull();
+    const busy = () => list().closest('[aria-busy="true"]');
+    fireEvent.change(searchBox(), { target: { value: 'Channel 4' } });
+    await waitFor(() => expect(busy()).toBeTruthy());
+    expect(busy()!.className).toContain('opacity-60');
+    expect(screen.queryByRole('status', { busy: true })).toBeNull();
     expect(within(list()).getByText('Channel 0')).toBeTruthy();
 
     act(() => release());
-    await within(list()).findByText('Channel 42');
-    await waitFor(() => expect(list().getAttribute('aria-busy')).toBeNull());
+    await screen.findByRole('list', { name: 'Channels for "Channel 4"' });
+    await inList('Channel 4');
+    await waitFor(() => expect(busy()).toBeNull());
     expect(within(list()).queryByText('Channel 0')).toBeNull();
-  });
 
-  it('the groups column shows 36px skeleton rows while loading and Retry on error', async () => {
-    const props = {
-      hiddenCount: 0,
-      activeId: undefined,
-      hrefFor: (id?: string) => `/s/src1/live${id ? `/${id}` : ''}`,
-      onManage: () => undefined,
-      totalLabel: 'All channels',
-    };
-    renderAt('/', [{ path: '/', element: <CategorySidebar {...props} categories={undefined} isLoading error={null} onRetry={() => undefined} /> }]);
-    const loading = screen.getByLabelText('Loading groups');
-    for (const r of [...loading.children] as HTMLElement[]) expect(r.style.height).toBe('36px');
-    cleanup();
-
-    const onRetry = vi.fn();
-    renderAt('/', [{ path: '/', element: <CategorySidebar {...props} categories={undefined} isLoading={false} error={new Error('Bad credentials')} onRetry={onRetry} /> }]);
-    expect(screen.getByText('Bad credentials')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(onRetry).toHaveBeenCalledOnce();
+    // The same from one search to the next.
+    fireEvent.change(searchBox(), { target: { value: 'Channel 42' } });
+    await waitFor(() => expect(busy()).toBeTruthy());
+    expect(within(list()).getByText('Channel 4')).toBeTruthy();
+    act(() => release());
+    await waitFor(() => expect(within(list()).queryByText('Channel 4')).toBeNull());
+    expect(within(list()).getByText('Channel 42')).toBeTruthy();
+    expect(busy()).toBeNull();
   });
 });
 
 describe('Live list: a number typed (v-live-10)', () => {
-  it('names the number over the first match when that is the channel, instead of a card repeating it', async () => {
-    rpcMock.handlers['catalog.channelByNumber'] = () => makeChannel(5);
-    renderAt('/s/src1/live', ROUTE);
+  const found = () => [...document.querySelectorAll('[data-testid="live-found"] [data-testid="channel-list"] [data-row-index]')].map((el) => el.getAttribute('aria-label'));
+
+  it('the channel with that number comes first, once', async () => {
+    rpcMock.handlers['catalog.channelByNumber'] = () => makeChannel(4);
+    openLive();
+    await inList('Channel 0');
     fireEvent.change(searchBox(), { target: { value: '5' } });
-    const caption = await screen.findByTestId('group-caption');
-    expect(caption.textContent).toBe('Channel 5 · News');
-    expect(caption.closest('[role="listitem"]')?.getAttribute('data-index')).toBe('0');
-    expect(screen.queryByTestId('live-number-hit')).toBeNull();
+    await waitFor(() => expect(found().slice(0, 3)).toEqual(['5, Channel 4, News', '6, Channel 5, News', '16, Channel 15, News']));
   });
 
-  it('a channel not leading the matches keeps its card, in the number and logo columns of the rows', async () => {
-    rpcMock.handlers['catalog.channelByNumber'] = () => makeChannel(4);
-    renderAt('/s/src1/live', ROUTE);
+  it('is not named twice when it leads the matches anyway', async () => {
+    rpcMock.handlers['catalog.channelByNumber'] = () => makeChannel(5);
+    openLive();
+    await inList('Channel 0');
     fireEvent.change(searchBox(), { target: { value: '5' } });
-    const hit = await screen.findByTestId('live-number-hit');
-    expect(hit.firstElementChild?.textContent).toBe('5');
-    expect(hit.firstElementChild?.className).toContain('w-[var(--num-w');
-    await within(list()).findByText('Channel 5');
-    expect(within(list()).queryByText('Channel 5 · News')).toBeNull();
+    await waitFor(() => expect(found().slice(0, 2)).toEqual(['6, Channel 5, News', '16, Channel 15, News']));
   });
 });
 
 describe('Live list: keyboard', () => {
   it('the search field is the page search ("/" and Ctrl+F); Escape clears it, a second Escape returns to the list cursor', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    openLive();
+    await inList('Channel 0');
     rowButton(0)!.focus();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     await waitFor(() => expect(cursorIndex()).toBe(1));
@@ -320,16 +319,16 @@ describe('Live list: keyboard', () => {
   });
 
   it('Enter in the search box moves to the first result', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    openLive();
+    await inList('Channel 0');
     searchBox().focus();
     fireEvent.keyDown(searchBox(), { key: 'Enter' });
     expect(document.activeElement).toBe(rowButton(0));
   });
 
   it('Enter plays the row and focus stays on it', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    openLive();
+    await inList('Channel 0');
     rowButton(0)!.focus();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
@@ -342,8 +341,8 @@ describe('Live list: keyboard', () => {
   });
 
   it('the cursor follows the playing channel after a zap', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    openLive();
+    await inList('Channel 0');
     rowButton(0)!.focus();
     act(() => {
       fakes.usePlayerStore.setState({
@@ -365,18 +364,19 @@ describe('Live list: 10k channels (SC7)', () => {
     rpcMock.handlers['catalog.channels'] = serve(all);
     rpcMock.handlers['catalog.categories'] = () => [{ id: 'g1', sourceId: 'src1', contentType: 'live', name: 'All', hidden: false, itemCount: N, position: 0 }];
 
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('BBC 0');
+    openLive();
+    await inList('BBC 0');
     expect(screen.getByText('10,000 channels')).toBeTruthy();
     expect(list().querySelectorAll('[role="listitem"]').length).toBeLessThan(60);
-    // First paint asks for the first page only.
-    expect(rpcMock.calls.filter((c) => c.cmd === 'catalog.channels').map((c) => (c.args as { query: PageQuery }).query.offset)).toEqual([0]);
+    // First paint asks for the first page only, for the list and for the channel over it.
+    await screen.findByTestId('live-hero');
+    expect(new Set(rpcMock.calls.filter((c) => c.cmd === 'catalog.channels').map((c) => (c.args as { query: PageQuery }).query.offset))).toEqual(new Set([0]));
 
-    // End: the last row, fetched as one page, not 10k nodes. jsdom cannot scroll, so the
+    // End: the last channel, fetched as one page, not 10k nodes. jsdom cannot scroll, so the
     // browser's scroll to the cursor is replayed by hand.
     rowButton(0)!.focus();
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    scrollListTo(N * CHANNEL_ROW_HEIGHT - 800);
+    await scrollPage(N * LINE - 800);
     await waitFor(() => expect(rowButton(N - 1)?.textContent ?? '').toContain('ESPN 9999'));
     expect(cursorIndex()).toBe(N - 1);
     expect(list().querySelectorAll('[role="listitem"]').length).toBeLessThan(60);
@@ -386,97 +386,32 @@ describe('Live list: 10k channels (SC7)', () => {
     expect(new Set(offsets.map((q) => q.offset)).size).toBeLessThanOrEqual(4);
 
     // Typing a burst of characters sends one debounced search, not one per key.
-    const before = rpcMock.calls.filter((c) => (c.args as { query?: PageQuery } | undefined)?.query?.search).length;
+    const searches = () => rpcMock.calls.filter((c) => c.cmd === 'catalog.channels').map((c) => (c.args as { query: PageQuery }).query.search).filter(Boolean);
+    const before = searches().length;
     for (const v of ['e', 'es', 'esp', 'espn', 'espn 99']) fireEvent.change(searchBox(), { target: { value: v } });
     const expected = all.filter((c) => c.name.toLowerCase().includes('espn 99')).length;
     await screen.findByText(`${expected} channels`, undefined, { timeout: 10_000 });
     expect(list().querySelectorAll('[role="listitem"]').length).toBeLessThan(60);
-    const searches = rpcMock.calls.filter((c) => (c.args as { query?: PageQuery } | undefined)?.query?.search).slice(before);
-    expect(new Set(searches.map((c) => (c.args as { query: PageQuery }).query.search))).toEqual(new Set(['espn 99']));
-    // A new list goes back to the top (the browser fires the scroll event jsdom does not).
-    expect(list().scrollTop).toBe(0);
-    fireEvent.scroll(list());
-    expect(await screen.findByText('ESPN 99')).toBeTruthy();
-  });
-
-  it('filters 10k groups in the groups column and renders only a window', async () => {
-    const cats: Category[] = Array.from({ length: N }, (_, i) => ({
-      id: `g${i}`,
-      sourceId: 'src1',
-      contentType: 'live',
-      name: `Group ${i}`,
-      hidden: false,
-      itemCount: 1,
-      position: i,
-    }));
-    renderAt('/', [
-      {
-        path: '/',
-        element: (
-          <CategorySidebar
-            categories={cats}
-            hiddenCount={0}
-            isLoading={false}
-            error={null}
-            onRetry={() => undefined}
-            hrefFor={(id) => `/s/src1/live${id ? `/${id}` : ''}`}
-            onManage={() => undefined}
-            totalLabel="All channels"
-          />
-        ),
-      },
-    ]);
-    expect(screen.getAllByRole('link').length).toBeLessThan(80);
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Filter groups' }), { target: { value: 'Group 9999' } });
-    expect(await screen.findByText('Group 9999')).toBeTruthy();
-    // "All channels" + the one match
-    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(new Set(searches().slice(before))).toEqual(new Set(['espn 99']));
+    // What is found starts at its first channel, wherever the list before it was.
+    await scrollPage(0);
+    expect(await inList('ESPN 99')).toBeTruthy();
   });
 });
 
-describe('Guide ribbon and guide page states', () => {
-  const ribbon = (channel?: Channel) => (
-    <EpgRibbon channel={channel} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} />
-  );
-
-  it('ribbon: no channel asks you to pick one', () => {
-    renderAt('/', [{ path: '/', element: ribbon(undefined) }]);
-    expect(screen.getByText('Pick a channel to see what is on')).toBeTruthy();
-  });
-
-  it('ribbon: loading shows a busy skeleton', async () => {
-    rpcMock.handlers['epg.programs'] = () => new Promise(() => undefined);
-    renderAt('/', [{ path: '/', element: ribbon(makeChannel(4)) }]);
-    expect((await screen.findByLabelText('Loading guide')).getAttribute('aria-busy')).toBe('true');
-  });
-
-  it('ribbon: a failed guide shows the error and Retry asks again', async () => {
-    let fail = true;
-    rpcMock.handlers['epg.programs'] = () => {
-      if (fail) throw new Error('Guide timed out');
-      return [];
-    };
-    renderAt('/', [{ path: '/', element: ribbon(makeChannel(4)) }]);
-    expect(await screen.findByText('Guide timed out')).toBeTruthy();
-    fail = false;
-    fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
-    // L1-live-3: one line that does not repeat the channel name already shown above it.
-    const note = await screen.findByTestId('ribbon-no-guide');
-    expect(note.textContent).toContain('No guide data');
-    expect(note.textContent).not.toContain('Channel 4');
-    expect(screen.getByRole('button', { name: 'Match guide channel' })).toBeTruthy();
-  });
-
-  it('holding an arrow key asks the guide only for the channel the cursor settles on', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    await waitFor(() => expect(rpcMock.calls.some((c) => c.cmd === 'epg.programs')).toBe(true));
+describe('What is asked of the guide', () => {
+  it('holding an arrow key asks the guide for nothing: what is on is known for the channels on screen', async () => {
+    // A playlist has no short guide of its own to ask for the channels on screen meanwhile.
+    rpcMock.handlers['sources.get'] = () => ({ id: 'src1', kind: 'm3u', name: 'Demo', epg: { detectedUrls: [], manualUrls: [], disabledUrls: [] } });
+    openLive();
+    await inList('Channel 0');
+    await screen.findByTestId('live-hero');
     rpcMock.calls.length = 0;
     rowButton(0)!.focus();
     for (let i = 0; i < 6; i++) fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-    await waitFor(() => expect(rpcMock.calls.some((c) => c.cmd === 'epg.programs')).toBe(true));
-    const asked = rpcMock.calls.filter((c) => c.cmd === 'epg.programs').map((c) => (c.args as { ref: { itemId: string } }).ref.itemId);
-    expect(new Set(asked)).toEqual(new Set(['c6']));
+    await waitFor(() => expect(cursorIndex()).toBe(6));
+    await new Promise((done) => setTimeout(done, 300));
+    expect(rpcMock.calls.filter((c) => c.cmd.startsWith('epg.'))).toEqual([]);
   });
 
   it('guide page: no sources offers adding one; a failed channel list offers Retry', async () => {
@@ -502,7 +437,7 @@ describe('Guide ribbon and guide page states', () => {
 describe('Empty groups and group filter', () => {
   it('an empty group links back to all channels', async () => {
     rpcMock.handlers['catalog.channels'] = serve([]);
-    renderAt('/s/src1/live/g1', [{ path: '/s/:sourceId/live/:categoryId', element: <LivePage /> }]);
+    openLive('/s/src1/live/g1');
     const title = await screen.findByText('This group has no channels');
     const link = within(title.parentElement!).getByRole('link', { name: 'All channels' });
     expect(link.getAttribute('href')).toBe('/s/src1/live');
@@ -510,7 +445,7 @@ describe('Empty groups and group filter', () => {
 
   it('a link to a group that no longer exists says the group is gone (v-live-13)', async () => {
     rpcMock.handlers['catalog.channels'] = serve([]);
-    renderAt('/s/src1/live/doesnotexist', [{ path: '/s/:sourceId/live/:categoryId', element: <LivePage /> }]);
+    openLive('/s/src1/live/doesnotexist');
     const title = await screen.findByText('That group is gone');
     expect(screen.getByText('It may have been hidden or removed by the provider.')).toBeTruthy();
     expect(screen.queryByText('This group has no channels')).toBeNull();
@@ -519,150 +454,61 @@ describe('Empty groups and group filter', () => {
     expect(within(state).getByRole('button', { name: 'Manage visible groups…' })).toBeTruthy();
   });
 
-  it('a group filter with no match offers Clear search; Escape clears too', () => {
-    const cats: Category[] = [{ id: 'g1', sourceId: 'src1', contentType: 'live', name: 'News', hidden: false, itemCount: 3, position: 0 }];
-    renderAt('/', [
-      {
-        path: '/',
-        element: (
-          <CategorySidebar
-            categories={cats}
-            hiddenCount={0}
-            isLoading={false}
-            error={null}
-            onRetry={() => undefined}
-            hrefFor={(id) => `/s/src1/live${id ? `/${id}` : ''}`}
-            onManage={() => undefined}
-            totalLabel="All channels"
-          />
-        ),
-      },
-    ]);
-    const box = screen.getByRole('searchbox', { name: 'Filter groups' }) as HTMLInputElement;
-    fireEvent.change(box, { target: { value: 'sport' } });
-    expect(screen.getByText('No groups match "sport"')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-    expect(screen.getByText('News')).toBeTruthy();
-    fireEvent.change(box, { target: { value: 'sport' } });
-    fireEvent.keyDown(box, { key: 'Escape' });
-    expect(box.value).toBe('');
-    expect(screen.getByText('News')).toBeTruthy();
-  });
-
-  it('a group filter with no match takes the text over to the channel search (w-walkthrough-07)', () => {
-    const cats: Category[] = [{ id: 'g1', sourceId: 'src1', contentType: 'live', name: 'News', hidden: false, itemCount: 3, position: 0 }];
-    const onSearchChannels = vi.fn();
-    renderAt('/', [
-      {
-        path: '/',
-        element: (
-          <CategorySidebar
-            categories={cats}
-            hiddenCount={0}
-            isLoading={false}
-            error={null}
-            onRetry={() => undefined}
-            hrefFor={(id) => `/s/src1/live${id ? `/${id}` : ''}`}
-            onManage={() => undefined}
-            totalLabel="All channels"
-            onSearchChannels={onSearchChannels}
-          />
-        ),
-      },
-    ]);
-    const box = screen.getByRole('searchbox', { name: 'Filter groups' }) as HTMLInputElement;
-    fireEvent.change(box, { target: { value: ' espn ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Search channels for "espn"' }));
-    expect(onSearchChannels).toHaveBeenCalledWith('espn');
-    // The groups come back: the filter is spent.
-    expect(box.value).toBe('');
-    expect(screen.getByText('News')).toBeTruthy();
-  });
-
-  it('a group row has its options button for a mouse too, shown on hover or keyboard focus (w-walkthrough-12)', () => {
-    const cats: Category[] = [{ id: 'g1', sourceId: 'src1', contentType: 'live', name: 'News', hidden: false, itemCount: 3, position: 0 }];
-    const onGroupMenu = vi.fn();
-    renderAt('/', [
-      {
-        path: '/',
-        element: (
-          <CategorySidebar
-            categories={cats}
-            hiddenCount={0}
-            isLoading={false}
-            error={null}
-            onRetry={() => undefined}
-            hrefFor={(id) => `/s/src1/live${id ? `/${id}` : ''}`}
-            onManage={() => undefined}
-            totalLabel="All channels"
-            onGroupMenu={onGroupMenu}
-          />
-        ),
-      },
-    ]);
-    const button = screen.getByRole('button', { name: 'Group options' });
-    // Not display:none with a fine pointer (it measured 0x0): it fades in over the row's end.
-    expect(button.className).not.toMatch(/(^|\s)hidden(\s|$)/);
-    expect(button.className).toContain('group-hover/grp:opacity-100');
-    expect(button.className).toContain('group-has-[:focus-visible]/grp:opacity-100');
-    expect(button.parentElement!.className).toContain('group/grp');
-    fireEvent.click(button);
-    expect(onGroupMenu).toHaveBeenCalledWith(expect.objectContaining({ x: expect.any(Number) }), cats[0]);
-  });
-
-  it('from an open group, the filter text searches All channels in the channel search field', async () => {
+  it('from an open group, the words typed over it look through all channels', async () => {
     rpcMock.handlers['catalog.channels'] = serve(Array.from({ length: 30 }, (_, i) => makeChannel(i)));
-    renderAt('/s/src1/live/g1', [
-      { path: '/s/:sourceId/live/:categoryId', element: <LivePage /> },
-      { path: '/s/:sourceId/live', element: <LivePage /> },
-    ]);
-    await screen.findByText('Channel 0');
-    const box = screen.getByRole('searchbox', { name: 'Filter groups' });
-    fireEvent.change(box, { target: { value: 'Channel 17' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Search channels for "Channel 17"' }));
-    await waitFor(() => expect(searchBox().value).toBe('Channel 17'));
-    await waitFor(() => expect(screen.queryByText('Channel 0')).toBeNull());
-    expect(screen.getByText('Channel 17')).toBeTruthy();
-    // All channels is the open view now, not the group.
-    expect(screen.getByRole('link', { name: /All channels/ }).getAttribute('aria-current')).toBe('page');
-    await waitFor(() => expect(document.activeElement).toBe(searchBox()));
+    openLive('/s/src1/live/g1');
+    await inList('Channel 0');
+    rpcMock.calls.length = 0;
+    fireEvent.change(searchBox(), { target: { value: 'Channel 17' } });
+    await screen.findByRole('list', { name: 'Channels for "Channel 17"' });
+    expect(within(list()).getByText('Channel 17')).toBeTruthy();
+    expect(within(list()).queryByText('Channel 0')).toBeNull();
+    const asked = rpcMock.calls.filter((c) => c.cmd === 'catalog.channels').map((c) => c.args as { categoryId?: string });
+    expect(asked.map((a) => a.categoryId)).toEqual([undefined]);
+    // The group is where it was once the words are gone.
+    expect(openChip()).toBeUndefined();
+    fireEvent.change(searchBox(), { target: { value: '' } });
+    await screen.findByRole('list', { name: 'News' });
+    expect(openChip()).toBe('News');
+    expect(address()).toBe('/s/src1/live/g1');
   });
 });
 
 describe('Live list: density and UI scale', () => {
   afterEach(() => setUiScaleState(1, 'comfortable'));
-  const rowSlot = (i: number) => rowButton(i)?.closest<HTMLElement>('[style*="translateY"]');
-  const groupSlot = (i: number) => document.querySelector<HTMLElement>(`[data-cat-index="${i}"]`)?.parentElement;
+  const slot = (i: number) => rowButton(i)?.closest<HTMLElement>('[role="presentation"]');
+  const compact = lineHeight({ rem: 15, space: 15 * 0.875 });
 
-  it('compact density tightens the loading skeleton rows', async () => {
+  it('compact density tightens the lines of the loading state', async () => {
     setUiScaleState(1, 'compact');
+    localStorage.setItem('live.layout', 'list');
     rpcMock.handlers['catalog.channels'] = () => new Promise(() => undefined);
-    renderAt('/s/src1/live', ROUTE);
-    const loading = await screen.findByTestId('channel-list-loading');
-    const compact = scaleRowPx(CHANNEL_ROW_HEIGHT, CHANNEL_ROW_SPACING, 1, 'compact');
-    expect(compact).toBeLessThan(CHANNEL_ROW_HEIGHT);
-    for (const r of [...loading.children] as HTMLElement[]) expect(r.style.height).toBe(`${compact}px`);
+    openLive();
+    const loading = await screen.findByRole('status', { name: 'All channels' });
+    expect(compact).toBeLessThan(LINE);
+    for (const place of [...loading.firstElementChild!.children] as HTMLElement[]) expect(place.style.height).toBe(`${compact}px`);
   });
 
-  it('channel and group rows follow a density or scale change without a remount', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    expect(rowSlot(0)?.style.height).toBe(`${CHANNEL_ROW_HEIGHT}px`);
-    await waitFor(() => expect(groupSlot(0)?.style.height).toBe('36px'));
+  it('the lines follow a density or scale change without a remount', async () => {
+    openLive();
+    await inList('Channel 0');
+    const first = rowButton(0);
+    expect(slot(0)?.style.height).toBe(`${LINE}px`);
 
     act(() => setUiScaleState(1, 'compact'));
-    await waitFor(() => expect(rowSlot(0)?.style.height).toBe(`${scaleRowPx(CHANNEL_ROW_HEIGHT, CHANNEL_ROW_SPACING, 1, 'compact')}px`));
-    expect(Number.parseFloat(groupSlot(0)!.style.height)).toBeLessThan(36);
-    // The next row starts where the tightened one ends.
-    expect(rowSlot(1)?.style.transform).toBe(`translateY(${scaleRowPx(CHANNEL_ROW_HEIGHT, CHANNEL_ROW_SPACING, 1, 'compact')}px)`);
+    await waitFor(() => expect(slot(0)?.style.height).toBe(`${compact}px`));
+    // The next line starts where the tightened one ends.
+    expect(slot(1)?.style.transform).toBe(`translateY(${compact}px)`);
 
     act(() => setUiScaleState(1.25, 'comfortable'));
-    await waitFor(() => expect(rowSlot(0)?.style.height).toBe(`${scaleRowPx(CHANNEL_ROW_HEIGHT, CHANNEL_ROW_SPACING, 1.25, 'comfortable')}px`));
-    expect(groupSlot(0)?.style.height).toBe('45px');
+    const large = lineHeight({ rem: 15 * 1.25, space: 15 * 1.25 });
+    await waitFor(() => expect(slot(0)?.style.height).toBe(`${large}px`));
+    expect(slot(1)?.style.transform).toBe(`translateY(${large}px)`);
+    expect(rowButton(0)).toBe(first);
   });
 });
 
-describe('Ribbon list and group manager: density and UI scale', () => {
+describe('Group manager: density and UI scale', () => {
   afterEach(() => {
     cleanup();
     setUiScaleState(1, 'comfortable');
@@ -677,32 +523,6 @@ describe('Ribbon list and group manager: density and UI scale', () => {
     });
   }
 
-  it("the ribbon's list rows follow a density or scale change without a remount", async () => {
-    const now = Date.now();
-    rpcMock.handlers['settings.get'] = () => settings({ epgViewMode: 'list' });
-    rpcMock.handlers['epg.programs'] = () => [
-      program('Morning News', now - 30 * MINUTE, now + 30 * MINUTE),
-      program('Midday Report', now + 30 * MINUTE, now + 90 * MINUTE),
-      program('Evening Film', now + 90 * MINUTE, now + 3 * HOUR),
-    ];
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={makeChannel(1)} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> }]);
-    const list = await screen.findByRole('list', { name: 'List' }, { timeout: 10_000 });
-    await within(list).findByText('Evening Film');
-    const slots = () => within(list).getAllByRole('listitem');
-    // 52 px at 100 %: a text-sm title over a text-xs line, with 16 px of room around them.
-    expectSlots(slots(), 52);
-
-    act(() => setUiScaleState(1.25, 'comfortable'));
-    const large = scaleRowPx(52, 16, 1.25, 'comfortable');
-    expect(large).toBeGreaterThan(52);
-    expectSlots(slots(), large);
-
-    act(() => setUiScaleState(1, 'compact'));
-    const compact = scaleRowPx(52, 16, 1, 'compact');
-    expect(compact).toBeLessThan(52);
-    expectSlots(slots(), compact);
-  });
-
   it("the group manager's rows follow the UI scale, and a density change while it is open", async () => {
     rpcMock.handlers['catalog.categories'] = () =>
       [1, 2, 3].map((i): Category => ({ id: `g${i}`, sourceId: 'src1', contentType: 'live', name: `Group ${i}`, hidden: false, itemCount: 10, position: i }));
@@ -710,29 +530,14 @@ describe('Ribbon list and group manager: density and UI scale', () => {
     renderAt('/', [{ path: '/', element: <ManageCategoriesDialog open onClose={() => undefined} sourceId="src1" contentType="live" /> }]);
     await screen.findByText('Group 3');
     const slots = () => ['Group 1', 'Group 2', 'Group 3'].map((name) => screen.getByText(name).closest('label')!);
-    // 36 px at 100 %: a text-sm line with 16 px of room around it.
-    const large = scaleRowPx(36, 16, 1.25, 'comfortable');
-    expect(large).toBeGreaterThan(36);
+    // 42 px at 100 %: a line of text and the switch, with 20 px of room around them.
+    const large = scaleRowPx(42, 20, 1.25, 'comfortable');
+    expect(large).toBeGreaterThan(42);
     expectSlots(slots(), large);
 
     act(() => setUiScaleState(1, 'compact'));
-    const compact = scaleRowPx(36, 16, 1, 'compact');
-    expect(compact).toBeLessThan(36);
+    const compact = scaleRowPx(42, 20, 1, 'compact');
+    expect(compact).toBeLessThan(42);
     expectSlots(slots(), compact);
-  });
-});
-
-describe('Up next in a gap in the guide (live3 follow-up)', () => {
-  it('does not list again the programme the Now card already shows as up next', async () => {
-    const now = Date.now();
-    // A gap past the timeline's end: the card rests on "Off Air", the list starts after it.
-    rpcMock.handlers['epg.programs'] = () => [program('Off Air', now + 6 * HOUR, now + 6 * HOUR + 10 * MINUTE), program('Classic Sitcom Marathon', now + 7 * HOUR, now + 8 * HOUR)];
-    renderAt('/', [
-      { path: '/', element: <EpgRibbon channel={makeChannel(1)} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} details /> },
-    ]);
-    const list = await screen.findByTestId('up-next', {}, { timeout: 10_000 });
-    expect(screen.getByTestId('ribbon-header').textContent).toContain('Off Air');
-    expect(within(list).getByText('Classic Sitcom Marathon')).toBeTruthy();
-    expect(within(list).queryByText('Off Air')).toBeNull();
   });
 });

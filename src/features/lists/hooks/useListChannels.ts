@@ -1,6 +1,6 @@
 /**
- * `useListChannels(listId)`: a custom list as `PagedChannels`, so the Live
- * `ChannelList` renders it unchanged.
+ * `useListChannels(listId)`: a custom list as `PagedChannels`, so Live's grid and
+ * lines of channels (`ChannelGrid`) show it as they show a group.
  *
  * A list holds at most 2000 channels, so `lists.items` loads it whole. The
  * extras (now/next and favorite flags) follow the visible rows the way
@@ -30,8 +30,8 @@ export interface ListChannels extends PagedChannels {
   unavailable: CustomListEntry[];
   /** The available channels in list order, whether or not `match` takes them. */
   channels: Channel[];
-  /** The guide has answered for the row at `index`, even if it was with nothing. */
-  guideKnown(index: number): boolean;
+  /** The guide has not answered yet for the row at `index`; once it has, even with nothing, it is not. */
+  guidePendingAt(index: number): boolean;
   /**
    * The list the rows belong to. Right after switching lists the previous
    * list's rows stay up (dimmed) until the new ones land; during that time
@@ -65,7 +65,7 @@ function useChunkExtras(refs: Channel['ref'][], offsetMinutes: number) {
   );
   const favs = useRpcQuery('favorites.contains', { refs }, { enabled: has });
   const favSet = useMemo(() => new Set<ItemKey>((favs.data ?? []).map(itemKey)), [favs.data]);
-  return { nowNext: nowNext.data, answered: nowNext.data !== undefined || nowNext.isError, favSet };
+  return { nowNext: nowNext.data, pending: has && nowNext.isPending, favSet };
 }
 
 export function useListChannels(listId: string, opts: ListChannelsOptions = {}): ListChannels {
@@ -107,12 +107,12 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
     },
     [rows, exA.nowNext, exB.nowNext],
   );
-  const guideKnown = useCallback(
+  const guidePendingAt = useCallback(
     (i: number) => {
       const chunk = Math.floor(i / size);
-      return (chunk === a && exA.answered) || (chunk === b && exB.answered);
+      return chunk === a ? exA.pending : chunk === b ? exB.pending : true;
     },
-    [size, a, b, exA.answered, exB.answered],
+    [size, a, b, exA.pending, exB.pending],
   );
   const isFavorite = useCallback(
     (i: number) => {
@@ -149,7 +149,6 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
     total: entries ? rows.length : undefined,
     getChannel,
     getNowNext,
-    guideKnown,
     isFavorite,
     setVisibleRange,
     isLoading: !!listId && !entries && !error,
@@ -158,6 +157,8 @@ export function useListChannels(listId: string, opts: ListChannelsOptions = {}):
     retry,
     loaded,
     pageSize: size,
+    guidePending: exA.pending || exB.pending,
+    guidePendingAt,
     guideUnavailable: false,
     retryGuide: noop,
     entries,

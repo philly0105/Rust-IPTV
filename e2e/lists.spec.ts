@@ -5,6 +5,7 @@ import type { Channel, CustomList, CustomListEntry, Page as RpcPage } from '../s
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll, settle } from './helpers/layout';
+import { liveListsSection } from './helpers/ui';
 
 // Custom channel lists end to end against the real core: add a channel from
 // Live with the L key and from the context menu, open the list page with
@@ -116,7 +117,15 @@ test.describe('Custom lists', () => {
     await picker.getByRole('button', { name: 'Done' }).click();
     await expect.poll(async () => (await itemsOf(request, evening!.id)).map((e) => e.ref.sourceId)).toEqual([xtreamId, m3uId]);
 
-    // Channel lists opens it, with both channels.
+    // Its chip opens the list on Live, with both channels, whatever source the page is on.
+    await (await liveListsSection(page)).getByRole('link', { name: 'Evening', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${m3uId}/live/(@|%40)list(:|%3A)${evening!.id}$`));
+    await expect(page.getByTestId('live-group').getByRole('heading', { level: 2, name: 'Evening' })).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText(a.name);
+    await expect(rows.nth(1)).toContainText(b.name);
+
+    // Channel lists opens it too, and says which sources its channels come from.
     await page.goto('/lists');
     await expect(page).toHaveURL(new RegExp(`/lists/${evening!.id}$`));
     const listPage = page.getByTestId('list-page');

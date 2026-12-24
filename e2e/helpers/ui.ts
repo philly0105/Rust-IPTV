@@ -4,15 +4,11 @@ import type { EpgSourceStatus, Source } from '../../src/api/types';
 import { listSources, rpc } from './api';
 import { M3U_URL, STALKER, XTREAM } from './env';
 
-/** The add-source dialog, opened through the Sources page button (or the onboarding tile on a fresh install). */
+/** The add-source dialog with its form, opened from the Sources page ("Enter the details myself"). */
 export async function openAddSourceDialog(page: Page): Promise<Locator> {
   await page.goto('/sources');
   await expect(page.getByTestId('sources-page')).toBeVisible();
-  const add = page.getByTestId('sources-add');
-  const tile = page.getByTestId('onboard-m3u');
-  await expect(add.or(tile).first()).toBeVisible();
-  if (await add.isVisible()) await add.click();
-  else await tile.click();
+  await page.getByTestId('sources-add').click();
   const dialog = page.getByRole('dialog', { name: 'Add a source' });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -113,24 +109,19 @@ export async function addStalker(page: Page, name: string): Promise<Source> {
   return submitAndWaitForImport(page, dialog, name);
 }
 
-/** The live channel list of the current page. */
+/** The channels on Live: one list for an open group, one for each group where all channels show. */
 export function channelList(page: Page): Locator {
-  return page.getByRole('list', { name: 'Channels' });
+  return page.getByTestId('channel-list');
 }
 
-/** Accessible name of a channel row button: "<number>, <name>, now: ...". */
+/** Accessible name of a channel's button: "<number>, <name>, now: ...". */
 export function channelName(name: string): RegExp {
   return new RegExp(`^(\\d+, )?${escapeRe(name)}(,|$)`);
 }
 
-/** A channel row button in the live list. */
+/** A channel's button on Live, on a card or a line. */
 export function channelButton(page: Page, name: string | RegExp): Locator {
   return channelList(page).getByRole('button', { name: typeof name === 'string' ? channelName(name) : name });
-}
-
-/** The list item (row plus its favorite button) of a channel. */
-export function channelRow(page: Page, name: string): Locator {
-  return channelList(page).getByRole('listitem').filter({ has: page.getByRole('button', { name: channelName(name) }) });
 }
 
 /** The player when it fills the window. */
@@ -143,6 +134,11 @@ export function playerStrip(page: Page): Locator {
   return page.getByRole('region', { name: 'Now playing' });
 }
 
+/** The window plays the channel `name`: it stands over its programme, or is the title where there is no guide. */
+export async function expectWatching(page: Page, name: string): Promise<void> {
+  await expect(fullWindow(page).getByTestId('now-playing').getByText(name, { exact: true }).first()).toBeVisible();
+}
+
 /** The "Player" region of the live view (stage + EPG ribbon). */
 export function playerRegion(page: Page): Locator {
   return page.getByRole('region', { name: 'Player' });
@@ -152,6 +148,13 @@ export async function gotoLive(page: Page, sourceId: string, categoryId?: string
   await page.goto(categoryId ? `/s/${sourceId}/live/${categoryId}` : `/s/${sourceId}/live`);
   await expect(page.getByTestId('live-page')).toBeVisible();
   await expect(channelList(page).getByRole('listitem').first()).toBeVisible();
+}
+
+/** Live's chips: all channels, favorites, the groups, and the user's own lists, which open on Live too. */
+export async function liveListsSection(page: Page): Promise<Locator> {
+  const chips = page.getByTestId('live-chips');
+  await expect(chips).toBeVisible();
+  return chips;
 }
 
 /**
@@ -179,7 +182,7 @@ export function escapeRe(s: string): string {
 /** The named source card's visible stat whose label matches `label` (`channels`, `radio`) reads `value`. */
 export async function expectCardStat(page: Page, name: string, label: RegExp, value: number): Promise<void> {
   const stats = page.getByTestId('source-card').filter({ hasText: name }).locator('dl:visible');
-  const stat = stats.locator('div').filter({ has: page.locator('dt').filter({ hasText: label }) });
+  const stat = stats.locator('div').filter({ has: page.locator('dt').filter({ hasText: new RegExp(label.source, 'i') }) });
   await expect(stat.locator('dd')).toContainText(String(value));
 }
 
@@ -200,25 +203,20 @@ export async function addGlobalEpgUrl(page: Page, url: string): Promise<void> {
     .toBeGreaterThan(0);
 }
 
-/**
- * Shows Live's groups and returns their navigation. They are a column beside the channel list
- * only where the page has GROUPS_COLUMN_MIN_REM (79rem since d42bfe22: a 1440 px window beside
- * the expanded rail); at the suite's 1280x800 they, the Lists section and Hidden channels open as
- * a drawer from the toolbar's groups button. Opens the drawer when the column is not shown.
- */
+/** Opens Live's Groups panel, with every group, Hidden channels and the ways to manage them, and returns it. */
 export async function showGroups(page: Page): Promise<Locator> {
-  const groups = page.getByRole('navigation', { name: 'Groups' });
+  const panel = page.getByTestId('live-groups-panel');
   const toggle = page.getByTestId('live-groups-toggle');
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  await expect(groups).toBeVisible();
-  return groups;
+  await expect(panel).toBeVisible();
+  return panel;
 }
 
-/** Closes the groups drawer if it is open: its scrim covers the channel list. The column stays. */
+/** Closes the Groups panel if it is open. */
 export async function closeGroupsDrawer(page: Page): Promise<void> {
-  const drawer = page.getByTestId('groups-drawer');
-  if (!(await drawer.isVisible())) return;
-  await drawer.getByTestId('groups-drawer-close').click();
-  await expect(drawer).toBeHidden();
+  const panel = page.getByTestId('live-groups-panel');
+  if (!(await panel.isVisible())) return;
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
 }

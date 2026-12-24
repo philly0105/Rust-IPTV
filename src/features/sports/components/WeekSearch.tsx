@@ -73,7 +73,7 @@ export function WeekSearch({
                 <span dir="auto" className="truncate text-match-parent text-body leading-5.5 font-semibold text-fg">
                   {matchUp(g, t)}
                 </span>
-                <span className="truncate text-body-sm text-fg-muted tabular">
+                <span className="text-body-sm text-fg-muted tabular">
                   {dayLabel(g, today, lang, t)} · {t(LEAGUE_SHORT_KEYS[g.league])}
                 </span>
               </span>

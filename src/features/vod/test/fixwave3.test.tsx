@@ -109,25 +109,16 @@ describe('R6-r3 F12: poster card accessible name', () => {
     expect(posterCardLabel({ title: 'Arrival', meta: 'Mock Xtream', badgeLabel: 'Big 50k', ratedLabel: rated })).toBe('Arrival, Mock Xtream, Big 50k');
   });
 
-  it('renders the composed label on the link, hides the rating badge, and keeps a tooltip only for a fuller name', () => {
+  it('renders the composed label on the link, with the name in full, and draws none of it over the picture', () => {
     render(
       <MemoryRouter>
-        <PosterCard title="Black Harbor" fullTitle="Black Harbor (2026)" year={2026} rating={8.2} href="/m/1" />
+        <PosterCard title="Black Harbor" fullTitle="EN | Black Harbor 4K (2026)" year={2026} rating={8.2} href="/m/1" posterUrl="https://img.example/1.jpg" />
       </MemoryRouter>,
     );
     const link = screen.getByRole('link');
-    expect(link.getAttribute('aria-label')).toBe('Black Harbor (2026), rated 8.2 of 10');
-    // The caption and the year line under it say the same: no tooltip repeating them.
+    expect(link.getAttribute('aria-label')).toBe('EN | Black Harbor 4K (2026), rated 8.2 of 10');
+    expect(link.textContent).toBe('');
+    // The card it opens into has the tooltip (openTitle.test.tsx).
     expect(link.getAttribute('title')).toBeNull();
-    const badge = screen.getByText('8.2').closest('div')!;
-    expect(badge.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.getByText('Black Harbor').getAttribute('dir')).toBe('auto');
-    cleanup();
-    render(
-      <MemoryRouter>
-        <PosterCard title="Black Harbor" fullTitle="EN | Black Harbor 4K (2026)" year={2026} href="/m/1" />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole('link').getAttribute('title')).toBe('EN | Black Harbor 4K (2026)');
   });
 });

@@ -10,9 +10,10 @@ import { ChannelLogo, ChannelName } from '../components/ChannelLogo';
 import { useProgramDescription } from '../guide/programDescription';
 import { useLongPress } from '../hooks/useLongPress';
 import { displayChannelName, isSeparatorName, plainChannelName, separatorLabel } from '../lib/channelName';
-import { formatClock, MINUTE, ms } from '../lib/epgTime';
+import { MINUTE } from '../lib/epgTime';
 import { documentIsRtl } from '../lib/rtl';
-import { channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
+import { awaitsGuide, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
+import { NextAt } from './NextAt';
 
 /** 2rem, on the 15 px root. */
 const LOGO_PX = 30;
@@ -23,7 +24,7 @@ export interface LiveCardProps extends ChannelViewProps {
 }
 
 /** The colour a channel lends the room while its card is open. */
-export function channelArt(channel: Channel, programme: EpgProgram | undefined): RoomArt {
+function channelArt(channel: Channel, programme: EpgProgram | undefined): RoomArt {
   return { url: programme?.icon ?? channel.logoUrl ?? null, sourceId: channel.ref.sourceId, name: channel.name };
 }
 
@@ -80,6 +81,7 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
   const w = words(t);
   const { cur, next, progress, left } = onAir(p.nowNext, p.now, p.offset, p.locked);
   const { ref, name, logoUrl, number } = channel;
+  const waiting = awaitsGuide(p, channel);
   return (
     <div data-open-art="" className="group/wide relative h-full min-w-0 touch-manipulation">
       <button
@@ -95,7 +97,8 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
         onDoubleClick={() => p.onActivate(index, 'double')}
         onContextMenu={menuAt}
         {...longPress}
-        className={cn(CARD_ROOT, 'block w-full rounded-lg text-start select-none [-webkit-touch-callout:none]')}
+        // Scrolled to, a card brings the heading over its row along.
+        className={cn(CARD_ROOT, 'block w-full scroll-mt-16 rounded-lg text-start select-none [-webkit-touch-callout:none]')}
       >
         <span className={cn(CARD_ART, 'block aspect-video')}>
           <Shot still={cur?.icon} name={name} logo={logoUrl} number={number} sourceId={ref.sourceId} width={width} className="absolute inset-0 h-full rounded-none">
@@ -111,6 +114,11 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
           <span dir="auto" className="mt-2.5 block truncate text-match-parent text-ui leading-5 font-semibold text-fg" data-testid="row-now-title">
             {cur.title}
           </span>
+        ) : waiting ? (
+          // The programme's place, with the channel under it already, so nothing moves when it comes.
+          <span className="mt-2.5 flex h-5 items-center" data-testid="row-guide-pending">
+            <Skeleton className="h-3.5 w-3/5" />
+          </span>
         ) : (
           <ChannelName name={name} strip={p.strip} className="mt-2.5 block truncate text-match-parent text-ui leading-5 font-semibold text-fg" />
         )}
@@ -118,19 +126,13 @@ export const LiveCard = memo(function LiveCard(p: LiveCardProps) {
           <span className="flex min-w-0 items-center gap-1.25">
             {p.playing ? (
               <LivePill size="sm" dot="still" label={w.onNow} className="min-w-0 text-caption" />
-            ) : cur ? (
+            ) : cur || waiting ? (
               <ChannelName name={name} strip={p.strip} className="truncate text-match-parent" />
+            ) : next ? (
+              <NextAt t={t} language={language} programme={next} data-testid="row-next" />
             ) : (
               <span dir="auto" className="truncate text-match-parent" data-testid="row-no-guide">
-                {p.locked
-                  ? w.locked
-                  : next
-                    ? t('player:nextAt', { time: formatClock(ms(next.start), language), title: next.title })
-                    : p.guideDown
-                      ? w.guideDown
-                      : channel.isRadio
-                        ? channel.categoryName
-                        : w.noGuide}
+                {p.locked ? w.locked : p.guideDown ? w.guideDown : channel.isRadio ? channel.categoryName : w.noGuide}
               </span>
             )}
             {p.locked && <Lock aria-hidden size={12} className="shrink-0" data-testid="row-locked" />}
@@ -241,9 +243,11 @@ export function OpenLiveCard({ at, t, language, index, channel, nowNext, favorit
       </span>
       {cur ? (
         <About channel={channel} programme={cur} offset={offset} lines={title.length > LONG_TITLE ? 1 : 2} />
+      ) : next ? (
+        <NextAt t={t} language={language} programme={next} className="max-w-[86%] text-body-sm text-fg/90" />
       ) : (
         <span dir="auto" className="max-w-[86%] truncate text-match-parent text-body-sm text-fg/90">
-          {locked ? t('lockedGuide') : next ? t('player:nextAt', { time: formatClock(ms(next.start), language), title: next.title }) : channel.isRadio ? channel.categoryName : w.noGuide}
+          {locked ? t('lockedGuide') : channel.isRadio ? channel.categoryName : w.noGuide}
         </span>
       )}
       <span className="mt-1.5 flex items-center gap-2">

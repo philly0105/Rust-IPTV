@@ -15,17 +15,17 @@ import {
   blurFocus,
   channelButton,
   channelList,
-  channelRow,
   expectCardStat,
   expectFirstSourceOpened,
+  expectWatching,
+  fullWindow,
   gotoLive,
   gotoSources,
-  playerRegion,
   showGroups,
 } from './helpers/ui';
 
 // Check 7 (SC5): M3U from URL, pasted text and file upload; groups; search;
-// number zap; favorites; EPG ribbon now/next from the playlist's XMLTV; re-importing a pasted
+// number zap; favorites; what is on now and next from the playlist's XMLTV; re-importing a pasted
 // playlist and replacing its text.
 
 const URL_NAME = 'M3U from URL';
@@ -111,30 +111,33 @@ test.describe.serial('m3u flow', () => {
     await expect(channelButton(page, 'BBC One')).toBeVisible();
   });
 
-  test('playing a channel starts HLS playback and shows the EPG ribbon now/next', async ({ page }) => {
+  test('playing a channel starts HLS playback and shows what is on now and next', async ({ page }) => {
     await gotoLive(page, source.id);
-    // The row itself carries now-playing from the XMLTV guide.
-    await expect(channelButton(page, 'BBC One')).toHaveAccessibleName(/^1, BBC One, now: .+/);
-    await channelButton(page, 'BBC One').click();
-    await expect(playerRegion(page).getByRole('heading', { level: 2, name: 'BBC One' })).toBeVisible();
+    // The channel itself carries now-playing from the XMLTV guide.
+    const channel = channelButton(page, 'BBC One');
+    await expect(channel).toHaveAccessibleName(/^1, BBC One, now: .+/);
+    const title = /, now: ([^,]+)/.exec((await channel.getAttribute('aria-label')) ?? '')?.[1] ?? '';
+    await channel.click();
+    await expectWatching(page, 'BBC One');
+    await expect(fullWindow(page).getByTestId('player-title')).toHaveText(title);
     await expectPlaying(page, { advance: 2 });
-
-    const ribbon = page.getByTestId('epg-ribbon');
-    await expect(ribbon).toBeVisible();
-    // The airing block is also the one playing: the channel's live stream is what plays, and since
-    // 65bdb762 the ribbon names the playing programme ("..., on now, playing").
-    const now = ribbon.getByRole('button', { name: /, on now, playing(, start over available)?$/ });
-    await expect(now).toHaveCount(1);
-    // The programme after "now" is in the timeline too.
-    const blocks = ribbon.getByRole('group', { name: 'Timeline' }).getByRole('button');
-    const labels = await blocks.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent ?? ''));
-    const nowIndex = labels.findIndex((l) => /, on now, playing(, start over available)?$/.test(l));
-    expect(nowIndex).toBeGreaterThanOrEqual(0);
-    expect(labels.length, 'a next programme follows the current one').toBeGreaterThan(nowIndex + 1);
-
     const rec = await resumeRecord(page);
     expect(rec?.source.isLive).toBe(true);
     expect(rec?.source.url).toContain('/xtream/live/demo/secret/101.m3u8');
+
+    // Back on Live the channel is at the top, going on in the strip, with its programmes.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('live-hero')).toContainText(title);
+    await expect(page.getByTestId('live-hero-next')).toBeVisible();
+    await page.getByTestId('live-hero-more').click();
+    await page.getByRole('menuitem', { name: 'Programmes on this channel' }).click();
+    const programs = page.getByTestId('programs-sheet');
+    // The airing programme is the one that plays, and the next ones follow it.
+    const now = programs.locator('[data-when="now"]');
+    await expect(now).toHaveCount(1);
+    await expect(now).toHaveAttribute('aria-current', 'true');
+    await expect(now).toContainText(title);
+    await expect(programs.locator('[data-when="future"]').first()).toBeVisible();
   });
 
   test('typing 1 then 2 zaps to channel 12', async ({ page }) => {
@@ -145,16 +148,18 @@ test.describe.serial('m3u flow', () => {
     // The list tops out at 24, so no digit can extend 12: it tunes at once instead of after the
     // 1 s pause, and the digit OSD may never show "12" (useDigitEntry digitsComplete).
     await page.keyboard.press('2');
-    await expect(playerRegion(page).getByRole('heading', { level: 2, name: 'ESPN' })).toBeVisible({ timeout: 8_000 });
+    await expectWatching(page, 'ESPN');
     await expectPlaying(page, { advance: 1 });
     expect((await resumeRecord(page))?.source.title).toBe('ESPN');
   });
 
   test('favorite a channel and find it in /favorites', async ({ page }) => {
     await gotoLive(page, source.id);
-    const row = channelRow(page, 'BBC News');
-    // The row's heart is one "Favorite" toggle; its pressed state says which way it is (2769e8bc).
-    const heart = row.getByRole('button', { name: 'Favorite', exact: true });
+    // A rest on the channel's card opens it where it stands; its "Favorite" toggle says by its pressed state which way it is.
+    const card = channelButton(page, 'BBC News');
+    await card.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await card.hover();
+    const heart = page.getByRole('button', { name: 'Favorite: BBC News', exact: true });
     await expect(heart).toHaveAttribute('aria-pressed', 'false');
     await heart.click();
     await expect(heart).toHaveAttribute('aria-pressed', 'true');

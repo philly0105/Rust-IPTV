@@ -1,19 +1,21 @@
 import { CircleDot, Ellipsis, Heart, LayoutGrid, Play, RotateCcw, Trophy } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { itemKey, type Channel, type EpgProgram, type SourceKind } from '@/api/types';
 import { ProgramActionsView, useProgramActionsShared, type RecordDialogs } from '@/features/recording';
 import { channelQuality } from '@/lib/channelQuality';
-import { Hero, HeroActions, HeroText } from '@/shell/Hero';
+import { Hero, HeroActions, HeroPlay, HeroText } from '@/shell/Hero';
 import { useIsPlaying } from '@/shell/playing';
 import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, buttonClass, cn } from '@/ui';
 
 import { useProgramDescription } from '../guide/programDescription';
 import { displayChannelName, plainChannelName } from '../lib/channelName';
-import { canCatchUp, formatClock, formatRange, MINUTE, ms } from '../lib/epgTime';
+import { canCatchUp, formatRange, MINUTE } from '../lib/epgTime';
 import { leftText, onAir, words } from './channelView';
 import { underButton } from './LiveCard';
+import { NextAt } from './NextAt';
 import type { ChannelNow } from './useChannelNow';
 
 /** The catch-up programme that plays, instead of the channel's live picture. */
@@ -29,8 +31,8 @@ export interface LiveHeroProps {
   /** What is on it now; nothing while it is locked. */
   on: Pick<ChannelNow, 'nowNext' | 'pending'>;
   archive: HeroArchive | undefined;
-  /** A catch-up programme left half-way, and how to say where. */
-  resume: { title: string; label: string } | undefined;
+  /** A catch-up programme left half-way: how to say where, and its title where that may be seen. */
+  resume: { title: string | undefined; label: string } | undefined;
   favorite: boolean;
   locked: boolean;
   now: number;
@@ -51,6 +53,7 @@ export function LiveHeroSkeleton({ radio = false }: { radio?: boolean }) {
     <Hero size="live" art={null} aria-hidden data-testid="live-hero-skeleton" className={cn(radio && RADIO)}>
       <Skeleton className="h-13 w-[min(24rem,70vw)] rounded-lg" />
       <Skeleton className="h-4 w-[min(17rem,55vw)]" />
+      {!radio && <Skeleton className="h-4 w-[min(12rem,40vw)] opacity-70" />}
       <span className="mt-2 flex gap-2.5">
         <Skeleton className="h-13 w-38 rounded-control" />
         <Skeleton className="h-13 w-32 rounded-control" />
@@ -59,10 +62,16 @@ export function LiveHeroSkeleton({ radio = false }: { radio?: boolean }) {
   );
 }
 
-const TITLE = '\u0000';
-
 /** A station has no picture to give the room to. */
 const RADIO = 'sm:min-h-[clamp(18rem,38vh,30rem)]';
+/**
+ * For words that take the place of their own shapes: there at once, without the entrance of a hero's
+ * words (words-in, globals.css). Arriving one after the other they leave the place empty for as long
+ * as a slow device is busy with what is under them.
+ */
+export const WORDS_AT_ONCE = '[&_.words-in>*]:animate-none';
+/** The two places to go to from here, a step smaller on a phone, where they share one line. */
+const ASIDE = 'max-sm:h-11 max-sm:gap-2 max-sm:px-4 max-sm:text-ui';
 
 function useQuality(name: string): string | undefined {
   const { t } = useTranslation('live');
@@ -95,11 +104,11 @@ export function LiveHero(p: LiveHeroProps) {
   const radio = channel.isRadio;
   const w = words(t);
   const { cur, next, left } = onAir(on.nowNext, now, offset, locked);
+  // The first channel follows LiveHeroSkeleton; the next ones follow a channel.
+  const [first] = useState(itemKey(channel.ref));
   const plain = plainChannelName(channel.name, strip);
   const name = displayChannelName(channel.name, strip);
   const running = shared.index.recordingChannels.get(itemKey(channel.ref));
-  // The title stands out in the sentence, wherever a language puts it.
-  const [beforeTitle, afterTitle] = next ? t('player:nextAt', { time: formatClock(ms(next.start), i18n.language), title: TITLE }).split(TITLE) : [];
   const billed = archive?.title ?? cur?.title ?? plain;
   const again = archive?.program ?? cur;
 
@@ -150,11 +159,11 @@ export function LiveHero(p: LiveHeroProps) {
       aside={
         radio ? undefined : (
           <>
-            <Link to="/sports" className={buttonClass('secondary', 'lg')}>
+            <Link to="/sports" className={buttonClass('secondary', 'lg', ASIDE)}>
               <Trophy aria-hidden size={18} />
               {t('gamesAndScores')}
             </Link>
-            <Link to="/multiview" className={buttonClass('secondary', 'lg')}>
+            <Link to="/multiview" className={buttonClass('secondary', 'lg', ASIDE)}>
               <LayoutGrid aria-hidden size={18} />
               {t('multiview:title')}
             </Link>
@@ -162,7 +171,7 @@ export function LiveHero(p: LiveHeroProps) {
         )
       }
       data-testid="live-hero"
-      className={cn(radio && RADIO)}
+      className={cn(radio && RADIO, first === itemKey(channel.ref) && WORDS_AT_ONCE)}
     >
       <Billing as="h2" text={billed} />
       {!archive && cur && <About channel={channel} programme={cur} offset={offset} />}
@@ -171,22 +180,16 @@ export function LiveHero(p: LiveHeroProps) {
       {!radio && !on.pending && (next || cur || locked || archive) && (
         <button type="button" onClick={p.onPrograms} className="-mt-1.5 -mb-1 flex w-fit max-w-full items-baseline gap-1.5 rounded-md text-start text-ui leading-6 text-fg-muted hover:text-fg" data-testid="live-hero-next">
           {next ? (
-            <span className="truncate" title={next.title}>
-              {beforeTitle}
-              <span dir="auto" className="font-medium text-fg">
-                {next.title}
-              </span>
-              {afterTitle}
-            </span>
+            <NextAt t={t} language={i18n.language} programme={next} titleClassName="font-medium text-fg" />
           ) : (
             <span className="underline decoration-current/40 underline-offset-4">{t('channelPrograms')}</span>
           )}
         </button>
       )}
       <HeroActions>
-        <Button variant="primary" size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} disabled={!p.kind} onClick={p.onWatch} data-testid="live-hero-watch">
+        <HeroPlay playing={playing && !archive} disabled={!p.kind} onPlay={p.onWatch} data-testid="live-hero-watch">
           {radio ? t('play') : archive ? t('backToLive') : t('watchLive')}
-        </Button>
+        </HeroPlay>
         {resume && !archive && (
           <Button size="lg" icon={<Play aria-hidden size={18} className="fill-current" />} title={resume.title} onClick={p.onResume} data-testid="live-hero-resume">
             {resume.label}

@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { clsx } from 'clsx';
-import { CircleStop, ListFilter, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { CircleStop, ListFilter, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -12,17 +11,19 @@ import { DEFAULT_SETTINGS, type RpcErrorCode, type Source, type SourceKind } fro
 import { HiddenChannelsDialog } from '@/features/channeledit';
 import { useStable } from '@/features/live/guide/useStable';
 import { removalMayNeedPin, unlockToRemoveSources } from '@/features/parental/gate';
+import { useGoBack } from '@/features/vod/hooks/useBackKey';
 
-import { Badge, Button, Dialog, EmptyState, ErrorState, IconButton, Menu, Page, Select, Skeleton, TEXT_LINK, Tooltip, useToast, errorDescription, type MenuItem } from '@/ui';
+import { Badge, Button, Dialog, EmptyState, ErrorState, Menu, Page, SHEET, Select, Skeleton, TEXT_LINK, Tooltip, cn, useToast, errorDescription, type MenuItem } from '@/ui';
 import { useShell, useShortcut } from '@/shell';
 import { sourceBasePath, sourceHomePath } from '@/shell/railLinks';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { hasAccountInfo } from './components/AccountPanel';
+import { AddBox } from './components/AddBox';
 import { AddSourceDialog, type AddSourceInitial } from './components/AddSourceDialog';
 import { EditSourceDialog, type EditTab } from './components/EditSourceDialog';
-import { Onboarding } from './components/Onboarding';
+import { Onboarding, leadFor } from './components/Onboarding';
 import { RemoveAllDialog } from './components/RemoveAllDialog';
-import { SourceCard, sourceHost, statColumnsOf, type StatKey } from './components/SourceCard';
+import { SourceCard } from './components/SourceCard';
 import { ViewPopover } from './components/ViewPopover';
 import { newlyEnabledEpgUrls, refreshGuides, useGuideProgressFeed } from './lib/epgRefresh';
 import { claimImportErrors, importErrorCode, nextStepKey, summaryKey } from './lib/errors';
@@ -43,9 +44,12 @@ import {
 } from './lib/listView';
 import { isRemovalPending, scheduleRemoval, usePendingRemovals } from './lib/pendingRemoval';
 import { beginImport, cancelImport, isRunningPhase, useImportProgressFeed, useImportProgressStore, wasCancelled } from './lib/progress';
+import type { SourceDraft } from './lib/draft';
 import { formatCount } from './lib/format';
+import { sourceHost } from './lib/origin';
 import { redactText } from './lib/redact';
 import { SOURCE_ERROR_KEYS, classifySourceError } from './lib/sourceError';
+import { factColumnsOf, type FactColumns } from './lib/stats';
 import { dropSourcesFromLists } from './lib/userLists';
 import { applyOrder, moveItem } from './lib/reorder';
 import { useNextFrame } from './lib/useNextFrame';
@@ -66,19 +70,29 @@ type ErrLike = { code: RpcErrorCode; message?: string; stored?: RpcErrorCode | n
 
 function SourcesSkeleton() {
   return (
-    <div role="status" aria-busy="true" className="flex flex-col gap-3" data-testid="sources-loading">
-      {Array.from({ length: 3 }, (_, i) => (
-        <div key={i} className="flex items-center gap-4 rounded-lg border border-edge bg-surface p-4">
-          <Skeleton className="size-11 shrink-0" />
-          <div className="flex flex-1 flex-col gap-2">
-            <Skeleton className="h-5 w-48 max-w-full" />
-            <Skeleton className="h-4 w-72 max-w-full" />
+    <div role="status" aria-busy="true" className="flex flex-col gap-4" data-testid="sources-loading">
+      {Array.from({ length: 2 }, (_, i) => (
+        <div key={i} className={cn(SHEET, 'flex flex-col gap-4 px-5 py-5 @2xl:px-7 @2xl:py-6')}>
+          <div className="flex items-center gap-4">
+            <Skeleton className="size-13 shrink-0 rounded-2xl" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-5 w-48 max-w-full" />
+              <Skeleton className="h-4 w-72 max-w-full" />
+            </div>
+            <Skeleton className="hidden h-9 w-72 rounded-control @4xl:block" />
           </div>
-          <Skeleton className="hidden h-9 w-40 @3xl:block" />
+          <Skeleton className="h-10 @2xl:ms-17" />
         </div>
       ))}
     </div>
   );
+}
+
+/** Puts the cursor into the page's box: the way to add a source for whoever did not say what kind. */
+function focusBox(): void {
+  const box = document.querySelector<HTMLElement>('[data-testid="add-box"]');
+  // A playlist held in the box stands in the field's place: its own button then.
+  (box?.querySelector<HTMLElement>('[data-testid="paste-text"]') ?? box?.querySelector<HTMLElement>('button'))?.focus();
 }
 
 /** An in-app path to return to (`/`, `/s/x/live`), never another origin (`//host`, `https://...`). */
@@ -138,6 +152,11 @@ export function SourcesPage() {
   // comes onto the page as a button while it runs, to show its progress and Stop.
   const phone = useMediaQuery('(max-width: 639.98px)');
   const [viewSheetOpen, setViewSheetOpen] = useState(false);
+  // The dialog opened from the page itself: with what its box holds, or on one kind's form. In
+  // memory only: a login never goes into the address bar.
+  const [adding, setAdding] = useState<AddSourceInitial | null>(null);
+  // A new key empties the box, once what it held is a source.
+  const [boxKey, setBoxKey] = useState(0);
   const activeView = compact ? DEFAULT_VIEW : view;
   const manual = isManualView(activeView);
   const shown = useMemo(() => applyView(sources, activeView, i18n.language), [sources, activeView, i18n.language]);
@@ -147,25 +166,27 @@ export function SourcesPage() {
   };
   const nextFrame = useNextFrame();
 
-  // `?add=<url>&kind=<kind>` opens the dialog (deep links, onboarding links from other pages).
+  // `?add=<url>&kind=<kind>` opens the dialog (deep links, links from other pages). `?add=1` (the
+  // shell's "add with no URL") and anything but a web address ask for nothing in particular: the
+  // page's own box is the place for that, so the cursor goes there.
   const addParam = params.get('add');
   const kindParam = params.get('kind');
-  const addInitial: AddSourceInitial | undefined = useMemo(() => {
+  const linked: AddSourceInitial | undefined = useMemo(() => {
     if (addParam === null) return undefined;
     const kind = KINDS.includes(kindParam as SourceKind) ? (kindParam as SourceKind) : undefined;
-    // `?add=1` (the shell's "add with no URL") and non-web schemes open an empty form.
-    return { url: /^https?:\/\//i.test(addParam) ? addParam : undefined, kind };
+    const url = /^https?:\/\//i.test(addParam) ? addParam : undefined;
+    return kind || url ? { url, kind } : undefined;
   }, [addParam, kindParam]);
-  const openAdd = useCallback(
-    (kind?: SourceKind) => {
-      const next = new URLSearchParams(params);
-      next.set('add', '');
-      if (kind) next.set('kind', kind);
-      else next.delete('kind');
-      setParams(next, { replace: true });
-    },
-    [params, setParams],
-  );
+  const toBox = addParam !== null && linked === undefined;
+  useEffect(() => {
+    if (!toBox) return;
+    focusBox();
+    const next = new URLSearchParams(params);
+    next.delete('add');
+    next.delete('kind');
+    setParams(next, { replace: true });
+  }, [toBox, params, setParams]);
+  const addInitial = adding ?? linked;
   // account: `?account=<id>` (the dashboard's expiry alert) opens that source's subscription details.
   const accountParam = params.get('account');
   useEffect(() => {
@@ -183,7 +204,7 @@ export function SourcesPage() {
   // now (Home's first-run welcome opens the dialog in place and does the same itself), but a link
   // can. After a successful add they go back there, to the content they came for. The very first
   // source opens on its own content instead (SS-6), from wherever the add started: its channels
-  // are one click from playing. Sent by the rail's Movies or Series row (`?for=`), it opens on
+  // are one click from playing. Sent by the bar's Movies or Shows (`?for=`), it opens on
   // that section when the source has it.
   const returnTo = safeReturnPath(params.get('from'));
   const forSection = params.get('for');
@@ -199,10 +220,12 @@ export function SourcesPage() {
     // (or the first kind tile) takes it instead. This runs after the Dialog's own restore.
     const active = document.activeElement;
     if (active && active !== document.body && active.id !== 'main' && !active.closest('[role="dialog"]')) return;
-    document.querySelector<HTMLElement>('[data-testid="sources-add"], [data-testid="sources-onboarding"] button')?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>('[data-testid="sources-add"]')?.focus({ preventScroll: true });
   }, [addOpen]);
   const closeAdd = () => {
     const added = addedRef.current;
+    setAdding(null);
+    if (added) setBoxKey((k) => k + 1);
     if (added && added.first) {
       addedRef.current = null;
       const s = added.source;
@@ -231,7 +254,7 @@ export function SourcesPage() {
 
   useEffect(() => onAppEvent('sources.changed', () => void invalidate('sources.')), []);
 
-  useShortcut('shift+n', () => openAdd(), { description: t('shortcutAddSource'), area: t('title') });
+  useShortcut('shift+n', focusBox, { description: t('shortcutAddSource'), area: t('title') });
 
   const setCache = (list: Source[]) => queryClient.setQueryData(rpcKey('sources.list'), list);
 
@@ -386,7 +409,7 @@ export function SourcesPage() {
     }
   };
 
-  const moveTo = (id: string, to: number) => {
+  const moveTo = (id: string, to: number, by?: 'menu') => {
     const from = sources.findIndex((s) => s.id === id);
     if (from < 0 || from === to) return;
     const ids = moveItem(
@@ -395,12 +418,12 @@ export function SourcesPage() {
       to,
     );
     void commitOrder(ids, id);
-    // Keep keyboard focus on the moved card's grip after React re-renders.
+    // Keep keyboard focus on what moved the card, its grip or its menu, after React re-renders.
     nextFrame(() => {
       // Match by attribute value rather than a selector: ids are opaque, and `CSS.escape` is not everywhere (jsdom).
       const cards = listRef.current?.querySelectorAll<HTMLElement>('[data-source-id]') ?? [];
       const card = [...cards].find((el) => el.dataset.sourceId === id);
-      card?.querySelector<HTMLElement>('[data-grip="true"]')?.focus();
+      card?.querySelector<HTMLElement>(by === 'menu' ? '[aria-haspopup="menu"]' : '[data-grip="true"]')?.focus();
     });
   };
 
@@ -435,7 +458,7 @@ export function SourcesPage() {
    * `sources.remove` goes out when the toast closes without Undo, or on pagehide.
    */
   const removeSource = (target: Source) => {
-    // Keyboard focus was on the card's Remove button: move it to the neighbouring card (or Add).
+    // Keyboard focus was on the card's Remove button: move it to the neighbouring card (or the box).
     const order = shown.map((s) => s.id);
     const at = order.indexOf(target.id);
     const neighbour = order[at + 1] ?? order[at - 1];
@@ -457,7 +480,7 @@ export function SourcesPage() {
         const list = queryClient.getQueryData<Source[]>(rpcKey('sources.list'));
         if (list) setCache(list.filter((s) => s.id !== target.id));
         // Its titles leave My List, Favorites, Recent and Continue watching now, before the
-        // source is un-hidden: the rails must not show them again until the refetch lands.
+        // source is un-hidden: Home's rows must not show them again until the refetch lands.
         dropSourcesFromLists(queryClient, [target.id]);
         useImportProgressStore.getState().clear(target.id);
         void Promise.all([
@@ -491,9 +514,8 @@ export function SourcesPage() {
     nextFrame(() => {
       const cards = listRef.current?.querySelectorAll<HTMLElement>('[data-source-id]') ?? [];
       const card = [...cards].find((el) => el.dataset.sourceId === neighbour);
-      // Remove sits in the card's More menu: the neighbour's menu button takes the same place.
-      const next = card?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? card?.querySelector<HTMLElement>('a');
-      (next ?? document.querySelector<HTMLElement>('[data-testid="sources-add"], [data-testid="sources-onboarding"] button'))?.focus();
+      // To its name, not to its own Remove: Enter pressed twice must not take two sources.
+      (card?.querySelector<HTMLElement>('a') ?? document.querySelector<HTMLElement>('[data-testid="sources-add"]'))?.focus();
     });
   };
 
@@ -575,59 +597,31 @@ export function SourcesPage() {
   // How many of the three differ from the default (the count on the View button and the phone's).
   const viewChanges = (view.sort !== DEFAULT_VIEW.sort ? 1 : 0) + (view.kind !== DEFAULT_VIEW.kind ? 1 : 0) + (view.status !== DEFAULT_VIEW.status ? 1 : 0);
 
-  // The count columns the cards share; a stable array while the set is the same, so a change in
-  // one card does not re-render the others.
-  const statSig = statColumnsOf(shown).join(',');
-  const statColumns = useMemo(() => (statSig ? (statSig.split(',') as StatKey[]) : []), [statSig]);
+  // The columns the cards share; one object while they are the same, so a change in one card does
+  // not re-render the others.
+  const columnsKey = JSON.stringify(factColumnsOf(shown, accountById));
+  const columns = useMemo(() => JSON.parse(columnsKey) as FactColumns, [columnsKey]);
 
-  // The page's actions for the header on a phone, and the More menu on every width.
-  const headerAdd = useStable(() => openAdd());
-  const headerRefreshAll = useStable(() => void refreshAll());
-  const headerRemoveAll = useStable(() => openRemoveAll());
-  const hasSources = sources.length > 0;
+  const refreshAllItem = useStable(() => void refreshAll());
+  const removeAllItem = useStable(() => openRemoveAll());
+  // On a phone Refresh all waits in the More menu; it comes onto the page while it runs.
   const moreItems: MenuItem[] = [
     ...(phone
       ? [
-          { id: 'refresh-all', label: t('refreshAll'), icon: <RefreshCw aria-hidden className="size-4" />, disabled: refreshingAll, onSelect: headerRefreshAll },
+          { id: 'refresh-all', label: t('refreshAll'), icon: <RefreshCw aria-hidden size={18} />, disabled: refreshingAll, onSelect: refreshAllItem },
           { id: 'sep', type: 'separator' as const },
         ]
       : []),
-    { id: 'remove-all', label: t('removeAllMenu'), icon: <Trash2 aria-hidden className="size-4" />, danger: true, onSelect: headerRemoveAll },
+    { id: 'remove-all', label: t('removeAllMenu'), icon: <Trash2 aria-hidden size={18} />, danger: true, onSelect: removeAllItem },
   ];
 
+  // The header keeps one function: which way is back is read when it is pressed.
+  const goBack = useGoBack('/dashboard');
+  const back = useRef(goBack);
+  back.current = goBack;
   useLayoutEffect(() => {
-    setHeader({
-      title: t('title'),
-      // The count with its noun, as every header's scope reads ("3 sources"); none while empty.
-      subtitle: hasSources ? t('sourceCount', { count: sources.length }) : undefined,
-      // On a phone the page's actions are header buttons, so the cards start right under the header
-      // (no full-width Add bar above them). Wider windows keep them in the toolbar.
-      actions:
-        phone && hasSources ? (
-          <div className="flex items-center gap-1" data-testid="sources-header-actions">
-            {compact ? null : (
-              // The sort and filters, behind one button with the number of active choices, in a bottom sheet.
-              <Tooltip content={t('viewControls')} describe={false}>
-                <Button
-                  variant="ghost"
-                  icon={<ListFilter aria-hidden size={18} />}
-                  onClick={() => setViewSheetOpen(true)}
-                  aria-haspopup="dialog"
-                  className="shrink-0 px-2.5"
-                  data-testid="sources-view-button"
-                >
-                  <span className="sr-only">{t('viewControls')}</span>
-                  {viewChanges > 0 ? <Badge data-testid="sources-view-count">{formatCount(viewChanges, i18n.language)}</Badge> : null}
-                </Button>
-              </Tooltip>
-            )}
-            <IconButton label={t('addSource')} icon={<Plus aria-hidden size={18} />} onClick={headerAdd} data-testid="sources-add" />
-            <Menu label={t('moreActions')} items={moreItems} />
-          </div>
-        ) : undefined,
-    });
-    // moreItems follows phone and refreshingAll; its handlers are stable.
-  }, [setHeader, t, i18n.language, hasSources, sources.length, phone, compact, viewChanges, refreshingAll, headerAdd]);
+    setHeader({ title: t('title'), column: true, back: { onClick: () => back.current() } });
+  }, [setHeader, t]);
 
   // The same three labelled selects in the toolbar's View panel and in the phone sheet.
   const viewSelects = (className: string, labelled = false) => (
@@ -665,12 +659,10 @@ export function SourcesPage() {
     </>
   );
 
-  const refreshAllButton = (className?: string) => (
+  const refreshAllButton = (
     <Button
-      variant="secondary"
       size="sm"
-      className={className}
-      icon={<RefreshCw aria-hidden className="size-4" />}
+      icon={<RefreshCw aria-hidden size={16} />}
       loading={refreshingAll}
       disabled={sources.length === 0}
       onClick={() => void refreshAll()}
@@ -679,12 +671,11 @@ export function SourcesPage() {
       {refreshAllStep && refreshAllStep.total > 1 ? t('refreshAllProgress', refreshAllStep) : t('refreshAll')}
     </Button>
   );
-  const stopButton = (className?: string) => (
+  const stopButton = (
     <Button
       variant="ghost"
       size="sm"
-      className={className}
-      icon={<CircleStop aria-hidden className="size-4" />}
+      icon={<CircleStop aria-hidden size={16} />}
       disabled={stoppingAll}
       onClick={stopRefreshAll}
       data-testid="sources-refresh-all-stop"
@@ -693,45 +684,49 @@ export function SourcesPage() {
     </Button>
   );
 
+  const empty = query.isSuccess && sources.length === 0;
   let body: ReactNode;
   if (query.isPending) body = <SourcesSkeleton />;
   else if (query.isError) body = <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  else if (sources.length === 0) body = <Onboarding section={forSection} onPick={(kind) => openAdd(kind)} />;
+  else if (empty) body = <Onboarding onPick={(kind) => setAdding({ kind })} />;
   else
     body = (
-      <div className="flex flex-col gap-4">
-        {phone ? (
-          // A phone's actions are in the header; a running Refresh all comes out here, with its
-          // progress and Stop.
-          refreshingAll ? (
-            <div className="flex gap-2">
-              {refreshAllButton('flex-1')}
-              {stopButton('flex-1')}
-            </div>
-          ) : null
-        ) : (
-          // The toolbar at the small control size: the sort and filters behind one button, sm
-          // buttons, and More in the cards' More column (pe-2, pe-3: the cards' padding less their
-          // actions' -me-1).
-          <div className={clsx('flex flex-wrap items-center gap-3', compact ? 'justify-end' : 'justify-between')}>
+      <section aria-labelledby="sources-list-title" className="flex flex-col gap-4">
+        <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2.5">
+          <h2 id="sources-list-title" className="me-auto flex min-w-0 items-baseline gap-2.5 text-title text-fg">
+            {t('listLabel')}
             {compact ? null : (
-              <ViewPopover label={t('viewControls')} summary={t(`sort_${view.sort}`)} count={viewChanges} countLabel={formatCount(viewChanges, i18n.language)}>
-                {viewSelects('w-full', true)}
-              </ViewPopover>
+              <span className="text-body-sm font-normal tabular text-fg-muted" data-testid="sources-count">
+                <span aria-hidden>{formatCount(sources.length, i18n.language)}</span>
+                <span className="sr-only">, {t('sourceCount', { count: sources.length })}</span>
+              </span>
             )}
-            <div className="flex flex-wrap items-center gap-2 pe-2 @2xl:pe-3" data-testid="sources-toolbar-actions">
-              {refreshAllButton()}
-              {refreshingAll ? stopButton() : null}
-              <Button variant="primary" size="sm" icon={<Plus aria-hidden className="size-4" />} onClick={() => openAdd()} data-testid="sources-add">
-                {t('addSource')}
-              </Button>
+          </h2>
+          {/* One source has its own Refresh and Remove right under this row. */}
+          {sources.length > 1 || refreshingAll ? (
+            <div className="flex flex-wrap items-center gap-2" data-testid="sources-toolbar-actions">
+              {compact ? null : phone ? (
+                // The sort and filters, behind one button with the number of active choices, in a bottom sheet.
+                <Tooltip content={t('viewControls')} describe={false}>
+                  <Button size="sm" icon={<ListFilter aria-hidden size={18} />} onClick={() => setViewSheetOpen(true)} aria-haspopup="dialog" data-testid="sources-view-button">
+                    <span className="sr-only">{t('viewControls')}</span>
+                    {viewChanges > 0 ? <Badge data-testid="sources-view-count">{formatCount(viewChanges, i18n.language)}</Badge> : null}
+                  </Button>
+                </Tooltip>
+              ) : (
+                <ViewPopover label={t('viewControls')} summary={t(`sort_${view.sort}`)} count={viewChanges} countLabel={formatCount(viewChanges, i18n.language)}>
+                  {viewSelects('w-full', true)}
+                </ViewPopover>
+              )}
+              {phone && !refreshingAll ? null : refreshAllButton}
+              {refreshingAll ? stopButton : null}
               <Menu label={t('moreActions')} items={moreItems} />
             </div>
-          </div>
-        )}
+          ) : null}
+        </div>
         {/* Your order needs no explanation: the grip's tooltip says how to move a card. */}
         {manual ? null : (
-          <p className="text-sm text-fg-muted" data-testid="sources-view-hint">
+          <p className="text-body-sm text-fg-muted" data-testid="sources-view-hint">
             {isFiltered(activeView) ? t('filteredHint', { shown: shown.length, total: sources.length }) : t('sortedHint')}{' '}
             <button type="button" className={TEXT_LINK} onClick={() => setView(DEFAULT_VIEW)} data-testid="sources-view-reset">
               {t('showYourOrder')}
@@ -741,17 +736,13 @@ export function SourcesPage() {
         {shown.length === 0 ? (
           <EmptyState
             size="inline"
-            icon={<ListFilter aria-hidden className="size-6" />}
+            icon={<ListFilter aria-hidden size={24} />}
             title={t('filteredEmptyTitle')}
             description={t('filteredEmptyBody')}
-            action={
-              <Button variant="secondary" onClick={() => setView({ kind: 'all', status: 'all' })}>
-                {t('clearFilters')}
-              </Button>
-            }
+            action={<Button onClick={() => setView({ kind: 'all', status: 'all' })}>{t('clearFilters')}</Button>}
           />
         ) : null}
-        <ul ref={listRef} className="flex flex-col gap-3" aria-label={t('listLabel')} data-testid="sources-list">
+        <ul ref={listRef} className="flex flex-col gap-4" aria-label={t('listLabel')} data-testid="sources-list">
           {shown.map((s, i) => (
             <SourceCard
               key={s.id}
@@ -776,15 +767,16 @@ export function SourcesPage() {
               account={accountById.get(s.id)}
               warnDays={warnDays}
               schedule={scheduleById.get(s.id)}
-              statColumns={statColumns}
+              columns={columns}
             />
           ))}
         </ul>
-      </div>
+        {columns.connections ? <p className="max-w-[46rem] px-1 text-body-sm text-pretty text-fg-muted">{t('connectionsNote')}</p> : null}
+      </section>
     );
 
   return (
-    <Page width="default" className="@container" data-testid="sources-page">
+    <Page width="column" className="@container flex flex-col gap-10" data-testid="sources-page">
       {/* The page's single h1 (C16): the shell header shows the same title as a styled paragraph. */}
       <h1 className="sr-only">{t('title')}</h1>
       <p id="sources-reorder-help" className="sr-only">
@@ -793,6 +785,13 @@ export function SourcesPage() {
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      <AddBox
+        key={boxKey}
+        title={t(empty ? 'onboardTitle' : 'addSource')}
+        lead={empty ? leadFor(forSection, t) : undefined}
+        onAdd={(draft: SourceDraft) => setAdding({ draft, start: true })}
+        onByHand={(draft) => setAdding(draft ? { draft } : { kind: 'xtream' })}
+      />
       {body}
 
       <AddSourceDialog

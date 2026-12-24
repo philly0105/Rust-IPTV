@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 
+import { SHELF_CHANNELS } from '@/api/bootPrefetch';
 import { itemKey } from '@/api/types';
 import { KEEP_SCROLL } from '@/shell/scrollMemory';
 import { CARD_ART, CARD_ROOT, ErrorState, ShelfArrows, cn, stepShelf, useOpenRow } from '@/ui';
@@ -18,8 +19,6 @@ import { LiveCard, LiveCardSkeleton, OpenLiveCard, lendRoom } from './LiveCard';
 import { LiveLine, numberWidth } from './LiveLine';
 import { rowIndexOf, useChannelPresses } from './useChannelPresses';
 
-/** How many channels a shelf holds; the rest are behind its "See all". */
-export const SHELF_CHANNELS = 24;
 /** Up to this many channels stand as cards even when the guide has no pictures: they fit in a glance. */
 const FEW = 12;
 /** Under this many there is nothing more to see. */
@@ -184,12 +183,13 @@ export function LiveShelf({ id, title, provided, locked, onMenu, paged, live, si
       offset: live.offset,
       strip: live.strip,
       kind: channel && live.kind(channel),
+      guidePending: !nowNext && (live.locksPending || !!paged.guidePendingAt?.(index)),
       guideDown: paged.guideUnavailable,
       onActivate: presses.activate,
       onFavorite: presses.onFavorite,
       onMenu: presses.onMenu,
     };
-    if (plain) return <LiveLine {...shared} wide={next} />;
+    if (plain) return <LiveLine {...shared} wide={next} hearts={!live.allFavorites} />;
     const at = opening.at(index);
     return (
       <>
@@ -290,7 +290,7 @@ export function LiveShelf({ id, title, provided, locked, onMenu, paged, live, si
               aria-setsize={total}
               aria-posinset={i + 1}
               data-open-cell={i}
-              className="relative shrink-0 snap-start scroll-mt-16"
+              className="relative shrink-0 snap-start"
               style={{ width: card, height }}
             >
               {i < drawn && cell(i)}

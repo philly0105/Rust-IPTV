@@ -308,7 +308,7 @@ export function ListPage() {
     if (past) marks.push({ icon: History, label: past, testId: 'row-archive' });
     if (shut) marks.push({ icon: Lock, label: tl('locked'), testId: 'row-locked' });
     const still = (p: EpgProgram): NowOn => ({ title: p.title, progress, minutesLeft: left, ...(p.icon ? { icon: p.icon } : {}) });
-    return { now: cur ? still(cur) : !locksPending && (shut || paged.guideKnown(index)) ? null : undefined, note: shut ? tl('locked') : undefined, marks, strip, twice, onOpen: () => play(channel, cur?.title) };
+    return { now: cur ? still(cur) : !locksPending && (shut || !paged.guidePendingAt(index)) ? null : undefined, note: shut ? tl('locked') : undefined, marks, strip, twice, onOpen: () => play(channel, cur?.title) };
   };
   const sourceName = (id: string) => sourceById.get(id)?.name ?? (sources ? t('unknownSource') : undefined);
   const openMenu = (row: Row, pos: { x: number; y: number }) => setMenu({ pos, key: row.key });

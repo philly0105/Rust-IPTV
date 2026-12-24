@@ -24,7 +24,7 @@ import type { GuideHydrator, HydrationTicket } from './hydration';
 import { programmeChunks, sameProgrammeChunk, type ProgrammeChunk } from './programmeChunks';
 import type { GuideRenderWindow } from './renderWindow';
 
-export { CELL_TEXT_MIN_PX, cellTextPadPx } from '../lib/epgTime';
+export { CELL_TEXT_MIN_PX } from '../lib/epgTime';
 
 /**
  * Now, in px from the rows' origin: a CSS variable set only on an airing cell's aired part and on
@@ -755,12 +755,15 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
             data-genre={genre ?? undefined}
             className={cn(
               // Clip shifted labels at the programme boundary without creating a scroll container.
-              'absolute inset-y-0.75 flex items-center overflow-clip rounded-md text-start focus-visible:shadow-none focus-visible:-outline-offset-3 focus-visible:outline-fg',
+              // The focus ring is drawn inside the cell: the row cuts what stands out of it.
+              'absolute inset-y-0.75 flex items-center overflow-clip rounded-md text-start focus-visible:shadow-none focus-visible:-outline-offset-3',
               'motion-safe:transition-[background-color,scale] motion-safe:duration-(--duration-fast) motion-safe:active:scale-[0.985]',
               // What is on now is the lightest and what is over the faintest; the one the page's top
-              // is about is the pale one. `data-over`: the pointer is on its quick action.
+              // is about is the pale one. There the ring is as dark as the words, with a pale rim
+              // around it: at the very edge it would pass for the sheet. `data-over`: the pointer is
+              // on its quick action.
               chosen
-                ? 'on-pale'
+                ? 'on-pale [--color-focus:var(--color-fg)] focus-visible:-outline-offset-6'
                 : cn(
                     'hover:bg-fg/26 data-over:bg-fg/26',
                     muted ? 'bg-fg/4 text-fg-subtle' : airing ? 'bg-fg/17' : past ? 'bg-fg/5 text-fg-muted' : 'bg-fg/9',

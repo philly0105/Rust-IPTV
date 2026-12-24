@@ -1,7 +1,6 @@
 /**
  * U4-fix4: craft review findings F7/F8 (PosterRail RTL + reduced motion),
- * F9 (capped search with "Show more"), F11 (localized runtimes), and F1
- * (detail backdrop stacking context; see also pages.test.tsx).
+ * F9 (capped search with "Show more") and F11 (localized runtimes).
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
@@ -10,7 +9,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CatalogSearchResult } from '@/api/rpc';
 import type { VodItem } from '@/api/types';
 
-import { PosterRail, railEdges, railScrollDelta } from '../components/PosterRail';
+import { PosterRail, railEdges } from '../components/PosterRail';
 import { formatRuntime, resetRuntimeFormatCache, type RuntimeKey } from '../lib/format';
 import {
   SEARCH_LIMIT,
@@ -31,15 +30,6 @@ afterEach(() => {
 });
 
 describe('F7: PosterRail RTL', () => {
-  it('flips the scroll delta in RTL and keeps the page size', () => {
-    expect(railScrollDelta(1, false, 900, 150)).toBe(750);
-    expect(railScrollDelta(-1, false, 900, 150)).toBe(-750);
-    expect(railScrollDelta(1, true, 900, 150)).toBe(-750);
-    expect(railScrollDelta(-1, true, 900, 150)).toBe(750);
-    // Narrow rail: never less than one card.
-    expect(railScrollDelta(1, true, 100, 150)).toBe(-150);
-  });
-
   it('computes edges from |scrollLeft| so RTL negative offsets work', () => {
     expect(railEdges(0, 500, 2000)).toEqual({ start: true, end: false });
     expect(railEdges(-12, 500, 2000)).toEqual({ start: false, end: false });
@@ -50,8 +40,7 @@ describe('F7: PosterRail RTL', () => {
 });
 
 function renderRail(opts: { rtl: boolean; reduced: boolean }) {
-  const scrollBy = vi.fn();
-  Object.defineProperty(HTMLElement.prototype, 'scrollBy', { configurable: true, writable: true, value: scrollBy });
+  const scrollTo = vi.fn();
   vi.spyOn(window, 'matchMedia').mockImplementation(
     (query: string) =>
       ({
@@ -84,12 +73,15 @@ function renderRail(opts: { rtl: boolean; reduced: boolean }) {
   const list = screen.getByRole('list');
   Object.defineProperty(list, 'clientWidth', { configurable: true, value: 900 });
   Object.defineProperty(list, 'scrollWidth', { configurable: true, value: 3000 });
-  return { scrollBy, list };
+  Object.defineProperty(list, 'scrollTo', { configurable: true, value: scrollTo });
+  // Cards of 150 with a gap of 16: a step is four of them.
+  [...list.children].forEach((card, i) => Object.defineProperty(card, 'offsetLeft', { configurable: true, value: (opts.rtl ? -1 : 1) * i * 166 }));
+  return { scrollTo, list };
 }
 
 describe('F7/F8: PosterRail paging', () => {
   it('scrolls toward the inline end in RTL (negative left) and enables back after moving', () => {
-    const { scrollBy, list } = renderRail({ rtl: true, reduced: false });
+    const { scrollTo, list } = renderRail({ rtl: true, reduced: false });
     Object.defineProperty(list, 'scrollLeft', { configurable: true, writable: true, value: 0 });
     fireEvent.scroll(list);
     const next = screen.getByRole('button', { name: 'Scroll forward' });
@@ -97,20 +89,20 @@ describe('F7/F8: PosterRail paging', () => {
     expect((next as HTMLButtonElement).disabled).toBe(false);
     expect((prev as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(next);
-    expect(scrollBy).toHaveBeenCalledWith({ left: -750, behavior: 'smooth' });
+    expect(scrollTo).toHaveBeenCalledWith({ left: -664, behavior: 'smooth' });
     // The browser reports a negative scrollLeft once the RTL rail moved.
-    list.scrollLeft = -750;
+    list.scrollLeft = -664;
     fireEvent.scroll(list);
     expect((prev as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(prev);
-    expect(scrollBy).toHaveBeenLastCalledWith({ left: 750, behavior: 'smooth' });
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: -0, behavior: 'smooth' });
   });
 
   it('jumps instead of smooth-scrolling under prefers-reduced-motion', () => {
-    const { scrollBy, list } = renderRail({ rtl: false, reduced: true });
+    const { scrollTo, list } = renderRail({ rtl: false, reduced: true });
     fireEvent.scroll(list);
     fireEvent.click(screen.getByRole('button', { name: 'Scroll forward' }));
-    expect(scrollBy).toHaveBeenCalledWith({ left: 750, behavior: 'auto' });
+    expect(scrollTo).toHaveBeenCalledWith({ left: 664, behavior: 'auto' });
   });
 });
 

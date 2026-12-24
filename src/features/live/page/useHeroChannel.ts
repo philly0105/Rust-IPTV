@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 
-import { liveRecentArgs } from '@/api/bootPrefetch';
+import { SHELF_CHANNELS, liveRecentArgs } from '@/api/bootPrefetch';
 import { useRpcQuery } from '@/api/query';
 import { itemKey, sameRef, type Category, type Channel, type ItemRef } from '@/api/types';
 
 import { useLiveViewChannels } from '../hooks/useLiveViewChannels';
 import { usePagedChannels } from '../hooks/usePagedChannels';
 import { isSeparatorName } from '../lib/channelName';
-import { SHELF_CHANNELS } from './LiveShelf';
 
 const NO_REF: ItemRef = { sourceId: '', contentType: 'live', itemId: '' };
 const ROW_STALE_MS = 5 * 60_000;
@@ -69,11 +68,13 @@ export function useHeroChannel({ sourceId, contentType, playing, groups, now, ep
     now,
     epgOffsetMinutes,
   });
-  const channels = group && !first.guidePending ? first.loaded.filter(({ channel }) => !isSeparatorName(channel.name)) : [];
+  // Until its own channels are in, the hook goes on answering with those of the page before.
+  const answered = !!group && first.total !== undefined && !first.refreshing && !first.guidePending;
+  const channels = answered ? first.loaded.filter(({ channel }) => !isSeparatorName(channel.name)) : [];
   const onNow = (channels.find(({ index }) => first.getNowNext(index)?.now) ?? channels[0])?.channel;
 
   const found = lastRow.channel ?? (noLast ? favorites?.getChannel(0) : undefined) ?? onNow;
-  const none = noFavorite && !!groups && (!group || !!first.error || (first.total !== undefined && !first.guidePending && !onNow));
+  const none = noFavorite && !!groups && (!group || !!first.error || (answered && !onNow));
 
   const next = known ?? found;
   const nextKey = next && itemKey(next.ref);

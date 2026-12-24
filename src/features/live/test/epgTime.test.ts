@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { HOUR, MINUTE, canCatchUp, formatRange, formatTimeRange, layoutBlocks, lookbackMs, programIndexAt, programProgress, programWhen } from '../lib/epgTime';
+import { HOUR, MINUTE, canCatchUp, formatRange, formatTimeRange, layoutBlocks, programIndexAt, programProgress, programWhen } from '../lib/epgTime';
 
 const p = (title: string, s: number, e: number) => ({ channelId: 'c', title, start: new Date(s).toISOString(), end: new Date(e).toISOString() });
 const NOW = Date.UTC(2026, 9, 11, 12, 0);
@@ -40,8 +40,6 @@ describe('epgTime', () => {
     expect(canCatchUp(ended, {}, 'xtream', NOW)).toBe(false);
     expect(canCatchUp(p('old', NOW - 30 * HOUR, NOW - 29 * HOUR), archive, 'xtream', NOW)).toBe(false);
     expect(canCatchUp(p('later', NOW + HOUR, NOW + 2 * HOUR), archive, 'xtream', NOW)).toBe(false);
-    expect(lookbackMs({ archive: { enabled: true, durationHours: 400 } })).toBe(168 * HOUR);
-    expect(lookbackMs(undefined)).toBe(3 * HOUR);
   });
 
   it('lays out blocks clipped to the window without overlaps', () => {

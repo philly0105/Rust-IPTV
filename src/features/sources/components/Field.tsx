@@ -36,18 +36,18 @@ export function Field({
   const describedBy = error ? errorId : showHint ? hintId : undefined;
   return (
     <div className={clsx('flex min-w-0 flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="flex items-baseline gap-2 text-sm font-medium text-fg">
+      <label htmlFor={id} className="flex items-baseline gap-2 text-body-sm font-medium text-fg">
         {label}
-        {optional ? <span className="text-xs font-normal text-fg-subtle">{optionalLabel}</span> : null}
+        {optional ? <span className="text-caption font-normal text-fg-subtle">{optionalLabel}</span> : null}
       </label>
       {children({ id, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy })}
       {error ? (
-        <p id={errorId} role="alert" className="text-sm text-danger">
+        <p id={errorId} role="alert" className="text-body-sm text-danger">
           {error}
         </p>
       ) : null}
       {showHint ? (
-        <p id={hintId} className="text-sm text-fg-muted">
+        <p id={hintId} className="text-body-sm text-fg-muted">
           {hint}
         </p>
       ) : null}

@@ -1,6 +1,7 @@
 import { configure, act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { queryClient, rpcKey } from '@/api/query';
 import type { FavoriteEntry, ItemRef, RecentEntry } from '@/api/types';
 
 import { installDomStubs, makeSource, Page, playerMock, renderRoutes, rpcMock, settings } from './harness';
@@ -50,7 +51,7 @@ beforeAll(installDomStubs);
 beforeEach(() => {
   rpcMock.reset();
   playerMock.playItem.mockClear();
-  useShellStore.setState({ paletteOpen: false, helpOpen: false, panelOpen: false, railCollapsed: false });
+  useShellStore.setState({ paletteOpen: false, helpOpen: false, panelOpen: false });
   localStorage.clear();
   const h = rpcMock.handlers;
   h['settings.get'] = () => settings();
@@ -75,8 +76,8 @@ afterEach(cleanup);
 async function openPaletteWith(query: string) {
   const view = renderRoutes(routes, '/favorites');
   await screen.findByText('favorites page');
-  // Sources loaded (the rail shows them) before the palette filters.
-  await screen.findAllByText('Backup 1');
+  // Sources loaded before the palette filters.
+  await waitFor(() => expect(queryClient.getQueryData(rpcKey('sources.list'))).toHaveLength(2));
   act(() => useShellStore.getState().setPaletteOpen(true));
   const palette = await screen.findByTestId('command-palette');
   const input = within(palette).getByPlaceholderText('Type a command or search');
@@ -134,8 +135,8 @@ describe('settings words (L3-app-8)', () => {
     ['xmltv', 'epg'],
     ['hotkeys', 'shortcuts'],
     // Words people use for what a section holds, not only its own terms.
-    ['subtitles', 'playback'],
-    ['captions', 'playback'],
+    ['subtitles', 'subtitles'],
+    ['captions', 'subtitles'],
     ['autoplay', 'playback'],
     ['dark mode', 'appearance'],
     ['font size', 'appearance'],
@@ -281,7 +282,7 @@ describe('palette library matches', () => {
     // Found by what screen readers hear: the cleaned name, the tag after it (w-a11y-03).
     const row = await within(palette).findByText('FOX HD (US)');
     expect(within(palette).getByText('Channels')).toBeTruthy();
-    expect(within(palette).getByText('Movies and series')).toBeTruthy();
+    expect(within(palette).getByText('Movies and shows')).toBeTruthy();
     expect(within(palette).getByText('The Fox Hunt')).toBeTruthy();
     // A few per type, whatever the core sends; the channel's group names its feed.
     const channels = within(palette).getByText('Channels').closest('[cmdk-group]') as HTMLElement;
@@ -442,8 +443,8 @@ describe('palette selection while answers arrive', () => {
     const start = Date.now() + 3_600_000;
     rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId: string }).sourceId === 's1' ? [programme(start)] : []);
     const { palette } = await openPaletteWith('nba');
-    // "Sports" answers at once (its keywords hold "nba"), the guide after a pause.
-    await within(palette).findByText('Sports');
+    // Game Day answers at once (its keywords hold "nba"), the guide after a pause.
+    await within(palette).findByText('Game Day');
     await within(palette).findByText('Inside the NBA');
     await waitFor(() => {
       const first = palette.querySelector('[cmdk-item]');
@@ -452,19 +453,28 @@ describe('palette selection while answers arrive', () => {
     });
   });
 
-  it('a row the user moved to keeps the selection when an answer lands', async () => {
+  it('a row the user moved to keeps the selection, and stays in view, when an answer lands', async () => {
     const start = Date.now() + 3_600_000;
     let answer: (hits: unknown[]) => void = () => undefined;
     rpcMock.handlers['epg.search'] = (a) => ((a as { sourceId: string }).sourceId === 's1' ? new Promise((r) => (answer = r)) : []);
     const { palette, input } = await openPaletteWith('nba');
-    await within(palette).findByText('Sports');
+    await within(palette).findByText('Game Day');
     await waitFor(() => expect(rpcMock.calls.some((c) => c.cmd === 'epg.search')).toBe(true));
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     const picked = palette.querySelector('[cmdk-item][data-selected="true"]')?.textContent;
     expect(picked).toBeTruthy();
-    await act(async () => answer([programme(start)]));
-    await within(palette).findByText('Inside the NBA');
-    await new Promise((r) => setTimeout(r, 50));
+    const shown: string[] = [];
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.textContent ?? '');
+    };
+    try {
+      await act(async () => answer([programme(start)]));
+      await within(palette).findByText('Inside the NBA');
+      await waitFor(() => expect(shown).toContain(picked));
+    } finally {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    }
     expect(palette.querySelector('[cmdk-item][data-selected="true"]')?.textContent).toBe(picked);
   });
 });
@@ -502,8 +512,8 @@ describe('palette programmes on several channels', () => {
 describe('single settings, numbers and pending answers (search lane, 2026-11-16)', () => {
   it("lists a setting by its own name with its section, and opens the group that holds it", async () => {
     const { palette, router } = await openPaletteWith('font size');
-    const row = (await within(palette).findByText('Interface size')).closest('[cmdk-item]') as HTMLElement;
-    expect(within(row).getByText('Settings: Appearance')).toBeTruthy();
+    const row = (await within(palette).findByText('Text and button size')).closest('[cmdk-item]') as HTMLElement;
+    expect(within(row).getByText('Settings: Look')).toBeTruthy();
     fireEvent.click(row);
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/appearance'));
     expect(router.state.location.hash).toBe('#interface-size');
@@ -513,7 +523,7 @@ describe('single settings, numbers and pending answers (search lane, 2026-11-16)
     const { palette, input } = await openPaletteWith('password');
     await within(palette).findByText('Include Xtream and Stalker passwords and keys');
     fireEvent.change(input, { target: { value: 'quality' } });
-    await within(palette).findByText('Stream format');
+    await within(palette).findByText('Live stream format');
   });
 
   it('a typed channel number finds the channel at that number first among the channels', async () => {

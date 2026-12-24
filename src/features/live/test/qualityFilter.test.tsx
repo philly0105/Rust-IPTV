@@ -10,7 +10,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, Page, PageQuery, Settings } from '@/api/types';
 
-import { resetChannelListMemory } from '../components/ChannelList';
 import { EpgGridPage } from '../components/EpgGridPage';
 import { LivePage } from '../components/LivePage';
 import { installDomStubs, makeChannel, renderAt, settings } from './harness';
@@ -97,7 +96,6 @@ beforeEach(() => {
   h['recent.list'] = () => [];
   h['remote.status'] = () => ({ running: false, port: 7310 });
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: { itemId: string } }).ref.itemId.slice(1)));
-  resetChannelListMemory();
   fakes.usePlayerStore.setState({ source: undefined } as never);
 });
 afterEach(() => {
@@ -110,7 +108,8 @@ describe('Live TV quality picker', () => {
     await screen.findByText('Channel 0');
     const button = await screen.findByRole('button', { name: 'Channel quality, Any quality' });
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(button.className).not.toMatch(/\bbg-fg\b/);
+    const pale = () => trigger().hasAttribute('data-on');
+    expect(pale()).toBe(false);
 
     fireEvent.click(button);
     expect(button.getAttribute('aria-expanded')).toBe('true');
@@ -130,8 +129,9 @@ describe('Live TV quality picker', () => {
     fireEvent.click(within(panel()).getByRole('radio', { name: 'Full HD (1080p) and up' }));
     await waitFor(() => expect(patches()).toEqual([{ liveMinQuality: 'fhd' }]));
     await waitFor(() => expect(untagged.disabled).toBe(false));
-    // Inverted while a minimum is set, and named after it.
-    expect(screen.getByRole('button', { name: 'Channel quality, Full HD (1080p) and up' }).className).toMatch(/\bbg-fg\b/);
+    // Pale while a minimum is set, and named after it.
+    expect(screen.getByRole('button', { name: 'Channel quality, Full HD (1080p) and up' })).toBe(trigger());
+    expect(pale()).toBe(true);
 
     fireEvent.click(untagged);
     await waitFor(() => expect(patches()).toEqual([{ liveMinQuality: 'fhd' }, { liveHideUntagged: true }]));
@@ -140,7 +140,7 @@ describe('Live TV quality picker', () => {
     fireEvent.click(within(panel()).getByRole('radio', { name: 'Any quality' }));
     await waitFor(() => expect(patches().at(-1)).toEqual({ liveMinQuality: null }));
     await waitFor(() => expect(untagged.disabled).toBe(true));
-    expect(trigger().className).not.toMatch(/\bbg-fg\b/);
+    expect(pale()).toBe(false);
   });
 
   it('closes on Escape, on Tab past its end and on a press outside, focus back on the button where the keyboard left', async () => {
@@ -244,8 +244,7 @@ describe('Lists the quality filter empties', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all qualities' }));
     await waitFor(() => expect(screen.getByTestId('live-quality-show-all').getAttribute('aria-busy')).toBe('true'));
 
-    const nav = screen.getByRole('navigation', { name: 'Groups' });
-    fireEvent.click(within(nav).getByRole('link', { name: /^All channels/ }));
+    fireEvent.click(within(screen.getByTestId('live-chips')).getByRole('link', { name: 'All channels' }));
     expect(await screen.findByText('No channels in this source')).toBeTruthy();
     expect(screen.queryByText('No channels match the quality filter')).toBeNull();
   });

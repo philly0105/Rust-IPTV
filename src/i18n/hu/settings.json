@@ -201,11 +201,7 @@
   "epgRefreshAll": "Összes műsorújság frissítése",
   "epgRefreshFailed": "Nem sikerült frissíteni a műsorújságot",
   "epgUnreadable": "A műsorújság egy része nem olvasható: {{seen}} műsorból {{skipped}} időpontja ismeretlen formátumú. Ellenőrizze az URL-t, vagy kérdezze meg a szolgáltatóját.",
-  "epgViewMode": "Műsorújság elrendezése",
   "epgDisplayGroup": "Megjelenítés",
-  "epgViewModeHint": "Hogyan jelenítse meg a műsorújság egy csatorna műsorait.",
-  "epgViewList": "Lista",
-  "epgViewTimeline": "Idővonal",
 
   "tmdbEnabled": "Borítók és részletek lekérése a TMDB-ből",
   "tmdbEnabledHint": "A film- és sorozatcímeket elküldi a TMDB-nek a borítók és részletek lekéréséhez.",

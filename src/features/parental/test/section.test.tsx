@@ -467,14 +467,14 @@ describe('"Choose groups" rows and the UI scale', () => {
         expect(row.style.height, `row ${i} height`).toBe(`${h}px`);
         expect(row.style.transform, `row ${i} offset`).toBe(`translateY(${i * h}px)`);
       });
-    // A 40 px row at 100 %, 20 px of it the room around the text line.
-    const large = scaleRowPx(40, 20, 1.25, 'comfortable');
-    expect(large).toBeGreaterThan(40);
+    // A 44 px row at 100 %, 24 px of it the room around the text line.
+    const large = scaleRowPx(44, 24, 1.25, 'comfortable');
+    expect(large).toBeGreaterThan(44);
     expectRows(large);
 
     act(() => setUiScaleState(1, 'compact'));
-    const compact = scaleRowPx(40, 20, 1, 'compact');
-    expect(compact).toBeLessThan(40);
+    const compact = scaleRowPx(44, 24, 1, 'compact');
+    expect(compact).toBeLessThan(44);
     expectRows(compact);
   });
 });

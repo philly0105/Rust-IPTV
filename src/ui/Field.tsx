@@ -647,8 +647,10 @@ export function SearchInput({
           // instead of clearing the search.
           'peer ps-10.5 pe-10 font-medium placeholder:font-normal pointer-coarse:pe-12 [&::-webkit-search-cancel-button]:hidden',
           SEARCH_SIZES[size],
-          // Room for the key hint while it shows; a long placeholder ends in an ellipsis before it.
-          shortcut && 'text-ellipsis pointer-fine:[&:placeholder-shown:not(:focus)]:pe-16',
+          // Empty, it has no clear button to keep clear of; words that are still too long end in an ellipsis.
+          'text-ellipsis placeholder-shown:pe-4',
+          // Room for the key hint while it shows.
+          shortcut && 'pointer-fine:[&:placeholder-shown:not(:focus)]:pe-16',
         )}
         {...rest}
       />

@@ -13,7 +13,7 @@ import type { Category, Page, PageQuery, ParentalLock, ParentalStatus, SeriesIte
 
 import { forgetSpots, rememberSpot } from '../hooks/useScrollMemory';
 import { VodLandingPage } from '../pages/VodLandingPage';
-import { createRpcMock, i18n, installDomStubs, makeSource, renderAt, settings } from './harness';
+import { createRpcMock, i18n, installDomStubs, makeSource, pageScroller, renderAt, settings } from './harness';
 
 // The harness's recorder, made fresh for each test (the mock factories below run before imports).
 const rpcMock = vi.hoisted(() => ({ current: undefined as ReturnType<typeof createRpcMock> | undefined }));
@@ -182,10 +182,9 @@ describe.each(LANDINGS)('locked categories get no rail on the $section landing i
       const release = holdLocks();
       open(kind, section);
       await categoriesInLocksOut();
-      const scroller = screen.getByTestId(`vod-landing-${kind}`);
-      expect(scroller.scrollTop).toBe(0);
+      expect(pageScroller().scrollTop).toBe(0);
       release();
-      await waitFor(() => expect(scroller.scrollTop).toBe(900));
+      await waitFor(() => expect(pageScroller().scrollTop).toBe(900));
     } finally {
       Object.defineProperty(Element.prototype, 'scrollTop', original);
     }

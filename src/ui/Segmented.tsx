@@ -81,6 +81,8 @@ export interface SegmentedOption<T extends string> {
   value: T;
   /** Accessible name; also the visible text unless `content` is given. */
   label: string;
+  /** Drawn before the label, which stays on screen (a small picture of what the segment stands for). */
+  icon?: ReactNode;
   /** Visible content when it is not the label (an icon, a sample). The label then shows as a tooltip. */
   content?: ReactNode;
   /** Out of use, with no reason given: the segment is a disabled button (no pointer events, skipped by the arrows). */
@@ -166,7 +168,9 @@ function Segment<T extends string>({
         className={cn(segmentClass(selected, tone), size === 'sm' && SM_SEGMENT, itemClassName, option.className)}
         {...withTooltipProps(own, triggerProps)}
       >
-        {option.content ?? option.label}
+        {option.icon}
+        {/* Beside an icon the words are an element of their own, so a narrow place can hide them from sight. */}
+        {option.icon ? <span>{option.content ?? option.label}</span> : (option.content ?? option.label)}
       </button>
       {reason ? (
         // The description: read through aria-describedby even while hidden.

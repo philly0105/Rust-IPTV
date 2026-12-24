@@ -21,7 +21,7 @@ const { forgetHomePicks, useHomePicks } = await import('../useHomePicks');
 
 type From = Parameters<typeof useHomePicks>[0];
 
-const NOTHING: From = { playing: null, half: [], favorites: [], saved: [], recent: [], arrivals: [], channels: [], airing: new Map(), sources: new Set(['s1']) };
+const NOTHING: From = { playing: null, half: [], offerHalf: true, favorites: [], saved: [], recent: [], arrivals: [], channels: [], airing: new Map(), sources: new Set(['s1']) };
 const lists: From = { ...NOTHING, half: [half(movie('h1'), 'Half')], saved: [saved(movie('s1'), 'Saved')], arrivals: [film(movie('n1'), 'New')] };
 const key = (id: string) => itemKey(movie(id));
 

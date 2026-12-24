@@ -1125,6 +1125,22 @@ describe('a title under a service that does not hold it', () => {
     expect(location).toBe('/streaming/netflix/movie/src-fixture/m-harbor');
   });
 
+  it("scrolls it in the tab's own frame, clear of an overlay top bar", async () => {
+    netflixHolds();
+    mount('/streaming/netflix/movie/src-fixture/m-harbor', {}, 'netflix', { titlePages: true });
+    const actions = await waitFor(() => {
+      const el = document.querySelector('[data-svc-page="title"] [data-testid="vod-hero-actions"]');
+      if (!el) throw new Error('no page yet');
+      return el;
+    });
+    const frame = actions.closest<HTMLElement>('[data-svc-page="title"]')!;
+    // By the height the chrome says its bar takes: nothing under a solid one.
+    expect(frame.className.split(' ')).toEqual(expect.arrayContaining(['pt-(--top-bar)', '[--top-bar:var(--svc-top-bar-offset)]', 'overflow-y-auto', '[scrollbar-gutter:stable]']));
+    // The page finds it as its scroller, and the shell leaves its place to the page.
+    expect(frame.hasAttribute('data-page-scroller')).toBe(true);
+    expect(frame.hasAttribute('data-own-scroll-memory')).toBe(true);
+  });
+
   it('counts a left-out or hidden group as not holding it', async () => {
     netflixHolds({ excluded: true });
     mount('/streaming/netflix/movie/src-fixture/m-harbor', {}, 'netflix', { titlePages: true });

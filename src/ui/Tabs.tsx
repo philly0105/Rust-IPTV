@@ -1,6 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import { ChipRow, chipFadePx } from './ChipRow';
+import { ChipRow, useChipInView } from './ChipRow';
 import { cn } from './cn';
 import { chipClass } from './Misc';
 import { SEGMENT_TRACK, segmentClass } from './Segmented';
@@ -53,29 +53,7 @@ export function Tabs({ items, value, onChange, label, className, variant = 'chip
   const enabled = items.filter((i) => !i.disabled);
   const [list, setList] = useState<HTMLDivElement | null>(null);
 
-  // Keep the selected tab whole and clear of the fades (a click on a cut tab, arrow keys, opening on a later tab).
-  useLayoutEffect(() => {
-    const tab = refs.current.get(value);
-    if (!list || !tab) return;
-    const reveal = () => {
-      if (list.scrollWidth - list.clientWidth <= 1) return;
-      const box = list.getBoundingClientRect();
-      const r = tab.getBoundingClientRect();
-      if (box.width <= 0) return;
-      const fade = chipFadePx(list);
-      if (r.left < box.left + fade) list.scrollLeft -= box.left + fade - r.left;
-      else if (r.right > box.right - fade) list.scrollLeft += r.right - (box.right - fade);
-    };
-    // P2-RAILS-5: from a one-shot observer, whose callback comes after the browser's layout and
-    // before paint, so the tab is in view in the first frame and the commit reads no layout.
-    if (typeof ResizeObserver === 'undefined') return reveal();
-    const ro = new ResizeObserver(() => {
-      ro.disconnect();
-      reveal();
-    });
-    ro.observe(list);
-    return () => ro.disconnect();
-  }, [list, value]);
+  useChipInView(list, value, () => refs.current.get(value));
 
   const move = (e: KeyboardEvent<HTMLDivElement>) => {
     const idx = enabled.findIndex((i) => i.id === value);

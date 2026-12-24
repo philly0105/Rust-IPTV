@@ -119,7 +119,7 @@ describe('the page', () => {
   it('each row goes with its switch in Settings, the picture with its own', async () => {
     const gone: Record<keyof DashboardRails, string[]> = {
       hero: [],
-      // The first row has its favorites left, On now goes with them.
+      // The first row has its favorites left (the picture takes one of them), On now goes with them.
       continueWatching: [],
       liveFavorites: ['up-next', 'on-now'],
       recentlyAdded: ['new-movies', 'new-shows'],
@@ -130,7 +130,7 @@ describe('the page', () => {
       recentSources: ['recent-sources'],
     };
     for (const [key, ids] of Object.entries(gone) as [keyof DashboardRails, string[]][]) {
-      open({ ...full(), off: [key] });
+      open({ ...full(), favorites: [...full().favorites!, favorite(live('2'), 'Night News')], off: [key] });
       const left = ROWS.filter((id) => !ids.includes(id));
       await waitFor(() => expect(rows(), key).toEqual(left));
       await settle();
@@ -138,6 +138,18 @@ describe('the page', () => {
       expect(!!screen.queryByTestId('home-hero'), key).toBe(key !== 'hero');
       cleanup();
     }
+  });
+
+  it('with Continue watching switched off, the picture offers nothing half-watched either', async () => {
+    const top = async () => within(await screen.findByTestId('home-hero')).getAllByRole('tab').map((tab) => tab.getAttribute('aria-label')!);
+    open();
+    await waitFor(async () => expect(await top()).toContain('The Long Signal'));
+    cleanup();
+    open({ ...full(), off: ['continueWatching'] });
+    await waitFor(async () => expect((await top()).length).toBeGreaterThan(1));
+    await settle();
+    expect(await top()).not.toContain('The Long Signal');
+    expect(screen.getByTestId('home-hero').textContent).not.toContain('The Long Signal');
   });
 
   it('plays with the kind of the source, from the top and from a row; of a source that is gone it says so', async () => {
@@ -422,7 +434,7 @@ describe('when something fails', () => {
     it('one error stands for them, in the place of the picture, and what did load stays below it', async () => {
       open(full(), down());
       const error = await screen.findByTestId('dashboard-error');
-      expect(within(error).getByRole('heading', { name: "Couldn't load your dashboard" })).toBeTruthy();
+      expect(within(error).getByRole('heading', { name: "Couldn't load Home" })).toBeTruthy();
       // What to do about it is about their own data, not about the provider.
       expect(within(error).getByText(/stored on your Tsrust server/)).toBeTruthy();
       expect(within(error).queryByText(/provider/)).toBeNull();

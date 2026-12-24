@@ -10,12 +10,19 @@ function itemOf(s: PlayerState): PlayingItem | null {
   const src = s.source;
   const ref: ItemRef | undefined = src?.ref;
   if (!src || !ref || s.status === 'idle') return null;
-  return { ref, isLive: src.isLive, title: src.title, ...(src.episodeId ? { episodeId: src.episodeId } : {}) };
+  return {
+    ref,
+    isLive: src.isLive,
+    title: src.title,
+    ...(src.episodeId ? { episodeId: src.episodeId } : {}),
+    ...(s.mode === 'external' ? { elsewhere: true } : {}),
+    ...(s.status === 'error' ? { failed: true } : {}),
+  };
 }
 
 function same(a: PlayingItem | null, b: PlayingItem | null): boolean {
   if (!a || !b) return a === b;
-  return sameRef(a.ref, b.ref) && a.episodeId === b.episodeId && a.isLive === b.isLive && a.title === b.title;
+  return sameRef(a.ref, b.ref) && a.episodeId === b.episodeId && a.isLive === b.isLive && a.title === b.title && a.elsewhere === b.elsewhere && a.failed === b.failed;
 }
 
 /** The picture is a video element the page can hold (see `PlayingState.movable`). */

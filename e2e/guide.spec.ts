@@ -1,14 +1,14 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import type { ChannelEdit, GuideSearchHit, RecordingCapabilities, RecordingRule, Source } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying, resumeRecord } from './helpers/media';
-import { blurFocus } from './helpers/ui';
+import { blurFocus, fullWindow, playerStrip } from './helpers/ui';
 
-// Run 2 C5 guide UI against the mock M3U and its XMLTV (three days of programmes whose
-// titles repeat across slots and channels): the URL-backed window with back and forward,
-// Jump to date and time, guide search, Record series from a search hit, and the preview band.
+// The guide against the mock M3U and its XMLTV (three days of programmes whose titles repeat
+// across slots and channels): the URL-backed window with back and forward, Jump to date and
+// time, guide search, Record series from a search hit, and the chosen programme on top.
 
 const NAME = 'Guide M3U';
 
@@ -28,7 +28,15 @@ test.describe.serial('guide: window, jump, search, series', () => {
     await page.goto(`/epg?source=${encodeURIComponent(source.id)}`);
     await expect(page.getByTestId('epg-grid')).toBeVisible();
   };
+  /** The day on screen, with its time range for a screen reader; a press opens Jump to date and time. */
   const windowLabel = (page: Page) => page.getByTestId('guide-window');
+  /** The search is as narrow as its icon until it is pressed. */
+  const openSearch = async (page: Page) => {
+    const field = page.getByRole('searchbox', { name: 'Search the guide' });
+    await field.click();
+    await expect(field).toBeFocused();
+    return field;
+  };
   const atOf = (url: string) => new URL(url).searchParams.get('at');
   // textContent, as toHaveText reads it: innerText breaks the line before the sr-only ", Jump to date and time".
   const labelOf = async (page: Page) => ((await windowLabel(page).textContent()) ?? '').trim();
@@ -41,7 +49,7 @@ test.describe.serial('guide: window, jump, search, series', () => {
     const label0 = await labelOf(page);
     expect(atOf(page.url())).toBeNull();
 
-    await page.getByRole('button', { name: '3 hours later' }).click();
+    await page.getByRole('button', { name: 'Later', exact: true }).click();
     await expect(windowLabel(page)).not.toHaveText(label0);
     const label1 = await labelOf(page);
     const at1 = atOf(page.url());
@@ -143,7 +151,7 @@ test.describe.serial('guide: window, jump, search, series', () => {
     test.skip(!caps.supported, 'recording is not available on this machine');
 
     await gotoGuide(page);
-    const field = page.getByRole('searchbox', { name: 'Search the guide' });
+    const field = await openSearch(page);
     await field.fill('news');
     const panel = page.getByTestId('guide-search-panel');
     await expect(panel).toHaveAttribute('data-state', 'results');
@@ -167,33 +175,45 @@ test.describe.serial('guide: window, jump, search, series', () => {
     for (const r of rules) await rpc(request, 'recordings.removeRule', { id: r.id, keepScheduled: false });
   });
 
-  // Review round 1: at 390 px the time controls ran off screen (Now at x 387-437), the window
-  // label overflowed its h-8 box, and the search panel ran under the rail and past the edge.
-  test('on a phone the time controls, the label and the search panel stay on screen', async ({ page }) => {
+  // At 390 px nothing may run off the screen: the scope and Now stand in the row of tools, the other
+  // days are a swipe along it, and the header holds the search and the rarer tools.
+  test('on a phone the tools, the day and the search panel stay on screen', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoGuide(page);
-    const inside = async (loc: ReturnType<Page['getByTestId']>, left: number) => {
+    const inside = async (loc: Locator) => {
       const box = (await loc.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(left - 0.5);
+      expect(box.x).toBeGreaterThanOrEqual(-0.5);
       expect(box.x + box.width).toBeLessThanOrEqual(390.5);
     };
-    const pageBox = (await page.getByTestId('epg-grid-page').boundingBox())!;
     const time = page.getByTestId('guide-time');
-    await inside(time.getByRole('button', { name: 'Now' }), pageBox.x);
-    await inside(time.getByRole('button', { name: '3 hours later' }), pageBox.x);
-    await inside(windowLabel(page), pageBox.x);
-    const overflow = await windowLabel(page).evaluate((el) => ({
-      y: el.scrollHeight - el.clientHeight,
-      x: el.scrollWidth - el.clientWidth,
-    }));
-    expect(overflow.y).toBeLessThanOrEqual(1);
-    expect(overflow.x).toBeLessThanOrEqual(1);
+    await inside(page.getByTestId('guide-scope'));
+    await inside(time);
+    await inside(time.getByRole('button', { name: 'Now', exact: true }));
+    // Every day can be brought into view, and none of them widens the page.
+    const days = time.getByRole('button');
+    for (let i = 0; i < (await days.count()); i++) {
+      await days.nth(i).scrollIntoViewIfNeeded();
+      await inside(days.nth(i));
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-    const field = page.getByRole('searchbox', { name: 'Search the guide' });
+    // The day on screen, and a jump to any other, from the header's menu.
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    const menu = page.getByRole('menu');
+    await inside(menu);
+    await menu.getByRole('menuitem', { name: /^Jump to date and time/ }).click();
+    const dialog = page.getByTestId('guide-jump');
+    await expect(dialog).toBeVisible();
+    await inside(dialog);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    const field = await openSearch(page);
     await field.fill('news');
     const panel = page.getByTestId('guide-search-panel');
     await expect(panel).toHaveAttribute('data-state', 'results');
-    await inside(panel, pageBox.x);
+    await inside(field);
+    await inside(panel);
   });
 
   // Review round 1 (C2): the guide's channel rows had no menu, so rename and hide were missing there.
@@ -235,65 +255,100 @@ test.describe.serial('guide: window, jump, search, series', () => {
     await rpc(request, 'channels.reset', { sourceId: source.id });
   });
 
-  // CB-GUIDE-PREVIEW: the band above the grid shows the programme under the keyboard cursor and
-  // plays its channel. Under 1000 px tall it starts hidden; the toolbar opens it, and the choice
-  // lasts across reloads. It needs 768 px of width and 700 px of height, and has no toggle below.
-  test('the preview band follows the cursor, plays the channel and remembers being open', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+  // The top of the page is about one programme: the one chosen with a press or the keyboard, never
+  // the one the pointer happens to be over.
+  test('the top shows the chosen programme, plays its channel and gives the rows its room', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
     await gotoGuide(page);
-    const band = page.getByTestId('guide-preview');
-    const toggle = page.getByTestId('guide-preview-toggle');
-    await expect(band).toHaveCount(0);
-    await expect(toggle).toHaveAccessibleName('Show preview');
-    await toggle.click();
-    await expect(band).toBeVisible();
-    await expect(band).toHaveAccessibleName('Programme preview');
-    await expect(toggle).toHaveAccessibleName('Hide preview');
+    const grid = page.getByTestId('epg-grid');
+    const top = page.getByTestId('guide-top');
+    const title = top.getByTestId('guide-top-title');
+    const onNow = (row: number) => page.locator(`button[data-cell-row="${row}"][data-when="now"]`);
+    const titleOf = async (cell: Locator) => (await cell.getAttribute('title')) ?? '';
 
-    // The keyboard cursor on the second channel's current programme; the pointer stays off the grid.
+    // Nothing chosen yet: what is on now on the first channel.
+    await expect(onNow(0)).toHaveCount(1);
+    const first = await titleOf(onNow(0));
+    await expect(title).toHaveText(first);
+
+    // The pointer brings a cell's quick action, and leaves the top alone. At the widest scale a
+    // half hour has room for that button.
+    for (let i = 0; i < 2; i++) {
+      await page.getByRole('button', { name: 'More actions', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Zoom in', exact: true }).click();
+    }
+    await page.locator('button[data-cell-row="2"][data-when="future"]').first().hover();
+    await expect(page.getByTestId('guide-quick-action')).toBeVisible();
+    await expect(title).toHaveText(first);
+
+    // So does another day on screen: the top stays with what is on now.
+    const days = page.getByTestId('guide-time');
+    await days.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+    await expect(windowLabel(page)).toContainText('Tomorrow');
+    await expect(onNow(0)).toHaveCount(0);
+    await expect(grid.locator('button[data-start]').first()).toBeVisible();
+    await expect(title).toHaveText(first);
+    await days.getByRole('button', { name: 'Now', exact: true }).click();
+    await expect(onNow(0)).toHaveCount(1);
+
+    // The keyboard cursor on the second channel's current programme.
     await page.mouse.move(1, 1);
     const channel = ((await page.locator('[data-channel-row="1"] span.line-clamp-2').textContent()) ?? '').trim();
     expect(channel).not.toBe('');
-    const cell = page.locator('button[data-cell-row="1"][aria-label*=", on now"]');
-    await expect(cell).toHaveCount(1);
-    const title = (await cell.getAttribute('title')) ?? '';
-    await cell.focus();
-    await expect(band.getByTestId('guide-preview-title')).toHaveText(title);
-    await expect(band).toContainText(channel);
+    await onNow(1).focus();
+    await expect(title).toHaveText(await titleOf(onNow(1)));
+    await expect(top.getByTestId('guide-top-facts')).toContainText(channel);
     // The XMLTV description of that programme.
-    await expect(band.getByTestId('guide-preview-description')).not.toBeEmpty();
+    await expect(top.getByTestId('guide-top-description')).not.toBeEmpty();
 
-    // Watch live plays that channel in the band.
-    await band.getByRole('button', { name: 'Watch live', exact: true }).click();
-    await expect(band.locator('video')).toHaveCount(1);
+    // Watch live plays that channel in the full window, and Escape leads back to the page.
+    await top.getByRole('button', { name: 'Watch live', exact: true }).click();
+    await expect(fullWindow(page)).toBeVisible();
     await expectPlaying(page, { advance: 1 });
     const rec = await resumeRecord(page);
     expect(rec?.source.isLive).toBe(true);
     expect(rec?.source.title).toBe(channel);
+    await page.keyboard.press('Escape');
+    await expect(playerStrip(page)).toBeVisible();
     await expect(page.locator('[data-channel-row="1"]').getByTestId('guide-playing-mark')).toBeVisible();
 
-    // Open survives a reload; hidden does too.
-    await page.reload();
-    await expect(band).toBeVisible();
-    await toggle.click();
-    await expect(band).toHaveCount(0);
-    await page.reload();
-    await expect(page.getByTestId('epg-grid')).toBeVisible();
-    await expect(band).toHaveCount(0);
-    await expect(toggle).toHaveAccessibleName('Show preview');
+    // Another programme chosen: what plays stays in sight, small, and a press gives it the window again.
+    const corner = top.getByTestId('guide-corner');
+    await expect(corner).toHaveCount(0);
+    await onNow(0).focus();
+    await expect(title).toHaveText(await titleOf(onNow(0)));
+    await expect(corner).toBeVisible();
+    await expectPlaying(page, { advance: 1 });
+    await corner.getByRole('button').click();
+    await expect(fullWindow(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(playerStrip(page)).toBeVisible();
 
-    // Opened, the band still gives way on a narrow or short window, and the toggle goes with it.
-    await toggle.click();
-    await expect(band).toBeVisible();
+    // Scrolled down, the rows take most of the top's room; back at the first row it has it again.
+    const height = async () => (await grid.boundingBox())!.height;
+    const before = await height();
+    await grid.evaluate((el) => { el.scrollTop = 400; });
+    await expect.poll(height).toBeGreaterThan(before + 100);
+    await expect(title).toHaveText(await titleOf(onNow(0)));
+    await grid.evaluate((el) => { el.scrollTop = 0; });
+    await expect.poll(height).toBe(before);
+
+    // A narrow or short window keeps whole rows in view under the top.
     for (const size of [
       { width: 760, height: 800 },
       { width: 1280, height: 690 },
     ]) {
       await page.setViewportSize(size);
-      await expect(band, `${size.width}x${size.height}`).toHaveCount(0);
-      await expect(toggle, `${size.width}x${size.height}`).toHaveCount(0);
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await expect(band).toBeVisible();
+      await expect(title, `${size.width}x${size.height}`).toBeVisible();
+      await expect
+        .poll(
+          () => grid.evaluate((el) => {
+            const foot = Math.min(el.getBoundingClientRect().bottom, document.querySelector('[role=region][aria-label="Now playing"]')?.getBoundingClientRect().top ?? innerHeight);
+            return [...el.querySelectorAll('[data-channel-row]')].filter((row) => row.getBoundingClientRect().bottom <= foot).length;
+          }),
+          { message: `whole rows at ${size.width}x${size.height}` },
+        )
+        .toBeGreaterThanOrEqual(3);
     }
   });
 });

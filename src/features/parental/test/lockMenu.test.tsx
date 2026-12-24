@@ -94,7 +94,7 @@ describe('useLockMenuItems', () => {
     core.reset({ pin: PIN, mode: 'ask' });
     const cases: [ParentalLockTarget, string][] = [
       [{ ...channel, contentType: 'movie' }, 'Lock movie'],
-      [{ ...channel, contentType: 'series' }, 'Lock series'],
+      [{ ...channel, contentType: 'series' }, 'Lock show'],
       [{ ...channel, contentType: 'radio' }, 'Lock station'],
       [{ ...group, targetId: 'g1', name: 'Films' }, 'Lock group'],
     ];

@@ -7,7 +7,7 @@ import { EpgGridPage } from '../components/EpgGridPage';
 import { LivePage } from '../components/LivePage';
 import { HOUR, MINUTE, ms } from '../lib/epgTime';
 import { playChannel, resolveChannelSource } from '../lib/playback';
-import { StalkerPreviewQueue, isTransientEpgError } from '../lib/stalkerPreviewQueue';
+import { StalkerPreviewQueue, isTransientEpgError, resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 // Under CPU load (a cargo build alongside) the 1 s findBy/waitFor default and the 5 s test default
@@ -80,6 +80,12 @@ function handlers(kind: 'stalker' | 'xtream' | 'm3u', s: Partial<Settings> = {},
 }
 
 const callsOf = (cmd: string) => rpcMock.calls.filter((c) => c.cmd === cmd);
+/** The sheet of a channel's programmes, from the channel's menu. */
+async function openPrograms(channel: Element): Promise<HTMLElement> {
+  fireEvent.contextMenu(channel, { clientX: 40, clientY: 40 });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Programmes on this channel' }));
+  return screen.findByRole('dialog');
+}
 
 beforeAll(installDomStubs);
 beforeEach(() => {
@@ -94,7 +100,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('EPG offset: the row and the ribbon agree on what is airing', () => {
+describe("EPG offset: the list and a channel's programmes agree on what is airing", () => {
   /** The raw guide (as published) for every channel: three two-hour programmes around now. */
   function rawGuide(now: number): EpgProgram[] {
     return [
@@ -104,7 +110,7 @@ describe('EPG offset: the row and the ribbon agree on what is airing', () => {
     ];
   }
 
-  it('asks epg.nowNext on the shifted clock under +120 and shows the same programme as the ribbon', async () => {
+  it('asks epg.nowNext on the shifted clock under +120 and shows the same programme as the sheet of them', async () => {
     handlers('xtream', { epgOffsetMinutes: 120 });
     const now = Date.now();
     const guide = rawGuide(now);
@@ -123,16 +129,22 @@ describe('EPG offset: the row and the ribbon agree on what is airing', () => {
     expect(row.getAttribute('aria-label')).toContain('now: Earlier show');
     expect(callsOf('epg.nowNext').some((c) => (c.args as { offsetMinutes?: number }).offsetMinutes === 120)).toBe(true);
 
-    // The ribbon (shifts the list, then picks now) shows the same programme as airing.
-    const ribbon = await screen.findByTestId('epg-ribbon');
-    expect(await within(ribbon).findByRole('button', { name: /^Earlier show,.*on now/ })).toBeTruthy();
     // Shifted by +2 h, "Earlier show" ends an hour from now: the row counts down to that.
-    expect(within(row.parentElement!).getByText('60m')).toBeTruthy();
+    expect(within(row).getByText('1h left')).toBeTruthy();
+    // The sheet (shifts the list, then picks now) shows the same programme as airing.
+    const sheet = await openPrograms(row);
+    const airing = await waitFor(() => {
+      const el = sheet.querySelector<HTMLElement>('[data-when="now"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(airing.textContent).toContain('Earlier show');
+    expect(airing.textContent).toContain('1h left');
   });
 
   it('sends no offset when the setting is 0', async () => {
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findByRole('button', { name: /^1, Channel 0/ });
     await waitFor(() => expect(callsOf('epg.nowNext').length).toBeGreaterThan(0));
     expect(callsOf('epg.nowNext').every((c) => !('offsetMinutes' in (c.args as object)))).toBe(true);
   });
@@ -225,6 +237,34 @@ describe('StalkerPreviewQueue on a silent portal', () => {
     q.destroy();
   });
 
+  it('the lists of a page share the two requests a portal is asked at a time; another portal has its own', async () => {
+    resetStalkerPreviewSources();
+    const open: (() => void)[] = [];
+    const asked: string[] = [];
+    const fetch = (r: ItemRef) => {
+      asked.push(`${r.sourceId} ${r.itemId}`);
+      return new Promise<EpgProgram[]>((answer) => open.push(() => answer([])));
+    };
+    const queue = (sourceId: string) => new StalkerPreviewQueue(fetch, () => undefined, { sourceId, delayMs: 0 });
+    const lists = [queue('one'), queue('one'), queue('one')];
+    lists.forEach((q, i) => q.sync([0, 1, 2].map((n) => ({ ...ref(10 * i + n), sourceId: 'one' }))));
+    expect(asked).toEqual(['one c0', 'one c1']);
+    const other = queue('two');
+    other.sync([{ ...ref(0), sourceId: 'two' }]);
+    expect(asked).toEqual(['one c0', 'one c1', 'two c0']);
+    // Each answer lets one more go, until every list has its channels.
+    open[2]!();
+    for (const done of [0, 1, 3, 4, 5, 6, 7]) {
+      const before = asked.length;
+      open[done]!();
+      await vi.waitFor(() => expect(asked).toHaveLength(before + 1));
+    }
+    expect(asked).toHaveLength(10);
+    expect(new Set(asked).size).toBe(10);
+    [...lists, other].forEach((q) => q.destroy());
+    resetStalkerPreviewSources();
+  });
+
   it('a per-row error does not pause the source', async () => {
     const fetch = vi.fn(async (r: ItemRef) => {
       if (r.itemId === 'c0') throw new Error('no such channel');
@@ -246,7 +286,7 @@ describe('Stalker guide timeouts in the views', () => {
     };
   }
 
-  it('channel rows say the guide is not answering, with one retry and no request storm', async () => {
+  it('the page and its channels say the guide is not answering, with one retry and no request storm', async () => {
     silentPortal();
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
@@ -254,7 +294,7 @@ describe('Stalker guide timeouts in the views', () => {
       renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
       const notice = await screen.findByTestId('guide-unavailable');
       expect(notice.textContent).toContain("The portal's guide isn't answering");
-      await waitFor(() => expect(screen.getAllByTestId('row-guide-unavailable').length).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.getAllByTestId('row-no-guide').some((el) => el.textContent === 'Guide not answering')).toBe(true));
       const rowCalls = () => callsOf('stalker.epg').filter((c) => (c.args as { limit: number }).limit === 3).length;
       // At most the requests already in flight when the first timed out (two workers).
       expect(rowCalls()).toBeLessThanOrEqual(2);
@@ -271,12 +311,12 @@ describe('Stalker guide timeouts in the views', () => {
     }
   });
 
-  it('the ribbon shows the timeout with a retry button instead of loading forever', async () => {
+  it("a channel's programmes show the timeout with a retry button instead of loading forever", async () => {
     silentPortal();
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    const ribbon = await screen.findByTestId('epg-ribbon');
-    expect(await within(ribbon).findByText(/did not answer within 20 s/)).toBeTruthy();
-    expect(within(ribbon).getByRole('button', { name: /try again|retry/i })).toBeTruthy();
+    const sheet = await openPrograms(await screen.findByRole('button', { name: /^1, Channel 0/ }));
+    expect(await within(sheet).findByText(/did not answer within 20 s/)).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: /try again|retry/i })).toBeTruthy();
   });
 
   it('the /epg grid shows the same notice', async () => {
@@ -304,28 +344,20 @@ describe('R6 round 2: layout fixes', () => {
     expect(stalkerArchiveQuery(now - HOUR, now - HOUR + wide, now, 16)).toEqual({ from: now - HOUR, limit: 16 });
   });
 
-  it('the ribbon live button keeps its name when the label is hidden on narrow panes', async () => {
-    // A film plays: the stage is the player, and the ribbon offers the cursor's channel itself
-    // (with nothing playing, the idle card above offers it instead).
-    fakes.usePlayerStore.setState({ source: { ref: { sourceId: 'src9', contentType: 'movie', itemId: 'm1' }, url: 'http://x/film.mp4', title: 'Film', isLive: false } as never });
-    renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    const btn = await screen.findByTestId('ribbon-back-to-live');
-    // The name starts with the label's words (and names the channel it starts).
-    expect(btn.getAttribute('aria-label')).toMatch(/^Watch live, /);
-    expect(btn.querySelector('span.hidden')?.textContent).toBe('Watch live');
-  });
-
   it('live components use logical, not physical, direction classes', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
-    const dir = path.resolve(__dirname, '../components');
     const physical = /(?<![\w:-])(?:text-(?:left|right)|border-[lr](?:-\S+)?|[mp][lr]-\S+|-?(?:left|right)-\S+|rounded-[lr](?:-(?!g\b)\S+)?)(?=["'\s`])/g;
     const hits: string[] = [];
-    for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.tsx'))) {
-      const src = fs.readFileSync(path.join(dir, f), 'utf8');
-      for (const m of src.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
-        const cls = ` ${m[1] ?? m[2] ?? ''} `;
-        for (const h of cls.matchAll(physical)) hits.push(`${f}: ${h[0]}`);
+    for (const folder of ['../components', '../page']) {
+      const dir = path.resolve(__dirname, folder);
+      for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.tsx'))) {
+        const src = fs.readFileSync(path.join(dir, f), 'utf8');
+        // Every string: most class names are the arguments of `cn()`.
+        for (const m of src.matchAll(/"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g)) {
+          const cls = ` ${m[1] ?? m[2] ?? m[3] ?? ''} `;
+          for (const h of cls.matchAll(physical)) hits.push(`${f}: ${h[0]}`);
+        }
       }
     }
     expect(hits).toEqual([]);

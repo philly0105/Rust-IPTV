@@ -2,7 +2,7 @@
 
 import type { TFunction } from 'i18next';
 
-import { itemKey, type Channel, type EpgNowNext, type EpgProgram, type ItemKey, type SourceKind } from '@/api/types';
+import type { Channel, EpgNowNext, EpgProgram, ItemKey, SourceKind } from '@/api/types';
 import { timeLeftText } from '@/lib/timeLeft';
 
 import { plainChannelName } from '../lib/channelName';
@@ -34,6 +34,8 @@ export interface ChannelViewProps {
   kind: SourceKind | undefined;
   /** Its group's name, where the list mixes several. */
   group?: string | undefined;
+  /** What is on is still being read, so it is too early to say that the guide has nothing. */
+  guidePending?: boolean;
   /** A portal whose guide is not answering. */
   guideDown?: boolean;
   /** `double`: the second press of a double click. */
@@ -60,6 +62,8 @@ export interface LiveShared {
   kind(channel: Channel): SourceKind | undefined;
   /** The heart as it stands: a press that is on its way wins over what was read. */
   favorite(channel: Channel, stored: boolean): boolean;
+  /** The list is the favorites: a heart on every line would tell none from another. */
+  allFavorites?: boolean;
   play(channel: Channel, nowNext: EpgNowNext | undefined): void;
   toggleFavorite(channel: Channel, favorite: boolean): void;
   openMenu(pos: { x: number; y: number }, at: ChannelAt): void;
@@ -94,6 +98,7 @@ interface Words {
   noGuide: string;
   guideDown: string;
   archive: string;
+  more: string;
   counted: Map<string, string>;
 }
 
@@ -111,6 +116,7 @@ export function words(t: TFunction<'live'>): Words {
       noGuide: t('noGuideShort'),
       guideDown: t('guideNotAnswering'),
       archive: t('archive'),
+      more: t('common:moreActions'),
       counted: new Map(),
     };
     wordsOf.set(t, w);
@@ -181,4 +187,7 @@ export function channelAt(el: EventTarget | null): ChannelAt | undefined {
   return row ? elements.get(row) : undefined;
 }
 
-export const channelKey = (channel: Channel): ItemKey => itemKey(channel.ref);
+/** Whether a channel keeps a place for its programme: the guide has not answered, and nothing else would stand there. */
+export function awaitsGuide(p: Pick<ChannelViewProps, 'guidePending' | 'nowNext' | 'locked'>, channel: Channel): boolean {
+  return !!p.guidePending && !p.nowNext && !p.locked && !channel.isRadio;
+}

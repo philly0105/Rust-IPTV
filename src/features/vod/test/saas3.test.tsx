@@ -1,10 +1,10 @@
 /**
- * Product redesign, review fixes (movies, series, search): a download plays from the title's saved
- * position, the one its Resume label shows; the round download button draws its progress; search
+ * Review fixes (movies, series, search): a download plays from the title's saved position, the one
+ * its Resume label shows; the title's page says how a download is doing; search
  * programmes sit under a heading per day with the clock alone; Top results counts what the tabs
  * count, puts two short poster lists in one rail, leads with the type it found most of, drops step
  * buttons where nothing scrolls, finds a result again in its own section on Back, and "See all"
- * leaves focus in the results; the landing's chip row reaches every category from the top.
+ * leaves focus in the results; the landing's tools reach every category from the top.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -15,14 +15,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Category, Channel, Download, GuideSearchHit, ItemRef, PlaybackPosition, SeriesDetail, SeriesItem, VodDetail, VodItem } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { DownloadButton } from '../components/detail/actions';
+import { CHIPS_MAX } from '../components/browse/CategoryChips';
+import { DownloadFact } from '../components/detail/TitleHero';
 import { forgetSpots } from '../hooks/useScrollMemory';
 import { resetRecentSearchCache } from '../lib/recentSearches';
 import { MovieDetailPage } from '../pages/MovieDetailPage';
 import { SearchPage } from '../pages/SearchPage';
 import { SeriesDetailPage } from '../pages/SeriesDetailPage';
-import { CATEGORY_CHIP_LIMIT, CATEGORY_INDEX_KEY, VodLandingPage } from '../pages/VodLandingPage';
-import { currentLocation, i18n, installDomStubs, makeSource, played as playedItems, renderAt, settings } from './harness';
+import { VodLandingPage } from '../pages/VodLandingPage';
+import { currentLocation, findListLink, i18n, installDomStubs, makeSource, openToolsMenu, played as playedItems, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -123,11 +124,12 @@ describe('offline play resumes where the title says', () => {
     rpcMock.handlers['downloads.list'] = () => [download({ positionSeconds: 0 })];
     renderAt('/s/src1/movie/m7', route);
     expect(await screen.findByText('Plays the downloaded copy')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume from 30:00' }));
+    const resume = await screen.findByRole('button', { name: /^Resume/ });
+    // 30 minutes of 2 hours in: the button says how long it still runs.
+    expect(resume.textContent).toBe('Resume · 1h 30m left');
+    fireEvent.click(resume);
     await waitFor(() => expect(played.sources).toHaveLength(1));
     expect(played.sources[0]).toMatchObject({ url: 'http://local/files/42', resumeSeconds: 1800 });
-    // The bar under it says the same.
-    expect(screen.getByText('90 minutes left')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     await waitFor(() => expect(played.sources).toHaveLength(2));
     expect(played.sources[1]).toMatchObject({ url: 'http://local/files/42', resumeSeconds: 0 });
@@ -156,43 +158,41 @@ describe('offline play resumes where the title says', () => {
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     // The episode's row says it is on disk once the queue has loaded.
     expect(await screen.findByTestId('episode-offline')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume episode 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Resume S01E02 Episode 2/ }));
     await waitFor(() => expect(played.sources).toHaveLength(1));
     expect(rpcMock.calls.filter((c) => c.cmd === 'myvideos.playSource').map((c) => c.args)).toEqual([{ id: 9 }]);
     expect(played.sources[0]).toMatchObject({ resumeSeconds: 1200 });
   });
 });
 
-describe('the round download button shows its progress', () => {
-  const renderButton = (d: Download) =>
+describe("a title's download among its facts", () => {
+  const renderFact = (patch: Partial<Download>) =>
     render(
       <I18nextProvider i18n={i18n}>
         <MemoryRouter>
-          <DownloadButton download={d} pending={false} round onStart={() => undefined} />
+          <DownloadFact download={download(patch)} href="/my-videos/42" />
         </MemoryRouter>
       </I18nextProvider>,
     );
 
-  it('draws a ring for the share downloaded around the download glyph, in the accent while it moves', () => {
-    renderButton(download({ status: 'downloading', bytesDownloaded: 45, totalBytes: 100 }));
-    const button = screen.getByTestId('vod-download-button');
-    expect(button.getAttribute('aria-label')).toBe('Downloading 45%');
-    const fill = within(button).getByTestId('vod-download-ring-fill');
-    expect(fill.getAttribute('stroke-dasharray')).toBe('45 100');
-    expect(fill.getAttribute('class')).toContain('stroke-accent');
-    // No spinner: the ring is the progress, and it reads under reduced motion too.
-    expect(button.querySelector('.motion-safe\\:animate-spin')).toBeNull();
+  it.each<[string, Partial<Download>, string]>([
+    ['Queued', { status: 'queued', bytesDownloaded: 0 }, '/downloads'],
+    ['Downloading 45%', { status: 'downloading', bytesDownloaded: 45, totalBytes: 100 }, '/downloads'],
+    // The provider named no size.
+    ['Downloading', { status: 'downloading', bytesDownloaded: 45, totalBytes: 0 }, '/downloads'],
+    ['Download paused', { status: 'paused', bytesDownloaded: 30, totalBytes: 100 }, '/downloads'],
+    ['The download stopped with an error', { status: 'failed' }, '/downloads'],
+    ['Downloaded', { status: 'completed' }, '/my-videos/42'],
+  ])('says "%s", and leads to where it is', (text, patch, href) => {
+    renderFact(patch);
+    const fact = screen.getByRole('link', { name: text });
+    expect(fact.textContent).toBe(text);
+    expect(fact.getAttribute('href')).toBe(href);
   });
 
-  it('keeps the ring neutral while paused, and spins only when the size is unknown', () => {
-    const { unmount } = renderButton(download({ status: 'paused', bytesDownloaded: 30, totalBytes: 100 }));
-    const fill = screen.getByTestId('vod-download-ring-fill');
-    expect(fill.getAttribute('stroke-dasharray')).toBe('30 100');
-    expect(fill.getAttribute('class')).toContain('stroke-fg-muted');
-    unmount();
-    renderButton(download({ status: 'downloading', bytesDownloaded: 30, totalBytes: 0 }));
-    expect(screen.queryByTestId('vod-download-ring')).toBeNull();
-    expect(screen.getByTestId('vod-download-button').querySelector('.motion-safe\\:animate-spin')).not.toBeNull();
+  it('says nothing of one that was canceled', () => {
+    renderFact({ status: 'canceled' });
+    expect(screen.queryByTestId('vod-download-fact')).toBeNull();
   });
 });
 
@@ -521,25 +521,25 @@ describe('Top results', () => {
 describe('the landing reaches every category from the top', () => {
   const cat = (i: number): Category => ({ id: `k${i}`, sourceId: 'src1', contentType: 'movie', name: `Group ${i}`, hidden: false, itemCount: 5, position: i });
 
-  it('lists the first categories as chips above the rails, and All categories opens the index there', async () => {
+  it('has the first categories as chips above the rows, and the button beside them has them all', async () => {
     rpcMock.handlers['catalog.categories'] = () => [...Array.from({ length: 30 }, (_, i) => cat(i)), { ...cat(99), name: 'Hidden one', hidden: true }];
     rpcMock.handlers['catalog.recentlyAdded'] = () => [];
     renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
-    const chips = await screen.findByRole('navigation', { name: 'Categories' });
-    await waitFor(() => expect(within(chips).getAllByTestId('vod-category-chip')).toHaveLength(CATEGORY_CHIP_LIMIT));
+    const chips = await screen.findByRole('group', { name: 'Categories' });
+    await waitFor(() => expect(within(chips).getAllByTestId('vod-category-chip')).toHaveLength(CHIPS_MAX));
     expect(within(chips).getByRole('link', { name: 'Group 0' }).getAttribute('href')).toBe('/s/src1/movies/c/k0');
-    // Before the rails in the page (Recently added is empty here and draws nothing).
-    const rail = await screen.findByRole('heading', { name: /^Group 0/ });
-    expect(chips.compareDocumentPosition(rail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Manage is at the top as well.
-    expect(within(chips).getByRole('button', { name: 'Manage categories (1 hidden)' })).toBeTruthy();
-    const toggle = screen.getByRole('button', { name: 'Browse all categories' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(within(chips).getByRole('button', { name: 'All categories, 30 categories' }));
-    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'));
-    await waitFor(() => expect(document.activeElement).toBe(toggle));
-    expect(await screen.findByRole('list', { name: 'Categories' })).toBeTruthy();
-    expect(localStorage.getItem(CATEGORY_INDEX_KEY)).toBe('1');
+    // Before the rows in the page (Recently added is empty here and draws nothing).
+    const row = await screen.findByRole('heading', { name: /^Group 0/ });
+    expect(chips.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Hiding and showing them is up here as well.
+    expect(within(await openToolsMenu()).getByRole('menuitem', { name: 'Manage categories (1 hidden)' })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'All categories, 30 categories' }));
+    const list = await screen.findByRole('list', { name: 'Categories' });
+    expect(within(list).getAllByRole('link').length).toBeGreaterThan(8);
+    expect(within(list).queryByRole('link', { name: /Hidden one/ })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('Filter categories'), { target: { value: 'Group 29' } });
+    expect((await findListLink(/^Group 29/)).getAttribute('href')).toBe('/s/src1/movies/c/k29');
   });
 });
 

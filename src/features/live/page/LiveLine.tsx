@@ -7,8 +7,9 @@ import { ChannelLogo, ChannelName } from '../components/ChannelLogo';
 import { useLongPress } from '../hooks/useLongPress';
 import { displayChannelName, isSeparatorName, plainChannelName, separatorLabel } from '../lib/channelName';
 import { formatClock, ms } from '../lib/epgTime';
-import { archiveText, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
+import { archiveText, awaitsGuide, channelViewName, leftText, noteChannel, onAir, words, type ChannelViewProps } from './channelView';
 import { underButton } from './LiveCard';
+import { NextAt } from './NextAt';
 
 /** 2.25rem, on the 15 px root. */
 const LOGO_PX = 34;
@@ -16,13 +17,15 @@ const LOGO_PX = 34;
 export interface LiveLineProps extends ChannelViewProps {
   /** Its column is wide enough to say what comes next, or which group the channel is in. */
   wide: boolean;
+  /** A favorite has a heart beside its name. */
+  hearts: boolean;
 }
 
 /**
  * Number, logo, name over programme, time left, and what follows. The number column starts at two
  * digits and is as wide as the list's highest number (`--num-w`, set by the list).
  */
-export const LINE_GRID =
+const LINE_GRID =
   'grid h-full items-center gap-3.5 grid-cols-[max(2.125rem,var(--num-w,0px))_2.25rem_minmax(0,1fr)_4.75rem] ' +
   'data-wide:grid-cols-[max(2.125rem,var(--num-w,0px))_2.25rem_minmax(0,1.35fr)_4.75rem_minmax(0,1fr)] max-sm:gap-3 max-sm:grid-cols-[max(1.75rem,var(--num-w,0px))_2.25rem_minmax(0,1fr)_4.25rem]';
 
@@ -95,7 +98,7 @@ export const LiveLine = memo(function LiveLine(p: LiveLineProps) {
                 {p.group}
               </span>
             )}
-            {p.favorite && <Heart aria-hidden size={13} className="shrink-0 fill-current" data-testid="row-favorite" />}
+            {p.favorite && p.hearts && <Heart aria-hidden size={13} className="shrink-0 fill-current" data-testid="row-favorite" />}
             {archive && (
               <span title={archive} className="inline-flex shrink-0 text-fg-subtle">
                 <History size={12} aria-label={w.archive} data-testid="row-archive" />
@@ -103,17 +106,19 @@ export const LiveLine = memo(function LiveLine(p: LiveLineProps) {
             )}
             {p.locked && <Lock aria-hidden size={13} className="shrink-0 text-fg-subtle" data-testid="row-locked" />}
           </span>
-          <span className="truncate text-match-parent text-body-sm leading-5 text-fg-muted">
+          <span className="grid min-w-0 text-body-sm leading-5 text-fg-muted">
             {cur ? (
-              <span dir="auto" title={cur.title} data-testid="row-now-title">
+              <span dir="auto" title={cur.title} className="truncate text-match-parent" data-testid="row-now-title">
                 {cur.title}
               </span>
             ) : next ? (
-              <span dir="auto" title={next.title} data-testid="row-next">
-                {t('player:nextAt', { time: formatClock(ms(next.start), language), title: next.title })}
+              <NextAt t={t} language={language} programme={next} data-testid="row-next" />
+            ) : awaitsGuide(p, channel) ? (
+              <span className="flex h-5 items-center" data-testid="row-guide-pending">
+                <Skeleton className="h-3 w-2/5 opacity-70" />
               </span>
             ) : (
-              <span dir="auto" data-testid="row-no-guide">
+              <span dir="auto" className="truncate text-match-parent" data-testid="row-no-guide">
                 {p.locked ? w.locked : p.guideDown ? w.guideDown : p.group || !channel.isRadio ? w.noGuide : channel.categoryName}
               </span>
             )}
@@ -154,7 +159,7 @@ export const LiveLine = memo(function LiveLine(p: LiveLineProps) {
         variant="ghost"
         tabIndex={-1}
         label={t('shell:moreActionsFor', { title: plainChannelName(name, p.strip) })}
-        tooltip={t('common:moreActions')}
+        tooltip={w.more}
         icon={<Ellipsis aria-hidden size={18} />}
         aria-haspopup="menu"
         onClick={(e) => p.onMenu(underButton(e.currentTarget), index)}

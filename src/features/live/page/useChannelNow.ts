@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useRpcQuery } from '@/api/query';
 import type { EpgNowNext, ItemRef, SourceKind } from '@/api/types';
 
-import { STALKER_RIBBON_LIMIT } from '../hooks/useChannelPrograms';
+import { PORTAL_EPG_LIMIT } from '../hooks/useChannelPrograms';
 import { usePortalEpg } from '../hooks/usePortalEpg';
 import { useShortEpg, useShortEpgEnabled } from '../hooks/useShortEpg';
 import { refreshNowNext } from '../hooks/refreshNowNext';
@@ -33,7 +33,7 @@ export function useChannelNow(ref: ItemRef | undefined, opts: { kind: SourceKind
   const refs = ref ? [ref] : [];
   const xmltv = useRpcQuery('epg.nowNext', offsetMinutes ? { refs, offsetMinutes } : { refs }, { enabled: !!ref, staleTime: 60_000 });
   // One question to the portal per channel, the same for everything that shows its programmes.
-  const portal = usePortalEpg({ ref: ref ?? NO_REF, limit: STALKER_RIBBON_LIMIT }, { enabled: !!ref && kind === 'stalker', staleTime: 60_000 });
+  const portal = usePortalEpg({ ref: ref ?? NO_REF, limit: PORTAL_EPG_LIMIT }, { enabled: !!ref && kind === 'stalker', staleTime: 60_000 });
   const own = xmltv.data ? Object.values(xmltv.data)[0] : undefined;
   const short = useShortEpg(ref, useShortEpgEnabled(kind) && !!xmltv.data && needsFallback(own));
   // Programmes come unshifted: the one shown as on now is the one on at `now - offset`.

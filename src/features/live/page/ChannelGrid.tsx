@@ -82,6 +82,16 @@ export function playableFrom(paged: Pick<PagedChannels, 'getChannel'>, i: number
 }
 
 /**
+ * The list takes the focus itself while the cursor's channel is still being read. Only then: the page's
+ * arrow keys go to whatever can take it, and would stop at the list as a whole.
+ */
+function holdFocus(list: HTMLElement): void {
+  list.tabIndex = -1;
+  list.addEventListener('blur', () => list.removeAttribute('tabindex'), { once: true });
+  list.focus({ preventScroll: true });
+}
+
+/**
  * One list of channels as part of the page: pictures or lines, in as many columns as fit, and only
  * what is on screen is drawn and asked for. One Tab stop, which the arrow keys move; at the list's
  * edges they go on to what is around it (shell/arrowFlow.ts).
@@ -115,6 +125,7 @@ export function ChannelGrid(props: ChannelGridProps) {
     count: lines,
     getScrollElement: page.scroller,
     scrollMargin: margin ?? page.margin,
+    inPage: true,
     estimateSize: () => height + lineGap,
     overscan: cards ? 2 : 6,
   });
@@ -151,9 +162,12 @@ export function ChannelGrid(props: ChannelGridProps) {
     focusPending.current = null;
     setActive(places.get(id)?.active ?? 0);
   }, [id, setActive]);
-  // A list that shrank (channels removed, a refresh) keeps its cursor on a channel.
+  // A list that shrank (channels removed, a refresh) keeps its cursor on a channel, and the focus with it.
   useEffect(() => {
-    if (total !== undefined && cursor.current > total - 1) setActive(Math.max(0, total - 1));
+    if (total === undefined || cursor.current <= total - 1) return;
+    const end = Math.max(0, total - 1);
+    if (focusPending.current !== null) focusPending.current = end;
+    setActive(end);
   }, [total, setActive]);
   useEffect(() => remember(id, { active }), [id, active]);
 
@@ -166,10 +180,22 @@ export function ChannelGrid(props: ChannelGridProps) {
     const outlet = list.closest('main');
     // The bar outlives the change of page, but it is not where the user was.
     if (focused && focused !== document.body && focused !== outlet && outlet?.contains(focused)) return;
-    list.focus({ preventScroll: true });
+    holdFocus(list);
     focusPending.current = place.active;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Focus that goes to something else on the page has left the list. What is pressed in the bar leaves the
+  // page, and Back finds the keyboard where it was on it.
+  useEffect(() => {
+    const outlet = root.current?.closest('main');
+    if (!outlet) return;
+    const onFocusIn = (e: FocusEvent) => {
+      if (!(e.target instanceof Node && root.current?.contains(e.target))) remember(id, { focused: false });
+    };
+    outlet.addEventListener('focusin', onFocusIn);
+    return () => outlet.removeEventListener('focusin', onFocusIn);
+  }, [id]);
 
   const activeChannel = paged.getChannel(active);
   const onHeading = !!activeChannel && isSeparatorName(activeChannel.name);
@@ -187,7 +213,7 @@ export function ChannelGrid(props: ChannelGridProps) {
     if (lastFocused.current && !lastFocused.current.isConnected && (focused === document.body || focused === null)) {
       lastFocused.current = null;
       focusPending.current = cursor.current;
-      list.focus({ preventScroll: true });
+      holdFocus(list);
     }
     const want = focusPending.current;
     if (want === null) return;
@@ -220,7 +246,7 @@ export function ChannelGrid(props: ChannelGridProps) {
         el.focus({ preventScroll: true });
         focusPending.current = null;
       } else {
-        root.current?.focus({ preventScroll: true });
+        if (root.current) holdFocus(root.current);
         focusPending.current = next;
       }
       setActive(next);
@@ -359,8 +385,6 @@ export function ChannelGrid(props: ChannelGridProps) {
       data-testid="channel-list"
       data-skip-target={main ? '' : undefined}
       data-columns={columns}
-      // Focusable from script only: it holds focus while the cursor's channel is still being read.
-      tabIndex={-1}
       onKeyDown={onKeyDown}
       {...opening.handlers}
       onFocus={(e) => {
@@ -375,7 +399,6 @@ export function ChannelGrid(props: ChannelGridProps) {
         if (!(to instanceof Node && e.currentTarget.contains(to)) && e.target.isConnected) {
           // Left on purpose. What a new drawing takes away blurs inside React's commit, which sends no events.
           lastFocused.current = null;
-          if (to) remember(id, { focused: false });
         }
         opening.handlers.onBlur(e);
       }}
@@ -414,6 +437,7 @@ export function ChannelGrid(props: ChannelGridProps) {
                   strip,
                   kind: channel && live.kind(channel),
                   group: groups ? channel?.categoryName && plainChannelName(channel.categoryName, false) : undefined,
+                  guidePending: !nowNext && (live.locksPending || !!paged.guidePendingAt?.(index)),
                   guideDown: paged.guideUnavailable,
                   onActivate: presses.activate,
                   onFavorite: presses.onFavorite,
@@ -422,7 +446,7 @@ export function ChannelGrid(props: ChannelGridProps) {
                 const open = cards ? opening.at(index) : undefined;
                 return (
                   <div key={index} role="listitem" aria-setsize={count} aria-posinset={index + 1} data-open-cell={cards ? index : undefined} className="relative min-w-0">
-                    {cards ? <LiveCard {...shared} width={cell} /> : <LiveLine {...shared} wide={next} />}
+                    {cards ? <LiveCard {...shared} width={cell} /> : <LiveLine {...shared} wide={next} hearts={!live.allFavorites} />}
                     {open && channel && !isSeparatorName(channel.name) && (
                       <OpenLiveCard
                         at={open}

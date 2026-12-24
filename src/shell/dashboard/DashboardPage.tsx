@@ -33,7 +33,7 @@ import { continueMenu, halfTitle } from './HalfCard';
 import { HomeHero, HomeHeroSkeleton } from './HomeHero';
 import { FavoriteTitlesRow, NewMoviesRow, NewShowsRow, RecentLiveRow, SourceChannelsRow, SourcesRow, TrendingRow, UpNextRow } from './homeRows';
 import { airingNow, firstProgrammeEnd, liveCandidates, onNowItems } from './onAir';
-import { OnNow, useOnNowSize } from './OnNow';
+import { OnNow, onNowPlaceholders, useOnNowSize } from './OnNow';
 import type { TitlePick } from './picks';
 import type { PlayFn } from './play';
 import { readRailEmpty, writeRailEmpty } from './railEmpty';
@@ -41,7 +41,7 @@ import { StableNavigateProvider, useStableNavigate } from './stableNavigate';
 import { favoriteItems, halfItems, takingTurns } from './upNext';
 import { useHomePicks } from './useHomePicks';
 
-// First run only: the welcome brings the Sources onboarding tiles and the add flow with it, in
+// First run only: the welcome brings the Sources page's box and the add flow with it, in
 // a chunk of its own, so a returning user's Home never downloads them.
 const Welcome = lazy(() => import('./Welcome').then((m) => ({ default: m.Welcome })));
 
@@ -277,6 +277,7 @@ function DashboardBody() {
     {
       playing,
       half: continueWatching.isPending ? undefined : continueRows,
+      offerHalf: halfOn,
       favorites: !liveOn ? none : favorites.isPending ? undefined : liveFavorites,
       saved: !myListOn ? none : myList.isPending ? undefined : saved,
       recent: !liveOn ? none : recentSettled ? recentLive : undefined,
@@ -399,8 +400,8 @@ function DashboardBody() {
 
   const welcome = (sources.isSuccess && !hasSources) || welcomeAdding;
   useLayoutEffect(() => {
-    // The picture stands in for the page's head, under the bar.
-    shell.setHeader({ title: t('navDashboard'), bare: !welcome && heroShown });
+    // The picture stands in for the page's head, under the bar, and so does the first start's.
+    shell.setHeader({ title: t('navDashboard'), bare: welcome || heroShown });
   }, [shell, t, welcome, heroShown]);
 
   // First run: nothing to show yet.
@@ -498,7 +499,7 @@ function DashboardBody() {
     // A row still loading draws its skeleton, as tall as its cards, unless it came back empty last time.
     const skeleton = (id: string) => !readRailEmpty(id);
     const rem = 15 * uiScale;
-    const lines = Math.ceil((onNowPending ? onNowSize.limit : onNow.length) / onNowSize.columns);
+    const lines = Math.ceil((onNowPending ? onNowPlaceholders(onNowSize.limit) : onNow.length) / onNowSize.columns);
     const folds: FoldSection[] = [
       { key: 'upNext', height: wide(visible('upNext') && (upNextPending ? skeleton('up-next') : upNext.length > 0)) },
       { key: 'onNow', height: onNowShown && (onNowPending ? skeleton('on-now') : lines > 0) ? Math.floor(lines * 4 * rem) + 40 : 0 },

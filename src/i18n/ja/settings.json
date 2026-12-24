@@ -200,11 +200,7 @@
   "epgRefreshAll": "すべての番組表を更新",
   "epgRefreshFailed": "番組表を更新できませんでした",
   "epgUnreadable": "この番組表の一部を読み込めませんでした。{{seen}} 件中 {{skipped}} 件の番組の時刻が不明な形式です。URL を確認するか、プロバイダーに問い合わせてください。",
-  "epgViewMode": "番組表のレイアウト",
   "epgDisplayGroup": "表示",
-  "epgViewModeHint": "番組表でチャンネルの番組を表示する方法。",
-  "epgViewList": "リスト",
-  "epgViewTimeline": "タイムライン",
 
   "tmdbEnabled": "TMDBからポスターと詳細を取得",
   "tmdbEnabledHint": "ポスターと詳細を調べるため、映画とシリーズのタイトルをTMDBに送信します。",

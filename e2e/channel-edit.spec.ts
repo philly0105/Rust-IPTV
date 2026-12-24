@@ -7,12 +7,12 @@ import { channelButton, gotoLive, showGroups } from './helpers/ui';
 
 // Channel edits (C2): rename from the channel menu and with F2, reset to the
 // provider's name, hide with Shift+Delete and Undo, and unhide from the
-// Hidden channels dialog beside the group list.
+// Hidden channels dialog in the Groups panel.
 //
 // Relies on I-integration's wiring: the edit entries in the live context
 // menu, ChannelEditDialogHost in the shell, useChannelEditShortcuts fed the
-// focused row in LivePage, and a "Hidden channels" button in the group
-// sidebar that opens HiddenChannelsDialog.
+// focused channel in LivePage, and a "Hidden channels" button in the Groups
+// panel that opens HiddenChannelsDialog.
 
 const XTREAM_NAME = 'Channel Edit Xtream';
 
@@ -111,7 +111,7 @@ test.describe.serial('channel edits', () => {
     await expect(toast(page, 'BBC One hidden')).toBeVisible();
     await expect(channelButton(page, 'BBC One')).toHaveCount(0);
 
-    // Hidden channels sits with the groups: a drawer at 1280x800 (d42bfe22).
+    // Hidden channels sits with the groups.
     await showGroups(page);
     await page.getByRole('button', { name: /^Hidden channels/ }).click();
     const dialog = page.getByTestId('hidden-channels-dialog');
@@ -139,7 +139,7 @@ test.describe.serial('channel edits', () => {
     await menuItem(page, 'BBC News', 'Hide channel');
     await expect(channelButton(page, 'BBC News')).toHaveCount(0);
 
-    // Hidden channels sits with the groups: a drawer at 1280x800 (d42bfe22).
+    // Hidden channels sits with the groups.
     await showGroups(page);
     await page.getByRole('button', { name: /^Hidden channels/ }).click();
     const dialog = page.getByTestId('hidden-channels-dialog');

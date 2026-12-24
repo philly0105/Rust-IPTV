@@ -268,8 +268,6 @@ function checkPins(counts: Record<string, number>, pins: Record<string, number>)
 const CONTROL_BORDERS: Record<string, number> = {
   'src/ui/Field.tsx': 3, // the kit input, the checkbox and the radio
   'src/features/parental/PinField.tsx': 1, // the empty PIN cell
-  'src/features/lists/components/NewListForm.tsx': 1, // the new list name input
-  'src/features/lists/dialogs/ManageListsDialog.tsx': 1, // the rename input
   'src/features/stats/components/DayChart.tsx': 1, // the chart baseline, a rule rather than a container edge
 };
 

@@ -6,8 +6,8 @@ import { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';
 
 /**
  * `sources.list` without the sources waiting out their delete-undo window
- * (pendingRemoval.ts). The Sources page hides them at once; the rail, the
- * dashboard and the command palette must not keep listing them for those
+ * (pendingRemoval.ts). The Sources page hides them at once; the source
+ * picker, Home and the command palette must not keep listing them for those
  * eight seconds. The query object is otherwise unchanged.
  */
 export function useVisibleSources() {

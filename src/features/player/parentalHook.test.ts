@@ -140,6 +140,25 @@ describe('parental hook in the play path', () => {
     expect(calls('xtream.streamUrl')).toHaveLength(1);
   });
 
+  it("asks for no archive link of a locked channel before the PIN; a cancelled one keeps what was playing, and can be pressed again", async () => {
+    await playItem(args(open, 'News 24'));
+    const programme = { title: 'Late Night', subtitle: 'The film', isLive: false, isRadio: false, ref: locked, catchupProgramStart: '2026-01-01T22:00:00Z' };
+    const link = vi.fn(async () => ({ ...programme, url: 'http://x/archive/666.ts', kind: 'direct' as const }));
+    const press = async (allow: boolean) => {
+      const pending = store.playOnceResolved(programme, link, { fill: true });
+      await vi.waitFor(() => expect(useGateStore.getState().queue).toHaveLength(1));
+      expect(usePlayerStore.getState()).toMatchObject({ source: { ref: open }, isWindowFilled: false });
+      expect(link).not.toHaveBeenCalled();
+      settleGate(useGateStore.getState().queue[0]!.id, allow);
+      await pending;
+    };
+    await press(false);
+    expect(usePlayerStore.getState().source?.url).toBe('http://x/live/101.m3u8');
+    await press(true);
+    expect(link).toHaveBeenCalledTimes(1);
+    expect(usePlayerStore.getState()).toMatchObject({ source: { url: 'http://x/archive/666.ts' }, isWindowFilled: true });
+  });
+
   it('plays the locked item once the PIN is accepted', async () => {
     await playUnlocked();
   });

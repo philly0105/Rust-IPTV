@@ -13,6 +13,7 @@ import { NoSourcesState, useNoSourcesAdding } from '@/features/sources/component
 import { useGoBack } from '@/features/vod/hooks/useBackKey';
 import { plainChannelName } from '@/lib/channelName';
 import { PHONE_QUERY, readLastSource } from '@/shell/navigation';
+import { useStartOnNextPage } from '@/shell/useStartOnNextPage';
 
 import { addToWall, gateItem } from '../addChannel';
 import { cn, ensureUnlocked, ErrorState, playItem, requestPin, Skeleton, toast, useMediaQuery, useShellHeader, useShortcut } from '../deps';
@@ -282,27 +283,30 @@ export function MultiviewPage() {
   const replace = useCallback((key: string) => openPicker({ kind: 'replace', key }), [openPicker]);
 
   // "Watch in the player": Live TV of the tile's source, playing its channel. Leaving the page
-  // closes the wall's streams; the main player then has the account's connection.
+  // closes the wall's streams, and only then does the main player ask for the account's connection.
   const navigate = useNavigate();
+  const startThere = useStartOnNextPage();
   const watch = useCallback(
     (key: string) => {
       const tile = useMultiviewStore.getState().tiles.find((x) => x.key === key);
       const source = tile && sources.byId.get(tile.ref.sourceId);
       if (!tile || !source) return;
       if (fsActive) void fsExit();
+      startThere(() => {
+        playItem({
+          ref: tile.ref,
+          title: tile.title,
+          isLive: true,
+          isRadio: false,
+          sourceKind: source.kind,
+          fill: true,
+          ...(tile.logo ? { posterUrl: tile.logo } : {}),
+          ...(tile.categoryId ? { categoryId: tile.categoryId } : {}),
+        }).catch(() => toast({ variant: 'error', title: t('errorGenericTitle'), description: t('errorGeneric') }));
+      });
       void navigate(liveTvPath(source.id));
-      playItem({
-        ref: tile.ref,
-        title: tile.title,
-        isLive: true,
-        isRadio: false,
-        sourceKind: source.kind,
-        fill: true,
-        ...(tile.logo ? { posterUrl: tile.logo } : {}),
-        ...(tile.categoryId ? { categoryId: tile.categoryId } : {}),
-      }).catch(() => toast({ variant: 'error', title: t('errorGenericTitle'), description: t('errorGeneric') }));
     },
-    [fsActive, fsExit, navigate, sources.byId, t],
+    [fsActive, fsExit, navigate, sources.byId, startThere, t],
   );
 
   // A quick pick goes up in the slot that offered it (the next free one), through the same checks

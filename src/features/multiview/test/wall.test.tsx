@@ -7,6 +7,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
+import { useLocation } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import { DEFAULT_SETTINGS, itemKey, type ItemRef, type PlayerSource } from '@/api/types';
@@ -48,6 +49,8 @@ const h = vi.hoisted(() => {
     ensureUnlocked: undefined as unknown,
     requestPin: undefined as unknown,
     played: [] as unknown[],
+    /** How many of the wall's streams were open as the main player asked for its own. */
+    openThen: [] as number[],
     header: null as HeaderState | null,
   };
 });
@@ -76,7 +79,10 @@ vi.mock('@/features/player', async () => {
     mode: 'html5',
     stop: () => set({ source: null }),
   }));
-  const playItem = async (args: unknown) => void h.played.push(args);
+  const playItem = async (args: unknown) => {
+    h.openThen.push(h.engines.filter((e) => e.destroy.mock.calls.length === 0).length);
+    h.played.push(args);
+  };
   return { usePlayerStore, playItem };
 });
 
@@ -176,6 +182,7 @@ beforeEach(() => {
   h.ensureUnlocked = vi.fn(async () => true);
   h.requestPin = vi.fn(async () => true);
   h.played.length = 0;
+  h.openThen.length = 0;
 });
 
 afterEach(() => {
@@ -477,6 +484,19 @@ describe('keyboard', () => {
     await waitFor(() => expect(h.played).toHaveLength(1));
     expect(h.played[0]).toMatchObject({ ref: { sourceId: 'm3u1', itemId: 'c2' }, title: 'Channel 2', isLive: true, sourceKind: 'm3u' });
     expect(screen.getByTestId('location').textContent).toBe('/s/m3u1/live');
+  });
+
+  it("closes the wall's streams before the main player asks for its own", async () => {
+    function Wall() {
+      return useLocation().pathname === '/multiview' ? <MultiviewPage /> : null;
+    }
+    seed([1, 2]);
+    renderWithApp(<Wall />);
+    await playAll([1, 2]);
+    fireEvent.click(within(tileEl(2)).getByTestId('multiview-tile-watch'));
+    expect(screen.queryByTestId('multiview-tile-watch')).toBeNull();
+    await waitFor(() => expect(h.played).toHaveLength(1));
+    expect(h.openThen).toEqual([0]);
   });
 
   it('R opens the picker to replace the focused tile', async () => {

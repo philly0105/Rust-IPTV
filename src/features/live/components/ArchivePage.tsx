@@ -224,8 +224,8 @@ function ArchiveBrowser({ channel, kind, plain, sourceName, reach }: { channel: 
   // ---- what can be done ------------------------------------------------------------
   const watchLive = (title?: string) =>
     void playChannel(channel, kind, title, name).catch((err: unknown) => toast({ title: t('playFailed', { name }), description: errorDescription(err), variant: 'error' }));
-  const watchFrom = (p: EpgProgram) =>
-    void playCatchup(channel, kind, p, now, name).catch((err: unknown) => toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }));
+  const watchFrom = (p: EpgProgram, from?: number) =>
+    void playCatchup(channel, kind, p, now, name, from).catch((err: unknown) => toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }));
   const play = (p: EpgProgram, state: ArchiveProgramState) => {
     if (state === 'live') watchLive(p.title);
     else if (state === 'playable' || state === 'airing') watchFrom(p);
@@ -327,7 +327,7 @@ function ArchiveBrowser({ channel, kind, plain, sourceName, reach }: { channel: 
             {watching ? t('backToLive') : t('watchLive')}
           </HeroPlay>
           {!watching && airing?.state === 'airing' && (
-            <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => watchFrom(airing.program)}>
+            <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={() => watchFrom(airing.program, 0)}>
               {t('startOver')}
             </Button>
           )}

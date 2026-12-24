@@ -127,7 +127,7 @@ beforeEach(() => {
   useToastStore.setState({ toasts: [] });
   fakes.usePlayerStore.setState({ source: undefined, status: 'idle' } as never);
   usePlaying.setState({ item: null, movable: false });
-  for (const list of [fakes.recorded.playItem, fakes.recorded.playSource]) list.length = 0;
+  for (const list of [fakes.recorded.playItem, fakes.recorded.playSource, fakes.recorded.wentOn]) list.length = 0;
   shell.openPlayer.mockClear();
   shell.leaveUp.mockClear();
 });
@@ -230,20 +230,35 @@ describe('the programme the page is about', () => {
     expect(fakes.recorded.playItem).toHaveLength(1);
   });
 
-  it('pressed again, what plays from the archive only gets the window: its link is not asked for twice', async () => {
+  it('pressed again, what plays from the archive goes on and gets the window: its link is not asked for twice', async () => {
     renderGuide({ path: '/epg?source=src1', routes: GRID });
     const past = await cell('c1 P-1');
     act(() => plays(CHANNELS[1]!, { isLive: false, catchupProgramStart: past.dataset.start }));
     press(past);
     await waitFor(() => expect(title()).toBe('c1 P-1'));
     press(past);
-    expect(shell.openPlayer).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fakes.recorded.wentOn).toEqual([expect.objectContaining({ subtitle: 'c1 P-1', catchupProgramStart: past.dataset.start })]));
     // The white button of what plays already offers the whole window instead of starting it again.
     const main = top().getByTestId('guide-catchup');
     expect(main.textContent).not.toBe('Play from catch-up');
     fireEvent.click(main);
-    expect(shell.openPlayer).toHaveBeenCalledTimes(2);
+    expect(shell.openPlayer).toHaveBeenCalledTimes(1);
     expect(rpc.of('xtream.catchupUrl')).toEqual([]);
+  });
+
+  it('the archive of what is on now: its cell goes on with it, Start over begins it again', async () => {
+    renderGuide({ path: '/epg?source=src1', routes: GRID });
+    const on = await cell('c1 P0');
+    act(() => plays(CHANNELS[1]!, { isLive: false, catchupProgramStart: on.dataset.start }));
+    press(on);
+    await waitFor(() => expect(title()).toBe('c1 P0'));
+    press(on);
+    await waitFor(() => expect(fakes.recorded.wentOn).toHaveLength(1));
+    // Not back to the channel, which its cell means otherwise.
+    expect(fakes.recorded.playItem).toEqual([]);
+    expect(rpc.of('xtream.catchupUrl')).toEqual([]);
+    fireEvent.click(top().getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(fakes.recorded.playSource).toEqual([expect.objectContaining({ subtitle: 'c1 P0', catchupProgramStart: on.dataset.start })]));
   });
 
   it('follows the keyboard, whose press is the second one', async () => {

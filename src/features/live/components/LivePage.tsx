@@ -569,7 +569,7 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
           strip={strip}
           recording={recording}
           onWatch={() => play(top.channel!, topLocked ? undefined : topNow.nowNext)}
-          onCatchUp={(program) => startCatchUp(program)}
+          onCatchUp={(program) => startCatchUp(program, 0)}
           onResume={() => resume && startCatchUp(resume.program, resume.positionSeconds)}
           onFavorite={() => hearts.toggle(top.channel!, topFavored)}
           onPrograms={() => setProgramsOf(top.channel!)}

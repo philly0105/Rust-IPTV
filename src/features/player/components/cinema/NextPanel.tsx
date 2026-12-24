@@ -19,7 +19,7 @@ import { toast } from '@/ui/Toast';
 
 import { cn } from '../../cn';
 import { closePanel } from '../../panel';
-import { isLockedZap, setPaused, usePlayerStore } from '../../store';
+import { isLockedZap, usePlayerStore } from '../../store';
 import { usePlayerSettings } from '../../useSettings';
 import { useClock, useOnAir } from '../onAir';
 import { STACKED_QUERY } from '../useNarrow';
@@ -121,7 +121,6 @@ function ProgramCard({
   const lang = i18n.language;
   const locale = intlLocale(lang);
   const width = useScaledPx(CARD);
-  const watching = usePlayerStore((s) => s.source?.catchupProgramStart);
   const at = ms(program.start);
   const when = programWhen(program, now);
   const replays = when === 'past' && !!channel && !!kind;
@@ -131,7 +130,6 @@ function ProgramCard({
   const watch = (): void => {
     if (!channel || !kind) return;
     closePanel();
-    if (watching !== undefined && ms(watching) === at) return setPaused(false);
     void playCatchup(channel, kind, program, Date.now(), name).catch((err: unknown) =>
       toast({ title: tl('catchupFailed'), description: errorDescription(err), variant: 'error' }),
     );

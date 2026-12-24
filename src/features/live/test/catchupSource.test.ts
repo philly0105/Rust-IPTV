@@ -17,10 +17,12 @@ vi.mock('@/api/transport', () => ({
     throw new Error(`unmocked rpc ${cmd}`);
   },
 }));
-vi.mock('@/features/player', () => ({ playItem: vi.fn(), playSource: vi.fn() }));
+vi.mock('@/features/player', () => ({ playItem: vi.fn(), playOnceResolved: vi.fn() }));
 
 const { catchupSource, playCatchup } = await import('../lib/playback');
-const { playSource } = await import('@/features/player');
+const { playOnceResolved } = await import('@/features/player');
+/** The source of the last start, whose address is asked for once the player gets to it. */
+const played = () => vi.mocked(playOnceResolved).mock.calls.at(-1)![1]();
 
 const ref = { sourceId: 's1', contentType: 'live' as const, itemId: '10' };
 // 30 minutes, watched an hour after it ended.
@@ -72,15 +74,15 @@ describe('catchupSource for the built-in player (PL-2)', () => {
 describe('the programme length for an archive with none of its own (PV-01)', () => {
   it('a shift archive carries the programme length beside the position, not as its end', async () => {
     await playCatchup(m3u('http://host/live/ch1.ts', { type: 'shift' }), 'm3u', program, NOW);
-    const played = vi.mocked(playSource).mock.calls.at(-1)![0];
-    expect(played.durationSeconds).toBeUndefined();
-    expect(played.catchupProgramSeconds).toBe(1800);
+    const source = await played();
+    expect(source.durationSeconds).toBeUndefined();
+    expect(source.catchupProgramSeconds).toBe(1800);
   });
 
   it('an archive that ends with the programme keeps its length as the media end only', async () => {
     await playCatchup(channel(), 'xtream', program, NOW);
-    const played = vi.mocked(playSource).mock.calls.at(-1)![0];
-    expect(played.durationSeconds).toBe(1800);
-    expect(played.catchupProgramSeconds).toBeUndefined();
+    const source = await played();
+    expect(source.durationSeconds).toBe(1800);
+    expect(source.catchupProgramSeconds).toBeUndefined();
   });
 });

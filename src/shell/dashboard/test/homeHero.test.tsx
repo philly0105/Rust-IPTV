@@ -146,7 +146,8 @@ describe('a channel', () => {
     expect(play).toHaveBeenCalledWith({ ref: c1, title: 'News 24', posterUrl: undefined });
     fireEvent.click(await within(hero()).findByRole('button', { name: 'Start over' }));
     await waitFor(() => expect(playCatchup).toHaveBeenCalledTimes(1));
-    expect(playCatchup).toHaveBeenCalledWith(row, 'xtream', now, expect.any(Number), 'News 24');
+    // 0: from the beginning, also when its archive plays already.
+    expect(playCatchup).toHaveBeenCalledWith(row, 'xtream', now, expect.any(Number), 'News 24', 0);
     fireEvent.click(button('More actions for News 24'));
     expect(menus.channel).toHaveBeenCalledWith(expect.objectContaining({ channel: row, nowTitle: 'Morning Bulletin' }));
     (menus.channel.mock.calls[0]![0] as { onPlay(): void }).onPlay();

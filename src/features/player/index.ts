@@ -3,11 +3,13 @@ export {
   usePlayerStore,
   playItem,
   playSource,
+  playOnceResolved,
   restorePlayback,
   type PlayerMode,
   type PlayerState,
   type PlayerActions,
   type PlayItemArgs,
+  type UnresolvedSource,
   type ZapContext,
 } from './store';
 export { useChannelZap } from './useChannelZap';

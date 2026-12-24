@@ -231,7 +231,7 @@ export function StartOverLive() {
     }
     if (!channel || !kind) return;
     setBusy(true);
-    playCatchup(channel, kind, current, Date.now(), usePlayerStore.getState().source?.title)
+    playCatchup(channel, kind, current, Date.now(), usePlayerStore.getState().source?.title, 0)
       .catch((err: unknown) => toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }))
       .finally(() => setBusy(false));
   };

@@ -183,6 +183,8 @@ export interface HeroProps extends Omit<ComponentPropsWithRef<'section'>, 'child
   playing?: boolean;
   /** The words: a Billing, a line about it, Facts, the buttons (HeroActions). They arrive one by one, again for each item. */
   children: ReactNode;
+  /** Attributes for the element around the words (Home's are the panel of its row of stills). */
+  words?: Omit<ComponentPropsWithRef<'div'>, 'children' | 'className'> | undefined;
   /** At the inline end, level with the buttons. */
   aside?: ReactNode;
   /** Under the words, still over the picture. */
@@ -198,7 +200,7 @@ export interface HeroProps extends Omit<ComponentPropsWithRef<'section'>, 'child
  * The page sets `header.bare`, and its container is `relative isolate`, so the picture stays under
  * what follows.
  */
-export function Hero({ size, art, playing = false, children, aside, below, className, ...rest }: HeroProps) {
+export function Hero({ size, art, playing = false, children, words, aside, below, className, ...rest }: HeroProps) {
   const known = art && !art.pending ? art : null;
   useRoom(known && { url: known.wide ?? known.poster ?? known.logo, name: known.name, ...(known.sourceId ? { sourceId: known.sourceId } : {}) });
   const movable = usePlaying((s) => s.movable) && playing;
@@ -238,7 +240,7 @@ export function Hero({ size, art, playing = false, children, aside, below, class
         )}
       >
         <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-10 gap-y-4">
-          <div key={art?.id} className={cn('pointer-events-auto grid min-w-0 flex-[1_1_18rem] grid-cols-[minmax(0,1fr)] gap-3 words-in max-sm:gap-2.5', size === 'title' ? 'max-w-[58rem]' : 'max-w-[41rem]')}>
+          <div key={art?.id} {...words} className={cn('pointer-events-auto grid min-w-0 flex-[1_1_18rem] grid-cols-[minmax(0,1fr)] gap-3 words-in max-sm:gap-2.5', size === 'title' ? 'max-w-[58rem]' : 'max-w-[41rem]')}>
             {children}
           </div>
           {aside && <div className="pointer-events-auto flex shrink-0 flex-wrap items-center gap-2.5">{aside}</div>}

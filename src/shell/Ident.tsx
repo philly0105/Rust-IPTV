@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
-import { measureLogo } from '@/features/live/components/ChannelLogo';
+import { ChannelLogo, measureLogo } from '@/features/live/components/ChannelLogo';
 import { cn, identTones, nameSeed, Poster, useArtSeed, useImageChain } from '@/ui';
 
 export interface IdentProps {
@@ -104,6 +104,15 @@ export interface ShotProps extends Omit<IdentProps, 'hero' | 'bare' | 'className
   children?: ReactNode;
 }
 
+/**
+ * The channel's logo in a corner of a {@link Shot} (its child), because a programme's picture could be any
+ * channel's. It goes while the shot is the channel's own card, which shows the logo already.
+ */
+export function ShotLogo({ name, logo, sourceId, size, className }: Pick<ShotProps, 'name' | 'logo' | 'sourceId'> & { size: number; className?: string }) {
+  if (!logo) return null;
+  return <ChannelLogo src={logo} name={name} size={size} sourceId={sourceId} className={cn('absolute rounded-[28%] group-has-data-ident/shot:hidden', className)} />;
+}
+
 /** A small 16:9 still of what a channel airs: the programme's picture, or the channel's own card. */
 export function Shot({ still, name, logo, number, sourceId, width, className, children }: ShotProps) {
   return (
@@ -115,7 +124,7 @@ export function Shot({ still, name, logo, number, sourceId, width, className, ch
       aspect="wide"
       width={width}
       fallback={<Ident name={name} logo={logo} number={number} sourceId={sourceId} className="[container-type:size]" />}
-      className={cn('bg-hover after:hidden', className)}
+      className={cn('group/shot bg-hover after:hidden', className)}
     >
       {children}
     </Poster>

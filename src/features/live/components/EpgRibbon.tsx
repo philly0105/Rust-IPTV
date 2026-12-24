@@ -563,7 +563,7 @@ export function EpgRibbon(props: EpgRibbonProps) {
     // in while the lock state loads, since the channel may turn out to be locked.
     body =
       mode === 'list' ? (
-        <div className="flex flex-col" aria-busy="true" aria-label={t('loadingGuide')}>
+        <div className="flex flex-col" role="status" aria-busy="true" aria-label={t('loadingGuide')}>
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="flex items-center gap-3 px-4" style={{ height: listRow }}>
               <Skeleton className="h-3 w-24 shrink-0" />
@@ -572,7 +572,7 @@ export function EpgRibbon(props: EpgRibbonProps) {
           ))}
         </div>
       ) : (
-        <div className="flex gap-1 overflow-hidden px-4 pt-5 pb-2" aria-busy="true" aria-label={t('loadingGuide')}>
+        <div className="flex gap-1 overflow-hidden px-4 pt-5 pb-2" role="status" aria-busy="true" aria-label={t('loadingGuide')}>
           {[160, 220, 120, 260, 180, 200].map((w, i) => (
             <div key={i} className="shrink-0" style={{ width: w }}>
               <Skeleton className="h-[77px]" />

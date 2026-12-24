@@ -2269,7 +2269,7 @@ export function EpgGridPage() {
         {paged.error ? (
           <ErrorState error={paged.error} title={t('guideGridLoadFailed')} onRetry={paged.retry} />
         ) : paged.isLoading || !sourceId ? (
-          <div className="min-h-0 flex-1 overflow-hidden" style={{ paddingTop: headerH }} aria-busy="true" aria-label={t('loadingGuide')}>
+          <div className="min-h-0 flex-1 overflow-hidden" style={{ paddingTop: headerH }} role="status" aria-busy="true" aria-label={t('loadingGuide')}>
             {Array.from({ length: 12 }, (_, i) => (
               <div key={i} className="flex items-center" style={{ height: rowH }}>
                 <span className="flex shrink-0 items-center gap-3 ps-(--page-gutter) pe-3" style={{ width: channelCol }}>

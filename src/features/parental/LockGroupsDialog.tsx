@@ -321,7 +321,7 @@ function GroupList({
   if (cats.error) return <ErrorState size="inline" error={cats.error} onRetry={() => void cats.refetch()} />;
   if (!cats.data) {
     return (
-      <div className="flex flex-col gap-2" aria-busy="true" aria-label={t('loadingGroups')}>
+      <div className="flex flex-col gap-2" role="status" aria-busy="true" aria-label={t('loadingGroups')}>
         {Array.from({ length: 7 }, (_, i) => (
           <Skeleton key={i} className="h-10" />
         ))}

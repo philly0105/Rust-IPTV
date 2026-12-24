@@ -261,7 +261,7 @@ Content overrides (`HeroLayout`, `RowHeader`, `TitleCard`, `PreviewPanel`, `Bran
 
 ## Fonts and wordmarks
 
-Interface type comes only from the installed `@fontsource` packages (the ones in `package.json`: Hanken Grotesk, Nunito Sans, Source Sans 3, Outfit, Albert Sans, Plus Jakarta Sans, DM Sans, Montserrat, Manrope, Figtree, Lato, Bebas Neue, plus the app's Inter and Barlow Semi Condensed). Write plain `@font-face` rules in `theme.css`, the way `src/styles/fonts.css` does: the package's own family name, `font-display: swap`, `src: url('@fontsource-variable/<family>/files/<file>.woff2')`, and the package's `unicode-range` for latin and latin-ext at least. Vite bundles the files into the look's chunk; nothing is fetched from outside.
+Interface type comes only from the installed `@fontsource` packages (the ones in `package.json`: Hanken Grotesk, Nunito Sans, Source Sans 3, Outfit, Albert Sans, Plus Jakarta Sans, DM Sans, Montserrat, Manrope, Figtree, Lato, Bebas Neue, plus the app's Geist). Write plain `@font-face` rules in `theme.css`, the way `src/styles/fonts.css` does: the package's own family name, `font-display: swap`, `src: url('@fontsource-variable/<family>/files/<file>.woff2')`, and the package's `unicode-range` for latin and latin-ext at least. Vite bundles the files into the look's chunk; nothing is fetched from outside.
 
 The wordmark is the service's name set in an open-licensed typeface (SIL OFL or Apache 2.0), converted to SVG outlines, so no font loads for it. Letter-spacing, weight, case and one simple geometric accent are fine. Never trace or embed an official logo or symbol, and never use a service's own typeface. Name the typeface and its licence in a comment in `brand.tsx`.
 

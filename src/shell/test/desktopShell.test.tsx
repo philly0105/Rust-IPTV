@@ -94,7 +94,7 @@ describe('desktop shell', () => {
     await screen.findByText('favorites page');
     await waitFor(() => expect(win.setTheme).toHaveBeenCalledWith('dark'));
     const calls = win.setTheme.mock.calls.length;
-    fireEvent.click(screen.getByTestId('theme-toggle'));
+    fireEvent.keyDown(window, { key: 'L', code: 'KeyL', ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(win.setTheme).toHaveBeenLastCalledWith('light'));
     expect(win.setTheme.mock.calls.length).toBe(calls + 1);
   });

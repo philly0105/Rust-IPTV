@@ -27,7 +27,7 @@ describe('choosing the teams', () => {
     // Every league with a game around now, by name: today's teams and the week's.
     expect(within(dialog).getAllByRole('heading', { level: 3 }).map((e) => e.textContent)).toEqual(['NFL', 'NBA']);
     expect(picks()).toEqual(['nfl:CHI', 'nfl:NE', 'nba:BOS', 'nba:DEN', 'nba:LAL', 'nba:NY']);
-    expect(data.weekCalls.at(-1)).toEqual(strip().slice(8));
+    expect(data.weekCalls.at(-1)).toEqual(strip().slice(7));
     // The search reads words as the page's own does.
     fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Search teams' }), { target: { value: 'los lak' } });
     expect(picks()).toEqual(['nba:LAL']);

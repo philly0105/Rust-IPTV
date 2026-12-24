@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useShellStore } from '@/shell';
+import { pageCovered } from '@/shell/shortcuts';
 import { isTypingTarget } from '@/ui';
 
 /**
@@ -11,14 +12,16 @@ import { isTypingTarget } from '@/ui';
  */
 export function isBackEscape(e: KeyboardEvent): boolean {
   if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return false;
+  // Held a little long, the key goes on after what it closed (the full window, a dialog) is gone.
+  if (e.repeat) return false;
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
   if (isTypingTarget(e.target)) return false;
   const target = e.target instanceof Element ? e.target : null;
   if (target?.closest('[data-mpv-reserved], [data-pip-layer], [role="menu"], [role="dialog"]')) return false;
   if (typeof document !== 'undefined') {
     if (document.fullscreenElement) return false;
-    // The player has the whole window: Escape shrinks it, and the page under it, inert, waits.
-    if (document.getElementById('main')?.closest('[inert]')) return false;
+    // The player has the whole window: Escape shrinks it, and the page under it waits.
+    if (pageCovered()) return false;
     // Escape closes the innermost thing first: a visible tooltip hides on this press, Back waits for the next.
     if (document.querySelector('[role="dialog"][aria-modal="true"], [data-pip-layer]:not([hidden]), [role="tooltip"]')) return false;
   }

@@ -3,7 +3,7 @@
  * Escape on Home, Series, Movies and My List leaves the takeover for the page the user came from;
  * on Search and See all it goes back inside the service; title pages keep Escape for themselves
  * (stop playback, then back). A focused text field gives it up first: the first Escape leaves the
- * field, the next one leaves the page.
+ * field, the next one leaves the page. One press is one step, however long it is held.
  */
 
 import { useRef } from 'react';
@@ -55,7 +55,8 @@ export function useFrameShortcuts({ service, tabs, section, select, exit }: Fram
 
   useShortcut(
     'escape',
-    () => {
+    (e) => {
+      if (e.repeat) return;
       const active = document.activeElement;
       if (active instanceof HTMLElement && isTextEntry(active)) {
         active.blur();

@@ -443,7 +443,12 @@ describe('the frame', () => {
     field.focus();
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(document.activeElement).not.toBe(field);
+    // Held a little long, it is still the same press.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape', repeat: true });
+    await new Promise((r) => setTimeout(r, 50));
     expect(router.state.location.pathname).toBe('/streaming/netflix');
+    press('Escape');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/plain'));
   });
 
   it('Escape during the entrance ends the entrance only; the next Escape leaves', async () => {

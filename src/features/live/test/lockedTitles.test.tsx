@@ -49,9 +49,9 @@ const fakes = await import('./fakes');
 const LIVE = [{ path: '/s/:sourceId/live', element: <LivePage /> }];
 const TOTAL = 40;
 /** Any channel's programme, in the lists (now/next) or among all of its own. */
-const ANY_TITLE = /Show on c\d|Ribbon c\d/;
+const ANY_TITLE = /Show on c\d|Programme c\d/;
 /** The locked channel's programme; c30 to c39 are other channels. */
-const LOCKED_TITLE = /Show on c3(?!\d)|Ribbon c3(?!\d)/;
+const LOCKED_TITLE = /Show on c3(?!\d)|Programme c3(?!\d)/;
 
 function baseHandlers() {
   const h = rpcMock.handlers;
@@ -71,7 +71,7 @@ function baseHandlers() {
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: ItemRef }).ref.itemId.slice(1)));
   h['epg.nowNext'] = (a) =>
     Object.fromEntries((a as { refs: ItemRef[] }).refs.map((r) => [itemKey(r), { now: program(`Show on ${r.itemId}`, now - 10 * MINUTE, now + 20 * MINUTE) }]));
-  h['epg.programs'] = (a) => [program(`Ribbon ${(a as { ref: ItemRef }).ref.itemId}`, now - 10 * MINUTE, now + 20 * MINUTE)];
+  h['epg.programs'] = (a) => [program(`Programme ${(a as { ref: ItemRef }).ref.itemId}`, now - 10 * MINUTE, now + 20 * MINUTE)];
   h['epg.grid'] = (a) => Object.fromEntries((a as { refs: ItemRef[] }).refs.map((r) => [itemKey(r), []]));
   h['favorites.contains'] = () => [];
   h['remote.status'] = () => ({ running: false, port: 7310 });
@@ -208,7 +208,7 @@ describe('Live while the lock list loads', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await release();
-    expect(await within(await screen.findByRole('dialog', { name: 'Programmes on Channel 5' })).findByText('Ribbon c5')).toBeTruthy();
+    expect(await within(await screen.findByRole('dialog', { name: 'Programmes on Channel 5' })).findByText('Programme c5')).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 

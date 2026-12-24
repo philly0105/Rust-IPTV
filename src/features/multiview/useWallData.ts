@@ -150,7 +150,7 @@ export function useTileLogoBackfill(tiles: readonly MultiviewTile[]): void {
 /** The programme on air per tile (guide data), refreshed every minute. */
 export function useNowPlaying(tiles: readonly MultiviewTile[]): Map<ItemKey, string> {
   const refs = useMemo(() => tiles.map((t) => t.ref), [tiles]);
-  // On the user's EPG offset, as the ribbon and the guide pick "on now": a tile titled without it
+  // On the user's EPG offset, as Live and the guide pick "on now": a tile titled without it
   // names another programme than they do. The offset is in the key, so an offset change asks again.
   const { epgOffsetMinutes } = useDisplayPrefs();
   // Titles only: the descriptions would be about half the bytes (L3-serve-ui-5).

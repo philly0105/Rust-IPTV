@@ -12,7 +12,7 @@ export { Button, EmptyState, ErrorState, IconButton, Page, Poster, PosterCellWid
 export type { MenuAction } from '@/ui';
 export { useShell } from '@/shell/store';
 export { useShortcut } from '@/shell/shortcuts';
-export { useSettings } from '@/shell/useSettings';
+export { useSettingsValue } from '@/shell/useSettings';
 export { useVisibleSources } from '@/shell/useVisibleSources';
 export { DashboardRail } from '@/shell/dashboard/DashboardRail';
 export { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';

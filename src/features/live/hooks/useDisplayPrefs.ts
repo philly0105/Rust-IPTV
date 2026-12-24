@@ -1,8 +1,6 @@
-import { useMemo } from 'react';
-
 import { epgOffsetMinutesOf } from '@/api/bootPrefetch';
-import { useRpcQuery } from '@/api/query';
 import type { Settings } from '@/api/types';
+import { useSettingsValue } from '@/shell/useSettings';
 
 /** Rendering preferences the live views apply to channel names and programme times. */
 export interface DisplayPrefs {
@@ -20,8 +18,13 @@ export function displayPrefsOf(settings: Settings | undefined): DisplayPrefs {
   };
 }
 
+/** Until the settings have loaded. */
+const UNREAD: DisplayPrefs = { stripCountryPrefix: false, epgOffsetMinutes: 0 };
+
+/**
+ * The same object until one of the two changes. Every tile and row of channels reads it, and the write
+ * of another setting (the last screen, saved after each move) renders none of them again.
+ */
 export function useDisplayPrefs(): DisplayPrefs {
-  const settings = useRpcQuery('settings.get', undefined);
-  const { stripCountryPrefix, epgOffsetMinutes } = displayPrefsOf(settings.data);
-  return useMemo(() => ({ stripCountryPrefix, epgOffsetMinutes }), [stripCountryPrefix, epgOffsetMinutes]);
+  return useSettingsValue(displayPrefsOf).data ?? UNREAD;
 }

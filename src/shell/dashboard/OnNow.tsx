@@ -101,6 +101,8 @@ function TileSkeleton() {
 export interface OnNowProps {
   /** Undefined while the lists it reads, or the guide, have not answered. */
   items: readonly OnNowItem[] | undefined;
+  /** All of them answered: with one that failed, nothing here does not mean that nothing is on. */
+  loaded: boolean;
   columns: number;
   limit: number;
   /** The source's name, when there are several. */
@@ -112,7 +114,7 @@ export interface OnNowProps {
  * What is on air, the user's own channels first, each a press away, with the ways into Game Day and the
  * guide in its heading. One Tab stop, which the arrow keys move from tile to tile (shell/arrowFlow.ts).
  */
-export const OnNow = memo(function OnNow({ items, columns, limit, sourceName, play }: OnNowProps) {
+export const OnNow = memo(function OnNow({ items, loaded, columns, limit, sourceName, play }: OnNowProps) {
   const { t } = useTranslation('shell');
   const playing = usePlayingChannel();
   const [stop, setStop] = useState(0);
@@ -127,8 +129,9 @@ export const OnNow = memo(function OnNow({ items, columns, limit, sourceName, pl
   const [wasEmpty] = useState(() => readRailEmpty('on-now'));
   const count = items?.length ?? 0;
   useEffect(() => {
-    if (items) writeRailEmpty('on-now', items.length === 0);
-  }, [items]);
+    if (count > 0) writeRailEmpty('on-now', false);
+    else if (items && loaded) writeRailEmpty('on-now', true);
+  }, [items, loaded, count]);
   if (count === 0 && (items || wasEmpty)) return null;
   const quiet = cn(buttonClass('ghost', 'sm'), 'text-fg-muted hover:text-fg');
   const style = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };

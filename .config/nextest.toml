@@ -1,0 +1,57 @@
+# `pnpm test:rust` and CI run the Rust tests with cargo-nextest (https://nexte.st). `cargo test`
+# runs the 190 or so test binaries one after another, and most of their time is spent asleep,
+# waiting on a throttled download or a deadline. nextest runs tests of every binary side by side.
+#
+# The 16 slots are not CPUs. A test takes as many as it loads the machine: 1 if it mostly waits,
+# 2 if it computes, 6 if it checks how fast something is. That holds on a 4-core CI runner and
+# leaves a bigger machine room to spare.
+#
+# nextest starts tests by priority and holds the queue while the next one does not fit, so the
+# longest tests go first and the timed ones right after them, while little else runs.
+
+[profile.default]
+test-threads = 16
+threads-required = 2
+# One run reports every failing test, not only the first.
+fail-fast = false
+slow-timeout = "120s"
+
+# The four longest tests, which mostly wait.
+[[profile.default.overrides]]
+filter = '''
+test(=a_retest_near_a_segment_end_never_records_more_than_the_panel_holds)
+| test(=a_split_download_makes_room_for_playback_during_a_slow_plan_save)
+| test(=a_download_waiting_on_the_write_lock_lets_its_connection_go)
+| test(=the_mirror_search_runs_again_while_no_mirror_serves)
+'''
+priority = 100
+threads-required = 1
+
+# Tests with a time budget: at most two at once. A new one belongs in a `*_perf` or `*_bench`
+# file, or here by name.
+[[profile.default.overrides]]
+filter = '''
+binary(/_(perf|bench)$/)
+| binary(=b8_epg_long_write)
+| binary(=services_writers)
+| test(=lookup_on_three_50k_sources_stays_fast)
+| test(=guide_search_on_large_sources_stays_inside_the_budget)
+| test(=guide_search_on_a_large_source_is_fast_and_exact)
+| test(=hide_mode_queries_on_50k_channels_stay_fast)
+| test(=searches_200k_programmes_quickly)
+| test(=edits_keep_lists_and_search_fast_on_50k_channels_with_english_only)
+'''
+priority = 90
+threads-required = 6
+
+# Files whose tests mostly wait: throttled downloads, silent portals, lockouts.
+[[profile.default.overrides]]
+filter = '''
+binary(/^downloads/)
+| binary(=regression_props_b1_downloads)
+| binary(=regression_props_parental)
+| binary(=fix3_stalker_epg)
+| binary(=stalker_fixes)
+'''
+priority = 50
+threads-required = 1

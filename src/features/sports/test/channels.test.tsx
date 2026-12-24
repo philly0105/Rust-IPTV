@@ -129,6 +129,8 @@ describe('what a channel can do', () => {
     player.fail = new Error('offline');
     fireEvent.click(row(0).getByTestId('sports-watch'));
     await waitFor(() => expect(h.lastToast()?.title).toBe("Couldn't play ESPN HD"));
+    // The player holds it and says that it failed: nothing here plays, and the row can be pressed again.
+    expect(screen.queryByTestId('sports-playing')).toBeNull();
     player.fail = null;
     player.refused = true;
     fireEvent.click(row(0).getByTestId('sports-watch'));

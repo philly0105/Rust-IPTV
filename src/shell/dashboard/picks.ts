@@ -141,7 +141,8 @@ class Known {
     const key = itemKey(now.ref);
     if (now.ref.contentType === 'live' || now.ref.contentType === 'radio') {
       const pick = known ?? this.live({ ref: now.ref, name: now.title, categoryId: '', categoryName: '', isRadio: now.ref.contentType === 'radio' });
-      return now.archive ? { ...pick, archive: now.archive, programme: undefined, picture: undefined } : pick;
+      // One that failed to play leaves the channel, with what is on it now.
+      return now.archive && !now.failed ? { ...pick, archive: now.archive, programme: undefined, picture: undefined } : pick;
     }
     return { kind: 'title', key, ref: now.ref, name: snapshotTitle(now.ref, now.title).title, episodeId: now.episodeId };
   }

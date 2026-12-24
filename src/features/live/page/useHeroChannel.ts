@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { SHELF_CHANNELS, liveRecentArgs } from '@/api/bootPrefetch';
 import { useRpcQuery } from '@/api/query';
 import { itemKey, sameRef, type Category, type Channel, type ItemRef } from '@/api/types';
+import { useLockedAway } from '@/features/parental/useLockedAway';
 
 import { useLiveViewChannels } from '../hooks/useLiveViewChannels';
 import { usePagedChannels } from '../hooks/usePagedChannels';
@@ -30,16 +31,20 @@ export interface HeroChannel {
 
 const asChannel = (item: unknown): Channel | undefined => (item && typeof item === 'object' && 'isRadio' in item ? (item as Channel) : undefined);
 
-/** The channel's row in the catalog, so a new name, logo or number shows. Mostly at hand already. */
+/**
+ * The channel's row in the catalog, so a new name, logo or number shows. Mostly at hand already. `locked`:
+ * Hide mode has closed over it, and the last answer is no longer for anybody's eyes.
+ */
 function useRow(ref: ItemRef | undefined) {
   const query = useRpcQuery('catalog.item', { ref: ref ?? NO_REF }, { enabled: !!ref, staleTime: ROW_STALE_MS });
-  return { channel: ref && asChannel(query.data), pending: !!ref && query.isPending };
+  const locked = useLockedAway(ref);
+  return { channel: ref && !locked ? asChannel(query.data) : undefined, pending: !!ref && query.isPending, locked };
 }
 
 /**
  * The channel the top of the page is about: the one that plays, else the one last watched, else the
  * first favorite, else the first with something on. Once chosen it stays for the visit: only playing
- * another one changes it.
+ * another one changes it, or a lock that hides it.
  */
 export function useHeroChannel({ sourceId, contentType, playing, groups, now, epgOffsetMinutes }: HeroChannelArgs): HeroChannel {
   const scope = `${contentType}:${sourceId}`;
@@ -47,14 +52,16 @@ export function useHeroChannel({ sourceId, contentType, playing, groups, now, ep
   const held = kept?.scope === scope ? kept.channel : undefined;
   const ref = playing ?? held?.ref;
   const row = useRow(ref);
-  const known = row.channel ?? (held && ref && sameRef(held.ref, ref) ? held : undefined);
+  const known = row.locked ? undefined : (row.channel ?? (held && ref && sameRef(held.ref, ref) ? held : undefined));
 
   // Each next place is only looked at once the one before it has answered with nothing.
-  const looking = !ref && !!sourceId;
+  const looking = (!ref || row.locked) && !!sourceId;
   const recent = useRpcQuery('recent.list', liveRecentArgs(sourceId), { enabled: looking, staleTime: 60_000 });
   const last = looking ? recent.data?.find((e) => e.ref.contentType === contentType && e.ref.sourceId === sourceId)?.ref : undefined;
   const lastRow = useRow(last);
-  const noLast = looking && !recent.isPending && (!last || (!lastRow.pending && !lastRow.channel));
+  // The list from before the lock has that channel first: the next one is in the new list.
+  const listed = !recent.isPending && !(row.locked && recent.isFetching);
+  const noLast = looking && listed && (!last || (!lastRow.pending && !lastRow.channel));
 
   const favorites = useLiveViewChannels(noLast ? 'favorites' : undefined, { sourceId, contentType, now, epgOffsetMinutes });
   const noFavorite = !!favorites && (!!favorites.error || favorites.total === 0);
@@ -83,5 +90,5 @@ export function useHeroChannel({ sourceId, contentType, playing, groups, now, ep
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the same channel, whichever object it came in
   }, [scope, nextKey]);
 
-  return { channel: next, pending: ref ? !known && row.pending : !found && !none && !!sourceId };
+  return { channel: next, pending: ref && !row.locked ? !known && row.pending : !found && !none && !!sourceId };
 }

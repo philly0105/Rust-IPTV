@@ -22,14 +22,27 @@ async function call(cmd: string, args?: unknown): Promise<unknown> {
   return answer(args as never);
 }
 
-class RpcError extends Error {
+export class RpcError extends Error {
+  constructor(
+    message?: string,
+    readonly details?: { parentalLocked?: boolean },
+  ) {
+    super(message);
+  }
   static from(e: unknown): Error {
     return e instanceof Error ? e : new Error(String(e));
   }
 }
 
 /** Stands in for `@/api/transport`. */
-export const transport = { rpc: call, rpcRaw: call, isDesktop: false, RpcError, proxiedUrl: (s: { url: string }) => s.url };
+export const transport = {
+  rpc: call,
+  rpcRaw: call,
+  isDesktop: false,
+  RpcError,
+  isParentalLocked: (e: unknown) => e instanceof RpcError && e.details?.parentalLocked === true,
+  proxiedUrl: (s: { url: string }) => s.url,
+};
 
 /** Stands in for `@/api/events`. */
 export const events = { onAppEvent: () => () => undefined, onAnyAppEvent: () => () => undefined };

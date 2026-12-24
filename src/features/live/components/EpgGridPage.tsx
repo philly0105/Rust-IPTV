@@ -50,6 +50,8 @@ import { QualityEmptyState, useLiveQuality } from './QualityFilterButton';
 import { EpgMappingDialog } from './EpgMappingDialog';
 // recording:
 import { usePrefetchSchedule, useScheduleIndex } from '@/features/recording';
+// parental: what Hide mode closes over while it is on show.
+import { useLockedAway } from '@/features/parental/useLockedAway';
 // sources: the state every page shows until a source exists.
 import { NoSourcesState, useNoSourcesAdding } from '@/features/sources/components/NoSourcesState';
 // guide (Run 2 C5): jump to a date and time, guide search.
@@ -1518,7 +1520,14 @@ export function EpgGridPage() {
     if (leadRow !== undefined && !cursorMoved.current) setCursor((c) => (c.row === leadRow ? c : { ...c, row: leadRow }));
   }, [leadRow]);
   const own = picked && picked.channel.ref.sourceId === sourceId ? picked : null;
-  const aboutChannel = own?.channel ?? playingRowChannel ?? (lead?.list === listKey ? lead.channel : undefined);
+  const about = own?.channel ?? playingRowChannel ?? (lead?.list === listKey ? lead.channel : undefined);
+  // Hide mode has closed over it. The next one is found once the rows are those that are left.
+  const aboutHidden = useLockedAway(about?.ref);
+  if (aboutHidden && (picked || lead) && !paged.loaded.some((l) => itemKey(l.channel.ref) === itemKey(about!.ref))) {
+    setPicked(null);
+    setLead(null);
+  }
+  const aboutChannel = aboutHidden ? undefined : about;
   // What was on when it was chosen gives way to what is on now.
   const rolls = !own || (own.live && (!own.program || programWhen(own.program, now) !== 'now'));
   const aboutKey = aboutChannel && itemKey(aboutChannel.ref);
@@ -1552,6 +1561,7 @@ export function EpgGridPage() {
   /** The programme whose details are open. */
   const [details, setDetails] = useState<ProgrammeRef | null>(null);
   const closeDetails = useCallback(() => setDetails(null), []);
+  const detailsHidden = useLockedAway(details?.channel.ref);
   const openDetails = useCallback((channel: Channel, program: EpgProgram) => setDetails({ channel, program }), []);
 
   // ---- channel row menu (C2: rename and hide from the guide, plus the Live page's other entries) ----
@@ -2481,7 +2491,7 @@ export function EpgGridPage() {
 
       <MemoJumpToDialog open={jumpOpen} onClose={closeJump} start={jumpOpen ? shownTime[0] : jumpIdleStart} now={now} guideEnd={jumpOpen ? guideEnd : undefined} onJump={goTo} onNow={toNow} />
       <GuideDetails
-        programme={details}
+        programme={detailsHidden ? null : details}
         source={details ? sourceOf(details.channel) : undefined}
         now={now}
         onWatch={playLive}

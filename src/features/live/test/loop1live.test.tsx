@@ -30,6 +30,7 @@ vi.mock('@/api/transport', () => ({
   rpcRaw: (cmd: string, args?: unknown) => rpcMock.call(cmd, args),
   isDesktop: false,
   RpcError: class RpcError extends Error {},
+  isParentalLocked: () => false,
   proxiedUrl: (s: { url: string }) => s.url,
 }));
 vi.mock('@/api/events', () => ({

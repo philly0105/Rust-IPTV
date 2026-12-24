@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { Link } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CatchupInfo, CatchupOverride, Channel, ItemRef } from '@/api/types';
@@ -586,5 +587,15 @@ describe('ArchivePage', () => {
     expect(lastHeader()?.back?.label).toBe('Live TV');
     act(() => lastHeader()!.back!.onClick());
     expect(await screen.findByText('Live TV itself')).toBeTruthy();
+  });
+
+  it('leads back to the page it was opened from, and names it', async () => {
+    const opener = (path: string) => ({ path, element: <Link to="/live/archive/src1/c0" state={{ from: `${path}?source=src1` }}>{`From ${path}`}</Link> });
+    renderAt('/epg?source=src1', [...ROUTE, opener('/epg')]);
+    fireEvent.click(screen.getByRole('link', { name: 'From /epg' }));
+    await screen.findByTestId('archive-programs');
+    expect(lastHeader()?.back?.label).toBe('TV guide');
+    act(() => lastHeader()!.back!.onClick());
+    expect(await screen.findByRole('link', { name: 'From /epg' })).toBeTruthy();
   });
 });

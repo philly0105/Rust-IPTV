@@ -8,7 +8,7 @@ import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
 import { HOUR, MINUTE, ms } from '../lib/epgTime';
 import { playChannel, resolveChannelSource } from '../lib/playback';
-import { StalkerPreviewQueue, isTransientEpgError } from '../lib/stalkerPreviewQueue';
+import { StalkerPreviewQueue, isTransientEpgError, resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 // Under CPU load (a cargo build alongside) the 1 s findBy/waitFor default and the 5 s test default
@@ -236,6 +236,34 @@ describe('StalkerPreviewQueue on a silent portal', () => {
     expect(q.unavailable).toBe(false);
     expect(q.get(ref(5))?.[0]?.title).toBe('Back');
     q.destroy();
+  });
+
+  it('the lists of a page share the two requests a portal is asked at a time; another portal has its own', async () => {
+    resetStalkerPreviewSources();
+    const open: (() => void)[] = [];
+    const asked: string[] = [];
+    const fetch = (r: ItemRef) => {
+      asked.push(`${r.sourceId} ${r.itemId}`);
+      return new Promise<EpgProgram[]>((answer) => open.push(() => answer([])));
+    };
+    const queue = (sourceId: string) => new StalkerPreviewQueue(fetch, () => undefined, { sourceId, delayMs: 0 });
+    const lists = [queue('one'), queue('one'), queue('one')];
+    lists.forEach((q, i) => q.sync([0, 1, 2].map((n) => ({ ...ref(10 * i + n), sourceId: 'one' }))));
+    expect(asked).toEqual(['one c0', 'one c1']);
+    const other = queue('two');
+    other.sync([{ ...ref(0), sourceId: 'two' }]);
+    expect(asked).toEqual(['one c0', 'one c1', 'two c0']);
+    // Each answer lets one more go, until every list has its channels.
+    open[2]!();
+    for (const done of [0, 1, 3, 4, 5, 6, 7]) {
+      const before = asked.length;
+      open[done]!();
+      await vi.waitFor(() => expect(asked).toHaveLength(before + 1));
+    }
+    expect(asked).toHaveLength(10);
+    expect(new Set(asked).size).toBe(10);
+    [...lists, other].forEach((q) => q.destroy());
+    resetStalkerPreviewSources();
   });
 
   it('a per-row error does not pause the source', async () => {

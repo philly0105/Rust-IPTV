@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { forgetShellScrollForTests, useOutletScrollMemory } from '../scrollMemory';
+import { forgetShellScrollForTests, KEEP_SCROLL, useOutletScrollMemory } from '../scrollMemory';
 
 // XB2-25: a new page opens at the top without writing #main.scrollTop when it is already 0.
 // The write forced a synchronous layout of the page that had just mounted (17 ms, series page).
@@ -93,5 +93,18 @@ describe('outlet scroll memory without forced layout (XB2-25)', () => {
     // /a was never scrolled: Back to it resets to the top (one write, from 800).
     await act(() => router.navigate(-1));
     expect(writes).toEqual([0]);
+  });
+
+  it('a link to another view of the same page keeps the place, for Back too', async () => {
+    const { router, writes, userScroll, top } = setup();
+    userScroll(800);
+    await act(() => router.navigate('/b', { state: KEEP_SCROLL }));
+    expect(writes).toEqual([]);
+    expect(top()).toBe(800);
+    await act(() => router.navigate('/c'));
+    expect(top()).toBe(0);
+    // /b itself was never scrolled: it is found where the link left it.
+    await act(() => router.navigate(-1));
+    expect(top()).toBe(800);
   });
 });

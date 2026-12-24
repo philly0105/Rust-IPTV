@@ -220,6 +220,19 @@ describe('useSportsDay', () => {
     expect(callsTo('nba', '2026-10-22')).toBe(3);
   });
 
+  it('asks nothing at all from a window that starts hidden, until it shows', async () => {
+    serve('nba', '2026-10-22', () => board(liveTonight()));
+    act(() => focusManager.setFocused(false));
+    const { result } = renderHook(() => useSportsDay('2026-10-22', ['nba']), { wrapper });
+    await advance(3 * LIVE_POLL_MS);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.current.loading).toBe(true);
+    act(() => focusManager.setFocused(true));
+    await settle();
+    expect(callsTo('nba', '2026-10-22')).toBe(1);
+    expect(result.current.games).toHaveLength(1);
+  });
+
   it('asks nothing while the player covers the page, and for what is stale once it shows again', async () => {
     serve('nba', '2026-10-22', () => board(liveTonight()));
     // The player makes what is under it inert while it has the whole window.

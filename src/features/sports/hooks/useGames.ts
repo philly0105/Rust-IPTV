@@ -7,7 +7,7 @@
  * and reconnecting refetches at once.
  */
 
-import { queryOptions, useQueries, type UseQueryResult } from '@tanstack/react-query';
+import { focusManager, queryOptions, useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { etDate, fetchScoreboard, shiftEtDate } from '../lib/espn';
@@ -53,16 +53,23 @@ export function dayPolicy(day: string, games: readonly Game[] | undefined, now: 
 }
 
 /** The player makes the page under it inert while it has the whole window. */
-const pageShows = (): boolean => !document.getElementById('main')?.closest('[inert]');
+const pageShows = (): boolean => focusManager.isFocused() && !document.getElementById('main')?.closest('[inert]');
 
 function watchPage(changed: () => void): () => void {
-  if (typeof MutationObserver === 'undefined') return () => undefined;
+  const unsubscribe = focusManager.subscribe(changed);
+  if (typeof MutationObserver === 'undefined') return unsubscribe;
   const watch = new MutationObserver(changed);
   for (let el = document.getElementById('main'); el; el = el.parentElement) watch.observe(el, { attributes: true, attributeFilter: ['inert'] });
-  return () => watch.disconnect();
+  return () => {
+    unsubscribe();
+    watch.disconnect();
+  };
 }
 
-/** False while the player covers the page: nobody reads the scores under it. Back in sight, what is stale is asked for at once. */
+/**
+ * False while the window is hidden or the player covers the page: nobody reads the scores then, so not even the
+ * first look goes out (an app that starts in the tray). Back in sight, what is stale is asked for at once.
+ */
 const usePageShows = (): boolean => useSyncExternalStore(watchPage, pageShows, () => true);
 
 function dayQuery(league: League, day: string, enabled: boolean) {

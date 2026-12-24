@@ -41,7 +41,7 @@ export function playItemArgs(tgt: PlayTarget, opts: PlayOptions = {}): PlayItemA
  * Plays a title from a page that draws no player (a category grid's poster menu). The player
  * loads on the press, as on Home (performance audit SH-2), so the page's chunk does not make a
  * cold visit wait for the player's controls before its first render (`pnpm size:check` guards it).
- * Detail pages, which show the player, use `usePlayback`.
+ * Title pages use `usePlayback`, which downloads too.
  */
 export function usePlayTitle(): (target: PlayTarget, opts?: PlayOptions) => Promise<void> {
   const { t } = useTranslation('vod');

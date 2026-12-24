@@ -34,7 +34,8 @@ export function fieldClass(size: 'sm' | 'md' = 'md', className?: string): string
  * is what identifies the control).
  */
 const pillField =
-  'w-full rounded-control border border-transparent pill-dark text-fg placeholder:text-fg-subtle hover:pill-dark-hover ' +
+  // The fill stops inside the border, which shows only for focus and errors: else it ran 1 px past the pill's own edge.
+  'w-full rounded-control border border-transparent bg-clip-padding pill-dark text-fg placeholder:text-fg-subtle hover:pill-dark-hover ' +
   'focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_1px_var(--color-focus)] disabled:cursor-not-allowed disabled:opacity-42 ' +
   'aria-[invalid=true]:border-danger motion-safe:transition-[background-color,box-shadow,border-color] forced-colors:border-[CanvasText] ' +
   TOUCH_TARGET;
@@ -168,6 +169,11 @@ export interface SelectProps extends Omit<ComponentPropsWithRef<'select'>, 'chil
   options: SelectOption[];
   onValueChange?: (value: string) => void;
   wrapperClassName?: string;
+  /**
+   * On a phone the select is this icon in a round button, beside tabs that need the room: the list it
+   * opens says the rest. Pale while anything but the first option is chosen. Needs an accessible name.
+   */
+  phoneIcon?: ReactNode;
 }
 
 /** Native select (best keyboard and screen reader support), restyled. */
@@ -181,11 +187,14 @@ export function Select({
   wrapperClassName,
   onChange,
   onValueChange,
+  phoneIcon,
   ...rest
 }: SelectProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
-  const selectClass = cn(pillField, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className);
+  // As the round button it is there, and seen through.
+  const selectClass = cn(pillField, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className, phoneIcon && 'max-sm:h-11 max-sm:w-11 max-sm:opacity-0');
+  const chosen = rest.value !== undefined && rest.value !== options[0]?.value;
   // `w-auto` asks for a select as wide as its longest option. Chrome's own width for an
   // `appearance: none` select falls a few px short at some UI scales and densities, which cut
   // "Recently added" to "Recently adde" (L1-visual-20). An invisible copy of every label, with
@@ -193,7 +202,19 @@ export function Select({
   const fit = selectClass.split(' ').includes('w-auto');
   return (
     <FieldFrame id={id} label={label} hint={hint} error={error} className={wrapperClassName}>
-      <div className={cn('relative', fit && 'grid', !label && !hint && !error && wrapperClassName)}>
+      <div
+        className={cn(
+          'relative',
+          fit && 'grid',
+          phoneIcon && 'max-sm:size-11 max-sm:shrink-0 max-sm:rounded-control max-sm:has-[select:focus-visible]:outline-2 max-sm:has-[select:focus-visible]:outline-offset-2 max-sm:has-[select:focus-visible]:outline-focus',
+          !label && !hint && !error && wrapperClassName,
+        )}
+      >
+        {phoneIcon && (
+          <span aria-hidden className={cn('absolute inset-0 grid place-items-center rounded-control sm:hidden', chosen ? 'on-pale' : 'pill-dark text-fg')}>
+            {phoneIcon}
+          </span>
+        )}
         {fit && (
           <span
             aria-hidden
@@ -201,6 +222,7 @@ export function Select({
             className={cn(
               selectClass,
               'pointer-events-none invisible col-start-1 row-start-1 flex h-0 min-h-0 flex-col overflow-hidden border-transparent py-0 whitespace-nowrap pointer-coarse:min-h-0',
+              phoneIcon && 'max-sm:hidden',
             )}
           >
             {options.map((o) => (
@@ -229,7 +251,7 @@ export function Select({
         <ChevronDown
           aria-hidden
           size={16}
-          className="pointer-events-none absolute top-1/2 end-4 -translate-y-1/2 text-fg-muted"
+          className={cn('pointer-events-none absolute top-1/2 end-4 -translate-y-1/2 text-fg-muted', phoneIcon && 'max-sm:hidden')}
         />
       </div>
     </FieldFrame>

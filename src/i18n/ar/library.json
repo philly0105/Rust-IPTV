@@ -502,5 +502,8 @@
   "speedLoadRetry": "تعذّر تحميل إعدادات السرعة. إعادة المحاولة",
   "speedInherited": "الافتراضي: {{speed}}",
   "speedOverride": "حد السرعة",
-  "speedEditAria": "تغيير سرعة التنزيل لـ {{title}} ({{speed}})"
+  "speedEditAria": "تغيير سرعة التنزيل لـ {{title}} ({{speed}})",
+  "viewLabel": "العرض",
+  "viewGrid": "شبكة",
+  "viewList": "قائمة"
 }

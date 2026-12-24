@@ -406,5 +406,8 @@
   "speedLoadRetry": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων ταχύτητας. Επανάληψη",
   "speedInherited": "Προεπιλογή: {{speed}}",
   "speedOverride": "Όριο ταχύτητας",
-  "speedEditAria": "Αλλαγή ταχύτητας λήψης για {{title}} ({{speed}})"
+  "speedEditAria": "Αλλαγή ταχύτητας λήψης για {{title}} ({{speed}})",
+  "viewLabel": "Προβολή",
+  "viewGrid": "Πλέγμα",
+  "viewList": "Λίστα"
 }

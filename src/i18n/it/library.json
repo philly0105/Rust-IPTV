@@ -430,5 +430,8 @@
   "speedLoadRetry": "Impossibile caricare le impostazioni di velocità. Riprova",
   "speedInherited": "Predefinita: {{speed}}",
   "speedOverride": "Limite di velocità",
-  "speedEditAria": "Cambia la velocità di download di {{title}} ({{speed}})"
+  "speedEditAria": "Cambia la velocità di download di {{title}} ({{speed}})",
+  "viewLabel": "Vista",
+  "viewGrid": "Griglia",
+  "viewList": "Elenco"
 }

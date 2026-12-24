@@ -454,5 +454,8 @@
   "speedLoadRetry": "Не ўдалося загрузіць налады хуткасці. Паўтарыць",
   "speedInherited": "Стандартна: {{speed}}",
   "speedOverride": "Абмежаванне хуткасці",
-  "speedEditAria": "Змяніць хуткасць спампоўвання для {{title}} ({{speed}})"
+  "speedEditAria": "Змяніць хуткасць спампоўвання для {{title}} ({{speed}})",
+  "viewLabel": "Выгляд",
+  "viewGrid": "Сетка",
+  "viewList": "Спіс"
 }

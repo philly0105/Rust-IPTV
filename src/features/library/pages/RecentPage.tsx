@@ -361,8 +361,7 @@ export function RecentPage() {
         renderRow={renderRow}
         testId="recent-list"
         // As on Favorites: the hover fill bleeds into the gutter and the rows keep a reading width.
-        className="-mx-2"
-        listClassName="max-w-4xl"
+        className="-mx-2 max-w-4xl"
         onRowKeyDown={(r, ev) => {
           if (r.kind !== 'item') return;
           if (ev.key === 'Enter') {

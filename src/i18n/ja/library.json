@@ -406,5 +406,8 @@
   "speedLoadRetry": "速度設定を読み込めませんでした。再試行",
   "speedInherited": "既定：{{speed}}",
   "speedOverride": "速度制限",
-  "speedEditAria": "{{title}}のダウンロード速度を変更（{{speed}}）"
+  "speedEditAria": "{{title}}のダウンロード速度を変更（{{speed}}）",
+  "viewLabel": "表示",
+  "viewGrid": "グリッド",
+  "viewList": "リスト"
 }

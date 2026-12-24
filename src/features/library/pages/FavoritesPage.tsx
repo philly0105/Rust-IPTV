@@ -335,8 +335,7 @@ export function FavoritesPage() {
         // The hover fill bleeds into the gutter, so the artwork lines up with the headings and the
         // header title; the rows keep a reading width, so the time and actions sit near the title
         // on a wide window.
-        className="-mx-2"
-        listClassName="max-w-4xl"
+        className="-mx-2 max-w-4xl"
         onRowKeyDown={(r, e) => {
           if (r.kind !== 'item') return;
           const channel = r.entry.ref.contentType === 'live' || r.entry.ref.contentType === 'radio';

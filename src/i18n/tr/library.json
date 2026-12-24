@@ -406,5 +406,8 @@
   "speedLoadRetry": "Hız ayarları yüklenemedi. Yeniden dene",
   "speedInherited": "Varsayılan: {{speed}}",
   "speedOverride": "Hız sınırı",
-  "speedEditAria": "{{title}} için indirme hızını değiştir ({{speed}})"
+  "speedEditAria": "{{title}} için indirme hızını değiştir ({{speed}})",
+  "viewLabel": "Görünüm",
+  "viewGrid": "Izgara",
+  "viewList": "Liste"
 }

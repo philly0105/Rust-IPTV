@@ -502,5 +502,8 @@
   "speedLoadRetry": "ما قدرناش نجيبو إعدادات السرعة. عاود",
   "speedInherited": "الافتراضي: {{speed}}",
   "speedOverride": "حد السرعة",
-  "speedEditAria": "بدّل سرعة التحميل ديال {{title}} ({{speed}})"
+  "speedEditAria": "بدّل سرعة التحميل ديال {{title}} ({{speed}})",
+  "viewLabel": "العرض",
+  "viewGrid": "شبكة",
+  "viewList": "لائحة"
 }

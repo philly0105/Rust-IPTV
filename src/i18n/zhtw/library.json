@@ -406,5 +406,8 @@
   "speedLoadRetry": "無法載入速度設定。重試",
   "speedInherited": "預設：{{speed}}",
   "speedOverride": "限速",
-  "speedEditAria": "變更 {{title}} 的下載速度（{{speed}}）"
+  "speedEditAria": "變更 {{title}} 的下載速度（{{speed}}）",
+  "viewLabel": "檢視",
+  "viewGrid": "格狀",
+  "viewList": "清單"
 }

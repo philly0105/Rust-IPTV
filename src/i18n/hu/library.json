@@ -406,5 +406,8 @@
   "speedLoadRetry": "Nem sikerült betölteni a sebességbeállításokat. Újrapróbálkozás",
   "speedInherited": "Alapértelmezett: {{speed}}",
   "speedOverride": "Sebességkorlát",
-  "speedEditAria": "{{title}} letöltési sebességének módosítása ({{speed}})"
+  "speedEditAria": "{{title}} letöltési sebességének módosítása ({{speed}})",
+  "viewLabel": "Nézet",
+  "viewGrid": "Rács",
+  "viewList": "Lista"
 }

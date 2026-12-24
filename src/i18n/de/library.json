@@ -406,5 +406,8 @@
   "speedLoadRetry": "Geschwindigkeitseinstellungen konnten nicht geladen werden. Erneut versuchen",
   "speedInherited": "Standard: {{speed}}",
   "speedOverride": "Geschwindigkeitslimit",
-  "speedEditAria": "Download-Geschwindigkeit für {{title}} ändern ({{speed}})"
+  "speedEditAria": "Download-Geschwindigkeit für {{title}} ändern ({{speed}})",
+  "viewLabel": "Ansicht",
+  "viewGrid": "Raster",
+  "viewList": "Liste"
 }

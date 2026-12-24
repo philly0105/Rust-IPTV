@@ -454,5 +454,8 @@
   "speedLoadRetry": "Nie udało się wczytać ustawień szybkości. Ponów",
   "speedInherited": "Domyślnie: {{speed}}",
   "speedOverride": "Limit szybkości",
-  "speedEditAria": "Zmień szybkość pobierania dla {{title}} ({{speed}})"
+  "speedEditAria": "Zmień szybkość pobierania dla {{title}} ({{speed}})",
+  "viewLabel": "Widok",
+  "viewGrid": "Siatka",
+  "viewList": "Lista"
 }

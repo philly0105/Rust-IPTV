@@ -1,4 +1,4 @@
-import { Ellipsis, GripVertical } from 'lucide-react';
+import { Ellipsis, GripVertical, Play } from 'lucide-react';
 import { useId, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -65,6 +65,18 @@ export interface SavedLineProps {
   contentType: string;
 }
 
+/** On the picture of a line that plays when it is pressed. */
+export function PlayMark() {
+  return (
+    <span
+      aria-hidden
+      className="absolute inset-0 z-1 grid place-items-center bg-black/45 text-white opacity-0 group-hover/row:opacity-100 in-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-(--duration-fast)"
+    >
+      <Play size={20} className="translate-x-px fill-current" />
+    </span>
+  );
+}
+
 /** What a press does: `twice` takes a double click, or the keyboard's Enter, whose click counts no presses. */
 export function openHandlers(onOpen: () => void, twice: boolean | undefined) {
   return twice ? { onClick: (e: MouseEvent) => e.detail === 0 && onOpen(), onDoubleClick: onOpen } : { onClick: onOpen };
@@ -108,14 +120,18 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
     <>
       {picture}
       <span className={ROW_TEXT}>
-        <span dir="auto" className={ROW_TITLE} title={name}>
+        <span dir="auto" className={ROW_TITLE} title={name} data-testid="line-title">
           {title ?? name}
         </span>
         <span id={`${id}-facts`} className={ROW_LINE}>
           <Facts parts={facts} />
         </span>
-        {foot ||
-          (!!(progress || left) && (
+        {foot ? (
+          <span id={`${id}-left`} className="contents">
+            {foot}
+          </span>
+        ) : (
+          !!(progress || left) && (
             <span className="mt-1 flex min-w-0 items-center gap-2.5 text-caption text-fg-muted">
               {!!progress && <ProgressBar value={progress} max={1} size="xs" tone={airing ? 'quiet' : 'fg'} className="w-28 shrink-0 max-sm:w-16" decorative />}
               {left && (
@@ -124,7 +140,8 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
                 </span>
               )}
             </span>
-          ))}
+          )
+        )}
       </span>
     </>
   );

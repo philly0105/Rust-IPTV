@@ -21,6 +21,7 @@ import {
   fullWindow,
   gotoLive,
   gotoSources,
+  pressInOpenCard,
   showGroups,
 } from './helpers/ui';
 
@@ -161,7 +162,7 @@ test.describe.serial('m3u flow', () => {
     await card.hover();
     const heart = page.getByRole('button', { name: 'Favorite: BBC News', exact: true });
     await expect(heart).toHaveAttribute('aria-pressed', 'false');
-    await heart.click();
+    await pressInOpenCard(heart);
     await expect(heart).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await favorites(page.request)).map((f) => f.snapshot.title)).toContain('BBC News');
 

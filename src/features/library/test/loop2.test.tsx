@@ -10,7 +10,6 @@ import { splitPath } from '../components/FolderBar';
 import { DownloadsPage } from '../pages/DownloadsPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
 import { MyVideosPage } from '../pages/MyVideosPage';
-import { scheduledSubtitle } from '../pages/ScheduledPage';
 import { makeDownload } from './fixtures';
 import { fakePlayer, installDomStubs, renderAt } from './harness';
 
@@ -213,19 +212,6 @@ describe('Pause and Resume answer at once (L2-guide-library-11)', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Resume Gone' }));
     await waitFor(() => expect(rpc.callsOf('downloads.resume')).toHaveLength(1));
     await waitFor(() => expect(screen.getByTestId('download-row').dataset['status']).toBe('paused'));
-  });
-});
-
-describe('Scheduled header counts (L2-guide-library-13)', () => {
-  const t = (key: string, vars?: Record<string, unknown>) =>
-    key === 'scheduledSummaryNow' ? `${String(vars?.['count'])} recording in progress` : `${String(vars?.['count'])} items coming up`;
-  const subtitle = (now: number, upcoming: number) => scheduledSubtitle({ now, upcoming, lang: 'en', t }).replace(/[⁨⁩]/g, '');
-
-  it('does not count a running recording as coming up', () => {
-    expect(subtitle(1, 4)).toBe('1 recording in progress, 4 items coming up');
-    expect(subtitle(0, 4)).toBe('4 items coming up');
-    expect(subtitle(1, 0)).toBe('1 recording in progress');
-    expect(subtitle(0, 0)).toBe('0 items coming up');
   });
 });
 

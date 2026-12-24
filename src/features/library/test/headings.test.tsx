@@ -7,7 +7,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PlayerSource, Source } from '@/api/types';
+import type { Source } from '@/api/types';
 
 import { DownloadsPage } from '../pages/DownloadsPage';
 import { FavoritesPage } from '../pages/FavoritesPage';
@@ -155,14 +155,14 @@ describe('my video detail page has one h1', () => {
     await expectSingleH1('Heat');
   });
 
-  it('watching a series episode keeps the series title as the h1', async () => {
+  it('watching a series episode keeps the series title as the h1, and names the episode under it', async () => {
     rpc.handlers['myvideos.list'] = () => library;
-    rpc.handlers['myvideos.playSource'] = () => ({ url: 'file:///severance-1.mkv', kind: 'file' });
+    const [episode] = library.filter((d) => d.id === 2);
+    rpc.handlers['myvideos.playSource'] = () => ({ url: 'file:///severance-2.mkv', kind: 'file', ref: episode!.ref, episodeId: episode!.episodeId, title: 'Severance' });
     at(2);
     fireEvent.click(await screen.findByTestId('play-offline'));
-    await screen.findByTestId('player-stage');
-    fakePlayer.usePlayerStore.setState({ source: { url: 'file:///severance-1.mkv', title: 'S01E02 Half Loop' } as PlayerSource });
-    expect((await screen.findByTestId('now-playing-title')).textContent).toBe('S01E02 Half Loop');
+    await waitFor(() => expect(screen.getByTestId('play-offline').textContent).toBe('Full window'));
+    expect(document.getElementById('vod-detail-line')!.textContent).toBe('S01E02 · Half Loop');
     await expectSingleH1('Severance');
   });
 

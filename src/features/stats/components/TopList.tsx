@@ -104,7 +104,7 @@ export function TopChannels({ items, canPlay, onPlay, showSource, stripCountryPr
           <div className="grid min-w-0 flex-1 grid-cols-1 items-baseline @sm:grid-cols-[minmax(0,1fr)_auto] @sm:gap-x-3">
             {/* The provider's place tag after the name, quiet ("ESPN2 FHD US"), as everywhere a channel is named. */}
             <p className="min-w-0 font-medium">
-              <ChannelName name={item.title} strip={stripCountryPrefix} title={item.title} className="block truncate" />
+              <ChannelName name={item.title} strip={stripCountryPrefix} title={item.title} className="block truncate text-match-parent" />
             </p>
             <span className="whitespace-nowrap text-sm tabular-nums text-fg-muted">{formatWatchTime(item.seconds, i18n.language)}</span>
             {showSource && item.sourceName && <p className="truncate text-xs text-fg-subtle @sm:col-span-2">{item.sourceName}</p>}

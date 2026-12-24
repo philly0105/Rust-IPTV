@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Önce bir video başlatın, ardından altyazısını yükleyin.",
   "subtitleStyle.menu": "Altyazı stili…",
   "subtitleStyle.menuTitle": "Altyazı stili",
-  "subtitleStyle.title": "Altyazılar",
-  "subtitleStyle.description": "Altyazıların yerleşik oynatıcıda ve gömülü mpv'de nasıl göründüğü.",
   "subtitleStyle.loading": "Altyazı ayarları yükleniyor…",
   "subtitleStyle.saveFailed": "Altyazı stili kaydedilemedi",
   "subtitleStyle.size": "Boyut",

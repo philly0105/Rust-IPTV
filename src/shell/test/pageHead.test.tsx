@@ -79,7 +79,7 @@ const onBack = vi.fn();
 /** A title's page: a picture at the top with its own h1, and Back. */
 function DetailPage() {
   const shell = useShell();
-  useEffect(() => shell.setHeader({ title: 'The Copper Meridian', section: 'Movies', bare: true, back: { onClick: onBack } }), [shell]);
+  useEffect(() => shell.setHeader({ title: 'The Copper Meridian', bare: true, back: { onClick: onBack } }), [shell]);
   const anchor = useHeaderTitleAnchor();
   return <h1 ref={anchor}>The Copper Meridian</h1>;
 }

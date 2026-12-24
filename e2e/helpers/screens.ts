@@ -178,7 +178,7 @@ export function appScreens({ sourceId: id, listId, groupId, channels, archived }
     { name: 'my list as a list', path: '/my-list', stored: { 'mylist.view': 'list' }, ready: shown('mylist-row') },
     { name: 'favorites', path: '/favorites', ready: shown('favorites-page') },
     { name: 'favorites of one source', path: `/s/${id}/favorites`, ready: shown('favorites-page') },
-    { name: 'a channel list', path: `/lists/${listId}`, ready: (p) => expect(p.getByTestId('list-page').locator('[data-row-index]').first()).toBeVisible() },
+    { name: 'a channel list', path: `/lists/${listId}`, ready: shown('list-channels') },
     { name: 'recently watched', path: '/recent', ready: shown('recent-page') },
     { name: 'recently watched of one source', path: `/s/${id}/recent`, ready: shown('recent-page') },
     { name: 'downloads', path: '/downloads', ready: shown('downloads-list') },

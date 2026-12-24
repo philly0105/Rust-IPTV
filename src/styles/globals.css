@@ -627,6 +627,20 @@ html[data-theme-switching='true'] *::after {
   }
 }
 
+/*
+ * Such a text cut after some lines (an English story in an Arabic page): Chromium
+ * sets its last line flush right as if the "…" were not there, and the clamp cuts
+ * the dots off. They get room to hang in; the text itself stays where it is. In
+ * the components layer, so an element's own padding still wins. A name tile fills
+ * its card and has room at its sides already.
+ */
+@layer components {
+  :dir(rtl) > .text-match-parent[class*='line-clamp-']:dir(ltr):not(.w-full) {
+    margin-inline-end: -1em;
+    padding-inline-end: 1em;
+  }
+}
+
 @utility scrollbar-none {
   scrollbar-width: none;
   &::-webkit-scrollbar {

@@ -71,7 +71,7 @@ function Panel({ groups, error = null, ...given }: Given) {
         region={null}
         onRegion={nothing}
         onSearchChannels={nothing}
-        onMakeRoom={nothing}
+        onMakeRoom={() => false}
         {...given}
       />
     </>

@@ -105,7 +105,7 @@ afterEach(() => {
 describe('Live TV quality picker', () => {
   it('writes the minimum and the untagged toggle, which needs a minimum', async () => {
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const button = await screen.findByRole('button', { name: 'Channel quality, Any quality' });
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
     const pale = () => trigger().hasAttribute('data-on');
@@ -145,7 +145,7 @@ describe('Live TV quality picker', () => {
 
   it('closes on Escape, on Tab past its end and on a press outside, focus back on the button where the keyboard left', async () => {
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
 
     fireEvent.click(trigger());
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
@@ -168,7 +168,7 @@ describe('Live TV quality picker', () => {
   it('a list it filters says so in words over the rows, with one press to show every quality (walkthrough-02)', async () => {
     stored = settings({ liveMinQuality: 'fhd' });
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const bar = await screen.findByTestId('live-quality-bar');
     expect(bar.textContent).toContain('Only 1080p+ channels');
     fireEvent.click(within(bar).getByRole('button', { name: 'Show all qualities' }));

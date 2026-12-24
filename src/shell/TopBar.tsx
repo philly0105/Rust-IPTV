@@ -290,7 +290,7 @@ export const PhoneBar = memo(function PhoneBar() {
   const scrolledAway = useShellStore((s) => s.titleScrolledAway);
   const ref = useRef<HTMLElement>(null);
   useSolidOnScroll(ref);
-  const shown = header?.bare || header?.section ? (scrolledAway ? header.title : undefined) : header?.title;
+  const shown = header?.bare && !scrolledAway ? undefined : header?.title;
   return (
     <header ref={ref} data-testid="top-bar" className={cn(BAR, 'flex gap-3')}>
       <Backing />

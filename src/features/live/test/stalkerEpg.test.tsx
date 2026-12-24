@@ -206,7 +206,7 @@ describe('the programmes of a channel on a Stalker source', () => {
 describe('LivePage on a Stalker source', () => {
   it('fills row now/next from the portal for the visible rows only', async () => {
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await waitFor(() => expect(screen.getAllByText('Portal c0').length).toBeGreaterThan(0));
     const rowCalls = stalkerCalls().filter((c) => (c.args as { limit: number }).limit === 3);
     expect(rowCalls.length).toBeGreaterThan(0);
@@ -216,7 +216,7 @@ describe('LivePage on a Stalker source', () => {
 
   it("a tune asks the portal once for the programmes of the channel at the top (LV-8)", async () => {
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     const c5 = makeChannel(5);
     act(() => fakes.usePlayerStore.setState({ source: { url: '', kind: 'hls', title: c5.name, ref: c5.ref, isLive: true, isRadio: false } }));
     const c5Calls = () => stalkerCalls().filter((c) => (c.args as { ref: ItemRef }).ref.itemId === 'c5').map((c) => c.args as { limit: number });
@@ -230,7 +230,7 @@ describe('LivePage on a Stalker source', () => {
   it('does not ask the portal for an Xtream source', async () => {
     handlers('xtream');
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     expect(stalkerCalls()).toHaveLength(0);
   });
 });

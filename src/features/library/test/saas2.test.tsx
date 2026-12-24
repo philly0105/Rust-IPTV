@@ -1,14 +1,14 @@
 /**
  * Product redesign, stage 2 (library): Favorites and Recently watched say what is on air,
  * Downloads names the source only when the queue mixes sources, Scheduled says the
- * recording padding once and has a labelled Stop, My Videos keeps the queue link in its toolbar
- * with the active count, and an offline title's page is the catalogue's detail hero with its
- * facts and a way back to the title in its source.
+ * recording padding once and has a labelled Stop, and an offline title's page is the catalogue's
+ * detail hero with its facts and a way back to the title in its source.
  */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Recording } from '@/api/types';
+import { useShellStore } from '@/shell/store';
 
 import { DownloadsPage } from '../pages/DownloadsPage';
 import { FavoritesPage } from '../pages/FavoritesPage';
@@ -278,7 +278,7 @@ describe('Scheduled says the padding once and stops with a labelled button', () 
     ).toEqual({ before: 1, after: 5 });
   });
 
-  it('puts the shared padding beside the Upcoming heading; a row that differs keeps its own note', async () => {
+  it('says the shared padding once, under the Upcoming heading; a line that differs keeps its own note', async () => {
     rpc.handlers['reminders.list'] = () => [];
     rpc.handlers['recordings.rules'] = () => [];
     rpc.handlers['recordings.list'] = () => [
@@ -294,17 +294,19 @@ describe('Scheduled says the padding once and stops with a labelled button', () 
     expect(rows.some((r) => r.textContent?.includes('Starts 1 min early'))).toBe(false);
   });
 
-  it('marks the kind once: a record dot or a bell, named for screen readers', async () => {
+  it('says the kind once, with a record dot or a bell for the eye alone', async () => {
     rpc.handlers['reminders.list'] = () => [{ id: 'm1', ref: rec({}).ref, channelName: 'Alpha', title: 'News', start: minutes(30), end: minutes(60), status: 'pending' }];
     rpc.handlers['recordings.rules'] = () => [];
     rpc.handlers['recordings.list'] = () => [rec({})];
     renderAt('/scheduled', [{ path: '/scheduled', element: <ScheduledPage /> }]);
     const rows = await screen.findAllByTestId('upcoming-row');
     const reminder = rows.find((r) => r.dataset['kind'] === 'reminder')!;
-    expect(within(reminder).getByTestId('upcoming-reminder-mark')).toBeTruthy();
-    expect(within(reminder).getByText('Reminder').className).toContain('sr-only');
+    expect(within(reminder).getByTestId('upcoming-reminder-mark').getAttribute('aria-hidden')).toBe('true');
+    expect(within(reminder).getAllByText('Reminder')).toHaveLength(1);
     const recording = rows.find((r) => r.dataset['kind'] === 'recording')!;
     expect(within(recording).getByTestId('upcoming-record-mark').className).toContain('bg-live');
+    expect(within(recording).getByTestId('upcoming-record-mark').getAttribute('aria-hidden')).toBe('true');
+    expect(within(recording).getAllByText('Will record')).toHaveLength(1);
   });
 
   it('heads each day with its word and date', async () => {
@@ -364,22 +366,21 @@ describe('the offline detail page', () => {
     renderAt('/my-videos/7', [{ path: '/my-videos/:id', element: <MyVideoDetailPage /> }]);
     expect((await screen.findByTestId('play-offline')).textContent).toContain('10:00');
     expect(screen.getByRole('heading', { level: 1, name: 'Heat' })).toBeTruthy();
-    expect(screen.getByTestId('vod-detail-poster')).toBeTruthy();
-    // The catalogue's detail pattern: Back in the header, which names the section while the hero's
-    // title is on screen; no Back pill in the hero.
+    // It says that it is the copy on disk: the title's page in the catalogue looks the same.
+    expect(within(screen.getByTestId('vod-detail-meta')).getByText('Downloaded')).toBeTruthy();
+    // Back is in the bar, over the picture, and only there.
     expect(within(screen.getByTestId('fake-header')).getByRole('button', { name: 'Back' })).toBeTruthy();
-    expect(screen.getByTestId('page-section').textContent).toBe('My videos');
+    expect(useShellStore.getState().header?.bare).toBe(true);
     expect(screen.queryByRole('link', { name: 'Back to My videos' })).toBeNull();
     const about = screen.getByTestId('vod-about');
     expect(within(about).getByText('Heat (1995).mkv')).toBeTruthy();
     expect(within(about).getByText('Northwind')).toBeTruthy();
     expect(screen.getByTestId('myvideo-catalogue-link').getAttribute('href')).toBe('/s/src1/movie/m7');
-    // The header names the library while the hero's own title is on screen.
-    fireEvent.scroll(window);
-    expect(screen.getByTestId('page-title').textContent).toBeTruthy();
+    // The window is named after the title.
+    expect(screen.getByTestId('page-title').textContent).toBe('Heat');
   });
 
-  it("draws the hero's icon buttons with the corners of Play", async () => {
+  it('has all that can be done with the file beside Play, in words and with its corners', async () => {
     rpc.handlers['myvideos.list'] = () => [
       makeDownload({ id: 7, title: 'Heat', status: 'completed', fileAvailable: true, fileName: 'Heat (1995).mkv', positionSeconds: 600 }),
     ];
@@ -392,5 +393,6 @@ describe('the offline detail page', () => {
     const corners = (b: HTMLElement) => b.className.split(/\s+/).filter((c) => c.startsWith('rounded-'));
     expect(corners(play)).toEqual(['rounded-control']);
     for (const b of buttons) expect(corners(b), b.getAttribute('aria-label') ?? '').toEqual(corners(play));
+    expect(buttons.slice(1).map((b) => b.textContent)).toEqual(['Start over', 'Show in folder', 'Remove']);
   });
 });

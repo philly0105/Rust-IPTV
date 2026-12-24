@@ -5,7 +5,6 @@
  * - `MyListRail`: the dashboard rail; renders nothing when switched off in
  *   Settings (`dashboardRails.myList`) or when the list is empty.
  * - `myListRoutes`: `/my-list`, the full page.
- * - `useInMyList`: which of some refs are saved, as `itemKey` strings.
  * - `useMyListState`: the saved keys plus whether they are known yet
  *   (`loading` / `error` / `ready`); toggles stay off until `ready`.
  * - `useMyListMenuItem`: the same toggle as a context-menu action.
@@ -19,7 +18,7 @@ export type { MyListButtonProps } from './components/MyListButton';
 export { MyListRail, MY_LIST_RAIL_LIMIT } from './components/MyListRail';
 export type { MyListRailProps } from './components/MyListRail';
 export { myListRoutes } from './routes';
-export { useInMyList, useMyList, useMyListState } from './hooks/useMyList';
+export { useMyList, useMyListState } from './hooks/useMyList';
 export type { MyListState, MyListStatus } from './hooks/useMyList';
 export { useMyListToggle } from './hooks/useMyListToggle';
 export { useMyListMenuItem } from './hooks/useMyListMenuItem';

@@ -133,7 +133,7 @@ describe('Live while the lock list loads', () => {
   it('Live keeps every programme title back while the lock list loads, then marks only the locked channel', async () => {
     const release = holdLocks();
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await afterCalls('parental.locks', 'epg.nowNext', 'catalog.item');
 
     // Covers text, `title` and aria-label attributes alike.

@@ -1,8 +1,8 @@
-import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 import type { Channel, CustomList, CustomListEntry, Page as RpcPage } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
+import { seriousViolations } from './helpers/axe';
 import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll, settle } from './helpers/layout';
 import { liveListsSection } from './helpers/ui';
@@ -55,13 +55,6 @@ async function manageNames(page: Page): Promise<string[]> {
 async function openManage(page: Page): Promise<void> {
   await page.getByTestId('list-more').click();
   await page.getByRole('menuitem', { name: 'Manage lists' }).click();
-}
-
-async function seriousViolations(page: Page): Promise<string[]> {
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
-  return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => `${v.impact} ${v.id}: ${v.help} -> ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
 }
 
 test.describe('Custom lists', () => {

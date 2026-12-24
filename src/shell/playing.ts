@@ -33,13 +33,6 @@ export interface PlayingState {
 
 export const usePlaying = create<PlayingState>(() => ({ item: null, movable: false, inHero: false }));
 
-const selectKey = (s: PlayingState): string | null => (s.item ? itemKey(s.item.ref) : null);
-
-/** The key (`itemKey`) of the item that plays, or null. */
-export function usePlayingKey(): string | null {
-  return usePlaying(selectKey);
-}
-
 /** Its picture is in the app, so it can have the whole window. */
 export function playsHere(item: PlayingItem | null | undefined): boolean {
   return !!item && !item.elsewhere && !item.failed;
@@ -48,7 +41,7 @@ export function playsHere(item: PlayingItem | null | undefined): boolean {
 /** True while `ref` plays in the app: live or not, or only while it is on air (`live`). */
 export function useIsPlaying(ref: ItemRef | null | undefined, live = false): boolean {
   const key = ref ? itemKey(ref) : null;
-  return usePlaying((s) => key !== null && selectKey(s) === key && playsHere(s.item) && (!live || !!s.item?.isLive));
+  return usePlaying((s) => key !== null && playsHere(s.item) && itemKey(s.item!.ref) === key && (!live || !!s.item?.isLive));
 }
 
 /** The key of the channel on air in the player, or null: what a list of channels marks. */

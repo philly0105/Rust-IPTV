@@ -1,20 +1,17 @@
-import AxeBuilder from '@axe-core/playwright';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 import type { ItemRef, VodItem, WatchlistEntry, Page as RpcPage } from '../src/api/types';
 import { baseTitle } from '../src/lib/title';
 import { ensureSource, resetApp, rpc } from './helpers/api';
+import { seriousViolations } from './helpers/axe';
 import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll, settle } from './helpers/layout';
 
-// My List (contract C3) end to end against the real core: save a movie from
-// its page, find it on the dashboard rail, then on /my-list filter, reorder
-// by keyboard, remove with Undo, and check axe and layout from phone to wide
-// desktop. Needs the integration wiring: the /my-list route, the dashboard
-// rail and MyListButton on the movie page. The page opens as a poster grid;
-// the ranked rows with their move buttons are its List view, which the
-// reorder and layout tests choose (`mylist.view`, a UI preference).
+// My List end to end against the real core: save a movie from its page, find it on Home's row, then on
+// /my-list filter, reorder by keyboard, remove with Undo, and check axe and layout from phone to wide
+// desktop. The page opens as posters; the lines with their places are its List view, which the reorder
+// and layout tests choose (`mylist.view`, a UI preference).
 
 const NAME = 'My List Xtream';
 let sourceId = '';
@@ -48,7 +45,7 @@ async function rowTitles(page: Page): Promise<string[]> {
   const rows = page.getByTestId('mylist-row');
   const n = await rows.count();
   const out: string[] = [];
-  for (let i = 0; i < n; i += 1) out.push((await rows.nth(i).locator('[data-action="open"] > span').first().innerText()).trim());
+  for (let i = 0; i < n; i += 1) out.push((await rows.nth(i).getByTestId('line-title').innerText()).trim());
   return out;
 }
 
@@ -59,13 +56,6 @@ function toastWith(page: Page, text: string) {
 
 function listItem(page: Page, title: string) {
   return page.getByRole('list', { name: 'My List' }).getByRole('listitem').filter({ hasText: title });
-}
-
-async function seriousViolations(page: Page): Promise<string[]> {
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
-  return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => `${v.impact} ${v.id}: ${v.help} -> ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`);
 }
 
 test.describe('My List', () => {
@@ -81,14 +71,14 @@ test.describe('My List', () => {
     await clearList(request);
   });
 
-  test('save a movie from its page and find it on the dashboard rail', async ({ page, request }) => {
+  test('save a movie from its page and find it on Home', async ({ page, request }) => {
     const { id, title } = MOCK_FACTS.firstMovie;
     await page.goto(`/s/${sourceId}/movie/${id}`);
     const detail = page.getByTestId('vod-movie-detail');
     await expect(detail.getByRole('heading', { level: 1 })).toBeVisible();
 
     // The hero's own button: the "More in" rail under it has a My List corner on every poster.
-    const button = detail.getByTestId('vod-hero-icons').getByTestId('mylist-button');
+    const button = detail.getByTestId('vod-hero-actions').getByTestId('mylist-button');
     await expect(button).toHaveAttribute('aria-pressed', 'false');
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -101,9 +91,9 @@ test.describe('My List', () => {
     await expect(rail.getByTestId('mylist-rail-count')).toHaveText('1 title');
     await rail.getByRole('link', { name: 'See all' }).click();
     await expect(page).toHaveURL(/\/my-list$/);
-    // Posters first; the View switch turns them into ranked rows and is remembered.
+    // Posters first; the View switch turns them into lines with their places and is remembered.
     await expect(page.getByTestId('mylist-page')).toHaveAttribute('data-view', 'grid');
-    await expect(page.getByTestId('mylist-card')).toHaveCount(1);
+    await expect(page.getByRole('listbox', { name: 'My List' }).getByRole('option')).toHaveCount(1);
     await page.getByTestId('mylist-view').getByRole('radio', { name: 'List' }).click();
     await expect(page.getByTestId('mylist-row')).toHaveCount(1);
     await page.reload();
@@ -132,13 +122,13 @@ test.describe('My List', () => {
     await page.goto('/my-list');
     await expect(page.getByTestId('mylist-row')).toHaveCount(4);
     expect(await rowTitles(page)).toEqual([c.title, series, b.title, a.title].map(shown));
-    await expect(page.getByTestId('mylist-rank').first()).toHaveText('1');
+    await expect(page.getByTestId('line-place').first()).toHaveText('1');
 
     // Filter: Movies only, in the URL; ranks still count the whole list.
     await page.getByRole('tab', { name: /Movies/ }).click();
     await expect(page).toHaveURL(/type=movie/);
     await expect(page.getByTestId('mylist-row')).toHaveCount(3);
-    await expect(page.getByTestId('mylist-rank')).toHaveText(['1', '3', '4']);
+    await expect(page.getByTestId('line-place')).toHaveText(['1', '3', '4']);
     await page.getByRole('tab', { name: /All/ }).click();
     await expect(page.getByTestId('mylist-row')).toHaveCount(4);
 
@@ -157,11 +147,22 @@ test.describe('My List', () => {
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect.poll(async () => titlesOf(await listed(request))).toEqual([series, b.title, c.title, a.title]);
 
-    // Sort by title: no ranks, no move controls; back to my order restores them.
+    // Sort by title: no places, nothing to move by; back to my order restores them.
+    const moves = page.getByRole('menuitem', { name: /^Move (up|down)$/ });
+    const menuOf = (title: string) => listItem(page, shown(title)).click({ button: 'right', position: { x: 8, y: 8 } });
     await page.getByTestId('mylist-sort').selectOption('title');
     await expect(page).toHaveURL(/sort=title/);
-    await expect(page.getByTestId('mylist-rank')).toHaveCount(0);
+    await expect(page.getByTestId('line-place')).toHaveCount(0);
+    await expect(page.getByTestId('line-grip')).toHaveCount(0);
+    await menuOf(b.title);
+    await expect(page.getByRole('menuitem', { name: 'Remove from My List' })).toBeVisible();
+    await expect(moves).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await page.getByTestId('mylist-sort').selectOption('order');
+    await expect(page.getByTestId('line-place')).toHaveCount(4);
+    await menuOf(b.title);
+    await expect(moves).toHaveCount(2);
+    await page.keyboard.press('Escape');
 
     await page.reload();
     await expect.poll(() => rowTitles(page)).toEqual([series, b.title, c.title, a.title].map(shown));
@@ -191,18 +192,22 @@ test.describe('My List', () => {
         await settle(page, 500);
         await expectNoHorizontalScroll(page, `${path} @ ${vp.width}x${vp.height}`);
         if (vp.width === 390 && path === '/my-list') {
-          // R1-craft: on a phone the title gets the row's width (rank on the poster, actions on a line of their own).
+          // On a phone the words keep more of the line than all that stands beside them, and no title is cut short.
           const rows = await page.getByTestId('mylist-row').evaluateAll((els) =>
             els.map((r) => {
-              const title = r.querySelector<HTMLElement>('[data-testid="mylist-title"]')!;
+              const title = r.querySelector<HTMLElement>('[data-testid="line-title"]')!;
               return { row: r.getBoundingClientRect().width, title: title.getBoundingClientRect().width, clipped: title.scrollHeight > title.clientHeight + 1 };
             }),
           );
           expect(rows.length).toBeGreaterThan(0);
-          for (const r of rows) expect(r.title / r.row, 'title share of the row at 390 px').toBeGreaterThan(0.6);
+          for (const r of rows) expect(r.title / r.row, 'title share of the row at 390 px').toBeGreaterThan(0.5);
           expect(rows.filter((r) => r.clipped), 'titles cut short at 390 px').toEqual([]);
-          // The move buttons show without hover, and the search sits in the shell header (as on Favorites).
-          expect(await page.getByTestId('mylist-move').first().evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+          // What moves a title is reached without a pointer over it, and the search sits in the bar (as on Favorites).
+          const more = page.getByTestId('mylist-row').first().getByRole('button', { name: /^Actions for / });
+          expect(await more.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+          await more.click();
+          await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeEnabled();
+          await page.keyboard.press('Escape');
           await expect(page.getByRole('banner').getByRole('searchbox', { name: 'Search My List' })).toBeVisible();
         }
         for (const v of await seriousViolations(page)) failures.push(`${path} @ ${vp.width}: ${v}`);

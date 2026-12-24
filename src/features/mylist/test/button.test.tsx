@@ -1,4 +1,4 @@
-// My List toggle (contract C3): MyListButton in its shapes, useInMyList,
+// My List toggle: MyListButton in its shapes, the keys of what is saved,
 // the menu item, and the toggle's optimistic patch, rollback and Undo.
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -19,7 +19,8 @@ const h = await import('./harness');
 const rpc = h.createRpcMock();
 rpcMock.current = rpc;
 const { queryClient } = await import('@/api/query');
-const { MyListButton, useInMyList, useMyListMenuItem, useMyListToggle } = await import('..');
+const { MyListButton, useMyListMenuItem, useMyListToggle } = await import('..');
+const { useMyListKeys } = await import('../hooks/useMyList');
 const { LIST_KEY } = await import('../lib/cache');
 
 const arrival: ItemRef = { sourceId: 'src1', contentType: 'movie', itemId: 'm1' };
@@ -316,21 +317,20 @@ describe('MyListButton before the list is known (V1-10)', () => {
   });
 });
 
-describe('useInMyList', () => {
-  it('answers which refs are saved, keyed sourceId|contentType|itemId, from one query', async () => {
+describe('useMyListKeys', () => {
+  it('answers what is saved, keyed sourceId|contentType|itemId, from one query for every reader', async () => {
     h.installCore(rpc, [h.entry(arrival, 'Arrival'), h.entry(severance, 'Severance')]);
-    const { result } = renderHook(() => ({ a: useInMyList([arrival, dark, severance]), b: useInMyList([dark]) }), { wrapper: Wrap });
+    const { result } = renderHook(() => ({ a: useMyListKeys(), b: useMyListKeys() }), { wrapper: Wrap });
     await waitFor(() => expect([...result.current.a]).toEqual(['src1|movie|m1', 'src1|series|s2']));
-    expect(result.current.b.size).toBe(0);
+    expect(result.current.b).toBe(result.current.a);
     expect(rpc.callsOf('watchlist.list')).toHaveLength(1);
   });
 
-  it('is empty before the list loads and for an empty ref list', () => {
+  it('is empty before the list loads', () => {
     h.installCore(rpc, [h.entry(arrival, 'Arrival')]);
     rpc.handlers['watchlist.list'] = () => new Promise(() => undefined);
-    const { result } = renderHook(() => ({ some: useInMyList([arrival]), none: useInMyList([]) }), { wrapper: Wrap });
-    expect(result.current.some.size).toBe(0);
-    expect(result.current.none.size).toBe(0);
+    const { result } = renderHook(() => useMyListKeys(), { wrapper: Wrap });
+    expect(result.current.size).toBe(0);
   });
 });
 

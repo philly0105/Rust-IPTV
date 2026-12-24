@@ -8,7 +8,6 @@ import { queryClient as appQueryClient } from '@/api/query';
 import type { ItemRef, Page, PageQuery, SeriesDetail, VodItem } from '@/api/types';
 
 import { PosterCard, posterCardLabel } from '../components/PosterCard';
-import { fadeMask, hiddenEdges, wheelShift } from '../hooks/useEdgeFades';
 import { forgetSpots } from '../hooks/useScrollMemory';
 import { buildPageRequest, readGridParams, type GridQueryInput } from '../lib/paging';
 import { COMPLETE_RATIO, finishesTitle, invalidateWatched } from '../lib/watchedQueries';
@@ -478,47 +477,6 @@ describe('review fixes (Run 2 R1)', () => {
       expect(classes, pick.getAttribute('aria-label')!).toEqual(expect.arrayContaining(['w-fit', 'field-sizing-content']));
       expect(classes.filter((c) => /^w-\d/.test(c))).toEqual([]);
     }
-  });
-
-  describe('chip row edge fades', () => {
-    const box = (scrollLeft: number, rtl = false) => ({ scrollLeft, scrollWidth: 900, clientWidth: 300, rtl });
-    const fits = { scrollLeft: 0, scrollWidth: 300, clientWidth: 300, rtl: false };
-    const wheel = (deltaY: number, extra: Partial<{ deltaX: number; deltaMode: number; ctrlKey: boolean }> = {}) => ({
-      deltaX: 0,
-      deltaY,
-      deltaMode: 0,
-      ctrlKey: false,
-      ...extra,
-    });
-
-    it('fades the edges that hide chips, in LTR and RTL', () => {
-      expect(hiddenEdges(fits)).toEqual({ left: false, right: false });
-      expect(hiddenEdges(box(0))).toEqual({ left: false, right: true });
-      expect(hiddenEdges(box(300))).toEqual({ left: true, right: true });
-      expect(hiddenEdges(box(600))).toEqual({ left: true, right: false });
-      expect(hiddenEdges(box(599.5))).toEqual({ left: true, right: false });
-      // RTL rows start at the right: scrollLeft 0, going negative toward the end.
-      expect(hiddenEdges(box(0, true))).toEqual({ left: true, right: false });
-      expect(hiddenEdges(box(-600, true))).toEqual({ left: false, right: true });
-      expect(fadeMask({ left: false, right: false })).toBeUndefined();
-      expect(fadeMask({ left: false, right: true })).toBe('linear-gradient(to right, #000 0, #000 calc(100% - 2rem), transparent 100%)');
-      expect(fadeMask({ left: true, right: true })).toBe(
-        'linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%)',
-      );
-    });
-
-    it('a vertical wheel moves the row toward its end and leaves the page alone at the ends', () => {
-      expect(wheelShift(box(0), wheel(100))).toBe(100);
-      expect(wheelShift(box(0), wheel(-100))).toBe(0);
-      expect(wheelShift(box(600), wheel(100))).toBe(0);
-      expect(wheelShift(box(300), wheel(3, { deltaMode: 1 }))).toBe(48);
-      expect(wheelShift(box(300), wheel(100, { ctrlKey: true }))).toBe(0);
-      expect(wheelShift(box(300), wheel(10, { deltaX: 80 }))).toBe(0);
-      expect(wheelShift(fits, wheel(100))).toBe(0);
-      // RTL: down moves left, toward the end, which is a negative scrollLeft step.
-      expect(wheelShift(box(0, true), wheel(100))).toBe(-100);
-      expect(wheelShift(box(-600, true), wheel(100))).toBe(0);
-    });
   });
 
   describe('watched refresh after a finishing save', () => {

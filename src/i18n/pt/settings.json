@@ -156,7 +156,7 @@
   "ambientMode": "Brilho ao redor da imagem",
   "ambientModeHint": "Colore o espaço ao redor do vídeo com as cores dele.",
   "fullscreenChannelPanel": "Lista de canais em tela cheia",
-  "fullscreenChannelPanelHint": "Mostra a lista de canais na lateral em tela cheia quando você leva o ponteiro até a borda ou toca no botão da lista de canais.",
+  "fullscreenChannelPanelHint": "Em tela cheia e com o reprodutor preenchendo a janela, abre os canais abaixo da imagem quando você leva o ponteiro até a borda ou pressiona \"Canais\".",
   "zapBanner": "Mostrar informações do canal ao trocar de canal",
   "zapBannerHint": "Mostra o logotipo, o número e o que está passando agora e a seguir por alguns segundos após cada troca de canal.",
   "showCaptions": "Ativar as legendas quando houver",

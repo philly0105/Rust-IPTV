@@ -153,7 +153,7 @@
   "ambientMode": "Leuchten um das Bild",
   "ambientModeHint": "Färbt den Bereich um das Video in dessen Farben.",
   "fullscreenChannelPanel": "Senderliste im Vollbild",
-  "fullscreenChannelPanelHint": "Zeigt im Vollbild die Senderliste am Rand an, wenn Sie den Mauszeiger an den Rand bewegen oder die Schaltfläche für die Senderliste drücken.",
+  "fullscreenChannelPanelHint": "Öffnet im Vollbild und im ausgefüllten Fenster die Sender unter dem Bild, wenn Sie den Mauszeiger an den Rand bewegen oder „TV-Sender“ drücken.",
   "zapBanner": "Senderinfo beim Umschalten anzeigen",
   "zapBannerHint": "Zeigt nach jedem Senderwechsel einige Sekunden lang Logo, Nummer sowie die aktuelle und die nächste Sendung.",
   "showCaptions": "Untertitel einschalten, wenn es welche gibt",

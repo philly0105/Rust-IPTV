@@ -2,7 +2,7 @@ import { Maximize2, X } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { useInRouterContext, useNavigate } from 'react-router';
+import { useInRouterContext, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
 
 import '../player.css';
@@ -23,16 +23,18 @@ import { bindLiveProgramme } from '../nowNext';
 import { bindRemote } from '../remote';
 import { bindParentalGuard } from '../parentalGuard';
 import { lockLandscapeForVideo, unlockOrientation } from '../fullscreen';
+import { bindPressGuard, closePanel } from '../panel';
 import { exitPip, usePipStore } from '../pip';
 import { bindPlaying, pictureMoves } from '../playing';
 import { expandPath, noteStageShown, setRehome, useHeroTarget, useStageTarget } from '../stage';
 import { flushProgress, reportFullscreen, usePlayerStore, type PlayerState } from '../store';
 import { usePlaybackShortcuts } from '../usePlaybackShortcuts';
 import { bindSettingsEvents, usePlayerSettings } from '../useSettings';
+import { bindWindowHistory, leaveFullWindow } from '../windowHistory';
 import { RecordControl } from './Controls';
 import { PlayerSurface } from './PlayerSurface';
 import { SleepTimerHost, ZapAnnouncer } from './lazyParts';
-import { StripArt, StripLine, StripPip, StripPlay, StripProgress, StripReadout, StripStation, StripTitle, StripUnmute, StripUpNext, StripVolume } from './StripParts';
+import { StripArt, StripCover, StripPip, StripPlay, StripProgress, StripReadout, StripStation, StripUnmute, StripUpNext, StripVolume, StripWords } from './StripParts';
 import { useZapBannerShown } from './zapHooks';
 
 /** The surface follows the stores itself: a dock render (a move, the strip coming and going) passes it by. */
@@ -91,6 +93,19 @@ function ExpandBase({ label, onExpand }: { label: string; onExpand(): void }) {
   );
 }
 
+/** A page opened from over the full window (the command palette, a message's button) takes its place. */
+function PageFollower() {
+  const { pathname } = useLocation();
+  const type = useNavigationType();
+  const at = useRef(pathname);
+  useEffect(() => {
+    if (at.current === pathname) return;
+    at.current = pathname;
+    if (type === 'PUSH') void leaveFullWindow();
+  }, [pathname, type]);
+  return null;
+}
+
 /** The picture has a frame to show: before the first one, a hero keeps its still. */
 const selectHasFrame = (s: PlayerState): boolean => s.status === 'playing' || s.status === 'paused';
 
@@ -142,10 +157,9 @@ export const PlayerDock = memo(function PlayerDock() {
   // Away from its page the player is a strip along the bottom edge with a place of its own, never a
   // window over the page. On a phone it sits above the tab bar, with the two controls a thumb needs.
   const phone = useMediaQuery(PHONE_QUERY);
-  // A zap from the strip: its first line gains the number and what airs now (no banner over the
-  // small picture, which would repeat the name).
-  const zapShown = useZapBannerShown();
-  const miniZap = inMini && zapShown && mode !== 'radio';
+  // A zap from the strip: its words gain the channel's number (no banner over the small picture,
+  // which would repeat the name).
+  const zapping = useZapBannerShown();
   const channelPanelAvailable = source.isLive && (settings?.fullscreenChannelPanel ?? true) && (!!zapContext || source.hasRef);
 
   usePlaybackShortcuts({ channelPanelAvailable });
@@ -189,6 +203,10 @@ export const PlayerDock = memo(function PlayerDock() {
 
   // The pages follow what plays without loading the player (usePlaying).
   useEffect(() => bindPlaying(), []);
+  // Back closes the full window before it leaves the page.
+  useEffect(() => bindWindowHistory(), []);
+  // The second click of a double click on Full window is not one on what came up there.
+  useEffect(() => bindPressGuard(), []);
 
   // Synchronous move out of a stage or a hero that is about to unmount.
   useEffect(() => {
@@ -328,7 +346,7 @@ export const PlayerDock = memo(function PlayerDock() {
       const fs = document.fullscreenElement === host;
       reportFullscreen(fs);
       if (!fs) {
-        useMediaStore.setState({ channelPanelOpen: false });
+        closePanel();
         unlockOrientation();
       }
     };
@@ -387,9 +405,11 @@ export const PlayerDock = memo(function PlayerDock() {
   const thumb = inMini && !isFullscreen && !inWindowFill && !inPip;
   const upNext = useMediaStore((s) => !!s.upNext);
   const recording = useMediaStore((s) => !!s.mpv?.recording);
+  const inRouter = useInRouterContext();
 
   return (
     <>
+      {inRouter && <PageFollower />}
       {createPortal(
         <>
           <MemoSurface compact={thumb} thumb={thumb} channelPanelAvailable={channelPanelAvailable} />
@@ -433,8 +453,8 @@ export const PlayerDock = memo(function PlayerDock() {
           // A 16:9 picture (a station's square art). isolate: the host's z-index stays inside, under Expand.
           className={cn('relative isolate h-[calc(100%-0.875rem)] shrink-0 overflow-hidden rounded-md bg-black', isRadio ? 'aspect-square' : 'aspect-video')}
         >
-          {/* The picture is in the page's hero: the slot shows what the item is instead of a black box. */}
-          {inHero && <StripArt />}
+          {/* The picture is in the page's hero, or there is none yet: the slot shows what the item is instead of a black box. */}
+          {inHero ? <StripArt /> : inMini && <StripCover />}
         </div>
         {inMini && (
           <>
@@ -445,10 +465,7 @@ export const PlayerDock = memo(function PlayerDock() {
             ) : (
               <>
                 <div className={cn('min-w-0', phone ? 'flex-1' : 'max-w-[34rem]')}>
-                  <p className="flex min-w-0 items-center text-body leading-snug font-semibold text-fg">
-                    <StripTitle miniZap={miniZap} />
-                  </p>
-                  <StripLine />
+                  <StripWords zapping={zapping} />
                 </div>
                 {!phone && <StripReadout />}
                 <div className={cn('relative flex shrink-0 items-center', !phone && 'ms-auto gap-1')}>

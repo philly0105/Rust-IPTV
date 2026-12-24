@@ -395,6 +395,59 @@ const surfaceTree = (
 
 const calls = (name: string): unknown[][] => rpcMock.mock.calls.filter((c) => c[0] === name);
 
+describe('MpvSurface bounds in the full window', () => {
+  /** The bands over and under the picture and a panel, as player.css lays them out in an 800x500 window. */
+  const layOut = (): void => {
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const panel = !!this.closest('[data-panel]');
+      if (this.matches('[data-mpv-surface]')) return domRect({ left: 0, top: 0, width: 800, height: panel ? 200 : 500 });
+      if (this.matches('[data-testid="cine-top"]')) return domRect(panel ? { left: 0, top: 0, width: 0, height: 0 } : { left: 0, top: 0, width: 800, height: 80 });
+      if (this.matches('[data-testid="cine-foot"]')) return domRect((this as HTMLElement).hidden ? { left: 0, top: 0, width: 0, height: 0 } : { left: 0, top: 280, width: 800, height: 220 });
+      if (this.matches('[data-testid="player-panel"]')) return domRect({ left: 0, top: 200, width: 800, height: 300 });
+      return domRect(this.matches('[data-mpv-reserved], [data-mpv-overlay]') ? { left: 0, top: 0, width: 0, height: 0 } : BOX);
+    });
+  };
+  const last = (): { bounds: Bounds; holes: Bounds[] } => calls('mpv.setBounds').at(-1)?.[1] as { bounds: Bounds; holes: Bounds[] };
+
+  it('cuts the bands of its controls out of the native window, which keeps its size; hidden, nothing is cut out', async () => {
+    layOut();
+    mpvState = { ...mpvState, loaded: true, duration: 600 };
+    act(() => usePlayerStore.setState({ isWindowFilled: true, status: 'playing' }));
+    render(<div data-player-window-layer="">{surfaceTree}</div>);
+    await tick(100);
+    expect(last()).toMatchObject({ bounds: { x: 0, y: 0, width: 800, height: 500 } });
+    expect(last().holes).toEqual(
+      expect.arrayContaining([
+        { x: 0, y: 0, width: 800, height: 80 },
+        { x: 0, y: 280, width: 800, height: 220 },
+      ]),
+    );
+    // Nothing shines through them: over the native window they are drawn solid.
+    expect(screen.getByTestId('mpv-player').dataset['cinema']).toBe('solid');
+    act(() => usePlayerStore.setState({ status: 'playing' }));
+    await tick(3000);
+    expect(screen.queryByTestId('cine-foot')).toBeNull();
+    // The window is measured again in the frame after the controls went.
+    await tick(100);
+    expect(last()).toMatchObject({ bounds: { x: 0, y: 0, width: 800, height: 500 }, holes: [] });
+  });
+
+  it('a panel makes the picture shorter, and no part of the native window lies over it', async () => {
+    layOut();
+    mpvState = { ...mpvState, loaded: true, duration: 600 };
+    act(() => usePlayerStore.setState({ isWindowFilled: true, status: 'playing' }));
+    render(<div data-player-window-layer="">{surfaceTree}</div>);
+    await tick(50);
+    act(() => useMediaStore.setState({ panel: 'more' }));
+    await tick(100);
+    expect(screen.getByTestId('player-panel')).toBeTruthy();
+    expect(last()).toMatchObject({ bounds: { x: 0, y: 0, width: 800, height: 200 }, holes: [] });
+    act(() => useMediaStore.setState({ panel: null }));
+    await tick(100);
+    expect(last().bounds).toEqual({ x: 0, y: 0, width: 800, height: 500 });
+  });
+});
+
 describe('MpvSurface attach', () => {
   it('keeps the same mpv session and load when filling and restoring the window', async () => {
     render(surfaceTree);
@@ -406,7 +459,7 @@ describe('MpvSurface attach', () => {
     act(() => usePlayerStore.setState({ isWindowFilled: true }));
     await tick();
     expect(document.querySelector('[data-mpv-surface]')).toBe(surface);
-    expect(surface?.parentElement?.classList.contains('absolute')).toBe(true);
+    expect(surface?.parentElement?.classList.contains('player-picture')).toBe(true);
     expect(surface?.parentElement?.classList.contains('relative')).toBe(false);
     expect(calls('mpv.attach')).toHaveLength(1);
     expect(calls('mpv.detach')).toHaveLength(0);
@@ -416,7 +469,7 @@ describe('MpvSurface attach', () => {
     await tick();
     expect(document.querySelector('[data-mpv-surface]')).toBe(surface);
     expect(surface?.parentElement?.classList.contains('relative')).toBe(true);
-    expect(surface?.parentElement?.classList.contains('absolute')).toBe(false);
+    expect(surface?.parentElement?.classList.contains('player-picture')).toBe(false);
     expect(calls('mpv.attach')).toHaveLength(1);
     expect(calls('mpv.detach')).toHaveLength(0);
     expect(calls('mpv.load')).toHaveLength(1);
@@ -548,6 +601,22 @@ describe('MpvSurface attach', () => {
       for (const l of clickListeners) l();
     });
     expect(toggle).toHaveBeenCalledTimes(1);
+    toggle.mockRestore();
+  });
+
+  it('the second click of a double click on the card that started it does nothing to the video that came up there', async () => {
+    const { dropFollowUps, __forgetFollowUpsForTests } = await import('../followUp');
+    onTestFinished(__forgetFollowUpsForTests);
+    render(surfaceTree);
+    await tick(20);
+    const toggle = vi.spyOn(usePlayerStore.getState(), 'togglePlay');
+    dropFollowUps(1000);
+    act(() => {
+      for (const l of clickListeners) l();
+      for (const l of doubleListeners) l();
+    });
+    expect(toggle).not.toHaveBeenCalled();
+    expect(usePlayerStore.getState().isFullscreen).toBe(false);
     toggle.mockRestore();
   });
 
@@ -703,7 +772,7 @@ describe('fullscreen overlay chrome', () => {
     };
     await advance(100);
     act(() => usePlayerStore.setState({ status: 'playing' }));
-    const chrome = (): HTMLElement | null => screen.queryByTestId('mpv-overlay-chrome');
+    const chrome = (): HTMLElement | null => screen.queryByTestId('cine-foot');
     expect(chrome()).toBeTruthy();
 
     await advance(3000);
@@ -720,7 +789,7 @@ describe('fullscreen overlay chrome', () => {
     expect(chrome()).toBeTruthy();
   });
 
-  it('shows window-fill controls when the pointer moves over the macOS video view', async () => {
+  it('shows full-window controls when the pointer moves over the macOS video view', async () => {
     vi.useFakeTimers();
     cursor = { x: 300, y: 200 };
     mpvState = { ...mpvState, loaded: true, duration: 600 };
@@ -729,13 +798,13 @@ describe('fullscreen overlay chrome', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     act(() => usePlayerStore.setState({ status: 'playing' }));
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
-    expect(screen.queryByTestId('mpv-overlay-chrome')).toBeNull();
+    expect(screen.queryByTestId('cine-foot')).toBeNull();
 
     fireEvent.pointerMove(document.querySelector('[data-mpv-surface]')!);
-    expect(screen.getByTestId('mpv-overlay-chrome')).toBeTruthy();
+    expect(screen.getByTestId('cine-foot')).toBeTruthy();
   });
 
-  it('hides window-fill controls after a click leaves the pointer resting on the bar', async () => {
+  it('hides full-window controls after a click leaves the pointer resting on the bar', async () => {
     vi.useFakeTimers();
     cursor = { x: 300, y: 200 };
     mpvState = { ...mpvState, loaded: true, duration: 600 };
@@ -743,11 +812,14 @@ describe('fullscreen overlay chrome', () => {
     render(surfaceTree);
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     act(() => usePlayerStore.setState({ status: 'playing' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Fill window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full window' }));
     expect(usePlayerStore.getState().isWindowFilled).toBe(true);
-    fireEvent.pointerEnter(screen.getByTestId('mpv-overlay-chrome'));
+    fireEvent.pointerEnter(screen.getByTestId('cine-foot'));
+    // At rest on the controls it holds them for longer, but not for good.
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
-    expect(screen.queryByTestId('mpv-overlay-chrome')).toBeNull();
+    expect(screen.queryByTestId('cine-foot')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(screen.queryByTestId('cine-foot')).toBeNull();
   });
 
   const startFullscreen = async (): Promise<(ms: number) => Promise<void>> => {
@@ -771,7 +843,7 @@ describe('fullscreen overlay chrome', () => {
     fireEvent.keyDown(document.body, { key: 'Tab' });
     act(() => screen.getByRole('button', { name: 'Pause' }).focus());
     await advance(3000);
-    expect(screen.queryByTestId('mpv-overlay-chrome')).toBeTruthy();
+    expect(screen.queryByTestId('cine-foot')).toBeTruthy();
   });
 
   it('when the chrome hides under a clicked control, focus lands on the player, not the page', async () => {
@@ -780,7 +852,7 @@ describe('fullscreen overlay chrome', () => {
     fireEvent.pointerDown(pause);
     act(() => pause.focus());
     await advance(3000);
-    expect(screen.queryByTestId('mpv-overlay-chrome')).toBeNull();
+    expect(screen.queryByTestId('cine-foot')).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId('mpv-player'));
   });
 
@@ -827,7 +899,7 @@ describe('embedded mpv readouts and errors', () => {
     const { showOsd } = await import('../media');
     act(() => showOsd('Old'));
     await advance(3000);
-    expect(screen.queryByTestId('mpv-overlay-chrome')).toBeNull();
+    expect(screen.queryByTestId('cine-foot')).toBeNull();
 
     // The same key press raises the readout and (via keydown) the chrome.
     act(() => {
@@ -888,13 +960,13 @@ describe('embedded mpv readouts and errors', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(screen.queryByTestId('mpv-overlay-chrome')).toBeTruthy();
+    expect(screen.queryByTestId('cine-foot')).toBeTruthy();
     expect(screen.getByTestId('bar-readout').textContent).toBe('Buffering');
 
     // Data is back: the readout clears and the idle chrome is free to hide again.
     act(() => emitState({ ...mpvState, loaded: true, buffering: false }));
     expect(screen.queryByTestId('mpv-buffering')).toBeNull();
-    expect(screen.queryByTestId('mpv-overlay-chrome')).toBeNull();
+    expect(screen.queryByTestId('cine-foot')).toBeNull();
   });
 
   it('in PiP a stall replaces the title in the bar', async () => {
@@ -1225,7 +1297,7 @@ describe('wheel and context menu over the native video', () => {
     // The same rows as the built-in player's menu (PL-NATIVE-CONTEXT-MENU): Speed for VOD, Picture.
     expect(items).toEqual([
       'Pause',
-      'Fill window',
+      'Full window',
       'Fullscreen',
       'Picture in picture',
       'SubtitlesOff',

@@ -350,6 +350,17 @@ describe('hls.js setup', () => {
     }
   });
 
+  it('says where live is: hls.js plays that far behind the last piece it knows of', async () => {
+    const live = await createEngine(video(), hls(), 'http://h/live/1.m3u8', cb(), { captions: false });
+    // Nothing loaded yet.
+    expect(live.liveEdge?.()).toBeUndefined();
+    Object.assign(FakeHls.created[0]!, { liveSyncPosition: 42 });
+    expect(live.liveEdge?.()).toBe(42);
+    const film = await createEngine(video(), hls({ isLive: false }), 'http://h/movie/1.m3u8', cb(), { captions: false });
+    Object.assign(FakeHls.created[1]!, { liveSyncPosition: 42 });
+    expect(film.liveEdge?.()).toBeUndefined();
+  });
+
   it('reports nothing from an engine once destroyed', async () => {
     const onError = vi.fn();
     const onTracks = vi.fn();

@@ -115,6 +115,15 @@ export async function playHistoryEntry(entry: HistoryEntry): Promise<void> {
   await startItem(args, { onAllowed: () => showOsd(entry.title), subtitle });
 }
 
+/** From a catch-up programme to its channel as it is now. */
+export function watchLive(): void {
+  const source = usePlayerStore.getState().source;
+  if (!source?.ref) return;
+  const entry: HistoryEntry = { key: itemKey(source.ref), ref: source.ref, title: source.title, isRadio: false };
+  if (source.posterUrl) entry.posterUrl = source.posterUrl;
+  void playHistoryEntry(entry).catch(() => undefined);
+}
+
 /** Switches to the previous channel. Returns it, or undefined when there is none yet. */
 export function playPreviousChannel(): HistoryEntry | undefined {
   const entry = previousEntry(useHistoryStore.getState().entries, currentLiveKey());

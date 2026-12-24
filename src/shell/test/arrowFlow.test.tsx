@@ -8,7 +8,7 @@ import { act, cleanup, configure, fireEvent, render, screen } from '@testing-lib
 import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { arrowMove, arrowTarget, enterPage, focusBar, leaveUp, nextBox, type ArrowDir } from '../arrowFlow';
+import { arrowMove, arrowMoveIn, arrowTarget, enterPage, focusBar, leaveUp, nextBox, type ArrowDir } from '../arrowFlow';
 import { installDomStubs, Page, renderRoutes, rpcMock, settings } from './harness';
 
 configure({ asyncUtilTimeout: 4000 });
@@ -451,6 +451,55 @@ describe('the tools that hold under the bar', () => {
     place(at('All channels'), 420);
     [1, 2, 3, 4].forEach((n) => place(at(`Shelf ${n}`), 300 + n * 200));
     expect(move(at('All channels'), 'ArrowUp')).toBe('Watch live');
+  });
+});
+
+describe('inside something that lies over the page', () => {
+  const key = (name: string, more = {}): KeyboardEvent => new KeyboardEvent('keydown', { key: name, ...more });
+  const sheet = (): HTMLElement => screen.getByTestId('sheet');
+  const press = (name: string): void => arrowMoveIn(sheet(), key(name))?.();
+
+  beforeEach(() => {
+    render(
+      <>
+        <main id="main">
+          <button data-at="0 0 100 40">Page</button>
+        </main>
+        <div data-testid="sheet">
+          <div role="tab" tabIndex={0} aria-selected data-at="0 200 100 40">
+            Tab
+          </div>
+          <button data-at="0 260 100 40">First</button>
+          <button data-at="120 260 100 40">Second</button>
+          <input aria-label="Find" data-at="400 200 100 40" />
+        </div>
+      </>,
+    );
+  });
+
+  it('goes from control to control, and stays in it at its edges', () => {
+    screen.getByText('Tab').focus();
+    press('ArrowDown');
+    expect(document.activeElement).toBe(screen.getByText('First'));
+    press('ArrowRight');
+    expect(document.activeElement).toBe(screen.getByText('Second'));
+    press('ArrowUp');
+    expect(document.activeElement).toBe(screen.getByText('Tab'));
+    // The page lies above it, and is not its business.
+    expect(arrowMoveIn(sheet(), key('ArrowUp'))).toBeNull();
+  });
+
+  it('leaves alone what uses the arrows itself, a key with another one held, and a focus elsewhere', () => {
+    screen.getByText('Tab').focus();
+    expect(arrowMoveIn(sheet(), key('ArrowRight'))).toBeNull();
+    expect(arrowMoveIn(sheet(), key('ArrowDown', { shiftKey: true }))).toBeNull();
+    expect(arrowMoveIn(sheet(), key('Enter'))).toBeNull();
+    screen.getByRole('textbox', { name: 'Find' }).focus();
+    expect(arrowMoveIn(sheet(), key('ArrowLeft'))).toBeNull();
+    press('ArrowDown');
+    expect(document.activeElement).toBe(screen.getByText('Second'));
+    screen.getByText('Page').focus();
+    expect(arrowMoveIn(sheet(), key('ArrowDown'))).toBeNull();
   });
 });
 

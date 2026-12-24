@@ -46,3 +46,24 @@ export function useNarrow(el: HTMLElement | null, below = NARROW_PLAYER_PX, shor
 export function useSmallPlayer(el: HTMLElement | null): boolean {
   return useNarrow(el, NARROW_PLAYER_PX, SHORT_PLAYER_PX);
 }
+
+/** Below this height (rem, so it follows the interface size) the full window is a phone on its side. */
+const LOW_WINDOW_REM = 31;
+
+/** The player's box is too low for the full window's blocks: names and actions go on one line. */
+export function useLowWindow(el: HTMLElement | null): boolean {
+  const [low, setLow] = useState(false);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setLow(el.offsetHeight > 0 && el.offsetHeight < LOW_WINDOW_REM * rem);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return low;
+}
+
+/** A phone held upright: the full window has the picture on top and its controls in the room under it, over nothing. */
+export const STACKED_QUERY = '(max-width: 720px) and (max-aspect-ratio: 3/4)';

@@ -15,7 +15,8 @@ import library from '@/i18n/en/library.json';
 import { useToastStore } from '@/ui';
 
 import { ProgramActions } from '../components/ProgramActions';
-import { ScheduleMark } from '../components/ScheduleMark';
+import { ScheduleMarkView } from '../components/ScheduleMark';
+import { useScheduleIndex } from '../hooks';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('@/features/live/guide/test/harness')['createRpcMock']> }));
 vi.mock('@/api/transport', async (orig) => ({
@@ -218,10 +219,12 @@ describe('Record series', () => {
   });
 });
 
-describe('ScheduleMark', () => {
+describe('ScheduleMarkView', () => {
+  const Mark = () => <ScheduleMarkView index={useScheduleIndex()} channelRef={REF} program={PROGRAM} />;
+
   it('marks a recording a series rule made', async () => {
     rpc.handlers['recordings.list'] = () => [recording({ ruleId: 'rule1' })];
-    renderGuide(<ScheduleMark channelRef={REF} program={PROGRAM} />, queryClient);
+    renderGuide(<Mark />, queryClient);
     const mark = await screen.findByTestId('mark-recording');
     expect(mark.hasAttribute('data-series')).toBe(true);
     expect(mark.getAttribute('title')).toBe('Series');
@@ -230,7 +233,7 @@ describe('ScheduleMark', () => {
 
   it('a one-off recording has no series mark', async () => {
     rpc.handlers['recordings.list'] = () => [recording()];
-    renderGuide(<ScheduleMark channelRef={REF} program={PROGRAM} />, queryClient);
+    renderGuide(<Mark />, queryClient);
     const mark = await screen.findByTestId('mark-recording');
     expect(mark.hasAttribute('data-series')).toBe(false);
     expect(mark.textContent).not.toContain('Series');

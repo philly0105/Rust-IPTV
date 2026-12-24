@@ -145,7 +145,7 @@ describe('LivePage short-EPG fallback and archive entry', () => {
 
   it('fills row now lines from the provider for the visible rows only', async () => {
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await waitFor(() => expect(screen.getAllByText(/Provider c0/).length).toBeGreaterThan(0));
     expect(shortCalls().length).toBeGreaterThan(0);
     expect(shortCalls().length).toBeLessThanOrEqual(30);
@@ -154,7 +154,7 @@ describe('LivePage short-EPG fallback and archive entry', () => {
   it('asks nothing when the setting is off', async () => {
     handlers(false);
     renderAt('/s/src1/live', LIVE);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     await new Promise((r) => setTimeout(r, 50));
     expect(shortCalls()).toHaveLength(0);
   });

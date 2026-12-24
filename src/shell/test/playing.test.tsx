@@ -16,7 +16,7 @@ vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEven
 
 const { bindPlaying, pictureMoves } = await import('@/features/player/playing');
 const { usePlayerStore } = await import('@/features/player/store');
-const { playsHere, useIsPlaying, usePlaying, usePlayingChannel, usePlayingKey } = await import('../playing');
+const { playsHere, useIsPlaying, usePlaying, usePlayingChannel } = await import('../playing');
 
 const NEWS: ItemRef = { sourceId: 's1', contentType: 'live', itemId: '7' };
 const FILM: ItemRef = { sourceId: 's1', contentType: 'movie', itemId: '9' };
@@ -104,29 +104,28 @@ describe('the player says what plays', () => {
 
 describe('a page asks', () => {
   function Probe() {
-    const key = usePlayingKey();
     const channel = usePlayingChannel();
     return (
       <p>
-        {String(key)} {String(channel)} {String(useIsPlaying(NEWS, true))} {String(useIsPlaying(NEWS))} {String(useIsPlaying(null))}
+        {String(channel)} {String(useIsPlaying(NEWS, true))} {String(useIsPlaying(NEWS))} {String(useIsPlaying(null))}
       </p>
     );
   }
 
-  it('which item plays, whether it is this one, and which channel is on air', () => {
+  it('whether it is this one that plays, and which channel is on air', () => {
     render(<Probe />);
-    expect(screen.getByText('null null false false false')).toBeTruthy();
+    expect(screen.getByText('null false false false')).toBeTruthy();
     act(() => usePlaying.setState({ item: { ref: NEWS, isLive: true, title: 'Harbor News' } }));
     const key = `${NEWS.sourceId}`;
     expect(screen.getByText(/ true true false$/).textContent).toContain(key);
     // An archive of the channel is not the channel on air.
     act(() => usePlaying.setState({ item: { ref: NEWS, isLive: false, title: 'Harbor News' } }));
-    expect(screen.getByText(/ null false true false$/)).toBeTruthy();
+    expect(screen.getByText('null false true false')).toBeTruthy();
     act(() => usePlaying.setState({ item: { ref: FILM, isLive: false, title: 'Fathom' } }));
-    expect(screen.getByText(/ null false false false$/)).toBeTruthy();
+    expect(screen.getByText('null false false false')).toBeTruthy();
     // In another app it is still the channel on air, but not one this window could show.
     act(() => usePlaying.setState({ item: { ref: NEWS, isLive: true, title: 'Harbor News', elsewhere: true } }));
-    expect(screen.getByText(/7 .*7 false false false$/)).toBeTruthy();
+    expect(screen.getByText(/7 false false false$/)).toBeTruthy();
   });
 
   it('without loading the player', () => {

@@ -108,14 +108,18 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
     <>
       {picture}
       <span className={ROW_TEXT}>
-        <span dir="auto" className={ROW_TITLE} title={name}>
+        <span dir="auto" className={ROW_TITLE} title={name} data-testid="line-title">
           {title ?? name}
         </span>
         <span id={`${id}-facts`} className={ROW_LINE}>
           <Facts parts={facts} />
         </span>
-        {foot ||
-          (!!(progress || left) && (
+        {foot ? (
+          <span id={`${id}-left`} className="contents">
+            {foot}
+          </span>
+        ) : (
+          !!(progress || left) && (
             <span className="mt-1 flex min-w-0 items-center gap-2.5 text-caption text-fg-muted">
               {!!progress && <ProgressBar value={progress} max={1} size="xs" tone={airing ? 'quiet' : 'fg'} className="w-28 shrink-0 max-sm:w-16" decorative />}
               {left && (
@@ -124,7 +128,8 @@ export function SavedLine({ entryKey, name, title, picture, facts, progress, lef
                 </span>
               )}
             </span>
-          ))}
+          )
+        )}
       </span>
     </>
   );

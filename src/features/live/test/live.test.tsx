@@ -79,7 +79,7 @@ afterEach(() => {
 describe('LivePage', () => {
   it('renders a 50k-channel list virtualized and pages it from the core', async () => {
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     expect(screen.getByText('50,000 channels')).toBeTruthy();
 
     const rows = document.querySelectorAll('[data-testid="channel-list"] [role="listitem"]');
@@ -100,7 +100,7 @@ describe('LivePage', () => {
   it('digit entry commits after the pause and zaps through catalog.channelByNumber', async () => {
     rpcMock.handlers['catalog.channelByNumber'] = (a) => makeChannel((a as { number: number }).number - 1);
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
 
     act(() => {
       fireEvent.keyDown(window, { key: '1' });
@@ -118,7 +118,7 @@ describe('LivePage', () => {
   it('Enter commits the pending digits at once', async () => {
     rpcMock.handlers['catalog.channelByNumber'] = (a) => makeChannel((a as { number: number }).number - 1);
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Channel 0');
+    await screen.findAllByText('Channel 0');
     // focus sits on a channel row: Enter must commit the number, not play the row
     (document.querySelector('[data-row-index="0"]') as HTMLButtonElement).focus();
     act(() => {

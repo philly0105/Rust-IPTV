@@ -2,7 +2,6 @@
   "title": "My List",
   "count_one": "{{count, number}} title",
   "count_other": "{{count, number}} titles",
-  "lead": "Movies and shows to watch later, in your order",
   "seeAll": "See all",
   "loading": "Loading My List",
   "errorHint": "My List is stored by the app, not your provider. Try again, or restart the app if it keeps failing.",
@@ -26,15 +25,9 @@
   "removeFailed": "Couldn't remove {{title}} from My List",
   "watchedFailed": "Couldn't change the watched mark on {{title}}",
   "reorderFailed": "Couldn't save the new order",
-  "markWatched": "Mark {{title}} as watched",
   "markedWatched": "Marked {{title}} as watched",
   "markedUnwatched": "Marked {{title}} as unwatched",
-  "watchedHintOn": "Watched. Press to mark as unwatched.",
-  "watchedHintOff": "Mark as watched",
-  "moveUp": "Move {{title}} up",
-  "moveDown": "Move {{title}} down",
   "remove": "Remove {{title}} from My List",
-  "dragHandle": "Drag to reorder",
   "addedAgo": "Added {{time}}",
   "filterAll": "All",
   "filterMovies": "Movies",
@@ -76,7 +69,5 @@
   "loadFailed": "Couldn't load My List",
   "playTitle": "Play {{title}}",
   "resumeTitle": "Resume {{title}}",
-  "playFailed": "Couldn't start playback",
-  "minutesLeft_one": "{{count}} minute left",
-  "minutesLeft_other": "{{count}} minutes left"
+  "playFailed": "Couldn't start playback"
 }

@@ -86,6 +86,8 @@ export function TitleHero({ model, itemRef, playing, length, service, facts = []
       {model.plot && <Story text={model.plot} />}
       <Facts
         data-testid="vod-detail-meta"
+        // The line clips what hangs out of it: room below the last of its lines for a finger on the download's link.
+        className="pointer-coarse:-mb-[calc(11.5rem/15)] pointer-coarse:pb-[calc(11.5rem/15)]"
         items={[
           model.year,
           length,

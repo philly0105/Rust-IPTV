@@ -182,8 +182,8 @@ export function Select({
 }: SelectProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
-  // As the round button it is there, and seen through.
-  const selectClass = cn(PILL_FIELD, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className, phoneIcon && 'max-sm:h-full max-sm:w-full max-sm:opacity-0');
+  // As the round button it is there, and seen through; its padding would reach over the button beside it.
+  const selectClass = cn(PILL_FIELD, 'h-11 cursor-pointer appearance-none ps-4.5 pe-10 text-ui font-medium', className, phoneIcon && 'max-sm:h-full max-sm:w-full max-sm:p-0 max-sm:opacity-0');
   const chosen = rest.value !== undefined && rest.value !== options[0]?.value;
   // `w-auto` asks for a select as wide as its longest option. Chrome's own width for an
   // `appearance: none` select falls a few px short at some UI scales and densities, which cut

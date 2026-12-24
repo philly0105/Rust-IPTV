@@ -516,7 +516,7 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
               to={`/search?q=${encodeURIComponent(typed)}`}
               onClick={() => onClose(false)}
               data-hit=""
-              className="flex items-center gap-3 rounded-lg px-3.25 py-2.5 text-ui font-medium text-fg -outline-offset-2 hover:bg-hover active:bg-active"
+              className="flex items-center gap-3 rounded-lg px-3.25 py-2.5 text-ui font-medium text-fg -outline-offset-2 hover:bg-hover active:bg-active pointer-coarse:py-3.5"
               data-testid="guide-search-everything"
             >
               <Search size={16} aria-hidden className="shrink-0 text-fg-muted" />
@@ -643,7 +643,7 @@ const HitRow = memo(function HitRow({
             onClick={() => onToggle(key)}
             data-testid="guide-search-also-toggle"
             className={cn(
-              '-ms-1 inline-flex items-center rounded-xs px-1 text-caption font-medium text-fg-muted hover:bg-hover hover:text-fg',
+              '-ms-1 inline-flex min-h-[1.5rem] items-center rounded-xs px-1 text-caption font-medium text-fg-muted hover:bg-hover hover:text-fg',
               TOUCH_TARGET,
             )}
           >

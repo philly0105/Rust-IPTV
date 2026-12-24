@@ -219,6 +219,8 @@ describe('Select on a phone', () => {
     expect(face.className).toContain('sm:hidden');
     expect(face.getAttribute('aria-hidden')).toBe('true');
     expect(select.className).toContain('max-sm:opacity-0');
+    // Its padding is wider than the round face: with it the select took the presses beside it.
+    expect(select.className).toContain('max-sm:p-0');
     // The room its longest option needs is for the wide one only.
     expect(container.querySelector('[data-select-sizer]')!.className).toContain('max-sm:hidden');
     expect(face.className).toContain('pill-dark');

@@ -1,12 +1,15 @@
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { SectionHeader } from '@/ui';
+import { cn, SectionHeader, TEXT_LINK, TOUCH_BAND } from '@/ui';
 
 export interface DetailFact {
   label: string;
   value: ReactNode;
 }
+
+/** A fact that leads somewhere: as high as a mouse and a finger need it, in a line that stays as it is. */
+export const FACT_LINK = cn(TEXT_LINK, '-my-0.75 inline-block py-0.75 text-start', TOUCH_BAND);
 
 /**
  * What else is known about a title, as a quiet list at the end of its page (VL-detail-empty-no-tmdb):

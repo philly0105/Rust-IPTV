@@ -195,6 +195,8 @@ export interface HeroBackdropProps {
   art: HeroArt | null;
   /** This is what plays: the moving picture itself takes the still's place. */
   playing?: boolean;
+  /** The words start right under the bar, over a live picture too, so the shade does. */
+  high?: boolean;
   /** How tall the picture is. */
   className?: string;
 }
@@ -204,13 +206,14 @@ export interface HeroBackdropProps {
  * Hero draws it; so does a page whose words have a frame of their own (the guide, whose top gives
  * way to the grid).
  */
-export function HeroBackdrop({ art, playing = false, className }: HeroBackdropProps) {
+export function HeroBackdrop({ art, playing = false, high = false, className }: HeroBackdropProps) {
   const known = art && !art.pending ? art : null;
   useRoom(known && { url: known.wide ?? known.poster ?? known.logo, name: known.name, fallback: known.tint, ...(known.sourceId ? { sourceId: known.sourceId } : {}) });
   const movable = usePlaying((s) => s.movable) && playing;
   const moving = usePlaying((s) => s.inHero) && playing;
   const live = !!art?.live;
   const onAir = live && moving;
+  const clear = onAir && !high;
   return (
     <div aria-hidden data-hero-art="" className={cn('pointer-events-none absolute inset-x-0 top-0 -z-1', FRAME, className)}>
       <div className={cn('absolute inset-0 motion-safe:transition-opacity motion-safe:duration-500', moving && 'opacity-0 motion-safe:delay-300')}>
@@ -224,10 +227,10 @@ export function HeroBackdrop({ art, playing = false, className }: HeroBackdropPr
         </Suspense>
       )}
       {/* The shade under the words: two, because a mask cannot turn into another one. */}
-      <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', onAir && 'opacity-0')}>
+      <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', clear && 'opacity-0')}>
         <span className="absolute inset-0 bg-deep room-wash melt-shade" />
       </span>
-      <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', !onAir && 'opacity-0')}>
+      <span className={cn('absolute inset-0 max-sm:hidden motion-safe:transition-opacity motion-safe:duration-(--duration-wash)', !clear && 'opacity-0')}>
         <span className="absolute inset-0 bg-deep room-wash melt-shade melt-shade-tv" />
       </span>
       {/* And one behind the bar. */}
@@ -266,17 +269,22 @@ export interface HeroProps extends Omit<ComponentPropsWithRef<'section'>, 'child
 export function Hero({ size, art, playing = false, children, words, aside, below, className, ...rest }: HeroProps) {
   const movable = usePlaying((s) => s.movable) && playing;
   const live = !!art?.live;
+  // A game's words are its score, large, so they may stand where the broadcaster has it small.
+  const high = size === 'sports';
+  // Chips and buttons follow, from one end to the other, on the picture's last rows. Home has its rows there.
+  const foot = size !== 'home';
   return (
     <section data-hero={size} className={cn('group/hero relative -mt-(--top-bar) grid shrink-0 grid-cols-[minmax(0,1fr)]', FRAME, HEIGHT[size], className)} {...rest}>
       {/* A channel's logo stands above what `aside` puts at the same end. */}
-      <HeroBackdrop art={art} playing={playing} className={cn('h-[min(92vh,56.25vw)] max-sm:h-[74vw]', aside && 'sm:[--ident-at:30%]')} />
+      <div className={cn('pointer-events-none absolute inset-x-0 top-0 -z-1 h-[calc(100%+9rem)]', foot && 'sm:melt-foot')}>
+        <HeroBackdrop art={art} playing={playing} high={high} className={cn('h-[min(92vh,56.25vw)] max-sm:h-[74vw]', aside && 'sm:[--ident-at:30%]')} />
+      </div>
       {movable && <HeroOpen />}
       <div
         className={cn(
           'pointer-events-none relative flex min-w-0 flex-col justify-end gap-5 px-(--page-gutter) max-sm:pb-4',
           below ? 'pb-4' : size === 'live' || size === 'home' ? 'pb-7' : 'pb-5',
-          // A game's words are its score, large, so they may stand where the broadcaster has it small.
-          size === 'sports'
+          high
             ? 'pt-[calc(var(--top-bar)+0.125rem)] max-sm:pt-[calc(56.25vw+0.5rem)]'
             : live
               ? 'pt-[calc(var(--top-bar)-0.625rem+5.9vw)] max-sm:pt-[calc(56.25vw+0.5rem)]'

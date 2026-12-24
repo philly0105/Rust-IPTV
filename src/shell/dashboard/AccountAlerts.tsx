@@ -1,12 +1,12 @@
 import { CircleAlert, TriangleAlert, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { useRpcQuery } from '@/api/query';
 import type { Source } from '@/api/types';
 import { DEFAULT_SETTINGS } from '@/api/types';
-import { expiryAlerts, loadDismissed, saveDismissed, type ExpiryAlert } from '@/features/sources/lib/account';
+import { expiryAlerts, loadDismissed, loadLastAlerts, saveDismissed, saveLastAlerts, type ExpiryAlert } from '@/features/sources/lib/account';
 import { absoluteTime, relativeTime } from '@/features/sources/lib/format';
 
 import { IconButton, buttonClass, cn } from '@/ui';
@@ -17,7 +17,8 @@ import { useKeepFocus } from './keepFocus';
  * account: subscriptions that expired or expire within `accountExpiryWarnDays`, one row per
  * source above the dashboard rails. Each row links to the source's subscription details and
  * can be dismissed; a dismissal holds for that expiry date only, so a renewal that is about
- * to run out again warns again.
+ * to run out again warns again. Those of last time are there from the start: coming in a moment
+ * later, they would push every row down under a press.
  */
 export function AccountAlerts({ sources }: { sources: readonly Source[] }) {
   const { t, i18n } = useTranslation('shell');
@@ -25,15 +26,23 @@ export function AccountAlerts({ sources }: { sources: readonly Source[] }) {
   const settings = useRpcQuery('settings.get', undefined, { staleTime: Infinity });
   const warnDays = settings.data?.accountExpiryWarnDays ?? DEFAULT_SETTINGS.accountExpiryWarnDays;
   const hasAccounts = sources.some((s) => s.kind !== 'm3u');
+  const wanted = hasAccounts && warnDays > 0;
   // Waits for the settings: with warnings off there is nothing to ask.
-  const statuses = useRpcQuery('account.statusAll', undefined, { enabled: hasAccounts && settings.isSuccess && warnDays > 0 });
+  const statuses = useRpcQuery('account.statusAll', undefined, { enabled: wanted && settings.isSuccess });
+  const [last] = useState(loadLastAlerts);
   const [dismissed, setDismissed] = useState(loadDismissed);
 
   const byId = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
-  const alerts = useMemo(
-    () => expiryAlerts(statuses.data ?? [], { warnDays, dismissed, sourceIds: new Set(byId.keys()) }),
-    [statuses.data, warnDays, dismissed, byId],
-  );
+  const known = useMemo(() => {
+    const at = { dismissed: new Set<string>(), sourceIds: new Set(byId.keys()) };
+    if (statuses.data) return expiryAlerts(statuses.data, { ...at, warnDays });
+    return settings.data && !wanted ? [] : expiryAlerts(last, { ...at, warnDays: Infinity });
+  }, [statuses.data, settings.data, wanted, warnDays, last, byId]);
+  const settled = !!statuses.data || (!!settings.data && !wanted);
+  useEffect(() => {
+    if (settled) saveLastAlerts(known);
+  }, [settled, known]);
+  const alerts = known.filter((a) => !dismissed.has(a.key));
   const list = useRef<HTMLElement>(null);
   // Dismissing one with the keyboard goes on to the next.
   const keepFocus = useKeepFocus((_, at) => {

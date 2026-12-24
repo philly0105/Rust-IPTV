@@ -293,6 +293,23 @@
 }
 
 @layer base {
+  /*
+   * Under reduced motion everything gets a duration (the hard stop below). What declares no transition
+   * would then have one, of all its properties, and a size read right after a change would still be the
+   * old one: the top bar tries its steps that way (src/shell/barFit.ts).
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-property: none;
+    }
+  }
+  html[data-reduced-motion='true'] *,
+  html[data-reduced-motion='true'] *::before,
+  html[data-reduced-motion='true'] *::after {
+    transition-property: none;
+  }
   html {
     background: var(--color-bg);
     color: var(--color-fg);
@@ -896,17 +913,36 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
   );
 }
 /*
- * The shade under a hero's words: the deep tone, solid at the start of the line and gone past the
- * middle, faded out at the bottom with the picture. On a live picture (`melt-shade-tv`) its top is
- * clear too, because that is where broadcasters put the score.
+ * Where what follows the hero stands on its picture with no backing of its own (a line of chips, a quiet
+ * button), the picture is all but gone by then, however tall it is: measured from the hero's foot, 9rem up.
+ */
+@utility melt-foot {
+  mask-image: linear-gradient(
+    #000 calc(100% - 17rem),
+    rgb(0 0 0 / 0.8) calc(100% - 14rem),
+    rgb(0 0 0 / 0.5) calc(100% - 10.5rem),
+    rgb(0 0 0 / 0.34) calc(100% - 8rem),
+    rgb(0 0 0 / 0.18) calc(100% - 5rem),
+    transparent
+  );
+}
+/*
+ * The shade under a hero's words: the deep tone, solid at the start of the line and gone past their
+ * end, faded out at the bottom with the picture. It holds as far as they may reach, which is most of
+ * a small window and not half of a large one, so that they are read on a white picture as well. On a
+ * live picture (`melt-shade-tv`) its top is clear too, because that is where broadcasters put the score.
  */
 @utility melt-shade {
-  --across: linear-gradient(90deg, rgb(0 0 0 / 0.9) 0, rgb(0 0 0 / 0.84) 24%, rgb(0 0 0 / 0.66) 38%, rgb(0 0 0 / 0.26) 52%, transparent 66%);
+  --reach: min(100%, var(--page-gutter) + 41rem);
+  --stops:
+    rgb(0 0 0 / 0.9) 0, rgb(0 0 0 / 0.84) max(24%, var(--reach) * 0.6), rgb(0 0 0 / 0.7) max(38%, var(--reach) * 0.98), rgb(0 0 0 / 0.26) max(52%, var(--reach) + 9%),
+    transparent max(66%, var(--reach) + 22%);
+  --across: linear-gradient(90deg, var(--stops));
   --down: linear-gradient(#000 48%, transparent 92%);
   mask-image: var(--across), var(--down);
   mask-composite: intersect;
   &:where(:dir(rtl)) {
-    --across: linear-gradient(270deg, rgb(0 0 0 / 0.9) 0, rgb(0 0 0 / 0.84) 24%, rgb(0 0 0 / 0.66) 38%, rgb(0 0 0 / 0.26) 52%, transparent 66%);
+    --across: linear-gradient(270deg, var(--stops));
   }
 }
 @utility melt-shade-tv {

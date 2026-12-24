@@ -93,6 +93,27 @@ export function expiryAlerts(
   return out.sort((a, b) => rank(a) - rank(b));
 }
 
+export const LAST_ALERTS_STORAGE_KEY = 'tsrust.accountAlerts.last';
+
+/** The subscriptions Home told about last time: it tells about them from the start, before it has asked again. */
+export function loadLastAlerts(): AccountStatus[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(LAST_ALERTS_STORAGE_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((s): s is AccountStatus => typeof (s as AccountStatus | null)?.sourceId === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLastAlerts(alerts: readonly ExpiryAlert[]): void {
+  try {
+    if (alerts.length === 0) localStorage.removeItem(LAST_ALERTS_STORAGE_KEY);
+    else localStorage.setItem(LAST_ALERTS_STORAGE_KEY, JSON.stringify(alerts.map(({ sourceId, state }) => ({ sourceId, expDate: state.expDate, ...(state.kind === 'expired' ? { status: 'Expired' } : {}) }))));
+  } catch {
+    // Storage full or blocked: the alerts come a moment later, as the first time.
+  }
+}
+
 export const DISMISSED_STORAGE_KEY = 'tsrust.accountAlerts.dismissed';
 /** Keeps the stored list bounded: old keys belong to past expiry dates. */
 const MAX_DISMISSED = 100;

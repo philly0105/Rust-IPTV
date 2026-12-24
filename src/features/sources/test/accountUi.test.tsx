@@ -178,6 +178,37 @@ describe("Home's expiry alerts", () => {
     expect(screen.queryByTestId('account-alert')).toBeNull();
   });
 
+  it('has those of last time from the start, so that no row moves down under a press', async () => {
+    const sources = [xtream('a'), xtream('b')];
+    mockPage(sources, [account('a', { expDate: at(20 * DAY) }), account('b', { expDate: at(-DAY) })]);
+    rpcMock.handlers['settings.get'] = () => settings({ accountExpiryWarnDays: 30 });
+    const shown = () => screen.queryAllByTestId('account-alert').map((a) => `${a.dataset['sourceId']} ${a.dataset['kind']}`);
+    const open = () => renderAlerts(sources);
+    open();
+    // The first time there is nothing to go by.
+    expect(shown()).toEqual([]);
+    await waitFor(() => expect(shown()).toEqual(['b expired', 'a expiring']));
+    cleanup();
+    open();
+    expect(shown()).toEqual(['b expired', 'a expiring']);
+    cleanup();
+    // One was renewed since: it goes once that is known, and is not there the next time.
+    rpcMock.handlers['account.statusAll'] = () => [account('a', { expDate: at(20 * DAY) }), account('b', { expDate: at(300 * DAY) })];
+    open();
+    await waitFor(() => expect(shown()).toEqual(['a expiring']));
+    cleanup();
+    open();
+    expect(shown()).toEqual(['a expiring']);
+    cleanup();
+    // With the warnings off there are none, also none to remember.
+    rpcMock.handlers['settings.get'] = () => settings({ accountExpiryWarnDays: 0 });
+    open();
+    await waitFor(() => expect(shown()).toEqual([]));
+    cleanup();
+    open();
+    expect(shown()).toEqual([]);
+  });
+
   it('asks nothing for M3U-only setups or when warnings are off', async () => {
     rpcMock.handlers['settings.get'] = () => settings();
     renderAlerts([makeSource('m')]);

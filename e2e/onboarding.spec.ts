@@ -12,8 +12,9 @@ import { expectNoHorizontalScroll, settle } from './helpers/layout';
 // - A fresh data dir with no source stores `lastSeenVersion` silently and
 //   shows nothing; once the mock Xtream source exists the tour opens as one
 //   coach card on search (SS-6). "Show me around" grows it into the 3-step
-//   tour: Next, Back, the arrow keys and Escape work, focus stays in the card,
-//   and `tourCompleted` is true afterwards (Got it, Skip and Done store it too).
+//   tour over Home: Next, Back, the arrow keys and Escape work, focus stays in
+//   the card, and `tourCompleted` is true afterwards (Got it, Skip and Done
+//   store it too).
 // - `lastSeenVersion = 0.0.1` and a reload show What's new; Got it stores the
 //   running version, and the next reload shows nothing.
 // - Under reduced motion the tour has no transitions or animations.
@@ -63,9 +64,43 @@ async function showAround(page: Page): Promise<void> {
   await expectStep(page, 1);
 }
 
+/** What each step points at: the places in the bar (tabs on a phone), Home's white button, and Search. */
+const STEPS = [
+  { id: 'places', at: '[data-tour="places"]:visible' },
+  { id: 'play', at: '[data-hero-actions] > :first-child' },
+  { id: 'search', at: '[data-tour="search"]:visible' },
+] as const;
+
 async function expectStep(page: Page, n: 1 | 2 | 3): Promise<void> {
   await expect(page.getByTestId('tour-progress')).toHaveText(`Step ${n} of 3`);
-  await expect(page.getByTestId('tour')).toHaveAttribute('data-tour-step', ['live', 'vod', 'search'][n - 1]!);
+  await expect(page.getByTestId('tour')).toHaveAttribute('data-tour-step', STEPS[n - 1]!.id);
+}
+
+/** The spotlight stays this far inside the window (SPOTLIGHT_EDGE, and a pixel of rounding), so it ends just short of a bar as wide as the window. */
+const EDGE = 5;
+
+/** The spotlight stands around what step `n` points at, and the card leaves it in view. */
+async function expectPointsAt(page: Page, n: 1 | 2 | 3): Promise<void> {
+  const target = page.locator(STEPS[n - 1]!.at).first();
+  await expect(target).toBeVisible();
+  const vp = page.viewportSize()!;
+  await expect(page.getByTestId('tour-spotlight')).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        const [spot, at, card] = await Promise.all([page.getByTestId('tour-spotlight').boundingBox(), target.boundingBox(), tourCard(page).boundingBox()]);
+        if (!spot || !at || !card) return 'not on screen';
+        const around =
+          spot.x <= Math.max(at.x, EDGE) &&
+          spot.y <= Math.max(at.y, EDGE) &&
+          spot.x + spot.width >= Math.min(at.x + at.width, vp.width - EDGE) &&
+          spot.y + spot.height >= Math.min(at.y + at.height, vp.height - EDGE);
+        const clear = card.x + card.width <= at.x || card.x >= at.x + at.width || card.y + card.height <= at.y || card.y >= at.y + at.height;
+        return around && clear ? 'ok' : `spot ${JSON.stringify(spot)}, target ${JSON.stringify(at)}, card ${JSON.stringify(card)}`;
+      },
+      { message: `step ${n} points at ${STEPS[n - 1]!.at}` },
+    )
+    .toBe('ok');
 }
 
 async function seriousViolations(page: Page, include: string): Promise<string[]> {
@@ -109,22 +144,19 @@ test.describe.serial('first-run tour and What\'s new', () => {
     await expect(page.getByTestId('whats-new')).toHaveCount(0);
     await expect(card).toHaveAttribute('aria-modal', 'true');
     await expect(page.getByTestId('tour-next')).toBeFocused();
-    // The header's search button is the anchor at this width: it gets the spotlight.
-    await expect(page.getByTestId('tour-spotlight')).toBeVisible();
+    // The bar's Search is what the card is about: it gets the spotlight.
+    await expectPointsAt(page, 3);
 
     await showAround(page);
-    // Step 1 lights Live TV at the top of the rail (51d3ced2), no longer the source's entry.
-    await expect(card.getByRole('heading', { name: 'Live TV', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(card.getByRole('heading', { name: 'Your way around', exact: true })).toBeVisible();
     await expect(page.getByTestId('tour-next')).toBeFocused();
-
-    // A visible anchor gets the spotlight; without one the card is centred.
-    const anchored = (await page.locator('[data-tour="live"]:visible').count()) > 0;
-    if (anchored) await expect(page.getByTestId('tour-spotlight')).toBeVisible();
-    else await expect(card).toHaveAttribute('data-side', 'center');
+    await expectPointsAt(page, 1);
 
     await card.getByRole('button', { name: 'Next' }).click();
     await expectStep(page, 2);
-    await expect(card.getByRole('heading', { name: 'Movies, series and My List' })).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'White is the one to press' })).toBeVisible();
+    await expectPointsAt(page, 2);
     await card.getByRole('button', { name: 'Back' }).click();
     await expectStep(page, 1);
     await page.keyboard.press('ArrowRight');
@@ -297,6 +329,7 @@ test.describe.serial('first-run tour and What\'s new', () => {
       for (const n of [1, 2, 3] as const) {
         await expect(tourCard(page)).toBeVisible(SHOW);
         await expectStep(page, n);
+        await expectPointsAt(page, n);
         await check(`tour step ${n}`);
         await tourCard(page).getByTestId('tour-next').click();
       }

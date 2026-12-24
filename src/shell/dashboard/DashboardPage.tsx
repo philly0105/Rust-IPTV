@@ -33,7 +33,7 @@ import { continueMenu, halfTitle } from './HalfCard';
 import { HomeHero, HomeHeroSkeleton } from './HomeHero';
 import { FavoriteTitlesRow, NewMoviesRow, NewShowsRow, RecentLiveRow, SourceChannelsRow, SourcesRow, TrendingRow, UpNextRow } from './homeRows';
 import { airingNow, firstProgrammeEnd, liveCandidates, onNowItems } from './onAir';
-import { OnNow, useOnNowSize } from './OnNow';
+import { OnNow, onNowPlaceholders, useOnNowSize } from './OnNow';
 import type { TitlePick } from './picks';
 import type { PlayFn } from './play';
 import { readRailEmpty, writeRailEmpty } from './railEmpty';
@@ -499,7 +499,7 @@ function DashboardBody() {
     // A row still loading draws its skeleton, as tall as its cards, unless it came back empty last time.
     const skeleton = (id: string) => !readRailEmpty(id);
     const rem = 15 * uiScale;
-    const lines = Math.ceil((onNowPending ? onNowSize.limit : onNow.length) / onNowSize.columns);
+    const lines = Math.ceil((onNowPending ? onNowPlaceholders(onNowSize.limit) : onNow.length) / onNowSize.columns);
     const folds: FoldSection[] = [
       { key: 'upNext', height: wide(visible('upNext') && (upNextPending ? skeleton('up-next') : upNext.length > 0)) },
       { key: 'onNow', height: onNowShown && (onNowPending ? skeleton('on-now') : lines > 0) ? Math.floor(lines * 4 * rem) + 40 : 0 },

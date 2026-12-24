@@ -1,4 +1,4 @@
-import { Play, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,7 +15,7 @@ import { ROW_PICTURE } from '@/ui/rows';
 import type { DragHandlers, DropSide } from '../hooks/useRowDrag';
 import type { NowOn } from '../hooks/useNowOn';
 import { MarkedName, type ChannelMark } from './ChannelMarks';
-import { LINE_POSTER, SavedLine } from './SavedLine';
+import { LINE_POSTER, PlayMark, SavedLine } from './SavedLine';
 
 /** Where a title was left, when it was. */
 export interface EntryResume {
@@ -69,18 +69,6 @@ export interface EntryLineProps {
 /** ROW_PICTURE's and LINE_POSTER's widths on the 15 px root. */
 const STILL_PX = 112;
 const POSTER_PX = 45;
-
-/** On the picture of a line that plays when it is pressed. */
-function PlayMark() {
-  return (
-    <span
-      aria-hidden
-      className="absolute inset-0 z-1 grid place-items-center bg-black/45 text-white opacity-0 group-hover/row:opacity-100 in-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-(--duration-fast)"
-    >
-      <Play size={20} className="translate-x-px fill-current" />
-    </span>
-  );
-}
 
 /** A saved channel, movie or show on a line: in Favorites, Recently watched, a channel list. */
 export function EntryLine({ entryKey, entryRef: ref, snapshot, now, note, marks, number, strip, source, watched, added, resume, stills, removeLabel, onRemove, ...line }: EntryLineProps) {

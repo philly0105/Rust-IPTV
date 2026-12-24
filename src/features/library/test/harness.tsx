@@ -14,6 +14,8 @@ import lists from '@/i18n/en/lists.json';
 import live from '@/i18n/en/live.json';
 import multiview from '@/i18n/en/multiview.json';
 import mylist from '@/i18n/en/mylist.json';
+// A title's main button gives its picture the window while it plays.
+import player from '@/i18n/en/player.json';
 import shell from '@/i18n/en/shell.json';
 // The shared no-source state's actions come from the sources feature, in its namespace.
 import sources from '@/i18n/en/sources.json';
@@ -25,9 +27,9 @@ export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['library', 'common', 'shell', 'sources', 'live', 'lists', 'multiview', 'mylist', 'vod'],
+  ns: ['library', 'common', 'shell', 'sources', 'live', 'lists', 'multiview', 'mylist', 'player', 'vod'],
   defaultNS: 'library',
-  resources: { en: { library, common, shell, sources, live, lists, multiview, mylist, vod } },
+  resources: { en: { library, common, shell, sources, live, lists, multiview, mylist, player, vod } },
   interpolation: { escapeValue: false },
   initAsync: false,
 });
@@ -53,12 +55,14 @@ export function createRpcMock() {
 /** Stand-in for the player feature: a tiny store plus recorded calls. */
 interface FakePlayerState {
   source?: PlayerSource;
+  mode: 'inline' | 'external';
+  status: 'idle' | 'playing';
   positionSeconds: number;
   durationSeconds?: number;
   stop: () => void;
 }
 export const fakePlayer = {
-  usePlayerStore: create<FakePlayerState>((set) => ({ positionSeconds: 0, stop: () => set({ source: undefined }) })),
+  usePlayerStore: create<FakePlayerState>((set) => ({ mode: 'inline', status: 'idle', positionSeconds: 0, stop: () => set({ source: undefined, status: 'idle' }) })),
   played: [] as PlayerSource[],
   items: [] as unknown[],
 };
@@ -66,12 +70,11 @@ export const playerModule = {
   usePlayerStore: fakePlayer.usePlayerStore,
   playSource: async (s: PlayerSource) => {
     fakePlayer.played.push(s);
-    fakePlayer.usePlayerStore.setState({ source: s });
+    fakePlayer.usePlayerStore.setState({ source: s, status: 'playing' });
   },
   playItem: async (args: unknown) => {
     fakePlayer.items.push(args);
   },
-  PlayerStage: ({ className }: { className?: string }) => <div data-testid="player-stage" className={className} />,
 };
 
 /** What the pages use of the shell, without its layout. */
@@ -90,7 +93,6 @@ function FakeHeader() {
       ) : null}
       {/* Like the real shell header (C16): the title is a paragraph, never a heading; pages own their h1. */}
       <p data-testid="page-title">{header?.title}</p>
-      {header?.section ? <p data-testid="page-section">{header.section}</p> : null}
       {header?.subtitle ? <p data-testid="page-subtitle">{header.subtitle}</p> : null}
       {header?.actions}
       {/* The page's own search, when it puts one in the header (else the shell shows Search everything). */}

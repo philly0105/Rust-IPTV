@@ -504,18 +504,25 @@ describe('MyVideosPage', () => {
 });
 
 describe('MyVideoDetailPage', () => {
-  it('lists episodes and switches to the player when playing', async () => {
+  it('lists the episodes, and says which one plays', async () => {
     rpc.handlers['myvideos.list'] = () => library;
-    rpc.handlers['myvideos.playSource'] = () => ({ url: 'file:///severance-1.mkv', kind: 'file' });
+    rpc.handlers['myvideos.playSource'] = (args) => {
+      const d = library.find((x) => x.id === (args as { id: number }).id)!;
+      return { url: 'file:///severance-1.mkv', kind: 'file', ref: d.ref, episodeId: d.episodeId };
+    };
     renderAt('/my-videos/2', [{ path: '/my-videos/:id', element: <MyVideoDetailPage /> }]);
 
     const rows = await screen.findAllByTestId('episode-row');
     expect(rows).toHaveLength(2);
     expect(screen.getByText('Season 1')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('play-offline'));
+    const play = screen.getByTestId('play-offline');
+    fireEvent.click(play);
 
     await waitFor(() => expect(rpc.callsOf('myvideos.playSource')).toHaveLength(1));
-    expect(await screen.findByTestId('player-stage')).toBeTruthy();
+    // It plays in the picture of the page; the main button gives it the window.
+    await waitFor(() => expect(play.textContent).toBe('Full window'));
+    const playing = screen.getAllByTestId('episode-row').filter((r) => within(r).queryByText('Now playing'));
+    expect(playing.map((r) => within(r).getByTestId('line-title').textContent)).toEqual(['Half Loop']);
     expect(fakePlayer.played[0]).toMatchObject({ url: 'file:///severance-1.mkv', title: 'Severance' });
   });
 

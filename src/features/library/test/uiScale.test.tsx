@@ -247,7 +247,8 @@ describe('library rows at the UI scale and density', () => {
 
   it("an offline series' page: season headings and episode rows", async () => {
     rpc.handlers['myvideos.list'] = () => [
-      makeEpisode('s1', 'Severance', 'S01E02 Half Loop', { id: 2, completedAt: '2026-10-03T00:00:00Z' }),
+      // The fullest line: an episode left half-watched.
+      makeEpisode('s1', 'Severance', 'S01E02 Half Loop', { id: 2, completedAt: '2026-10-03T00:00:00Z', positionSeconds: 600, durationSeconds: 3000 }),
       makeEpisode('s1', 'Severance', 'S01E01 Good News', { id: 3, completedAt: '2026-10-02T00:00:00Z' }),
       makeEpisode('s1', 'Severance', 'S02E01 Hello, Ms. Cobel', { id: 4, completedAt: '2026-10-04T00:00:00Z' }),
     ];

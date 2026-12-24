@@ -1,4 +1,4 @@
-import { Ellipsis, GripVertical } from 'lucide-react';
+import { Ellipsis, GripVertical, Play } from 'lucide-react';
 import { useId, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -63,6 +63,18 @@ export interface SavedLineProps {
   onMenu?: ((pos: { x: number; y: number }) => void) | undefined;
   testId: string;
   contentType: string;
+}
+
+/** On the picture of a line that plays when it is pressed. */
+export function PlayMark() {
+  return (
+    <span
+      aria-hidden
+      className="absolute inset-0 z-1 grid place-items-center bg-black/45 text-white opacity-0 group-hover/row:opacity-100 in-focus-visible:opacity-100 motion-safe:transition-opacity motion-safe:duration-(--duration-fast)"
+    >
+      <Play size={20} className="translate-x-px fill-current" />
+    </span>
+  );
 }
 
 /** What a press does: `twice` takes a double click, or the keyboard's Enter, whose click counts no presses. */

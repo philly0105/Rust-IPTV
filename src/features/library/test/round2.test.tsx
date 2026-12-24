@@ -236,9 +236,9 @@ describe('an offline title page', () => {
     await screen.findByTestId('play-offline');
     const about = screen.getByTestId('vod-about');
     expect(within(about).getByTestId('myvideo-catalogue-link').getAttribute('href')).toBe('/s/src1/movie/m7');
-    // The plot and the length come from the catalogue's own row, and the bar shows how far Resume is.
+    // The plot and the length come from the catalogue's own row, and the button says how much is left.
     expect(await screen.findByText('A thief plans one last job.')).toBeTruthy();
-    expect((await screen.findByTestId('vod-hero-progress')).textContent).toContain('60 minutes left');
+    await waitFor(() => expect(screen.getByTestId('play-offline').textContent).toMatch(/^Resume · 1\s?h.* left$/));
     // Facts of the file sit in About only: no "Downloaded …" note and no size chip in the hero.
     expect(screen.queryByText(/^Downloaded /)).toBeNull();
     expect(within(screen.getByTestId('vod-detail-meta')).queryByText(/GB/)).toBeNull();

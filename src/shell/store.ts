@@ -41,10 +41,7 @@ export interface HeaderBack {
 
 export interface HeaderState {
   title: string;
-  /**
-   * The window and tab title, when it is not `title`: a movie's watch view names its section in
-   * the header, since the stage below shows the title, while the window keeps the title's name.
-   */
+  /** The window and tab title, when it is not `title`: a channel list's own name, where the page says "Channel lists". */
   documentTitle?: string;
   subtitle?: string;
   /**
@@ -56,13 +53,6 @@ export interface HeaderState {
   search?: HeaderSearch;
   /** A Back control before the title: detail pages, which the window has no browser chrome to leave. */
   back?: HeaderBack;
-  /**
-   * What the header names while the page's own large title is on screen: the section the page
-   * belongs to ("Movies"), so a detail page does not show its title twice. Once that title has
-   * scrolled away (useHeaderTitleAnchor), `title` fades in instead. The window title is `title`
-   * (or `documentTitle`) throughout.
-   */
-  section?: string;
   /** The page is a centred column (`<Page width="column">`), and its head keeps to that column. */
   column?: boolean;
   /**
@@ -167,9 +157,8 @@ function setTitleScrolledAway(away: boolean): void {
 }
 
 /**
- * Marks the page's own large title (a detail page's h1) for a header with a `section`: while the
- * element has scrolled out of view above, the header names the page by its `title`. Returns a
- * stable ref callback. Without IntersectionObserver the header keeps the section.
+ * Marks the page's own large title (the h1 over a picture) for a `bare` header: a phone's bar says
+ * the `title` while this has scrolled out of view above. Returns a stable ref callback.
  */
 export function useHeaderTitleAnchor(): RefCallback<HTMLElement> {
   return useCallback((el: HTMLElement | null) => {

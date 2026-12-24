@@ -7,7 +7,7 @@
 import { itemKey, type Channel, type EpgProgram, type FavoriteEntry, type ItemRef, type PlaybackPosition, type RecentEntry, type SeriesItem, type VodItem, type WatchlistEntry } from '@/api/types';
 import { snapshotTitle } from '@/lib/title';
 
-import type { PlayingItem } from '../playing';
+import type { PlayingArchive, PlayingItem } from '../playing';
 import { snapshotChannel } from './ChannelCardMenu';
 
 interface PickBase {
@@ -25,6 +25,8 @@ export interface LivePick extends PickBase {
   channel: Channel;
   /** On air now, at the times the app shows. */
   programme?: EpgProgram | undefined;
+  /** While a past programme of the channel plays, which one: the picture is of that, and nothing on air is said beside it. */
+  archive?: PlayingArchive | undefined;
 }
 
 export interface TitlePick extends PickBase {
@@ -135,10 +137,11 @@ class Known {
   /** What plays, which may be nothing Home knows of (started from a search, or the guide). */
   playing(now: PlayingItem): HomePick {
     const known = this.get(now.ref);
-    if (known) return known.kind === 'title' && !known.position && now.episodeId ? { ...known, episodeId: now.episodeId } : known;
+    if (known?.kind === 'title') return !known.position && now.episodeId ? { ...known, episodeId: now.episodeId } : known;
     const key = itemKey(now.ref);
     if (now.ref.contentType === 'live' || now.ref.contentType === 'radio') {
-      return this.live({ ref: now.ref, name: now.title, categoryId: '', categoryName: '', isRadio: now.ref.contentType === 'radio' });
+      const pick = known ?? this.live({ ref: now.ref, name: now.title, categoryId: '', categoryName: '', isRadio: now.ref.contentType === 'radio' });
+      return now.archive ? { ...pick, archive: now.archive, programme: undefined, picture: undefined } : pick;
     }
     return { kind: 'title', key, ref: now.ref, name: snapshotTitle(now.ref, now.title).title, episodeId: now.episodeId };
   }
@@ -194,8 +197,12 @@ export function buildPicks(from: PickSources, shown: PicksOnShow = NONE, limit =
     const now = known.get(old.ref);
     if (unwanted(old) || unwanted(now)) continue;
     if (now) add(renewed(now, old, !!from.airing), true);
-    // A half-watched title taken off that list goes; the one on show otherwise stays as it was.
-    else if (old.key === shown.chosen && !(old.kind === 'title' && old.position) && add(old, true)) held = old;
+    // A half-watched title taken off that list goes; the one on show otherwise stays as it was, without the
+    // archive it no longer plays.
+    else if (old.key === shown.chosen && !(old.kind === 'title' && old.position)) {
+      const still = old.kind === 'live' ? { ...old, archive: undefined } : old;
+      if (add(still, true)) held = still;
+    }
   }
 
   const { half, favorites, saved, recent, arrivals, channels, airing } = from;

@@ -47,7 +47,7 @@ export type { RoomSeed } from '@/ui';
 export { CardMenuButton, buttonMenuAnchor, menuHandlers } from '@/shell/cardMenu';
 export { Hero, HeroActions, HeroText, type HeroArt } from '@/shell/Hero';
 export { openPlayer } from '@/shell/playFromShell';
-export { playsHere, usePlaying, type PlayingItem } from '@/shell/playing';
+export { playingId, playsHere, usePlaying, type PlayingItem } from '@/shell/playing';
 export { SearchEverythingLink } from '@/shell/SearchEverythingLink';
 export { useShell } from '@/shell/store';
 export { Tools } from '@/shell/Tools';
@@ -62,6 +62,7 @@ export { ChannelLogo, ChannelName } from '@/features/live/components/ChannelLogo
 export { ContextMenu, type MenuEntry } from '@/features/live/components/ContextMenu';
 export { useRecordingCapabilities, useRemindersEnabled, useScheduleActions, useScheduleIndex } from '@/features/recording/hooks';
 export { markFor } from '@/features/recording/lib/schedule';
+export { useLocked } from '@/features/parental/useLocked';
 export { openExternalUrl } from '@/features/settings/lib/links';
 export { intlLocale } from '@/lib/intl';
 export { MULTIVIEW_PATH } from '@/features/multiview/paths';

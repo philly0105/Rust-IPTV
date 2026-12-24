@@ -48,8 +48,8 @@ const ctx = (strip: boolean): Ctx => ({
   nameOf: (m) => plainChannelName(m.channel.name, strip),
   isRecording: () => false,
   reminderFor: () => undefined,
-  watch: async () => undefined,
-  replay: async () => undefined,
+  watch: async () => true,
+  replay: async () => true,
   record: async () => false,
   remind: async () => undefined,
 });

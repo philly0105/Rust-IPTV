@@ -14,7 +14,7 @@ import type { Channel, SeriesItem, Source, VodItem } from '@/api/types';
 import { ChannelLogo } from '@/features/live/components/ChannelLogo';
 import { useProgramDescription } from '@/features/live/guide/programDescription';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
-import { canCatchUp, formatRange, isValidProgram, minutesLeft as programmeMinutes, MINUTE } from '@/features/live/lib/epgTime';
+import { canCatchUp, formatRange, formatTimeRange, isValidProgram, minutesLeft as programmeMinutes, MINUTE, ms } from '@/features/live/lib/epgTime';
 import { MyListButton } from '@/features/mylist/components/MyListButton';
 import { usePrefetchIntent } from '@/features/vod/hooks/prefetch';
 import { useFormatRuntime } from '@/features/vod/hooks/useFormatRuntime';
@@ -96,14 +96,13 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
   const row = useRpcQuery('catalog.item', { ref: pick.ref }, { staleTime: DETAILS_STALE }).data;
   const channel = row && 'name' in row ? (row as Channel) : pick.channel;
   const [saving, setSaving] = useState(false);
-  const { programme } = pick;
+  const { programme, archive } = pick;
   const radio = pick.ref.contentType === 'radio';
   const name = plainChannelName(pick.name, strip);
   const timed = programme && isValidProgram(programme) ? programme : undefined;
   const now = Date.now();
   const quality = useQuality(pick.name);
-  // An archive of it is not what the button starts.
-  const onAir = useIsPlaying(pick.ref, true);
+  const playing = useIsPlaying(pick.ref, !archive);
   const watch = () => play({ ref: pick.ref, title: pick.name, posterUrl: channel.logoUrl });
   const restart = () => {
     if (!timed || !source) return;
@@ -124,21 +123,28 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
   };
   return (
     <>
-      <Billing as="h2" text={programme?.title || name} />
-      {programme ? <Description pick={{ ...pick, programme }} /> : !radio && <HeroText>{t('player:zapNoGuide')}</HeroText>}
+      <Billing as="h2" text={(archive ?? programme)?.title || name} />
+      {programme ? <Description pick={{ ...pick, programme }} /> : !radio && !archive && <HeroText>{t('player:zapNoGuide')}</HeroText>}
       <Facts
         items={[
-          <LiveFact key="live" />,
-          programme ? (
+          archive ? (
+            <span key="archive" className="text-fg">
+              {t('archiveTitle')}
+            </span>
+          ) : (
+            <LiveFact key="live" />
+          ),
+          programme || archive ? (
             <b key="channel" dir="auto">
               {name}
             </b>
           ) : (
             channel.number !== undefined && t('channelNumberHit', { number: channel.number })
           ),
+          archive?.end && formatTimeRange(ms(archive.start), ms(archive.end), i18n.language),
           timed && formatRange(timed, i18n.language),
           timed && timeLeftText(programmeMinutes(timed, now), t, i18n.language),
-          !programme && channel.categoryName && (
+          !programme && !archive && channel.categoryName && (
             <span key="group" dir="auto">
               {channel.categoryName}
             </span>
@@ -147,9 +153,14 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
         ]}
       />
       <HeroActions>
-        <HeroPlay playing={onAir} disabled={!source} onPlay={watch} data-testid="home-hero-play">
+        <HeroPlay playing={playing} disabled={!source} onPlay={watch} data-testid="home-hero-play">
           {radio ? t('play') : t('watchLive')}
         </HeroPlay>
+        {archive && playing && (
+          <Button size="lg" icon={<span aria-hidden className="size-2.25 rounded-full bg-live-dot" />} disabled={!source} onClick={watch} data-testid="home-hero-live">
+            {t('backToLive')}
+          </Button>
+        )}
         {timed && canCatchUp(timed, channel, source?.kind, now) && (
           <Button size="lg" icon={<RotateCcw aria-hidden size={18} />} onClick={restart} data-testid="home-hero-restart">
             {t('startOver')}
@@ -293,7 +304,8 @@ function useStillName(pick: HomePick): string {
   const { t, i18n } = useTranslation('shell');
   const { stripCountryPrefix: strip } = useDisplayPrefs();
   if (pick.kind === 'title') return pick.name || t('untitled');
-  return joinList([pick.programme?.title, t('common:live'), plainChannelName(pick.name, strip)], i18n.language);
+  const { archive, programme } = pick;
+  return joinList([(archive ?? programme)?.title, t(archive ? 'live:archiveTitle' : 'common:live'), plainChannelName(pick.name, strip)], i18n.language);
 }
 
 const STILL_WIDTH = 86;
@@ -396,7 +408,7 @@ function Stills({ picks, current, panel, tabId, onChoose }: { picks: readonly Ho
  */
 function Chosen({ pick, picks, more, onChoose, sourceById, favorites, play, menuFor, ...rest }: Omit<HomeHeroProps, 'chosen' | 'loading'> & { pick: HomePick; ref: Ref<HTMLElement> } & Pick<HeroProps, 'onFocus' | 'onBlur'>) {
   const id = useId();
-  const playing = useIsPlaying(pick.ref);
+  const playing = useIsPlaying(pick.ref, pick.kind === 'live' && !pick.archive);
   const source = sourceById.get(pick.ref.sourceId);
   const facts = useTitleFacts(pick, source);
   const { key, ref } = pick;

@@ -157,13 +157,35 @@ describe('a channel', () => {
     renderHero([onChannel(c1, 'News 24')]);
     act(() => usePlaying.setState({ item: { ref: c1, isLive: true, title: 'News 24' } }));
     expect(button('Full window')).toBe(within(hero()).getByTestId('home-hero-play'));
-    act(() => usePlaying.setState({ item: { ref: c1, isLive: false, title: 'News 24' } }));
+    act(() => usePlaying.setState({ item: { ref: c1, isLive: false, title: 'News 24', archive: { title: 'Last Night', start: at(-600) } }, movable: true }));
+    // Nor is its picture that of what is on.
+    expect(within(hero()).queryByTestId('hero-open')).toBeNull();
     expect(button('Watch live')).toBeTruthy();
     // It failed, or plays in VLC: the button starts it (again).
     act(() => usePlaying.setState({ item: { ref: c1, isLive: true, title: 'News 24', failed: true } }));
     expect(button('Watch live')).toBeTruthy();
     act(() => usePlaying.setState({ item: { ref: c1, isLive: true, title: 'News 24', elsewhere: true } }));
     expect(button('Watch live')).toBeTruthy();
+  });
+
+  it('while a past programme of it plays is billed by that one, and the way back to what is on is a press away', async () => {
+    mockHome({ items: { c1: row } });
+    const archive = { title: 'Last Night at Eight', start: '2026-10-11T18:00:00Z', end: '2026-10-11T19:30:00Z' };
+    usePlaying.setState({ item: { ref: c1, isLive: false, title: 'News 24', archive } });
+    renderHero([onChannel(c1, 'US| News 24 HD', { archive }), title(movie('m1'), 'The Long Signal')]);
+    expect(heroTitle()).toBe('Last Night at Eight');
+    expect(words()).toMatch(/Catch-up.*News 24 HD.*\d.*–/);
+    expect(words()).not.toMatch(/\bLive\b|left|No guide information/);
+    expect(stills()[0]).toBe('Last Night at Eight, Catch-up, News 24 HD (US)');
+    fireEvent.click(button('Full window'));
+    await waitFor(() => expect(toggleWindowFill).toHaveBeenCalledTimes(1));
+    expect(play).not.toHaveBeenCalled();
+    fireEvent.click(button('Back to live'));
+    expect(play).toHaveBeenCalledWith({ ref: c1, title: 'US| News 24 HD', posterUrl: 'https://img.test/logo.png' });
+    // In VLC it has a window of its own: nothing to give this one to, and no way back needed.
+    act(() => usePlaying.setState({ item: { ref: c1, isLive: false, title: 'News 24', archive, elsewhere: true } }));
+    expect(button('Watch live')).toBeTruthy();
+    expect(within(hero()).queryByRole('button', { name: 'Back to live' })).toBeNull();
   });
 
   it('has nothing to start over without an archive', async () => {

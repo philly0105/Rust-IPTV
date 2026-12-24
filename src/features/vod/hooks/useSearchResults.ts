@@ -30,6 +30,7 @@ import {
   type SourceSearch,
 } from '../lib/search';
 import { foldProgrammes, type ProgrammeRow } from '../lib/searchAnswer';
+import type { SearchLocks } from './useSearchLocks';
 
 /**
  * Portal searches wait longer than the library's and need a few characters: each one asks every
@@ -108,6 +109,8 @@ export interface SearchInput {
   facet: string | undefined;
   /** Every source that is searched. */
   sources: readonly Source[];
+  /** What asks for the PIN: what is on such a channel is left out, as Live TV leaves it out. */
+  locks: SearchLocks;
 }
 
 export interface SearchResults {
@@ -144,7 +147,7 @@ export interface SearchResults {
 }
 
 /** Everything one query finds: the library, the portals, the guide and a channel's number. */
-export function useSearchResults({ query, draft, sourceId, facet, sources }: SearchInput): SearchResults {
+export function useSearchResults({ query, draft, sourceId, facet, sources, locks }: SearchInput): SearchResults {
   // Per-type cap, raised by "Show more"; any new query, scope or picked source starts again at the first step.
   const capKey = `${sourceId ?? ''}\u0000${facet ?? ''}\u0000${query}`;
   const [cap, setCap] = useState({ key: capKey, limit: SEARCH_LIMIT });
@@ -206,7 +209,9 @@ export function useSearchResults({ query, draft, sourceId, facet, sources }: Sea
   const groups = useMemo(() => (narrowed ? previewGroups(answerGroups, narrowed) : answerGroups), [answerGroups, narrowed]);
 
   // The guide's rows wait for their own answer in the same way.
-  const { hits: guideHits, pending: guidePending } = guide;
+  const { locked } = locks;
+  const guidePending = guide.pending || locks.pending;
+  const guideHits = useMemo(() => guide.hits.filter((hit) => !locked(hit)), [guide.hits, locked]);
   const [rows, setRows] = useState<{ of: typeof guideHits; list: readonly ProgrammeRow[] }>({ of: guideHits, list: [] });
   if (!guidePending && rows.of !== guideHits) setRows({ of: guideHits, list: foldProgrammes(guideHits) });
   const programmes = useMemo(
@@ -232,7 +237,8 @@ export function useSearchResults({ query, draft, sourceId, facet, sources }: Sea
 
   const showMore = useCallback(() => nextLimit !== undefined && setCap({ key: capKey, limit: nextLimit }), [capKey, nextLimit]);
   const nothing = groups.length === 0 && programmes.length === 0;
-  const waiting = catalog.isPending || (nothing && (stalker.pending || numbered.pending || guidePending));
+  // Nor does it show anything while it cannot tell what is behind the PIN.
+  const waiting = catalog.isPending || locks.pending || (nothing && (stalker.pending || numbered.pending || guidePending));
   // What the guide has decides how the page is laid out. The first results wait a moment for it, and
   // later ones go by its last answer meanwhile: nothing moves twice under the pointer.
   const [laidOut, setLaidOut] = useState(false);
@@ -251,7 +257,7 @@ export function useSearchResults({ query, draft, sourceId, facet, sources }: Sea
     more: capped.more,
     facets,
     programmes,
-    programmesMore: guideHits.length >= PROGRAMME_LIMIT,
+    programmesMore: guide.hits.length >= PROGRAMME_LIMIT,
     onTv: says || (guidePending && said),
     programmesPending: guidePending,
     programmesError: guide.error,

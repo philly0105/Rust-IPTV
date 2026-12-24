@@ -6,9 +6,10 @@
  */
 
 import { Bell, Circle, Clock, Ellipsis, History, Maximize2, Play, RotateCcw, RotateCw, Star, TriangleAlert, Tv } from 'lucide-react';
-import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { itemKey } from '@/api/types';
 import { channelQuality } from '@/lib/channelQuality';
 
 import {
@@ -30,6 +31,7 @@ import {
   ms,
   openPlayer,
   playsHere,
+  useLocked,
   type HeroArt,
 } from '../deps';
 import { setFollowed, teamKey, useFollowedTeams } from '../hooks/useFollowedTeams';
@@ -42,7 +44,7 @@ import type { Game, GameTeam } from '../lib/types';
 import { LEAGUE_KEYS } from './LeagueFilter';
 import { MatchBackdrop, TeamMark } from './MatchArt';
 import { ScoreStrip, type StripGame } from './ScoreStrip';
-import { NoStreams, QualityTag } from './StreamList';
+import { LockedNote, NoStreams, QualityTag } from './StreamList';
 
 /** How long the picture waits for the guide's still of a game before the teams' colours take its place. */
 const STILL_WAIT_MS = 2_500;
@@ -152,6 +154,9 @@ export function GameHero({ game, strip, streams, streamsLoading, showStreams, ct
   // The channel in the facts is the one that plays while one does.
   const shown = (plays && ctx.playing ? channels.find((m) => m.channel.ref.itemId === ctx.playing?.ref.itemId && m.sourceId === ctx.playing.ref.sourceId) : undefined) ?? best;
   const quality = shown && channelQuality(shown.channel.name);
+  const shownRef = shown?.channel.ref;
+  const locks = useLocked(useMemo(() => (shownRef ? [shownRef] : []), [shownRef]));
+  const locked = shownRef ? locks(itemKey(shownRef)) : false;
   const later = watchesLater(game, ctx.now);
   // A network of the very name the channel has says nothing more.
   const networks = [...new Set(game.broadcasts.map((b) => b.name))].filter((n) => !shown || !ctx.nameOf(shown).toLowerCase().startsWith(n.toLowerCase()));
@@ -163,7 +168,9 @@ export function GameHero({ game, strip, streams, streamsLoading, showStreams, ct
   const canRemind = !!best && !!remind && ctx.remindersOn && (!!reminder || ms(remind.start) > ctx.now);
   const recording = !!best && !!record && ctx.isRecording(best.channel.ref, record);
 
-  const still = shown?.program?.icon;
+  // What is on a channel that asks for the PIN stays behind it, its picture too: then it is the teams' colours.
+  const icon = shown?.program?.icon;
+  const still = locked === false ? icon : undefined;
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     if (!streamsLoading) return;
@@ -174,7 +181,7 @@ export function GameHero({ game, strip, streams, streamsLoading, showStreams, ct
     id: game.key,
     name: title,
     wide: still,
-    pending: showStreams && streamsLoading && !still && !plays && !waited,
+    pending: !still && !plays && ((showStreams && streamsLoading && !waited) || (!!icon && locked === undefined)),
     ...(shown ? { sourceId: shown.sourceId } : {}),
     live: plays,
     backdrop: <MatchBackdrop game={game} />,
@@ -249,6 +256,7 @@ export function GameHero({ game, strip, streams, streamsLoading, showStreams, ct
               {ctx.nameOf(shown)}
             </b>
           ),
+          locked && <LockedNote key="locked" size={14} />,
           quality && <QualityTag key="quality" quality={quality} />,
           ctx.multiSource && shown && (
             <span key="source" dir="auto">

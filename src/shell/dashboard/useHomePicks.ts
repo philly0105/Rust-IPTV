@@ -5,6 +5,7 @@ import { itemKey, sameRef, type ItemRef } from '@/api/types';
 import { hideFilterChangedAt, hidesContent, useParentalStatus } from '@/features/parental/status';
 import { useLocked } from '@/features/parental/useLocked';
 
+import { playingId } from '../playing';
 import { buildPicks, pickOnShow, type HomePick, type PicksOnShow, type PickSources } from './picks';
 import { useInCatalog } from './useInCatalog';
 
@@ -67,10 +68,10 @@ export function useHomePicks(from: Omit<PickSources, 'locked'>, on: boolean): Ho
   const [start] = useState(remembered);
   const [chosen, setChosen] = useState(start.chosen);
   const [heard, setHeard] = useState(start.playing);
-  const playingKey = playing ? itemKey(playing.ref) : null;
-  if (playingKey !== heard) {
-    setHeard(playingKey);
-    if (playingKey) setChosen(playingKey);
+  const now = playingId(playing);
+  if (now !== heard) {
+    setHeard(now);
+    if (playing) setChosen(itemKey(playing.ref));
   }
 
   const onShow = useRef<PicksOnShow>(start);
@@ -96,8 +97,8 @@ export function useHomePicks(from: Omit<PickSources, 'locked'>, on: boolean): Ho
   useEffect(() => {
     if (picks.length === 0) return;
     onShow.current = { picks, chosen: current };
-    Object.assign(last, { picks, chosen: current, playing: playingKey, at: Date.now() });
-  }, [picks, current, playingKey]);
+    Object.assign(last, { picks, chosen: current, playing: now, at: Date.now() });
+  }, [picks, current, now]);
   // The time that counts is when they left.
   useEffect(
     () => () => {

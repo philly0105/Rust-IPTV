@@ -1,20 +1,28 @@
 /** Keeps the shell's `usePlaying` (src/shell/playing.ts) in step with the player. */
 
-import type { ItemRef } from '@/api/types';
+import type { ItemRef, PlayerSource } from '@/api/types';
 import { sameRef } from '@/api/types';
-import { usePlaying, type PlayingItem } from '@/shell/playing';
+import { usePlaying, type PlayingArchive, type PlayingItem } from '@/shell/playing';
 
 import { usePlayerStore, type PlayerState } from './store';
+
+function archiveOf({ catchupProgramStart: start, durationSeconds, catchupProgramSeconds, subtitle, title }: PlayerSource): PlayingArchive | undefined {
+  if (!start) return undefined;
+  const seconds = durationSeconds ?? catchupProgramSeconds;
+  return { title: subtitle || title, start, ...(seconds ? { end: new Date(Date.parse(start) + seconds * 1000).toISOString() } : {}) };
+}
 
 function itemOf(s: PlayerState): PlayingItem | null {
   const src = s.source;
   const ref: ItemRef | undefined = src?.ref;
   if (!src || !ref || s.status === 'idle') return null;
+  const archive = archiveOf(src);
   return {
     ref,
     isLive: src.isLive,
     title: src.title,
     ...(src.episodeId ? { episodeId: src.episodeId } : {}),
+    ...(archive ? { archive } : {}),
     ...(s.mode === 'external' ? { elsewhere: true } : {}),
     ...(s.status === 'error' ? { failed: true } : {}),
     ...(src.isRadio ? { station: s.status === 'paused' ? 'paused' : 'on' } : {}),
@@ -23,7 +31,8 @@ function itemOf(s: PlayerState): PlayingItem | null {
 
 function same(a: PlayingItem | null, b: PlayingItem | null): boolean {
   if (!a || !b) return a === b;
-  return sameRef(a.ref, b.ref) && a.episodeId === b.episodeId && a.isLive === b.isLive && a.title === b.title && a.elsewhere === b.elsewhere && a.failed === b.failed && a.station === b.station;
+  const archives = a.archive?.start === b.archive?.start && a.archive?.end === b.archive?.end && a.archive?.title === b.archive?.title;
+  return sameRef(a.ref, b.ref) && a.episodeId === b.episodeId && a.isLive === b.isLive && archives && a.title === b.title && a.elsewhere === b.elsewhere && a.failed === b.failed && a.station === b.station;
 }
 
 /** The picture is a video element the page can hold (see `PlayingState.movable`). */

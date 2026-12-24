@@ -12,8 +12,6 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Channel, Source, VodItem } from '@/api/types';
-import { useShellStore } from '@/shell/store';
-
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
   const call = async (cmd: string, args?: unknown) => {
@@ -77,18 +75,12 @@ beforeEach(() => {
     (a as { query: string }).query === 'black'
       ? {
           live: [channel(0, 'Black TV'), channel(1, 'Black News')],
-          movies: [movie(0, 'Black Harbor'), movie(1, 'Black Coast'), movie(2, 'Blackout'), movie(3, 'Black Hills')],
+          movies: [movie(0, 'Black Harbor'), movie(1, 'Black Coast'), movie(2, 'Blackout'), movie(3, 'Black Hills'), movie(4, 'Black Rain')],
           series: [],
         }
       : never();
 });
 afterEach(() => cleanup());
-
-function FakeHeader() {
-  const search = useShellStore((s) => s.header?.search);
-  if (!search) return null;
-  return <input aria-label="Header search" value={search.value} onChange={(e) => search.onChange(e.target.value)} />;
-}
 
 function renderApp(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -96,7 +88,6 @@ function renderApp(path: string) {
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={[path]}>
-          <FakeHeader />
           <Routes>
             <Route path="/search" element={<SearchPage />} />
           </Routes>
@@ -106,7 +97,7 @@ function renderApp(path: string) {
   );
 }
 
-const field = () => screen.getByLabelText('Header search');
+const field = () => screen.getByRole('searchbox');
 
 describe('a key in the search field', () => {
   it('leaves Top results alone while the results it shows stay the same', async () => {
@@ -128,7 +119,7 @@ describe('a key in the search field', () => {
       fireEvent.change(field(), { target: { value: 'black h' } });
     });
     // Only movies are left ("Black TV" and "Black News" have no word starting with "h"), so the
-    // page shows the movies' own grid in place of Top results.
+    // page shows them all, without tabs.
     await waitFor(() => expect(screen.queryByText('Black Coast')).toBeNull());
     expect(screen.queryByText('Black TV')).toBeNull();
     expect(screen.getByText('Black Harbor')).toBeTruthy();

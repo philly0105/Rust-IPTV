@@ -111,7 +111,10 @@ describe('Top results', () => {
     const films = within(top).getAllByRole('link', { name: /^Glass Harbor Blues/ });
     expect(films).toHaveLength(1);
     expect(films[0]!.getAttribute('aria-label')).toContain('2 sources');
-    expect(within(top).getByRole('link', { name: /^Harbor Nine/ })).toBeTruthy();
+    // The series that begins with what was typed is the best answer: large, and not in a list again.
+    const best = within(top).getByTestId('search-best');
+    expect(within(best).getByRole('heading', { name: 'Harbor Nine' })).toBeTruthy();
+    expect(within(top).getAllByRole('link', { name: /Harbor Nine/ })).toHaveLength(1);
     expect(within(top).getByRole('button', { name: /Harbor News/ })).toBeTruthy();
     // See all opens the type's own tab, as a link (new tab, the URL keeps the query). The one film
     // and one series share a rail, which has no single tab; the channels keep theirs.
@@ -122,16 +125,30 @@ describe('Top results', () => {
   it('keeps every copy in the type tab, each with its source', async () => {
     renderAt('/search?q=harbor&type=movies', [{ path: '/search', element: <SearchPage /> }]);
     const grid = await screen.findByTestId('vod-search-movies');
-    expect(within(grid).getAllByRole('link', { name: /^Glass Harbor Blues/ })).toHaveLength(2);
+    const names = within(grid).getAllByRole('option').map((o) => within(o).getByRole('group').getAttribute('aria-label'));
+    expect(names).toEqual([expect.stringMatching(/^Glass Harbor Blues.*Northwind/), expect.stringMatching(/^Glass Harbor Blues.*Harbor Lights/)]);
     expect(screen.queryByTestId('search-top')).toBeNull();
   });
 
-  it('skips Top results when everything is one type', async () => {
+  it('shows all there is on one page, without tabs, when everything is one type', async () => {
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: Array.from({ length: 20 }, (_, i) => vod('src1', i, `Glass ${i}`)), series: [] });
+    renderAt('/search?q=glass', [{ path: '/search', element: <SearchPage /> }]);
+    // More of them than a row under Top results holds, after the best answer.
+    const grid = await screen.findByTestId('vod-search-movies');
+    expect(within(grid).getAllByRole('option')[0]!.getAttribute('aria-setsize')).toBe('19');
+    expect(within(screen.getByTestId('search-best')).getByRole('heading', { name: 'Glass 0' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /^Movies/ }).textContent).toBe('Movies20');
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(currentLocation).toBe('/search?q=glass');
+  });
+
+  it('a lone result is the page: no list under it, no tabs', async () => {
     rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [vod('src1', 1, 'Glass Harbor Blues')], series: [] });
     renderAt('/search?q=glass', [{ path: '/search', element: <SearchPage /> }]);
-    expect(await screen.findByTestId('vod-search-movies')).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: 'Top results' })).toBeNull();
-    expect(currentLocation).toBe('/search?q=glass');
+    const top = await screen.findByTestId('search-top');
+    expect(within(top).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Glass Harbor Blues']);
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByTestId('vod-search-movies')).toBeNull();
   });
 });
 

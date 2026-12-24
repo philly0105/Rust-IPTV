@@ -6,15 +6,15 @@ import { itemKey, type SeriesItem, type VodItem } from '@/api/types';
 import { useLongPress } from '@/features/live/hooks/useLongPress';
 import { useMyListToggle } from '@/features/mylist/hooks/useMyListToggle';
 import { useShortcut } from '@/shell';
-import { Badge, VirtualGrid, type VirtualItemState } from '@/ui';
+import { Badge, cn, VirtualGrid, type VirtualItemState } from '@/ui';
 
 import { useRailCardWidth } from '../../hooks/useRailCardWidth';
 import { resumeKey, useSettings } from '../../hooks/queries';
 import { useCoverWidth } from '../../hooks/useCoverWidth';
 import { menuPosition, usePosterMenu } from '../../hooks/usePosterMenu';
 import { useToggleWatched, useWatchedKeys } from '../../hooks/useWatched';
-import { itemLanguage } from '../../lib/language';
-import { detailHref, type GroupedHit, type SearchHit } from '../../lib/search';
+import { itemLanguage, languageName } from '../../lib/language';
+import { detailHref, tellApart, type GroupedHit, type SearchHit } from '../../lib/search';
 import { useOpenTitles, titleOf } from '../OpenTitle';
 import { GridMyListProvider, myListTarget, PosterCard } from '../PosterCard';
 import { PosterRail } from '../PosterRail';
@@ -53,7 +53,8 @@ const HitPoster = memo(function HitPoster({
   watched,
   locked,
   showSource,
-  copies = 1,
+  several,
+  tag = several,
   tabIndex,
   active,
   interactive = true,
@@ -64,20 +65,20 @@ const HitPoster = memo(function HitPoster({
   watched: boolean;
   locked: boolean;
   showSource: boolean;
-  /** Sources that carry the title: the poster stands for all of them, and says so. */
-  copies?: number;
+  /** The poster stands for its copies in more sources: "2 sources", on it and in its name. */
+  several?: string | undefined;
+  /** What tells it from another poster of the same title. */
+  tag?: string | undefined;
   tabIndex?: number | undefined;
   active?: boolean;
   interactive?: boolean;
 }) {
-  const { t } = useTranslation('vod');
   const item = titleHit(hit);
   const { ref, title, titleBase, categoryName, rating, backdropUrl } = item;
   const language = useMemo(() => itemLanguage(title, categoryName), [title, categoryName]);
   const myList = useMemo(() => myListTarget(item), [item]);
   const { sourceKind, imageUrl } = hit;
   const prefetch = useMemo(() => (sourceKind ? { ref, sourceKind, posterUrl: imageUrl, backdropUrl } : undefined), [sourceKind, ref, imageUrl, backdropUrl]);
-  const several = copies > 1 ? t('sourcesCount', { count: copies }) : undefined;
   return (
     <PosterCard
       index={index}
@@ -91,9 +92,10 @@ const HitPoster = memo(function HitPoster({
       watched={watched}
       language={language}
       badge={
-        several && (
-          <Badge variant="neutral" className="min-w-0 shrink bg-glass-strong text-on-glass">
-            {several}
+        tag && (
+          // Clear of the tick at the other corner.
+          <Badge variant="neutral" className={cn('min-w-0 shrink bg-glass-strong text-on-glass', watched && 'me-7')}>
+            {tag}
           </Badge>
         )
       }
@@ -107,6 +109,22 @@ const HitPoster = memo(function HitPoster({
     />
   );
 });
+
+/** What stands on the posters of titles that are there more than once, by the hit's key: "Italian", "Northwind". */
+function useTags(hits: readonly SearchHit[]): ReadonlyMap<string, string> {
+  const { t, i18n } = useTranslation('vod');
+  const { language: locale } = i18n;
+  return useMemo(
+    () =>
+      new Map(
+        [...tellApart(hits)].map(([key, { language, sourceName }]) => [
+          key,
+          [language && languageName(language, locale, (g) => t(`languageGroup_${g}`)), sourceName].filter(Boolean).join(' · '),
+        ]),
+      ),
+    [hits, t, locale],
+  );
+}
 
 /** How many of each type Top results shows before "See all". */
 const TOP_POSTERS = 12;
@@ -124,9 +142,11 @@ export interface TitleRailProps extends TitleFactsProps {
 
 /** A row of posters among the top results, each opening in place. */
 export const TitleRail = memo(function TitleRail({ section, title, count, folded, seeAll, menu, resume, locked, showSource }: TitleRailProps) {
+  const { t } = useTranslation('vod');
   const cardWidth = useRailCardWidth();
   const items = useMemo(() => folded.slice(0, TOP_POSTERS), [folded]);
   const watched = useWatchedKeys(useMemo(() => items.map((g) => titleHit(g.hit)), [items]));
+  const tags = useTags(useMemo(() => items.map((g) => g.hit), [items]));
   const openMenu = useCallback((g: GroupedHit, _index: number, pos: { x: number; y: number }) => menu(g.hit, pos), [menu]);
   const open = useOpenHits<GroupedHit>((g) => g.hit, openMenu);
   return (
@@ -151,7 +171,8 @@ export const TitleRail = memo(function TitleRail({ section, title, count, folded
               watched={watched.has(itemKey(item.ref))}
               locked={locked(item)}
               showSource={showSource}
-              copies={g.others.length + 1}
+              several={g.others.length > 0 ? t('sourcesCount', { count: g.others.length + 1 }) : undefined}
+              tag={tags.get(g.hit.key)}
               tabIndex={rail.tabIndex}
             />
           );
@@ -179,6 +200,8 @@ export const TitleGrid = memo(function TitleGrid({ kind, hits, resume, locked, s
   const box = useRef<HTMLDivElement>(null);
   const coverWidth = useCoverWidth(useSettings().coverSize);
   const watched = useWatchedKeys(useMemo(() => hits.map(titleHit), [hits]));
+  // Every copy has a poster of its own here.
+  const tags = useTags(hits);
   const [focused, setFocused] = useState(false);
   const openTitle = (hit: SearchHit | undefined, index: number) => {
     const href = hit && detailHref(hit.ref);
@@ -249,12 +272,13 @@ export const TitleGrid = memo(function TitleGrid({ kind, hits, resume, locked, s
           watched={watched.has(itemKey(item.ref))}
           locked={locked(item)}
           showSource={showSource}
+          tag={tags.get(hit.key)}
           active={state.active && focused}
           interactive={false}
         />
       );
     },
-    [resume, watched, locked, showSource, focused],
+    [resume, watched, locked, showSource, tags, focused],
   );
   return (
     <GridMyListProvider>

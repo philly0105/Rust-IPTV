@@ -158,7 +158,6 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
     },
     [toast, t],
   );
-  // Stable, so typing in the field does not re-render the results.
   const playChannel = useCallback(
     (c: Channel, hit: SearchHit) => {
       if (!hit.sourceKind) return;
@@ -187,10 +186,10 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
   const prefs = useDisplayPrefs();
 
   // One type at a time, or a slice of each under the likeliest answer. A type that is missing from
-  // these results falls back to that.
-  const group = groups.find((g) => g.kind === typeParam);
-  const programmesTab = programmes.length > 0 || !!found.programmesError;
-  const view = group ? group.kind : typeParam === 'programmes' && programmesTab ? 'programmes' : 'top';
+  // these results falls back to that; the only type there is stands whole under it.
+  const whole = groups.length === 1 && !found.onTv;
+  const group = whole ? undefined : groups.find((g) => g.kind === typeParam);
+  const view = group ? group.kind : typeParam === 'programmes' && found.onTv ? 'programmes' : 'top';
   const anyResults = groups.length > 0 || programmes.length > 0;
   const { programmesError, retryProgrammes } = found;
   // One element per failure, so typing does not re-render the memoized Top results.
@@ -221,6 +220,14 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
     // Opening a result makes the query one worth offering again.
     rememberSearch(query);
   };
+  // Stable, so typing in the field does not re-render the results.
+  const latestOpened = useRef(rememberOpened);
+  useLayoutEffect(() => {
+    latestOpened.current = rememberOpened;
+  });
+  const onOpen = useCallback((index: number, section?: string) => latestOpened.current(index, section), []);
+  /** What Back returns to: a grid puts its cursor there as it mounts. */
+  const opened = returning ? recallSpot(memoryKey) : undefined;
   // Enter on a focused result also fires click, so this covers the keyboard too. In Top results the
   // section goes with the index: series #3 is not movie #3. A card that opened in place stands for
   // the poster under it.
@@ -369,12 +376,13 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
     const shared = { resume, locked, showSource };
     body = (
       <>
-        <ResultTabs found={found} view={view} onView={(kind) => setParam('type', kind)} sources={allSources} source={sourceId ?? facet} onSource={searchIn} />
+        <ResultTabs found={found} whole={whole} view={view} onView={(kind) => setParam('type', kind)} sources={allSources} source={sourceId ?? facet} onSource={searchIn} />
         <div aria-busy={found.stale || undefined} className={cn('motion-safe:transition-opacity', found.stale && 'opacity-70')} data-search-results="" data-testid="vod-search-results">
           <div {...tabPanelProps('search-results', view)} onClickCapture={onResultClick} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-focus">
             {view === 'top' ? (
               <TopResults
                 query={found.answered}
+                whole={whole}
                 groups={groups}
                 more={found.more}
                 programmes={programmes}
@@ -386,6 +394,9 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
                 typeHref={typeHref}
                 onPlayChannel={playChannel}
                 onWatchProgramme={watchProgramme}
+                onOpen={onOpen}
+                openedIndex={opened?.index}
+                openedSection={opened?.section}
                 {...shared}
               />
             ) : view === 'programmes' ? (
@@ -400,9 +411,8 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
                 key={view}
                 kind={view}
                 hits={group!.hits}
-                // The poster that was opened, which the grid puts its cursor on as it mounts.
-                initialIndex={returning ? recallSpot(memoryKey)?.index : undefined}
-                onOpen={rememberOpened}
+                initialIndex={opened?.index}
+                onOpen={onOpen}
                 onLeaveTop={leaveUp}
                 {...shared}
               />
@@ -451,6 +461,7 @@ export function SearchPage({ scoped }: { scoped?: boolean }) {
 /** The parts of the answer, and which source it is searched in. */
 function ResultTabs({
   found,
+  whole,
   view,
   onView,
   sources,
@@ -458,6 +469,8 @@ function ResultTabs({
   onSource,
 }: {
   found: SearchResults;
+  /** The page shows the only type there is. */
+  whole: boolean;
   view: string;
   onView: (kind: string) => void;
   sources: readonly Source[];
@@ -472,13 +485,15 @@ function ResultTabs({
   // The picked source stays in the list with nothing found in it.
   const picked = source && !known.some((o) => o.value === source) ? sources.find((s) => s.id === source) : undefined;
   const options = [{ value: '', label: t('allSources') }, ...(picked ? [{ value: picked.id, label: picked.name }] : []), ...known];
-  // A lone result is on the page as it is: there is nothing to narrow it down to.
-  const several = programmes.length + groups.reduce((n, g) => n + g.hits.length, 0) > 1;
-  const pickSource = options.length > 2 && (several || !!source);
-  if (!several && !pickSource) return null;
+  // With one type of thing, or a lone programme, everything is on the page already.
+  const lone = groups.length === 0 && !found.programmesError && !found.programmesPending && programmes.length === 1 && programmes[0]!.also.length === 0;
+  const tabs = !whole && !lone;
+  // With one picked, the way back to all of them stays, whatever it holds.
+  const pickSource = source ? sources.length > 1 : facets.length > 1;
+  if (!tabs && !pickSource) return null;
   return (
     <div className="mb-3 flex min-w-0 items-center justify-end gap-3 max-sm:flex-wrap">
-      {several && (
+      {tabs && (
         <Tabs
           className="min-w-0 flex-1 max-sm:basis-full"
           label={t('search')}
@@ -488,14 +503,23 @@ function ResultTabs({
           items={[
             { id: 'top', label: t('topResults') },
             ...groups.map((g) => ({ id: g.kind, label: t(`group_${g.kind}`), badge: count(g.hits.length, more[g.kind]) })),
-            ...(programmes.length > 0 || found.programmesError
+            ...(found.onTv
               ? // No count when the guide's search failed and found nothing.
                 [{ id: 'programmes', label: t('group_programmes'), badge: programmes.length > 0 ? count(programmes.length, found.programmesMore) : undefined }]
               : []),
           ]}
         />
       )}
-      {pickSource && <Select aria-label={t('filterBySource')} options={options} value={source ?? ''} onValueChange={(id) => onSource(id || undefined)} className="h-9 w-auto max-w-72 text-sm" />}
+      {pickSource && (
+        <Select
+          aria-label={t('filterBySource')}
+          title={options.find((o) => o.value === (source ?? ''))?.label}
+          options={options}
+          value={source ?? ''}
+          onValueChange={(id) => onSource(id || undefined)}
+          className="h-9 w-auto max-w-72 truncate text-sm"
+        />
+      )}
     </div>
   );
 }

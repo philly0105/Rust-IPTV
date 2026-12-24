@@ -9,18 +9,19 @@ import { useNow } from '@/features/live/hooks/useNow';
 import { plainChannelName } from '@/features/live/lib/channelName';
 import { floorTo, ms, shiftPrograms } from '@/features/live/lib/epgTime';
 import { useMyListState } from '@/features/mylist/hooks/useMyList';
+import { leaveUp } from '@/shell/arrowFlow';
 import { ChannelMenuContext } from '@/shell/dashboard/cards';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { ROW_GRID, SectionHeader, Skeleton, cn } from '@/ui';
 
 import { resumeKey } from '../../hooks/queries';
 import { usePosterMenu } from '../../hooks/usePosterMenu';
-import { detailHref, groupDuplicateHits, type GroupedHit, type SearchGroup, type SearchHit, type SearchMore } from '../../lib/search';
+import { detailHref, groupDuplicateHits, type GroupedHit, type SearchGroup, type SearchGroupKind, type SearchHit, type SearchMore } from '../../lib/search';
 import { bestAnswer, leadingProgrammes, type ProgrammeRow } from '../../lib/searchAnswer';
 import { BestAnswerCard } from './BestAnswer';
-import { ChannelTilesTop, TOP_CHANNELS, useOnNow, type PlayChannel } from './ChannelTiles';
+import { ChannelTiles, ChannelTilesTop, TOP_CHANNELS, useOnNow, type PlayChannel } from './ChannelTiles';
 import { ProgrammeRowItem, useProgrammeKit, type ProgrammeKit } from './ProgrammeRows';
-import { menuItemOf, TitleRail } from './TitleHits';
+import { menuItemOf, TitleGrid, TitleRail } from './TitleHits';
 
 /** Programmes beside the best answer: as many as stand level with its card, more where that is taller. */
 const SIDE_ROWS = 4;
@@ -107,6 +108,8 @@ function SideSkeleton({ rows }: { rows: number }) {
 
 export interface TopResultsProps {
   query: string;
+  /** Only one kind of thing was found, and nothing on TV: the page shows all of it, with no tabs. */
+  whole: boolean;
   groups: readonly SearchGroup[];
   more: SearchMore;
   programmes: readonly ProgrammeRow[];
@@ -124,18 +127,24 @@ export interface TopResultsProps {
   typeHref: (kind: string) => string;
   onPlayChannel: PlayChannel;
   onWatchProgramme: (hit: GuideSearchHit) => void;
+  /** A result is about to open: its place, in which part of the page. */
+  onOpen: (index: number, section: string) => void;
+  /** The place, in the part named, of the result that Back returns to. */
+  openedIndex?: number | undefined;
+  openedSection?: string | undefined;
 }
 
 /**
  * The answer in one page: the likeliest result large, with what the guide has for it beside it, then a
- * slice of every type, the one the query found most of first. A title that several sources carry is one
- * poster. Each part numbers its results from 0 and carries its name (`data-search-section`), so Back
- * finds the one that was opened.
+ * slice of every type, the one the query found most of first, or all there is of the only one. A title
+ * that several sources carry is one poster in a slice. Each part numbers its results from 0 and carries
+ * its name (`data-search-section`), so Back finds the one that was opened.
  *
  * Memoized: typing in the field re-renders the page, not this.
  */
 export const TopResults = memo(function TopResults({
   query,
+  whole,
   groups,
   more,
   programmes,
@@ -150,6 +159,9 @@ export const TopResults = memo(function TopResults({
   typeHref,
   onPlayChannel,
   onWatchProgramme,
+  onOpen,
+  openedIndex,
+  openedSection,
 }: TopResultsProps) {
   const { t } = useTranslation('vod');
   const navigate = useNavigate();
@@ -184,10 +196,11 @@ export const TopResults = memo(function TopResults({
 
   // The best answer is not said again in the lists under it, whose numbers stay the tabs' own.
   const channels = useMemo(() => (channel ? live.filter((h) => h.item !== channel) : live), [live, channel]);
+  // All of the channels ask for themselves.
   const nowRefs = useMemo(() => {
-    const shown = channels.slice(0, TOP_CHANNELS);
+    const shown = whole ? [] : channels.slice(0, TOP_CHANNELS);
     return best?.kind === 'channel' ? [best.hit, ...shown] : shown;
-  }, [channels, best]);
+  }, [channels, best, whole]);
   const on = useOnNow(nowRefs);
   const titles = useMemo(
     () =>
@@ -200,6 +213,10 @@ export const TopResults = memo(function TopResults({
     [groups, showSource, best],
   );
 
+  const only = whole ? groups[0]?.kind : undefined;
+  const rest = useMemo(() => (!only || only === 'live' ? NO_HITS : (groups[0]?.hits ?? NO_HITS).filter((h) => best?.kind !== 'title' || h !== best.hit)), [only, groups, best]);
+  const openOne = useCallback((index: number) => only && onOpen(index, only), [only, onOpen]);
+
   const openMenu = useContext(ChannelMenuContext);
   const posterMenu = usePosterMenu({ sourceKind: undefined, resume, openDetails: (ref) => void navigate(detailHref(ref) ?? '#') });
   const openPosterMenu = posterMenu.open;
@@ -210,8 +227,14 @@ export const TopResults = memo(function TopResults({
   );
 
   const count = (n: number, capped: boolean | undefined) => (capped ? t('searchCountMore', { count: n }) : n);
-  const facts = { resume, locked, showSource, menu: titleMenu };
+  const facts = { resume, locked, showSource };
   const sections: { count: number; node: ReactNode }[] = [];
+  const allOfOne = (kind: SearchGroupKind, node: ReactNode) => (
+    <section aria-labelledby="search-top-all" data-search-section={kind}>
+      <SectionHeader id="search-top-all" title={t(`group_${kind}`)} count={count(groups[0]!.hits.length, more[kind])} className={kind === 'live' ? 'mb-1' : 'mb-3'} />
+      {node}
+    </section>
+  );
   const short = titles.length === 2 && titles.every((x) => x.folded.length <= SHORT_ROW);
   if (short) {
     const all = titles.reduce((n, x) => n + x.count, 0);
@@ -219,14 +242,14 @@ export const TopResults = memo(function TopResults({
     if (folded.length > 0)
       sections.push({
         count: all,
-        node: <TitleRail key="titles" section="titles" title={t('group_titles')} count={count(all, titles.some((x) => more[x.kind]))} folded={folded} {...facts} />,
+        node: <TitleRail key="titles" section="titles" title={t('group_titles')} count={count(all, titles.some((x) => more[x.kind]))} folded={folded} menu={titleMenu} {...facts} />,
       });
   } else {
     for (const { kind, count: all, folded } of titles) {
       if (folded.length === 0) continue;
       sections.push({
         count: all,
-        node: <TitleRail key={kind} section={kind} title={t(`group_${kind}`)} count={count(all, more[kind])} folded={folded} seeAll={typeHref(kind)} {...facts} />,
+        node: <TitleRail key={kind} section={kind} title={t(`group_${kind}`)} count={count(all, more[kind])} folded={folded} seeAll={typeHref(kind)} menu={titleMenu} {...facts} />,
       });
     }
   }
@@ -278,7 +301,12 @@ export const TopResults = memo(function TopResults({
           )}
         </div>
       )}
-      {sections.map((x) => x.node)}
+      {only === 'live'
+        ? channels.length > 0 && allOfOne(only, <ChannelTiles hits={channels} showSource={showSource} strip={strip} onPlay={onPlayChannel} />)
+        : only
+          ? rest.length > 0 &&
+            allOfOne(only, <TitleGrid kind={only} hits={rest} initialIndex={openedSection === only ? openedIndex : undefined} onOpen={openOne} onLeaveTop={leaveUp} {...facts} />)
+          : sections.map((x) => x.node)}
       {(moreOnTv.length > 0 || (programmesError && beside !== 'tv')) && (
         <section aria-labelledby="search-top-programmes" data-search-section="more-programmes">
           <SectionHeader

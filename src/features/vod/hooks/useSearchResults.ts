@@ -46,6 +46,9 @@ const PORTAL_MIN_CHARS = 3;
  */
 const PROGRAMME_LIMIT = 200;
 
+/** How long the first results of a visit wait for the guide's. */
+const GUIDE_WAIT_MS = 200;
+
 const EMPTY_STALKER = splitStalkerResults([]);
 
 /**
@@ -117,6 +120,8 @@ export interface SearchResults {
   programmes: readonly ProgrammeRow[];
   /** The guide holds more than are listed. */
   programmesMore: boolean;
+  /** The guide's part of the page has something to say. While it is asked again, as far as last time. */
+  onTv: boolean;
   programmesPending: boolean;
   programmesError: unknown;
   retryProgrammes: () => void;
@@ -226,19 +231,34 @@ export function useSearchResults({ query, draft, sourceId, facet, sources }: Sea
   );
 
   const showMore = useCallback(() => nextLimit !== undefined && setCap({ key: capKey, limit: nextLimit }), [capKey, nextLimit]);
-  const waiting = catalog.isPending || (groups.length === 0 && (stalker.pending || numbered.pending || guidePending));
+  const nothing = groups.length === 0 && programmes.length === 0;
+  const waiting = catalog.isPending || (nothing && (stalker.pending || numbered.pending || guidePending));
+  // What the guide has decides how the page is laid out. The first results wait a moment for it, and
+  // later ones go by its last answer meanwhile: nothing moves twice under the pointer.
+  const [laidOut, setLaidOut] = useState(false);
+  const ready = !!query && !waiting;
+  if (!laidOut && ready && !guidePending) setLaidOut(true);
+  useEffect(() => {
+    if (laidOut || !ready) return;
+    const timer = setTimeout(() => setLaidOut(true), GUIDE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [laidOut, ready]);
+  const says = programmes.length > 0 || !!guide.error;
+  const [said, setSaid] = useState(says);
+  if (!guidePending && said !== says) setSaid(says);
   return {
     groups,
     more: capped.more,
     facets,
     programmes,
     programmesMore: guideHits.length >= PROGRAMME_LIMIT,
+    onTv: says || (guidePending && said),
     programmesPending: guidePending,
     programmesError: guide.error,
     retryProgrammes: guide.retry,
     answered: narrowed ? draftQuery : answered,
     stale: !!draftQuery && draftQuery !== answered && !narrowed,
-    loading: !!query && waiting && programmes.length === 0,
+    loading: !!query && (waiting || !laidOut),
     error: catalog.isError ? catalog.error : undefined,
     portalError: stalker.error,
     retry: () => {

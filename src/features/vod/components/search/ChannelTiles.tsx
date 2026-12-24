@@ -1,5 +1,5 @@
 import { Radio } from 'lucide-react';
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useRpcQuery } from '@/api/query';
@@ -11,7 +11,7 @@ import { useNow } from '@/features/live/hooks/useNow';
 import { plainChannelName } from '@/features/live/lib/channelName';
 import { minutesLeft, shiftProgram } from '@/features/live/lib/epgTime';
 import { timeLeftText } from '@/lib/timeLeft';
-import { buttonMenuAnchor, ChannelMenuContext, joinList } from '@/shell/dashboard/cards';
+import { joinList, menuHandlers, useChannelMenu } from '@/shell/dashboard/cards';
 import { NowTile } from '@/shell/NowTile';
 import { usePlayingChannel } from '@/shell/playing';
 import { cn, gridLayout, useListVirtualizer, usePageScroll, useScaledPx } from '@/ui';
@@ -64,9 +64,9 @@ const ChannelTile = memo(function ChannelTile({ hit, index, showSource, strip, p
   const { language } = i18n;
   const channel = hit.item as Channel;
   const { ref, number, categoryName, isRadio } = channel;
-  const openMenu = useContext(ChannelMenuContext);
-  const menu = (pos: { x: number; y: number }) => openMenu?.({ pos, channel, onPlay: () => onPlay(channel, hit), ...(program ? { nowTitle: program.title } : {}) });
-  const longPress = useLongPress((x, y) => menu({ x, y }));
+  const play = () => onPlay(channel, hit);
+  const menu = useChannelMenu(channel, play, program?.title);
+  const longPress = useLongPress((x, y) => menu?.({ x, y }));
   const left = program ? timeLeftText(minutesLeft(program, now), t, language) : undefined;
   return (
     <NowTile
@@ -86,7 +86,7 @@ const ChannelTile = memo(function ChannelTile({ hit, index, showSource, strip, p
       }
       left={left}
       meta={
-        <span className="flex min-w-0 flex-1 items-center gap-1.5" data-testid="search-channel-meta">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden" data-testid="search-channel-meta">
           {isRadio && <Radio aria-hidden size={13} className="shrink-0" />}
           {number !== undefined && <span className="tabular shrink-0">{number}</span>}
           {/* A provider's group name runs to 90 characters: it gives way first, and the source keeps a share of the line. */}
@@ -107,19 +107,9 @@ const ChannelTile = memo(function ChannelTile({ hit, index, showSource, strip, p
       logo={hit.imageUrl}
       number={number}
       sourceId={ref.sourceId}
-      onClick={() => onPlay(channel, hit)}
-      onContextMenu={(e) => {
-        if (!openMenu) return;
-        e.preventDefault();
-        menu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : buttonMenuAnchor(e.currentTarget));
-      }}
-      onKeyDown={(e) => {
-        if (!openMenu || !((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        menu(buttonMenuAnchor(e.currentTarget));
-      }}
-      {...longPress}
+      onClick={play}
+      {...menuHandlers<HTMLButtonElement>(menu)}
+      {...(menu ? longPress : {})}
     />
   );
 });

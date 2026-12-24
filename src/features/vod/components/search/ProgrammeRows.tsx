@@ -253,12 +253,12 @@ export const ProgrammeDays = memo(function ProgrammeDays({ rows, kit }: { rows: 
         const heading = dayHeading(day, kit.now, language);
         const headingId = `${listId}-${day}`;
         return (
-          <section key={day} aria-labelledby={headingId}>
+          <section key={day}>
             <h2 id={headingId} className="mb-2 flex items-baseline gap-2.5 text-title-sm text-fg" data-testid="search-programme-day">
               <span className="first-letter:uppercase">{heading.label}</span>
               {heading.date ? <span className="text-body-sm font-normal tracking-normal text-fg-subtle">{heading.date}</span> : null}
             </h2>
-            <ul className={ROW_GRID}>
+            <ul aria-labelledby={headingId} className={ROW_GRID}>
               {airings.map((row) => {
                 const { hit, also } = row;
                 const airing = isAiring(row, kit.now);
@@ -299,14 +299,18 @@ export const ProgrammeDays = memo(function ProgrammeDays({ rows, kit }: { rows: 
                     </div>
                     {also.length > 0 && (
                       // Under the row's words, whose edge the links' own padding is taken back to.
-                      <p className="-mt-1 mb-1.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 ps-32.5 pe-3 text-caption text-fg-subtle max-sm:ps-25.5" data-testid="search-programme-also">
+                      <div
+                        role="group"
+                        aria-label={hit.program.title}
+                        className="-mt-1 mb-1.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 ps-32.5 pe-3 text-caption text-fg-subtle max-sm:ps-25.5"
+                        data-testid="search-programme-also"
+                      >
                         {(all ? also : also.slice(0, ALSO_SHOWN)).map((a) => (
                           <button
                             key={itemKey(a.hit.ref)}
                             type="button"
                             data-grid-index={a.index}
                             onClick={() => kit.open(a.hit)}
-                            aria-label={joinList([hit.program.title, kit.channelIn(a.hit)], language)}
                             dir="auto"
                             className={cn(
                               'inline-flex h-7 max-w-full items-center rounded-control px-2.5 font-medium text-fg-muted hover:bg-active hover:text-fg active:bg-pressed pointer-coarse:pill-dark pointer-coarse:px-3.5 pointer-coarse:text-fg',
@@ -327,7 +331,7 @@ export const ProgrammeDays = memo(function ProgrammeDays({ rows, kit }: { rows: 
                             {all ? t('showLess') : `${t('showAll')} (${fmt.format(also.length + 1)})`}
                           </button>
                         )}
-                      </p>
+                      </div>
                     )}
                   </li>
                 );

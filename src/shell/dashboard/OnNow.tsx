@@ -6,15 +6,16 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { itemKey } from '@/api/types';
+import { ChannelName } from '@/features/live/components/ChannelLogo';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 import { useLongPress } from '@/features/live/hooks/useLongPress';
-import { displayChannelName, plainChannelName } from '@/lib/channelName';
+import { plainChannelName } from '@/lib/channelName';
 import { timeLeftText } from '@/lib/timeLeft';
 import { SectionHeader, Skeleton, buttonClass, cn, useUiScale } from '@/ui';
 
 import { NowTile } from '../NowTile';
 import { usePlayingChannel } from '../playing';
-import { buttonMenuAnchor, CardMenuButton, joinList, menuHandlers, useChannelMenu } from './cards';
+import { buttonMenuAnchor, CardMenuButton, hoverName, joinList, menuHandlers, useChannelMenu } from './cards';
 import { useKeepFocus } from './keepFocus';
 import { ON_NOW_LIMIT, ON_NOW_LINES, onNowColumns, type OnNowItem } from './onAir';
 import type { PlayFn } from './play';
@@ -53,10 +54,10 @@ function Tile({ item, tabIndex, playing, sourceName, play }: { item: OnNowItem; 
   const left = item.left === undefined ? undefined : timeLeftText(item.left, t, i18n.language);
   const label = plainChannelName(name, strip);
   return (
-    <div className="group/wide relative min-w-0" title={sourceName ? `${name} · ${sourceName}` : undefined}>
+    <div className="group/wide relative min-w-0">
       <NowTile
         title={programme.title}
-        line={displayChannelName(name, strip)}
+        line={<ChannelName name={name} strip={strip} title={hoverName(name, sourceName)} className="min-w-0 truncate text-match-parent" />}
         left={left}
         progress={progress}
         current={playing}

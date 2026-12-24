@@ -433,6 +433,16 @@ describe('its picture', () => {
   });
 });
 
+describe('on a narrow phone', () => {
+  it('nothing of it is cut: its one column can shrink, and the buttons wrap (L2-visual-5)', () => {
+    renderHero([title(movie('m1'), 'One', { item: film(movie('m1'), 'One') })]);
+    expect(hero().className).toContain('grid-cols-[minmax(0,1fr)]');
+    const column = hero().querySelector('[data-hero-actions]')!;
+    expect(column.className).toContain('flex-wrap');
+    expect(column.parentElement!.className).toMatch(/\bmin-w-0\b.*grid-cols-\[minmax\(0,1fr\)\]/);
+  });
+});
+
 describe('while nothing is known yet', () => {
   it('there is a placeholder of the same frame, and nothing in it to press or read', () => {
     renderHero([], { loading: true });

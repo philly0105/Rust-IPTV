@@ -399,6 +399,12 @@ export function useChannelMenu(channel: Channel | undefined, onPlay: () => void,
   return (pos) => openMenu({ pos, channel, onPlay, ...(nowTitle ? { nowTitle } : {}), ...(extra ? { extra } : {}) });
 }
 
+/**
+ * The hover text of a channel's name, which its line may cut: as the provider writes it, and from which
+ * source when there are several. On the line, not on the button, where it would be read out as well.
+ */
+export const hoverName = (name: string, sourceName: string | undefined): string => (sourceName ? `${name} · ${sourceName}` : name);
+
 /** A channel, wide: what is on, on which channel and how long it still runs. A press watches it in the full window. */
 export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgress, left, sourceName, isRadio, ariaLabel, onPlay, channel, sourceId, menuExtra }: ChannelCardProps) {
   const { t, i18n } = useTranslation('shell');
@@ -418,7 +424,6 @@ export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgre
         {...menuHandlers<HTMLButtonElement>(menu)}
         {...(menu ? longPress : {})}
         aria-label={joinList([ariaLabel ?? t('playTitle', { title: label }), now, sourceName], i18n.language)}
-        title={sourceName ? `${name} · ${sourceName}` : undefined}
         className={cardRoot}
       >
         <span className={cn(CARD_ART, 'block aspect-video')}>
@@ -433,14 +438,14 @@ export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgre
             {now}
           </span>
         ) : (
-          <ChannelName name={name} strip={strip} className={CAPTION_TITLE} />
+          <ChannelName name={name} strip={strip} title={hoverName(name, sourceName)} className={CAPTION_TITLE} />
         )}
         <span className={CAPTION_LINE}>
           {isRadio ? <span className="shrink-0">{t('radio')}</span> : <LivePill dot="still" className="gap-2 leading-5.5" />}
           {now ? (
             <>
               <Dot />
-              <ChannelName name={name} strip={strip} className="min-w-0 truncate text-match-parent" />
+              <ChannelName name={name} strip={strip} title={hoverName(name, sourceName)} className="min-w-0 truncate text-match-parent" />
               {left && (
                 <>
                   <Dot />
@@ -452,7 +457,7 @@ export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgre
             (sourceName || !isRadio) && (
               <>
                 <Dot />
-                <span dir="auto" className="min-w-0 truncate text-match-parent">
+                <span dir="auto" title={sourceName} className="min-w-0 truncate text-match-parent">
                   {sourceName ?? t('player:zapNoGuide')}
                 </span>
               </>

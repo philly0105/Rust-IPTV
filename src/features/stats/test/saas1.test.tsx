@@ -41,7 +41,7 @@ describe('VL-stats-interaction', () => {
     fireEvent.pointerEnter(first, { pointerType: 'mouse' });
     const card = within(first).getByTestId('stats-day-card');
     // The oldest day of the week: 30 min, all of it movies and series.
-    expect(card.textContent).toMatch(/30 min.*Live.*0 min.*Movies and series.*30 min/);
+    expect(card.textContent).toMatch(/30 min.*Live.*0 min.*Movies and shows.*30 min/);
     expect(card.getAttribute('aria-hidden')).toBe('true');
     // The other days dim; the hovered one stays full.
     const bar = (i: number) => within(slider.children[i] as HTMLElement).queryByTestId('stats-bar');

@@ -273,12 +273,11 @@ describe('search programmes', () => {
     renderAt('/search?q=harbor&type=programmes', [{ path: '/search', element: <SearchPage /> }]);
     const list = await screen.findByTestId('search-programmes');
     const [now, later] = within(list).getAllByTestId('search-programme');
-    // This harness has no words of the live namespace, so a name starts with its key.
-    const watch = within(now!).getByRole('button', { name: /^watch: \W?Harbor Watch\W+Starling 1/ });
+    const watch = within(now!).getByRole('button', { name: /^Watch: \W?Harbor Watch\W+Starling 1/ });
     expect(within(now!).queryByTestId('programme-remind')).toBeNull();
     expect(within(later!).queryByTestId('programme-watch')).toBeNull();
     expect(await within(later!).findByTestId('programme-record')).toBeTruthy();
-    expect(within(later!).getByTestId('programme-remind').getAttribute('aria-label')).toMatch(/^remindMe: \W?Harbor Patrol\W+Starling 2/);
+    expect(within(later!).getByTestId('programme-remind').getAttribute('aria-label')).toMatch(/^Remind me: \W?Harbor Patrol\W+Starling 2/);
     fireEvent.click(watch);
     await waitFor(() => expect(playedItems).toHaveLength(1));
     expect(playedItems[0]).toMatchObject({ ref: { sourceId: 'src1', contentType: 'live', itemId: 'c1' }, title: 'Starling 1', isLive: true, sourceKind: 'xtream', fill: true });
@@ -451,14 +450,14 @@ describe('Top results', () => {
     // columns of one poster each; no "See all", since no single tab holds both.
     // The series that begins with what was typed is the best answer, over them and not again in them.
     const headings = within(top).getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Harbor Nine', 'Movies and series4', 'Channels1']);
-    const rail = within(top).getByRole('heading', { name: /^Movies and series/ }).closest('section')!;
+    expect(headings).toEqual(['Harbor Nine', 'Movies and shows4', 'Channels1']);
+    const rail = within(top).getByRole('heading', { name: /^Movies and shows/ }).closest('section')!;
     const names = within(rail).getAllByRole('link').filter((a) => a.getAttribute('data-grid-index') !== null).map((a) => a.getAttribute('aria-label'));
     expect(names).toEqual([expect.stringMatching(/^Glass Harbor Blues/), expect.stringMatching(/^Harbor Ten/)]);
     expect(within(rail).queryByRole('link', { name: /See all/ })).toBeNull();
     // The heading counts copies, as the tabs do: the film from two sources is one card that says so.
     expect(screen.getByRole('tab', { name: /Movies/ }).textContent).toContain('2');
-    expect(screen.getByRole('tab', { name: /Series/ }).textContent).toContain('2');
+    expect(screen.getByRole('tab', { name: /Shows/ }).textContent).toContain('2');
     expect(within(rail).getByRole('link', { name: /^Glass Harbor Blues/ }).getAttribute('aria-label')).toContain('2 sources');
     // jsdom lays nothing out, so no rail scrolls: no disabled arrows beside See all.
     expect(within(top).queryByRole('button', { name: 'Scroll forward' })).toBeNull();
@@ -474,7 +473,7 @@ describe('Top results', () => {
     renderAt('/search?q=harbor', [{ path: '/search', element: <SearchPage /> }]);
     const top = await screen.findByTestId('search-top');
     // Six channels, five movies, one series: the channels come first, on a phone too.
-    expect(within(top).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Harbor 1', 'Channels6', 'Movies5', 'Series1']);
+    expect(within(top).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Harbor 1', 'Channels6', 'Movies5', 'Shows1']);
     // A rail of one type keeps its "See all" to that type's tab.
     expect(within(within(top).getByRole('heading', { name: /^Movies/ }).closest('section')!).getByRole('link', { name: /See all/ })).toBeTruthy();
   });
@@ -508,7 +507,7 @@ describe('Top results', () => {
     const field = screen.getByRole('searchbox');
     await waitFor(() => expect(document.activeElement).toBe(field));
     const top = await screen.findByTestId('search-top');
-    const seeAll = within(within(top).getByRole('heading', { name: /^Series/ }).closest('section')!).getByRole('link', { name: /See all/ });
+    const seeAll = within(within(top).getByRole('heading', { name: /^Shows/ }).closest('section')!).getByRole('link', { name: /See all/ });
     seeAll.focus();
     fireEvent.click(seeAll);
     // The grid takes focus as one, with its cursor on the first title.

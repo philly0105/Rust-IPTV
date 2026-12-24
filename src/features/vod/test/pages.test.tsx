@@ -511,7 +511,7 @@ describe('SearchPage', () => {
     expect(screen.queryByText('Dune TV')).toBeNull();
     expect(callsOf('catalog.search')[0]!.args).toEqual({ query: 'dune', limit: 61 });
 
-    fireEvent.click(await screen.findByRole('tab', { name: /Series\s*1/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Shows\s*1/ }));
     expect(await screen.findByText('Portal Show')).toBeTruthy();
     expect(currentLocation).toBe('/search?q=dune&type=series');
 

@@ -172,7 +172,7 @@ export function modalOpen(): boolean {
 }
 
 /** True for what the shell draws as the page (its `<main>`), whose keys are the page's. */
-export const PageKeys = createContext(false);
+export const PageKeys = /* @__PURE__ */ createContext(false);
 
 /** The page is out of sight and out of reach: the player has the whole window or the screen (PlayerDock makes it inert). */
 export function pageCovered(): boolean {

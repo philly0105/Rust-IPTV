@@ -47,7 +47,10 @@ export function continueMenu(p: PlaybackPosition, title: string, navigate: Navig
  */
 function useBackdrop(ref: ItemRef, near: boolean): string | undefined {
   const vod = ref.contentType === 'movie' || ref.contentType === 'series';
-  const item = useRpcQuery('catalog.item', { ref }, { enabled: vod && near, staleTime: 10 * 60_000 });
+  const source = useRpcQuery('sources.list', undefined).data?.find((s) => s.id === ref.sourceId);
+  // A portal keeps its titles to itself: the catalog has no row of one, and says so with an error.
+  const kept = !!source && source.kind !== 'stalker';
+  const item = useRpcQuery('catalog.item', { ref }, { enabled: vod && near && kept, staleTime: 10 * 60_000 });
   const d = item.data as { backdropUrl?: string } | undefined;
   return d && 'backdropUrl' in d ? d.backdropUrl : undefined;
 }

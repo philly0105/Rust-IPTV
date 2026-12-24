@@ -129,6 +129,13 @@ describe('what the card says', () => {
     expect([...new Set(rpcMock.calls.map((c) => c.cmd))].filter((cmd) => !OWN.includes(cmd))).toEqual([]);
   });
 
+  it("does not look a portal's title up in the catalog, which has no row of one", async () => {
+    show({ sourceKind: 'stalker' });
+    await waitFor(() => expect(rpcMock.calls.map((c) => c.cmd)).toContain('positions.get'));
+    expect(rpcMock.calls.map((c) => c.cmd)).not.toContain('catalog.item');
+    expect(document.querySelector('[data-open-card]')!.textContent).toMatch(/Fathom.*2024/);
+  });
+
   it('takes the wide picture and the length from what an earlier visit brought', async () => {
     client.setQueryData(movieDetailQuery('xtream', FILM).queryKey, filmDetail({ backdropUrl: 'http://img.test/wide.jpg', durationSeconds: 6480 }));
     show();

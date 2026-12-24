@@ -214,12 +214,19 @@ Things to know:
 
 ## Movies and series
 
-- Movies and episodes remember where you stopped. The detail page offers "Resume from m:ss" and "Start over".
-- Near the end of an episode, an Up next card counts down to the next one. Use "Play now" to skip the countdown, or press N to play the next item in the queue. The series page and Shift+P go back one episode.
-- A source's Movies and Series pages open with rails (Continue watching, Recently added, then rails for the first categories). The chips at the top jump to a category, and "All categories" opens the full list under the rails.
-- Movie and series grids filter by decade (the chips in the toolbar) or an exact year range (under Filters, kept in the URL), mark watched titles with a tick, and "Hide watched" (under Filters, or Shift+W) leaves them out. W marks the title under the cursor watched or unwatched, and a series page can mark the whole series watched.
-- In a movie or series group, saved posters carry a marker and a corner toggle, S saves or removes the title under the cursor, and Shift+F10 or the context-menu key opens the poster menu (also on right click) with Add to or Remove from My List.
-- Movie and series pages can show plots, cast, trailers and more from TMDB when you turn it on; see [Movie and series details from TMDB](#movie-and-series-details-from-tmdb).
+At the top of a source's Movies and Shows pages is one title, over its picture: a good one from what came in last that you have not started. "Play" starts it (a show goes on with the episode that is next), "Details" opens its page, and "…" has the rest of its menu. The rows below are Continue watching, Recently added, Top rated, then one for each of the first categories.
+
+- Movies and episodes remember where you stopped. The title's page then offers "Resume", with how much is left, and "Start over".
+- Press a picture in Continue watching to go on from there. Its menu (a right-click or a long press) has "Go to details", "Mark as watched" and "Remove from continue watching".
+- The names above the rows open all movies or shows, or one category. The list button after them, and "All categories" at the foot of the page, show every category, with a filter to find one by name.
+- "Year" ("Choose years…" at its end takes any two), "Rating" and "Sort by" choose which titles you see and in what order. "Language" is there when the provider files its categories under languages, and "Streaming service" when several are named after one. In a category your choices stay while you go to another, and the address keeps them.
+- "Hide watched", in the "…" beside the categories (or Shift+W), leaves out what you have seen. "Manage categories", in the same menu, hides the categories you do not want.
+- Ctrl+F or / searches the source's movies or shows; in a category with a dozen titles or more it searches that category.
+- A poster's menu (a right-click, a long press, Shift+F10 or the context-menu key) has "Play", "Open details", "Add to My List" and "Mark as watched". S adds the title under the cursor to My List or takes it out, and in a category W marks it watched or unwatched. A watched title has a tick.
+- "…" on a title's page has "Add to favorites", "Mark as watched" ("Mark show watched" on a show's) and, for a movie, "Download". When another of your sources has the same movie, "Other sources" is there too: play that copy, or choose the source that Play uses. A downloaded movie plays from this device, and "Stream instead" plays it from the provider.
+- Press an episode of a show to play it. Its "…" has "Details", with the whole of what it is about, "Mark as watched" and "Download". The "…" beside the seasons marks a whole season watched and shows the episodes as pictures or as a list, and a long season has a field to find an episode by its number or name.
+- Near the end of an episode, a card counts down to the next one. Use "Play now" to skip the countdown, or press N to play the next item in the queue. Shift+P goes back one episode, and so does "Previous episode" in the "…" of the show's page while it plays.
+- Movie and series pages can show plots, cast, trailers and more from TMDB when you turn it on; see [Movie and series details from TMDB](#movie-and-series-details-from-tmdb). A person under Cast then opens a page with those of their titles that this source has.
 
 ## The player
 
@@ -392,15 +399,15 @@ Press `?` in the app for the full list. The main ones:
 | F2 | Rename the focused channel (live TV, list pages) |
 | Shift+Delete | Hide the focused channel (live TV, list pages) |
 | Alt+Up / Alt+Down | Move the focused source, favorite, title, list or list channel up / down (Sources, Favorites, My List, and the Manage lists and Edit channels dialogs) |
-| W | Mark the focused movie watched or unwatched (My List), or the title under the cursor (movie and series grids) |
-| Shift+W | Hide or show watched titles (movie and series grids) |
+| W | Mark the focused movie watched or unwatched (My List), or the title under the cursor (a category of movies or shows, an actor's page) |
+| Shift+W | Hide or show watched titles (Movies, Shows and their categories) |
 | 7 / 3 | Show the last 7 / 30 days (Watch stats) |
-| S | Add or remove the title under the cursor in My List (movie and series groups) |
-| Shift+F10 or the context-menu key | Open the poster menu for the title under the cursor (movie and series groups) |
+| S | Add or remove the title under the cursor in My List (the rows and categories of Movies and Shows, an actor's page) |
+| Shift+F10 or the context-menu key | Open the menu of the poster under the cursor (the rows and categories of Movies and Shows, an actor's page) |
 | Delete | Remove the focused title (My List), favorite (Favorites), item (Recently watched), or episode (a title's page in My videos; the My videos grid has no Delete) |
 | P / R / X / Delete / O | Pause or resume / retry / cancel / remove / show in its folder the focused download (Downloads; O in the desktop app) |
 | Backspace | Back to My videos from a video's page |
-| Esc | Close the open dialog or overlay; leave fullscreen, then the full window; leave picture-in-picture; on a movie or series page, go back to where you came from (a grid returns to the title you opened) |
+| Esc | Close the open dialog or overlay; leave fullscreen, then the full window; leave picture-in-picture; in a category, and on the page of a movie, show or actor, go back to where you came from (a grid returns to the title you opened) |
 
 Space, the arrows and Page Up / Page Down control the player while it is expanded on a page, fullscreen, in picture-in-picture, or focused. While only the mini player shows and focus is on the page, they scroll the page and move through its lists and radio buttons as usual. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, Ctrl+Alt+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
 

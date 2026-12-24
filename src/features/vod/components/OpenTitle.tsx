@@ -103,7 +103,8 @@ export interface OpenTitleProps {
 export function OpenTitle({ at, item, sourceKind, href, onOpen, onMenu }: OpenTitleProps) {
   const { t, i18n } = useTranslation('vod');
   const { ref, title } = item;
-  const row = useRpcQuery('catalog.item', { ref }, { staleTime: 10 * 60_000 }).data;
+  // A portal keeps its titles to itself: the catalog has no row of one, and says so with an error.
+  const row = useRpcQuery('catalog.item', { ref }, { enabled: !!sourceKind && sourceKind !== 'stalker', staleTime: 10 * 60_000 }).data;
   const known = row && 'title' in row ? (row as VodItem | SeriesItem) : undefined;
   const { model, seasonCount, start } = useTitleAtHand(ref, sourceKind);
   const play = useStartTitle();

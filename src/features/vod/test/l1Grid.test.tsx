@@ -11,6 +11,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { RpcError } from '@/api/transport';
 import type { Category, ItemRef, Page, PageQuery, Settings, VodItem } from '@/api/types';
+import { useShellStore } from '@/shell/store';
 
 import { forgetSpots, rememberSpot } from '../hooks/useScrollMemory';
 import { CategoryGridPage } from '../pages/CategoryGridPage';
@@ -243,11 +244,12 @@ describe('L1-vod-13: removed source or category', () => {
     expect(screen.getByRole('link', { name: i18n.t('vod:openSources') }).getAttribute('href')).toBe('/sources');
   });
 
-  it('a category the source does not have says so, with a link back to the categories', async () => {
+  it('a category the source does not have says so, with a link back to the categories and no field to search it', async () => {
     renderAt('/s/src1/movies/c/gone', gridRoute);
     await screen.findByText(i18n.t('vod:categoryMissingTitle'));
     expect(screen.queryByText(i18n.t('vod:emptyCategoryTitle'))).toBeNull();
     expect(screen.getByRole('link', { name: i18n.t('vod:backToCategories') }).getAttribute('href')).toBe('/s/src1/movies');
+    expect(useShellStore.getState().header?.search).toBeUndefined();
   });
 
   it('does not flash the missing state while the categories load', async () => {

@@ -1,13 +1,12 @@
 import { Lock } from 'lucide-react';
-import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import type { Category } from '@/api/types';
 import { ChannelName } from '@/features/live/components/ChannelLogo';
 import { intlLocale } from '@/lib/intl';
-import { ChipRow, Skeleton, chipClass, cn } from '@/ui';
-import { chipFadePx } from '@/ui/ChipRow';
+import { ChipRow, Skeleton, chipClass, cn, useChipInView } from '@/ui';
 
 import { sectionlessCategoryName } from '../../lib/categoryName';
 import { ALL_CATEGORIES, type VodKind } from '../../lib/paging';
@@ -36,31 +35,18 @@ export interface CategoryChipsProps {
 /** All titles, then the provider's categories, in one row that scrolls sideways. A locked one says so. */
 export const CategoryChips = memo(function CategoryChips({ kind, categories, loading, total, current, partly = false, locked, hrefFor, state, replace }: CategoryChipsProps) {
   const { t, i18n } = useTranslation('vod');
-  const row = useRef<HTMLDivElement>(null);
+  const [row, setRow] = useState<HTMLDivElement | null>(null);
   // The one on show has its chip wherever it is in the list.
   const chips = useMemo(() => {
     const first = categories.slice(0, CHIPS_MAX);
     const chosen = categories.slice(CHIPS_MAX).find((c) => c.id === current);
     return chosen ? [...first, chosen] : first;
   }, [categories, current]);
-  // It is in view, on arrival and when it was chosen elsewhere. Only the row moves. It starts at the
-  // chip for all of them, so where that one is on at first nothing is measured while the page mounts.
-  const arrived = useRef(false);
-  useLayoutEffect(() => {
-    const atStart = current === undefined || (current === ALL_CATEGORIES && !arrived.current);
-    arrived.current = true;
-    const list = row.current;
-    const chip = atStart ? null : list?.querySelector<HTMLElement>('[aria-current]');
-    if (!list || !chip) return;
-    const edge = chipFadePx(list);
-    const l = list.getBoundingClientRect();
-    const c = chip.getBoundingClientRect();
-    if (c.left < l.left + edge) list.scrollLeft -= l.left + edge - c.left;
-    else if (c.right > l.right - edge) list.scrollLeft += c.right - l.right + edge;
-  }, [current, chips.length]);
+  // It is in view: once the chips are here, and when it was chosen elsewhere.
+  useChipInView(row, current && `${current}:${chips.length}`, (list) => list.querySelector<HTMLElement>('[aria-current="page"]'));
   const all = current === undefined ? !partly : current === ALL_CATEGORIES;
   return (
-    <ChipRow ref={row} role="group" aria-label={t('categories')} wrapperClassName="flex-1" data-testid="vod-category-chips">
+    <ChipRow ref={setRow} role="group" aria-label={t('categories')} wrapperClassName="flex-1" data-testid="vod-category-chips">
       <Link
         to={hrefFor(ALL_CATEGORIES)}
         state={state}

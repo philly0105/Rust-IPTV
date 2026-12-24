@@ -287,7 +287,7 @@ describe('Settings > Streaming', () => {
     serve({}, {}, []);
     await open();
     const note = await screen.findByTestId('streaming-no-services');
-    expect(note.textContent).toContain('movie or series group whose name carries');
+    expect(note.textContent).toContain('movie or show group whose name carries');
     expect(within(note).getByRole('link', { name: 'Sources' }).getAttribute('href')).toBe('/sources');
     expect(screen.queryByTestId('streaming-order-reset')).toBeNull();
   });

@@ -5,8 +5,8 @@ import { resetApp, rpc } from './helpers/api';
 import { MOCK } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { resumeRecord } from './helpers/media';
-import { playFirstEpisode, playMovieOnDetail } from './helpers/portal';
-import { addM3uFromText, channelButton, gotoLive } from './helpers/ui';
+import { openTitleMenu, playFirstEpisode, playMovieOnDetail } from './helpers/portal';
+import { addM3uFromText, channelButton, fullWindow, gotoLive } from './helpers/ui';
 
 // Films and series in a plain M3U playlist (F-M3U-SERIES, crates/iptv-core src/m3u/series.rs).
 // Entries named "Show S01E02" group into one series with seasons and never show up as movies;
@@ -81,7 +81,7 @@ test.describe.serial('m3u movies and series', () => {
     await expect(page.getByRole('main').getByRole('link', { name: /Black Harbor/ }).first()).toBeVisible();
     await expect(page.getByRole('main').getByRole('link', { name: new RegExp(SHOW) })).toHaveCount(0);
 
-    // Series: one show, season tabs, and S01E01 plays from its own entry's URL.
+    // Shows: one show, its seasons as tabs, and S01E01 plays from its own entry's URL.
     const src = await playFirstEpisode(page, source.id, SHOW);
     expect(src).toContain('/xtream/series/demo/secret/3001.mp4');
     const seriesDetail = page.getByTestId('vod-series-detail');
@@ -106,12 +106,11 @@ test.describe.serial('m3u movies and series', () => {
     expect(src.searchParams.get('ua')).toBe(UA);
     expect((await resumeRecord(page))?.source.url).toBe(MOVIE_URL);
 
-    // Download: the request carries the entry's header, and the file lands as an .mp4.
+    // Download is in the menu of its page: the request carries the entry's header, and the file lands as an .mp4.
+    await page.keyboard.press('Escape');
+    await expect(fullWindow(page)).toBeHidden();
     const started = page.waitForRequest((r) => r.url().endsWith('/api/rpc/downloads.start'));
-    const button = page.getByTestId('vod-download-button');
-    await expect(button).toHaveCount(1);
-    await expect(button).toHaveAccessibleName('Download');
-    await button.click();
+    await (await openTitleMenu(page, 'vod-movie-detail')).getByRole('menuitem', { name: 'Download', exact: true }).click();
     const args = (await started).postDataJSON() as { url: string; headers?: { userAgent?: string }; fileNameHint?: string };
     expect(args.url).toBe(MOVIE_URL);
     expect(args.headers?.userAgent).toBe(UA);
@@ -128,6 +127,8 @@ test.describe.serial('m3u movies and series', () => {
         { timeout: 30_000, message: 'the movie download completes' },
       )
       .toMatch(/^completed .+\.mp4$/);
-    await expect(button).toHaveAccessibleName('Downloaded', { timeout: 15_000 });
+    // The page says so among the facts, and the menu has the way to the file instead of a second download.
+    await expect(detail.getByTestId('vod-download-fact')).toHaveText('Downloaded', { timeout: 15_000 });
+    await expect((await openTitleMenu(page, 'vod-movie-detail')).getByRole('menuitem', { name: 'Downloaded', exact: true })).toBeVisible();
   });
 });

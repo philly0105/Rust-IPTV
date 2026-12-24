@@ -89,7 +89,9 @@ function textLinesPx(el: Element, inherited = 0): number {
   if (classes.includes('sr-only')) return 0;
   const line = classes.some((c) => /^leading-[\d.]+$/.test(c)) ? 0 : classes.reduce((px, c) => LINE_PX.get(c) ?? px, inherited);
   const clamp = Number(/^line-clamp-(\d+)$/.exec(classes.find((c) => c.startsWith('line-clamp-')) ?? '')?.[1] ?? 1);
-  const text = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '') ? line * clamp : 0;
+  // The lines are kept for all it holds, also for words in elements of their own.
+  if (clamp > 1 && el.textContent!.trim() !== '') return line * clamp;
+  const text = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim() !== '') ? line : 0;
   const children = [...el.children].map((c) => textLinesPx(c, line));
   const stacks = classes.includes('flex-col') || (classes.includes('grid') && !classes.some((c) => c.startsWith('grid-cols-')));
   return stacks ? children.reduce((a, b) => a + b, text) : Math.max(text, ...children);
@@ -208,13 +210,15 @@ describe('library rows at the UI scale and density', () => {
   const queue = () => [
     makeDownload({ id: 1, status: 'queued', title: 'Waiting' }),
     makeEpisode('s1', 'Severance', 'S01E03 In Perpetuity', { id: 2, status: 'paused', totalBytes: 4096, bytesDownloaded: 1024, fileAvailable: undefined }),
-    makeDownload({ id: 3, status: 'failed', title: 'Blocked', errorMessage: 'HTTP 403' }),
+    makeDownload({ id: 3, status: 'failed', title: 'Blocked', errorMessage: 'HTTP 403', totalBytes: 4096, bytesDownloaded: 1024 }),
     makeDownload({ id: 4, status: 'completed', title: 'Heat', totalBytes: 2048, bytesDownloaded: 2048, fileAvailable: true }),
     makeDownload({ id: 5, status: 'completed', title: 'Ronin', totalBytes: 2048, bytesDownloaded: 2048, fileAvailable: true, fileName: 'Ronin.mkv' }),
     makeEpisode('s1', 'Severance', 'S01E01 Good News', { id: 6, fileName: 'Severance S01E01.mkv' }),
     makeEpisode('s2', 'Dark', 'S01E01 Secrets', { id: 7 }),
   ];
   const downloadsList = () => screen.getByTestId('downloads-list');
+  /** How many lines of small text each row of that kind holds, the title apart. */
+  const lines = (slots: Slot[], name: string) => slots.filter((s) => s.name === name).map((s) => Math.round(s.text / LINE_PX.get('text-caption')!));
 
   it('Downloads: section headings, transfers and finished rows', async () => {
     rpc.handlers['downloads.list'] = queue;
@@ -222,7 +226,7 @@ describe('library rows at the UI scale and density', () => {
     await waitFor(() => expect(within(downloadsList()).getAllByTestId('finished-row')).toHaveLength(4));
     const base = await expectSlotsFollowScale(downloadsList);
     // jsdom has no matchMedia, so the page takes the wide layout; a failure's reason takes two lines.
-    expect(base.filter((s) => s.name === 'download-row').map((s) => s.text)).toEqual([36, 36, 52]);
+    expect(lines(base, 'download-row')).toEqual([1, 2, 3]);
   });
 
   it('Downloads on a phone: a line per name, file name and detail', async () => {
@@ -232,10 +236,10 @@ describe('library rows at the UI scale and density', () => {
       renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
       await waitFor(() => expect(within(downloadsList()).getAllByTestId('finished-row')).toHaveLength(4));
       const base = await expectSlotsFollowScale(downloadsList);
-      // A transfer's detail keeps two lines, under a subtitle of its own when it has one; a finished
-      // row adds the subtitle and the file name.
-      expect(base.filter((s) => s.name === 'download-row').map((s) => s.text)).toEqual([52, 68, 52]);
-      expect(base.filter((s) => s.name === 'finished-row').map((s) => s.text).sort((a, b) => a - b)).toEqual([36, 52, 52, 68]);
+      // A transfer's detail keeps two lines, under its facts when it has any; a finished row has its
+      // subtitle and the file name on lines of their own.
+      expect(lines(base, 'download-row')).toEqual([2, 3, 3]);
+      expect(lines(base, 'finished-row').sort()).toEqual([1, 2, 2, 3]);
     } finally {
       restore();
     }

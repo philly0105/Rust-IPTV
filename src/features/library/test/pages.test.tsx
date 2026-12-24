@@ -11,7 +11,7 @@ import { MyVideosPage } from '../pages/MyVideosPage';
 import { RecentPage } from '../pages/RecentPage';
 import { stopTrackingDownloadPosition } from '../lib/positionSync';
 import { makeDownload, makeEpisode, makeFavorite, makePosition, makeRecent } from './fixtures';
-import { fakePlayer, favoritesAsLines, i18n, installDomStubs, renderAt } from './harness';
+import { fakePlayer, favoritesAsLines, i18n, installDomStubs, menuWords, openLineMenu, renderAt } from './harness';
 
 const rpcMock = vi.hoisted(() => ({ current: null as null | ReturnType<typeof import('./harness')['createRpcMock']> }));
 
@@ -82,18 +82,20 @@ describe('DownloadsPage', () => {
 
     const rows = await screen.findAllByTestId('download-row');
     expect(rows.map((r) => r.dataset['status'])).toEqual(['queued', 'downloading', 'paused', 'canceled', 'failed']);
-    const actions = (status: string) =>
-      within(rows.find((r) => r.dataset['status'] === status)!)
-        .getAllByRole('button')
-        .map((b) => b.dataset['action'])
-        .filter(Boolean);
-    // Download speed first, so the queue actions keep their places at the row's end. A running
-    // download's speed details come before it, as catch-up's Watch does.
-    expect(actions('downloading')).toEqual(['details', 'speed', 'pause', 'cancel']);
-    expect(actions('queued')).toEqual(['speed', 'pause', 'cancel', 'next']);
-    expect(actions('paused')).toEqual(['speed', 'resume', 'remove']);
-    expect(actions('failed')).toEqual(['retry', 'remove']);
-    expect(actions('canceled')).toEqual(['retry', 'remove']);
+    // One action in words on the line, the rest in its menu.
+    const actions = async (status: string) => {
+      const buttons = within(rows.find((r) => r.dataset['status'] === status)!).getAllByRole('button').map((b) => b.dataset['action']);
+      await openLineMenu(`Title ${status}`);
+      const menu = menuWords();
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      return [buttons, menu];
+    };
+    expect(await actions('downloading')).toEqual([['pause', 'menu'], ['Speed details', 'Download speed', 'Cancel download']]);
+    expect(await actions('queued')).toEqual([['pause', 'menu'], ['Download speed', 'Cancel download', 'Download next']]);
+    expect(await actions('paused')).toEqual([['resume', 'menu'], ['Download speed', 'Remove']]);
+    expect(await actions('failed')).toEqual([['retry', 'menu'], ['Remove']]);
+    expect(await actions('canceled')).toEqual([['retry', 'menu'], ['Remove']]);
     expect(screen.getByText('Queue')).toBeTruthy();
     expect(screen.getByText('Needs attention')).toBeTruthy();
     expect(screen.getByText('HTTP 403')).toBeTruthy();
@@ -123,12 +125,18 @@ describe('DownloadsPage', () => {
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(rpc.callsOf('settings.update')).toEqual([{ patch: { downloadRateLimitBps: 2.5 * mib } }]));
-    const openRow = async () => fireEvent.click(await screen.findByRole('button', { name: /Change download speed for News/ }));
+    const openRow = async () => {
+      await openLineMenu('News');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Download speed' }));
+      await screen.findByRole('dialog');
+    };
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // The default is not repeated on the row; its speed button names it.
-    expect(await screen.findByRole('button', { name: 'Change download speed for News (Default: 2.5 MB/s)' })).toBeTruthy();
+    // The default is not repeated on the row; its menu says it.
+    await openLineMenu('News');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Download speed' }).textContent).toContain('Default: 2.5 MB/s'));
     expect(screen.queryByTestId('download-speed-limit')).toBeNull();
-    await openRow();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download speed' }));
+    await screen.findByRole('dialog');
     expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('default');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'custom' } });
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '4' } });
@@ -153,15 +161,16 @@ describe('DownloadsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(rpc.callsOf('downloads.setRateLimit').at(-1)).toEqual({ id: 51, bytesPerSecond: null });
-    expect(await screen.findByRole('button', { name: 'Change download speed for News (Default: 2.5 MB/s)' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('download-speed-limit')).toBeNull());
   });
 
   it('rejects invalid speeds and keeps the editor open when saving fails', async () => {
     rpc.handlers['downloads.list'] = () => [makeDownload({ title: 'News', status: 'paused' })];
     rpc.handlers['downloads.setRateLimit'] = () => { throw new Error('Could not save speed'); };
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: /Change download speed for News/ }));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'custom' } });
+    await openLineMenu('News');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download speed' }));
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'custom' } });
     for (const value of ['0', '-1', '1025', '']) {
       fireEvent.change(screen.getByRole('spinbutton'), { target: { value } });
       expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
@@ -210,7 +219,8 @@ describe('DownloadsPage', () => {
     rpc.handlers['downloads.prioritize'] = () => undefined;
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Download Title queued next' }));
+    await openLineMenu('Title queued');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download next' }));
     await waitFor(() => expect(rpc.callsOf('downloads.prioritize')).toEqual([{ id: 10 }]));
   });
 
@@ -231,7 +241,8 @@ describe('DownloadsPage', () => {
       headers: { userAgent: 'Test' }, ref: d.ref, isLive: false, isRadio: false,
     });
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Watch Evening news while downloading' }));
+    await openLineMenu('Evening news');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Watch while downloading' }));
     await waitFor(() => expect(rpc.callsOf('downloads.playSource')).toEqual([{ id: 31 }]));
     expect(fakePlayer.played.at(-1)).toMatchObject({
       url: 'http://provider.test/timeshift/1.ts',
@@ -285,7 +296,8 @@ describe('DownloadsPage', () => {
     rpc.handlers['downloads.cancel'] = () => undefined;
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel Title downloading' }));
+    await openLineMenu('Title downloading');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel download' }));
     expect(rpc.callsOf('downloads.cancel')).toEqual([]);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel download' }));
     await waitFor(() => expect(rpc.callsOf('downloads.cancel')).toEqual([{ id: 11 }]));
@@ -297,7 +309,8 @@ describe('DownloadsPage', () => {
     rpc.handlers['downloads.remove'] = () => undefined;
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove Half done' }));
+    await openLineMenu('Half done');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     const toggle = await screen.findByRole('switch', { name: 'Delete the partial file' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText('Frees the disk space. When off, the partial file stays in the downloads folder.')).toBeTruthy();
@@ -314,7 +327,8 @@ describe('DownloadsPage', () => {
     rpc.handlers['downloads.remove'] = () => undefined;
     renderAt('/downloads', [{ path: '/downloads', element: <DownloadsPage /> }]);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove Almost' }));
+    await openLineMenu('Almost');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     expect(await screen.findByRole('switch', { name: 'Delete the partial file' })).toBeTruthy();
     // Resumed elsewhere and finished while the dialog was open.
     current = { ...paused, status: 'completed', bytesDownloaded: 1000 };

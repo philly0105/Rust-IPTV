@@ -22,11 +22,7 @@ async function openGrid(page: Page): Promise<string> {
   return page.url();
 }
 
-/**
- * The poster card inside a grid option. Its `aria-label` names the item (full title first, then
- * year and rating); the option's text starts with the rating chip drawn on the artwork, so it
- * cannot name the title, and the native `title` tooltip is there only when it adds something.
- */
+/** The poster inside a grid option. Its `aria-label` names the item: the full title first, then year and rating. */
 function posterCard(option: Locator): Locator {
   return option.locator('[data-poster-card]');
 }

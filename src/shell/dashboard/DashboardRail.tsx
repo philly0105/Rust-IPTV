@@ -356,7 +356,7 @@ export function DashboardRail<T>({
           />
         </div>
       ) : (loading && count === 0) || drawn === 0 ? (
-        <div className={cn('overflow-hidden', TRACK, gap)} aria-busy="true" aria-label={t('loadingRail', { title })}>
+        <div className={cn('overflow-hidden', TRACK, gap)} role="status" aria-busy="true" aria-label={t('loadingRail', { title })}>
           {Array.from({ length: 8 }, (_, i) => (
             <SkeletonCard key={i} width={width} aspect={skeletonAspect} bare={bare} />
           ))}

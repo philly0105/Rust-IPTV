@@ -3,8 +3,8 @@ import { useEffect, useRef } from 'react';
 import { setHistoryOpen, useHistoryStore } from '../../history';
 import { useMediaStore } from '../../media';
 import { closePanel, openPanel } from '../../panel';
-import { usePlayerStore } from '../../store';
-import { PanelSheet } from '../lazyParts';
+import { canZap, usePlayerStore } from '../../store';
+import { NumberEntry, PanelSheet } from '../lazyParts';
 
 /** A pointer resting at the window's edge for this long opens the channels. */
 const EDGE_DWELL_MS = 160;
@@ -16,7 +16,8 @@ const REQUEST_MS = 1000;
 
 /**
  * The panels under the picture, and the ways to them that are not on the controls: the window's
- * start edge for the channels, and the keys and buttons that ask for one menu by name.
+ * start edge for the channels, the keys and buttons that ask for one menu by name, and a channel's
+ * number.
  */
 export function PlayerPanels({ channelList }: { channelList: boolean }) {
   const open = useMediaStore((s) => s.panel !== null);
@@ -24,6 +25,7 @@ export function PlayerPanels({ channelList }: { channelList: boolean }) {
   const wantsSources = useMediaStore((s) => s.sourcesMenuAt);
   const wantsHistory = useHistoryStore((s) => s.open);
   const isLive = usePlayerStore((s) => !!s.source?.isLive);
+  const zaps = usePlayerStore(canZap);
   const dwell = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Runs out while the pointer is away from channels that the edge opened; null for ones that were asked for. */
   const away = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -95,6 +97,7 @@ export function PlayerPanels({ channelList }: { channelList: boolean }) {
 
   return (
     <>
+      {zaps && <NumberEntry />}
       {channelList && !open && (
         <div
           aria-hidden

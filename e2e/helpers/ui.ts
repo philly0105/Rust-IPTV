@@ -157,14 +157,9 @@ export async function liveListsSection(page: Page): Promise<Locator> {
   return chips;
 }
 
-/**
- * From a source's Movies or Series landing, opens the "All movies" (or "All series") grid. The
- * landing leads with rails; the full category index waits folded under them, and the chip row's
- * "All categories" opens it.
- */
+/** From a source's Movies or Shows page, opens all its titles: the first of the category chips. */
 export async function openAllTitlesGrid(page: Page, kind: 'movie' | 'series' = 'movie'): Promise<void> {
-  await page.getByRole('navigation', { name: 'Categories' }).getByRole('button', { name: /^All categories/ }).click();
-  await page.getByRole('list', { name: 'Categories' }).getByRole('link', { name: kind === 'movie' ? /^All movies/ : /^All series/ }).click();
+  await page.getByRole('group', { name: 'Categories' }).getByRole('link', { name: kind === 'movie' ? /^All movies/ : /^All shows/ }).click();
 }
 
 /** Moves focus off any control so global single-key shortcuts reach the shell registry. */

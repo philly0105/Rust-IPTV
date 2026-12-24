@@ -176,10 +176,10 @@ it('what a provider wrote keeps its own writing direction, at the side the page 
       <SourceCard rail={rail} source={makeSource('s9', { name: 'Backup' })} />
     </>,
   );
-  for (const text of ['Harbor News', 'Morning Bulletin', 'City FM', 'Night Portal', 'CBS', 'Match Day', 'Paper Moons', 'Backup']) {
-    const line = document.querySelector<HTMLElement>(`[title="${text}"]`)!;
-    expect(line.getAttribute('dir'), text).toBe('auto');
-    expect(line.className, text).toContain('text-match-parent');
+  for (const text of ['Harbor News', 'Morning Bulletin', 'City FM · Night Portal', 'Night Portal', 'CBS', 'Match Day', 'Paper Moons', 'Backup']) {
+    const line = document.querySelector<HTMLElement>(`[title="${text}"]`);
+    expect(line?.getAttribute('dir'), text).toBe('auto');
+    expect(line!.className, text).toContain('text-match-parent');
   }
 });
 
@@ -191,8 +191,8 @@ it('facts in a name are joined as the language joins them, each kept in its own 
   // Arabic: its comma, no "and", and the year on its own so it stays in place.
   expect(joinList(['مصدر', 2019], 'ar')).toBe(`${iso('مصدر')}، ${iso('2019')}`);
   expect(joinList([2019], 'ary')).toBe(iso('2019'));
-  // Parts without letters or digits stay bare.
-  expect(joinList(['', ''], 'en').slice(1, -1)).toBe(', ');
+  // Parts without letters or digits stay bare: the search page finds its own mark again that way.
+  expect(joinList(['·', '·'], 'en')).toBe('·, ·');
   expect(joinList([], 'en')).toBe('');
 });
 

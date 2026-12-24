@@ -6,10 +6,10 @@
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CustomList, DashboardRails } from '@/api/types';
+import type { CustomList, CustomListEntry, DashboardRails } from '@/api/types';
+import nba from '@/features/sports/test/fixtures/nba.json';
 
 import { installDomStubs, makeSource, playerMock, renderRoutes, rpcMock, settings } from '../../test/harness';
-import { WIDE_CARD } from '../cardWidths';
 import { asked, cardNames, channel, favorite, film, half, hero, heroTitle, homeRoutes, live, mockHome, movie, onAir, row, saved, says, seen, series, show, type HomeData } from './fixtures';
 
 // The whole shell renders here: a cold first render under a loaded full-suite run can pass the 1 s default.
@@ -32,12 +32,21 @@ vi.mock('@/features/player', () => ({
   PlayerDock: () => null,
   ExternalPlaybackFooter: () => null,
 }));
+/** Whether the code of the games row was loaded. */
+const games = vi.hoisted(() => ({ loaded: false }));
+vi.mock('@/features/sports/home/HomeGames', (orig) => {
+  games.loaded = true;
+  return orig();
+});
 
+// The rows of the lists are loaded on their own; here they are in from the start.
+await import('@/features/lists/components/ListRails');
 const { ShellLayout } = await import('../../ShellLayout');
 const { shellRoutes } = await import('../../routes');
 const { queryClient } = await import('@/api/query');
 const { RpcError } = await import('@/api/transport');
 const { usePendingRemovals } = await import('@/features/sources/lib/pendingRemoval');
+const { forgetPrefsForTests, setPref } = await import('@/features/sports/hooks/usePrefs');
 const { useToastStore } = await import('@/ui');
 const { sharedRailError } = await import('../DashboardPage');
 const { bindRailEmptySync, railsWithContent, readRailEmpty, writeRailEmpty } = await import('../railEmpty');
@@ -63,7 +72,7 @@ function open(data: HomeData = full(), answers: Record<string, (args: unknown) =
   mockHome(data);
   const h = rpcMock.handlers;
   h['lists.list'] = (): CustomList[] => [{ id: 'weekend', name: 'Weekend', position: 0, onDashboard: true, itemCount: 1, createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z' }];
-  h['lists.items'] = () => [{ ref: live('8'), position: 0, addedAt: '2026-10-01T00:00:00Z', snapshot: { title: 'Weekend One', contentType: 'live' }, channel: channel(live('8'), 'Weekend One') }];
+  h['lists.items'] = (): CustomListEntry[] => [{ ref: live('8'), position: 0, addedAt: '2026-10-01T00:00:00Z', snapshot: { title: 'Weekend One', contentType: 'live' }, available: true, channel: channel(live('8'), 'Weekend One') }];
   h['tmdb.trending'] = () => [{ tmdbId: 1, mediaType: 'movie', title: 'Far Shore', year: 2026 }];
   h['catalog.search'] = () => ({ live: [], movies: [], series: [] });
   Object.assign(h, answers);
@@ -102,7 +111,9 @@ describe('the page', () => {
     // Nothing moves by itself, the dot of a card's Live mark included: an endless pulse on every card kept
     // an idle Home compositing (L3-perf-desktop-1).
     expect((await row('up-next')).querySelector('[data-live-pill]')).toBeTruthy();
-    expect(screen.getByTestId('dashboard').querySelector('[class*="animate-"]:not([aria-busy] *)')).toBeNull();
+    const moving = [...screen.getByTestId('dashboard').querySelectorAll('[class*="animate-"]:not([aria-busy] *, [data-poster-placeholder])')].map((el) => el.className);
+    // But for the picture at the top, which comes in once.
+    expect(moving.filter((name) => !name.includes('animate-dissolve'))).toEqual([]);
   });
 
   it('each row goes with its switch in Settings, the picture with its own', async () => {
@@ -148,6 +159,7 @@ describe('the page', () => {
     const first = within(await row('up-next')).getByRole('button', { name: says(/^Play Harbor News/) });
     // The row of the list follows: without a guide there is no On now between them.
     await row('list-weekend');
+    await waitFor(() => expect(rows()).not.toContain('on-now'));
     act(() => first.focus());
     fireEvent.keyDown(first, { key: 'ArrowDown' });
     expect(document.activeElement!.closest('[data-dash-rail]')?.getAttribute('data-dash-rail')).toBe('list-weekend');
@@ -192,6 +204,56 @@ describe('the page', () => {
     } finally {
       __setEngineLoadersForTests(null);
     }
+  });
+});
+
+describe("today's games", () => {
+  /** Stands in for ESPN: games in one league. */
+  function espn() {
+    const web = vi.fn(async (url: string) => Response.json(url.includes('/nba/') ? nba : { events: [] }));
+    vi.stubGlobal('fetch', web);
+    return web;
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    forgetPrefsForTests();
+  });
+
+  it('are on Home for those who switched them on, and for the others nothing outside is asked', async () => {
+    const web = espn();
+    open();
+    await waitFor(() => expect(rows()).toEqual(ROWS));
+    await settle();
+    expect(rows()).toEqual(ROWS);
+    expect(web).not.toHaveBeenCalled();
+    expect(games.loaded).toBe(false);
+
+    // The switch at the foot of Game Day.
+    act(() => setPref('onHome', true));
+    await waitFor(() => expect(rows()).toEqual([...ROWS.slice(0, 2), 'game-day', ...ROWS.slice(2)]));
+    // Its code comes only now, which takes a test a moment.
+    const cards = await screen.findAllByTestId('sports-home-game', {}, { timeout: 15_000 });
+    expect(new Set(cards.map((card) => card.closest('[data-dash-rail]')))).toEqual(new Set([screen.getByTestId('dashboard-rail-game-day')]));
+    for (const card of cards) expect(card.getAttribute('href')).toMatch(/^\/sports\b/);
+    // Each league once for today and once for yesterday, whose last games run past midnight.
+    const urls = web.mock.calls.map(([url]) => url);
+    expect(urls.filter((url) => !url.startsWith('https://site.api.espn.com/'))).toEqual([]);
+    expect([urls.length, new Set(urls).size]).toEqual([8, 8]);
+
+    act(() => setPref('onHome', false));
+    expect(rows()).toEqual(ROWS);
+    // Nobody reads the scores any more, so they are not refreshed either.
+    expect(queryClient.getQueryCache().findAll({ queryKey: ['sports.espn'] }).filter((q) => q.getObserversCount() > 0)).toEqual([]);
+  }, 25_000);
+
+  it('wait for the first source, as every row does', async () => {
+    const web = espn();
+    setPref('onHome', true);
+    open({ sources: [] });
+    await screen.findByTestId('dashboard-welcome');
+    await settle();
+    expect(rows()).toEqual([]);
+    expect(web).not.toHaveBeenCalled();
   });
 });
 
@@ -273,6 +335,21 @@ describe('while it loads', () => {
       expect(['hero', ...ROWS].filter(readRailEmpty)).toEqual([]);
     });
 
+    it('is not the picture when what only it asks for failed', async () => {
+      for (const [off, cmd] of [
+        [[], 'catalog.channels'],
+        [['recentlyAdded'], 'catalog.recentlyAdded'],
+      ] as const) {
+        open({ off: [...off] }, { 'lists.list': () => [], [cmd]: fail() });
+        // Nothing is asked any more, and no row has anything.
+        await screen.findByTestId('dashboard-quiet');
+        await settle();
+        expect(screen.queryByTestId('hero-skeleton'), cmd).toBeNull();
+        expect(readRailEmpty('hero'), cmd).toBe(false);
+        cleanup();
+      }
+    });
+
     it('is forgotten once an answer anywhere in the app has something for it', () => {
       const of = (...types: string[]) => types.map((contentType) => ({ ref: { contentType } }));
       // The picture offers something of every list but the favorite titles, so each of them clears its flag too.
@@ -313,7 +390,7 @@ describe('when something fails', () => {
     const room = within(next).getByTestId('dashboard-rail-error').querySelector<HTMLElement>('[data-rail-error-spacer]')!;
     expect(room.className).toContain('invisible');
     expect(room.getAttribute('aria-hidden')).toBe('true');
-    expect((room.firstElementChild as HTMLElement).style.width).toBe(`${WIDE_CARD}px`);
+    const width = (room.firstElementChild as HTMLElement).style.width;
     expect(within(next).getByRole('alert').className).toContain('flex-row');
     // Two rows read the favorites, one of them says it.
     expect(screen.queryByTestId('dashboard-rail-favorite-vod')).toBeNull();
@@ -322,6 +399,7 @@ describe('when something fails', () => {
     fireEvent.click(within(next).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(rows()).toEqual(ROWS));
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(next).getAllByRole('listitem')[0]!.style.width).toBe(width);
   });
 
   it('with the live rows off, the row of favorite titles says that the favorites failed', async () => {

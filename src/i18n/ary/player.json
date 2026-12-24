@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "مؤقت النعاس (مطفي، 15، 30، 45، 60، 90 د)",
   "zapLoadingGuide": "جاري تشريج الدليل",
   "zapNoGuide": "ما كايناش معلومات فالدليل",
+  "nextAt": "من بعد ف {{time}}: {{title}}",
   "zapLocked": "مسدودة",
   "zapMinutesLeft": "بقا {{minutes}} د",
   "zapNow": "دابا",

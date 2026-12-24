@@ -15,6 +15,7 @@
   "retry": "Паўтарыць",
   "live": "Прамы эфір",
   "timeLeft": "яшчэ {{time}}",
+  "dayAtTime": "{{day}} у {{time}}",
   "moreActions": "Іншыя дзеянні",
   "noActions": "Няма даступных дзеянняў",
   "dismiss": "Схаваць",

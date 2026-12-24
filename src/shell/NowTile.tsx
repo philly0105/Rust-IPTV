@@ -46,7 +46,7 @@ export function NowTile({ title, line, left, meta, progress, current, still, nam
     >
       <Shot still={still} name={name} logo={logo} number={number} sourceId={sourceId} width={width} className="rounded-[0.6875rem]" />
       <span className="grid min-w-0 gap-0.5 pe-2 leading-5">
-        <span dir="auto" title={title} className="truncate text-match-parent text-ui font-semibold text-fg">
+        <span dir="auto" title={typeof title === 'string' ? title : undefined} className="truncate text-match-parent text-ui font-semibold text-fg">
           {title}
         </span>
         <span className="flex min-w-0 justify-between gap-3 text-caption text-fg-muted">

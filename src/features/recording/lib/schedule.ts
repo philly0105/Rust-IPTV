@@ -7,6 +7,8 @@
  * views shift programmes before showing them.
  */
 
+import type { TFunction } from 'i18next';
+
 import { itemKey, type EpgProgram, type ItemRef, type Recording, type RecordingStatus, type Reminder } from '@/api/types';
 import { dateTimeFormat, intlLocale, relativeTimeFormat } from '@/lib/intl';
 
@@ -185,6 +187,19 @@ export function airingLabel(at: number, now: number, lang: string): string {
   if (diff === 0 || diff === 1) return `${dayLabel(at, now, lang)} ${clockTime(at, lang)}`;
   const locale = intlLocale(lang);
   return dateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', hour: hourStyle(locale), minute: '2-digit' }).format(at);
+}
+
+/**
+ * When something airs, inside a sentence: "today at 8:45 PM", "Saturday at 2:45 AM" within the week,
+ * then "Sat, Oct 24 at 2:45 AM".
+ */
+export function airTimeText(at: number, now: number, t: TFunction, lang: string): string {
+  const diff = Math.round((startOfDay(at) - startOfDay(now)) / 86_400_000);
+  const day =
+    diff === 0 || diff === 1
+      ? dayLabel(at, now, lang)
+      : dateTimeFormat(intlLocale(lang), diff > 1 && diff < 7 ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' }).format(at);
+  return t('common:dayAtTime', { day, time: clockTime(at, lang) });
 }
 
 /** Seconds a running recording has been writing. */

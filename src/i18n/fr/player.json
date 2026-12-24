@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Minuterie de veille (désactivée, 15, 30, 45, 60, 90 min)",
   "zapLoadingGuide": "Chargement du guide",
   "zapNoGuide": "Aucune information de guide",
+  "nextAt": "À suivre à {{time}} : {{title}}",
   "zapLocked": "Verrouillée",
   "zapMinutesLeft": "encore {{minutes}} min",
   "zapNow": "Maintenant",

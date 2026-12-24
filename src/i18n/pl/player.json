@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Wyłącznik czasowy (wył., 15, 30, 45, 60, 90 min)",
   "zapLoadingGuide": "Ładowanie przewodnika",
   "zapNoGuide": "Brak informacji w przewodniku",
+  "nextAt": "Następnie o {{time}}: {{title}}",
   "zapLocked": "Zablokowany",
   "zapMinutesLeft": "jeszcze {{minutes}} min",
   "zapNow": "Teraz",

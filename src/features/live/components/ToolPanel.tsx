@@ -1,0 +1,168 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+
+import { PHONE_QUERY } from '@/shell/navigation';
+import { Dialog, cn, focusableIn, usePresence, useScaledPx } from '@/ui';
+import { portalContainer } from '@/ui/portal';
+
+import { useMediaQuery } from '../hooks/useMediaQuery';
+
+/** Between the button and the panel, and the least the panel keeps from the window's edge. */
+const GAP = 8;
+const MARGIN = 8;
+/** With less room than this under the button, and more above it, the panel opens upward. */
+const ENOUGH = 300;
+
+export interface ToolPanelProps {
+  open: boolean;
+  onClose(): void;
+  /** The button it belongs to: the panel hangs under it, end edge under end edge. */
+  anchor: RefObject<HTMLElement | null>;
+  /** Its name for a screen reader, and the title of the sheet it is on a phone. */
+  title: string;
+  /** Its width at 100 % UI scale, in px. */
+  width: number;
+  id?: string;
+  testId?: string;
+  /** What takes the focus as it opens; the first control when it finds none. */
+  focus?(panel: HTMLElement): HTMLElement | null | undefined;
+  className?: string;
+  children: ReactNode;
+}
+
+interface Place {
+  top?: number;
+  bottom?: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+}
+
+/**
+ * A small panel under a button of a page's tools: its filters, its groups. The page behind it stays
+ * live. Escape closes it and gives the focus back to the button, and so does Tab past either end (it
+ * is drawn at the end of the document, so the browser's own Tab would leave the page); a press or
+ * focus elsewhere closes it too. On a phone it is a sheet.
+ */
+export function ToolPanel(props: ToolPanelProps) {
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const { open, onClose, title, testId, children } = props;
+  // Decided per opening, so turning the phone while it is up does not change its shape.
+  const [sheet, setSheet] = useState(phone);
+  if (!open && sheet !== phone) setSheet(phone);
+  if (sheet) {
+    return (
+      <Dialog open={open} onClose={onClose} title={title} size="sm" testId={testId} className="max-sm:max-h-[calc(100dvh-var(--kb-inset,0px)-4rem)]" bodyClassName="flex min-h-0 flex-col">
+        {children}
+      </Dialog>
+    );
+  }
+  return <Floating {...props} />;
+}
+
+function Floating({ open, onClose, anchor, title, width: baseWidth, id, testId, focus, className, children }: ToolPanelProps) {
+  const [place, setPlace] = useState<Place | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const { present, closing } = usePresence(open, panel);
+  const width = useScaledPx(baseWidth);
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const el = anchor.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const wide = Math.min(width, window.innerWidth - 2 * MARGIN);
+      const rtl = getComputedStyle(el).direction === 'rtl';
+      const left = Math.max(MARGIN, Math.min(rtl ? r.left : r.right - wide, window.innerWidth - wide - MARGIN));
+      const below = window.innerHeight - r.bottom - GAP - MARGIN;
+      const above = r.top - GAP - MARGIN;
+      const up = below < ENOUGH && above > below;
+      const maxHeight = Math.max(160, up ? above : below);
+      setPlace({ ...(up ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }), left, width: wide, maxHeight });
+    };
+    measure();
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target instanceof Node) || panel.current?.contains(e.target) || anchor.current?.contains(e.target)) return;
+      // A dialog or a menu opened from the panel is a part of it.
+      if (e.target instanceof Element && e.target.closest('[data-dialog-layer], [role="menu"]')) return;
+      close.current();
+    };
+    const onMove = (e: Event) => {
+      if (!(e.target instanceof Node && panel.current?.contains(e.target))) measure();
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onMove, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('resize', onMove);
+      window.removeEventListener('scroll', onMove, true);
+    };
+  }, [open, anchor, width]);
+
+  const wantsFocus = useRef(focus);
+  wantsFocus.current = focus;
+  const placed = place !== null;
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!open || !placed || !el) return;
+    (wantsFocus.current?.(el) ?? focusableIn(el)[0] ?? el).focus({ preventScroll: true });
+  }, [open, placed]);
+
+  const back = () => {
+    onClose();
+    anchor.current?.focus({ preventScroll: true });
+  };
+  // A dialog opened from the panel is its child for React, so its events come by here too.
+  const own = (target: EventTarget) => target instanceof Node && !!panel.current?.contains(target);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!own(e.target)) return;
+    if (e.key === 'Escape') {
+      // Ours alone: the page's shortcuts and a dialog behind do not see it.
+      e.preventDefault();
+      e.stopPropagation();
+      back();
+      return;
+    }
+    if (e.key !== 'Tab' || !panel.current) return;
+    // Where Tab stops: a group of radios is one stop, the checked one.
+    const stops = focusableIn(panel.current).filter((el) => !(el instanceof HTMLInputElement && el.type === 'radio' && !el.checked));
+    const edge = e.shiftKey ? stops[0] : stops.at(-1);
+    if (edge && document.activeElement !== edge) return;
+    e.preventDefault();
+    back();
+  };
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    const to = e.relatedTarget;
+    if (!open || !own(e.target) || !(to instanceof Element) || own(to) || anchor.current?.contains(to)) return;
+    if (!to.closest('[data-dialog-layer], [role="menu"]')) onClose();
+  };
+
+  if (!present || !place) return null;
+  return createPortal(
+    <div
+      ref={panel}
+      id={id}
+      role="dialog"
+      aria-label={title}
+      tabIndex={-1}
+      data-dialog-layer=""
+      data-testid={testId}
+      inert={closing || undefined}
+      onKeyDown={onKeyDown}
+      onBlur={onBlur}
+      style={{ ...place, '--pop-from': place.bottom === undefined ? '6px' : '-6px' } as CSSProperties}
+      className={cn(
+        'fixed z-[60] flex flex-col overflow-y-auto overscroll-contain rounded-xl bg-deep p-2.5 text-fg shadow-2 outline-none focus-visible:shadow-2 focus-visible:outline-none',
+        closing ? 'pointer-events-none motion-safe:animate-pop-out' : 'motion-safe:animate-pop-in',
+        className,
+      )}
+    >
+      {children}
+    </div>,
+    portalContainer(),
+  );
+}

@@ -267,6 +267,7 @@
   "shortcutSleepTimer": "Slaaptimer (uit, 15, 30, 45, 60, 90 min)",
   "zapLoadingGuide": "Gids laden",
   "zapNoGuide": "Geen gidsinformatie",
+  "nextAt": "Hierna om {{time}}: {{title}}",
   "zapLocked": "Vergrendeld",
   "zapMinutesLeft": "nog {{minutes}} min",
   "zapNow": "Nu",

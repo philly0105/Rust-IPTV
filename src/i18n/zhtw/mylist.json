@@ -1,7 +1,6 @@
 {
   "title": "我的片單",
   "count_other": "{{count, number}} 部",
-  "lead": "稍後要看的電影與影集，依您的順序",
   "seeAll": "查看全部",
   "loading": "正在載入我的片單",
   "errorHint": "我的片單由應用程式儲存，而非由供應商儲存。請再試一次；如果持續失敗，請重新啟動應用程式。",
@@ -25,15 +24,9 @@
   "removeFailed": "無法從我的片單移除{{title}}",
   "watchedFailed": "無法變更{{title}}的觀看標示",
   "reorderFailed": "無法儲存新順序",
-  "markWatched": "將{{title}}標示為已觀看",
   "markedWatched": "已將{{title}}標示為已觀看",
   "markedUnwatched": "已將{{title}}標示為未觀看",
-  "watchedHintOn": "已觀看。按下可標示為未觀看。",
-  "watchedHintOff": "標示為已觀看",
-  "moveUp": "上移 {{title}}",
-  "moveDown": "下移 {{title}}",
   "remove": "從我的片單移除{{title}}",
-  "dragHandle": "拖曳以重新排序",
   "addedAgo": "{{time}}加入",
   "filterAll": "全部",
   "filterMovies": "電影",
@@ -74,7 +67,5 @@
   "loadFailed": "無法載入我的片單",
   "playTitle": "播放{{title}}",
   "resumeTitle": "繼續播放{{title}}",
-  "playFailed": "無法開始播放",
-  "minutesLeft_one": "剩餘 {{count}} 分鐘",
-  "minutesLeft_other": "剩餘 {{count}} 分鐘"
+  "playFailed": "無法開始播放"
 }

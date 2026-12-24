@@ -1,17 +1,15 @@
 /** Small presentational pieces shared by the library pages. */
 
-import { k } from '../lib/keys';
-import { Clapperboard, Film, Pause, Radio, Tv } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import type { ContentType, DownloadStatus, Source } from '@/api/types';
+import type { Source } from '@/api/types';
 import { buttonClass } from '@/ui/Button';
 import { cn } from '@/ui/cn';
 import { SourceMonogram as Monogram } from '@/ui/SourceMonogram';
 
-import { Badge, Button, Dialog, NoSourcesActions, SectionHeader, railLinkIds, useNoSourcesAdding, useRowHeight } from '../deps';
+import { Button, Dialog, NoSourcesActions, SectionHeader, railLinkIds, useNoSourcesAdding, useRowHeight } from '../deps';
 
 /**
  * Source provenance: the rail's monogram (same hue, so a source is recognised at a glance) and
@@ -34,35 +32,6 @@ export function SourceBadge({ source, className }: { source: Source | undefined;
 /** The rail's source monogram at 16 px: two initials on the source's own hue. Decorative; the name sits beside it. */
 export function SourceMonogram({ name, className }: { name: string; className?: string }) {
   return <Monogram name={name} className={cn('size-4 rounded-xs text-[calc(8rem/15)] leading-none', className)} />;
-}
-
-export function ContentIcon({ type, size = 16, className }: { type: ContentType; size?: number; className?: string }) {
-  const Icon = type === 'live' ? Tv : type === 'radio' ? Radio : type === 'series' ? Clapperboard : Film;
-  return <Icon aria-hidden size={size} className={className} />;
-}
-
-/**
- * Only the running transfer takes the accent (as text on a neutral chip); paused and queued are
- * neutral, paused with its glyph, so a paused row no longer reads as the warning-yellow twin of a
- * downloading one.
- */
-const STATUS_VARIANT: Record<DownloadStatus, 'accent' | 'neutral' | 'warning' | 'danger' | 'outline' | 'success'> = {
-  downloading: 'accent',
-  queued: 'neutral',
-  paused: 'neutral',
-  failed: 'danger',
-  canceled: 'outline',
-  completed: 'success',
-};
-
-export function StatusBadge({ status, className }: { status: DownloadStatus; className?: string }) {
-  const { t } = useTranslation('library');
-  return (
-    <Badge variant={STATUS_VARIANT[status]} className={className} data-status={status}>
-      {status === 'paused' && <Pause aria-hidden size={12} className="shrink-0" />}
-      {t(k('status', status))}
-    </Badge>
-  );
 }
 
 export interface ConfirmDialogProps {

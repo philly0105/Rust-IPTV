@@ -12,32 +12,20 @@ export {
   ErrorState,
   IconButton,
   Kbd,
-  Menu,
   Page,
   Poster,
-  PosterCellWidthContext,
-  ProgressBar,
-  SearchInput,
   SectionHeader,
   Skeleton,
-  SkeletonGrid,
-  SkeletonList,
   Tabs,
   Toggle,
   errorDescription,
-  scaleRowPx,
   useBusyButtons,
-  useDensity,
-  usePosterWidthBox,
   useRowHeight,
   useScaledPx,
   useToast,
-  useUiScale,
   TEXT_LINK,
 } from '@/ui';
-export type { MenuItem, TabsProps } from '@/ui';
 // The shell's hooks come from their own modules: its barrel brings the whole layout.
-export { useShell } from '@/shell/store';
 export { useShortcut } from '@/shell/shortcuts';
 export { useSettings } from '@/shell/useSettings';
 // The rail's rule for which sections a source has, so an empty page links only to one the rail shows.
@@ -73,10 +61,10 @@ export {
   useRecordings,
   useReminders,
   useScheduleActions,
-  // Run 2 C5: series recording rules, listed on the Scheduled page.
+  // Series recording rules, listed on the Scheduled page.
   RecordingRulesPanel,
   useRecordingRules,
-  // Loop 1: confirm before stopping a running recording.
+  // Asks before stopping a running recording.
   StopRecordingDialog,
   type UpcomingEntry,
 } from '@/features/recording';
@@ -87,7 +75,5 @@ export { DetailHero, DetailHeroSkeleton, HeroActionGroup, HeroIcon } from '@/fea
 export { usePageHeader as useDetailPageHeader } from '@/features/vod/hooks/usePageHeader';
 export { AboutSection } from '@/features/vod/components/detail/AboutSection';
 export type { DetailModel } from '@/features/vod/lib/merge';
-// vod: the edge fades of a sideways scroller (the VOD chips, the cast row), for the My Videos tabs.
-export { useEdgeFades } from '@/features/vod/hooks/useEdgeFades';
 // vod: the search page's recent searches, which Clear history clears with the watch history.
 export { clearSearches, recentSearchList, rememberSearch } from '@/features/vod/lib/recentSearches';

@@ -324,6 +324,8 @@ function DashboardBody() {
     const drop = new Set(shownKeys.split('\u0000'));
     return recentLive.filter((r) => !drop.has(itemKey(r.ref)));
   }, [onNowPending, upNextPending, recentLive, shownKeys]);
+  // Mostly nothing: what is on air is in On now. The row then stays as it is on the minute tick (SH-4).
+  const recentAiring = useMemo(() => (airing && recentShown?.some((r) => airing.has(itemKey(r.ref))) ? airing : NO_AIRING), [airing, recentShown]);
   useEffect(() => {
     if (upNextPending) return;
     for (const p of halfNext) inRows.current.add(itemKey(p.position.ref));
@@ -617,7 +619,7 @@ function DashboardBody() {
           <RailDeferContext.Provider value={deferred('recentlyWatchedLive')}>
             <RecentLiveRow
               items={recentShown}
-              airing={airing}
+              airing={recentAiring}
               loading={recent.isPending || !recentShown}
               loaded={recent.isSuccess}
               error={railError(recent.error)}

@@ -263,7 +263,7 @@ export const RecentLiveRow = memo(function RecentLiveRow({
   refetch,
   sourceName,
   play,
-}: RowQueryProps & SourceNames & { items: readonly RecentEntry[] | undefined; airing: ReadonlyMap<string, EpgProgram> | undefined; play: PlayFn }) {
+}: RowQueryProps & SourceNames & { items: readonly RecentEntry[] | undefined; airing: ReadonlyMap<string, EpgProgram>; play: PlayFn }) {
   const { t } = useTranslation('shell');
   return (
     <DashboardRail<RecentEntry>
@@ -281,7 +281,7 @@ export const RecentLiveRow = memo(function RecentLiveRow({
         <LiveCard
           rail={rail}
           entry={r}
-          programme={airing?.get(itemKey(r.ref))}
+          programme={airing.get(itemKey(r.ref))}
           sourceName={sourceName(r.ref.sourceId)}
           play={play}
           remove={{

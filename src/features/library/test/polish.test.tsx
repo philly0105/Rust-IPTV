@@ -168,6 +168,8 @@ describe('library empty states point to where items come from', () => {
     renderAt('/favorites', [...favoritesRoute, { path: '/s/:id/live', element: <p>the new source's channels</p> }]);
     fireEvent.click(await screen.findByTestId('library-empty-add-source'));
     const dlg = await screen.findByTestId('add-source-dialog');
+    // It opens on the box to paste into; by hand there is a form for each kind.
+    fireEvent.click(within(dlg).getByTestId('add-source-by-hand'));
     fireEvent.click(within(dlg).getByRole('tab', { name: 'M3U playlist' }));
     fireEvent.change(within(dlg).getByLabelText(/^Name/, { selector: 'input' }), { target: { value: 'Huge list' } });
     fireEvent.change(within(dlg).getByLabelText(/^Playlist URL/, { selector: 'input' }), { target: { value: 'http://lists.example.com/huge.m3u' } });
@@ -273,7 +275,9 @@ describe('library removals can be undone', () => {
 
   it('a keyboard user resumes with Enter and reaches Clear progress through the row menu', async () => {
     const [p1, p2] = [makePosition('p1', 600, 2400), makePosition('p2', 300, 2400)];
-    rpc.handlers['recent.list'] = () => [p1, p2].map((p) => ({ ref: p.ref, viewedAt: new Date().toISOString(), snapshot: p.snapshot! }));
+    // One moment for both: the history is newest first, and a later one would lead.
+    const viewedAt = new Date().toISOString();
+    rpc.handlers['recent.list'] = () => [p1, p2].map((p) => ({ ref: p.ref, viewedAt, snapshot: p.snapshot! }));
     // The saved spots as the core keeps them, so the removed one is gone from the refetch.
     let spots = [p1, p2];
     rpc.handlers['positions.continueWatching'] = () => spots;

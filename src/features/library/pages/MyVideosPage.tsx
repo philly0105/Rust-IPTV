@@ -12,6 +12,7 @@ import { Link, useLocation } from 'react-router';
 import { isDesktop } from '@/api/transport';
 import type { Download, RecordingFile } from '@/api/types';
 import { ContextMenu, type MenuEntry } from '@/features/live/components/ContextMenu';
+import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 import { intlLocale, numberFormat } from '@/lib/intl';
 import { LibraryPage } from '@/shell/LibraryPage';
 import { buttonClass } from '@/ui/Button';
@@ -49,6 +50,7 @@ export function MyVideosPage() {
   const { query: recorded, files } = useVisibleRecordingFiles();
   const { byId: sources, isLoading: sourcesLoading } = useSourcesById();
   const queue = useActiveDownloads();
+  const { stripCountryPrefix } = useDisplayPrefs();
   const [asked, choose] = useUrlChoice('filter', LIBRARY_FILTERS);
   const [search, setSearch] = useUrlSearch();
   const { pending, redownload } = useDownloadActions();
@@ -241,8 +243,8 @@ export function MyVideosPage() {
       <ContextMenu
         pos={menuFile ? menu!.pos : null}
         items={menuFile ? menuItems(menuFile) : []}
-        label={menuFile ? t('entryMenu', { title: recordingName(menuFile) }) : ''}
-        {...(menuFile ? { header: { title: recordingName(menuFile), subtitle: menuFile.fileName } } : {})}
+        label={menuFile ? t('entryMenu', { title: recordingName(menuFile, stripCountryPrefix) }) : ''}
+        {...(menuFile ? { header: { title: recordingName(menuFile, stripCountryPrefix), subtitle: menuFile.fileName } } : {})}
         onClose={() => setMenu(null)}
       />
     </LibraryPage>

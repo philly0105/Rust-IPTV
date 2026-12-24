@@ -43,7 +43,7 @@ export const RecordingLine = memo(function RecordingLine({ file: f, tabbable, on
   const { stripCountryPrefix } = useDisplayPrefs();
   const recordings = useRecordings().data;
   const channel = f.recordingId ? recordings?.find((r) => r.id === f.recordingId)?.ref : undefined;
-  const name = recordingName(f);
+  const name = recordingName(f, stripCountryPrefix);
   const there = f.fileAvailable;
   return (
     <SavedLine
@@ -77,7 +77,8 @@ export const RecordingLine = memo(function RecordingLine({ file: f, tabbable, on
       onMenu={there ? (pos) => onMenu(f, pos) : undefined}
       action={
         there ? (
-          <LineButton icon={<Play size={14} aria-hidden className="fill-current" />} aria-label={t('recPlay', { name })} tabbable={tabbable} data-action="play" onClick={() => onPlay(f)} data-testid="recording-play">
+          // On a phone the words need its room, and a press on them plays too.
+          <LineButton icon={<Play size={14} aria-hidden className="fill-current" />} aria-label={t('recPlay', { name })} tabbable={tabbable} className="max-sm:hidden" data-action="play" onClick={() => onPlay(f)} data-testid="recording-play">
             {t('playOffline')}
           </LineButton>
         ) : (

@@ -5,6 +5,7 @@
  */
 
 import { itemKey, type Download, type RecordingFile } from '@/api/types';
+import { plainChannelName } from '@/lib/channelName';
 
 export interface EpisodeEntry {
   download: Download;
@@ -190,9 +191,9 @@ export function fileTitle(fileName: string): string {
   return name || base || fileName;
 }
 
-/** What a recording's file is called: its programme, else its channel, else its file name. */
-export function recordingName(f: RecordingFile): string {
-  return f.title ?? f.channelName ?? fileTitle(f.fileName);
+/** What a recording's file is called: its programme, else its channel, else its file name. `strip`: without the provider's tag on the channel. */
+export function recordingName(f: RecordingFile, strip = false): string {
+  return f.title ?? (f.channelName ? plainChannelName(f.channelName, strip) : fileTitle(f.fileName));
 }
 
 /** Whether an entry has a file that is gone from disk (a series counts when any episode is). */

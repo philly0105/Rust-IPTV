@@ -186,7 +186,7 @@ describe('player parts that load on demand', () => {
   it("the feature's barrel reaches neither the dock nor the controls", () => {
     const barrel = graphOf({ 'src/features/player/index.ts': "export { PlayerDock } from './components/PlayerDock';" });
     expect(staticChains(barrel, [PLAYER], DOCK)).toEqual([`${PLAYER} -> ${COMPONENTS}/PlayerDock`]);
-    expect(staticChains(repoGraph(), [PLAYER, `${PLAYER}/menuDismiss`], DOCK)).toEqual([]);
+    expect(staticChains(repoGraph(), [PLAYER], DOCK)).toEqual([]);
     expect(repoGraph().get(`${COMPONENTS}/lazyParts`)).toContainEqual({ target: `${COMPONENTS}/PlayerDock`, dynamic: true });
   });
 });

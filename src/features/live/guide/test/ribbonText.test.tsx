@@ -153,9 +153,10 @@ describe('ribbon timeline text', () => {
     const earlier = await screen.findByRole('button', { name: /^Earlier show,.*playing$/ });
     expect(earlier.getAttribute('aria-current')).toBe('true');
     expect(earlier.getAttribute('tabindex')).toBe('0');
-    expect(earlier.className).toContain('tuning-tick');
+    // The pale row is the one that plays, not the one on now.
+    expect(earlier.className).toContain('on-pale');
     expect(screen.getByTestId('ribbon-header').textContent).toContain('Earlier show');
-    expect(screen.getByRole('button', { name: /On now/ }).className).not.toContain('tuning-tick');
+    expect(screen.getByRole('button', { name: /On now/ }).className).not.toContain('on-pale');
   });
 
   it('a programme that began before the visible edge keeps its title on screen, ending inside the block', async () => {
@@ -207,7 +208,7 @@ describe('ribbon timeline text', () => {
     // block let it through every glyph gap); its stub sits at the block's foot, in the line's red.
     expect(block.getAttribute('data-when')).toBe('now');
     const classes = block.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(['bg-surface', 'dark:bg-surface-3']));
+    expect(classes).toContain('bg-surface-3');
     expect(block.className).not.toMatch(/(^|\s)bg-(active|hover|selected)(\s|$)/);
     expect(block.className).not.toMatch(/(^|\s)(dark:)?bg-[\w-]+\/\d+(\s|$)/);
     const tick = within(block).getByTestId('ribbon-now-tick');

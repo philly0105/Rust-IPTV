@@ -38,7 +38,7 @@ import { VirtualRows } from '../components/VirtualRows';
 import { Button, EmptyState, ErrorState, QualityFilterNote, SectionHeader, TEXT_LINK, errorDescription, useLiveQuality, useNoSourcesAdding, useScaledPx, useShortcut, useToast } from '../deps';
 import { useEntryKeys } from '../hooks/useEntryKeys';
 import { useEntryMenus } from '../hooks/useEntryMenus';
-import { useFocusWhenEmptied } from '../hooks/useFocusWhenEmptied';
+import { useFocusWhenEmptied, useFocusWhenListGoes } from '../hooks/useFocusWhenEmptied';
 import { usePending, useSourcesById } from '../hooks/useLibraryData';
 import { useLineHeights } from '../hooks/useLineHeights';
 import { useNowOn } from '../hooks/useNowOn';
@@ -49,6 +49,9 @@ import { FAVORITE_GROUPS, buildFavoriteRows, favoriteKey, moveWithinGroup, reins
 import { SourceGoneError, openEntry, relativeTime, spokenEntryTitle } from '../lib/open';
 
 type Item = Extract<FavoriteRow, { kind: 'item' }>;
+
+/** The test id of a kind's tiles or posters: each kind is a list of its own. */
+const gridId = (group: FavoriteGroup): string => `favorites-${group === 'live' ? 'channels' : group}`;
 
 export function FavoritesPage() {
   const { t, i18n } = useTranslation('library');
@@ -218,7 +221,8 @@ export function FavoritesPage() {
     },
   });
 
-  useFocusWhenEmptied(query.isSuccess ? entries.length : undefined);
+  useFocusWhenEmptied(query.isSuccess ? items.length : undefined);
+  useFocusWhenListGoes(useMemo(() => (view === 'grid' ? FAVORITE_GROUPS.filter((g) => items.some((r) => r.group === g)).map(gridId) : []), [view, items]));
   const tileHeight = useScaledPx(TILE_HEIGHT);
   const height = useLineHeights();
   // One kind alone has no heading: its chip says it.
@@ -263,7 +267,7 @@ export function FavoritesPage() {
             isFocusable={() => true}
             // The tiles' own padding lines their pictures up with the page.
             className="-mx-2 w-auto"
-            testId="favorites-channels"
+            testId={gridId(group)}
             onRowKeyDown={(row, ev) => {
               if (ev.key !== 'Enter' || ev.altKey || ev.ctrlKey || ev.metaKey) return;
               ev.preventDefault();
@@ -298,7 +302,7 @@ export function FavoritesPage() {
             })}
             locked={locked}
             label={heading}
-            testId={`favorites-${group}`}
+            testId={gridId(group)}
             onOpen={(row) => open(row.entry)}
             onMenu={openMenu}
           />

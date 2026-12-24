@@ -233,6 +233,41 @@ describe('removing the last row hands focus to the empty state (w-a11y-09)', () 
     fireEvent.click(remove);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('library-empty-browse')));
   });
+
+  /** Favorites that forget what is removed. */
+  const favorites = (...entries: ReturnType<typeof makeFavorite>[]) => {
+    let stored = entries;
+    rpc.handlers['favorites.list'] = () => stored;
+    rpc.handlers['favorites.remove'] = (a) => {
+      stored = stored.filter((e) => e.ref.itemId !== (a as { ref: { itemId: string } }).ref.itemId);
+    };
+  };
+
+  it('Favorites: the last of a search hands focus to Clear search', async () => {
+    favorites(makeFavorite('movie', 'm1', 0), makeFavorite('movie', 'x2', 1));
+    renderAt('/favorites?q=m1', favoritesRoute);
+    const remove = await screen.findByRole('button', { name: 'Remove movie m1 from favorites' });
+    act(() => remove.focus());
+    fireEvent.click(remove);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('library-clear-search')));
+  });
+
+  it('Favorites as tiles and posters: the last of a kind hands focus to the kind that takes its place', async () => {
+    localStorage.setItem('favorites.view', 'grid');
+    favorites(makeFavorite('live', 'c1', 0), makeFavorite('movie', 'm1', 0), makeFavorite('series', 's1', 0));
+    renderAt('/favorites', favoritesRoute);
+    const movies = await screen.findByTestId('favorites-movies');
+    /** Home first: what puts the cursor on the first poster in a browser is that the keyboard brought the focus. */
+    const removeFirst = () => ['Home', 'Delete'].forEach((key) => fireEvent.keyDown(document.activeElement!, { key }));
+    act(() => movies.focus());
+    removeFirst();
+    await waitFor(() => expect(screen.queryByTestId('favorites-movies')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('favorites-series')));
+    // The last one on the page: to the one before it.
+    removeFirst();
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByTestId('favorites-channels')).getByRole('listitem')));
+    expect(document.activeElement!.textContent).toContain('live c1');
+  });
 });
 
 describe("Shift+F10 opens a movie or series row's own menu (w-a11y-10)", () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ComponentPropsWithRef } from 'react';
 
-import { cn, scrollerOf } from '@/ui';
+import { cn, scrollerOf, useMergedRef } from '@/ui';
 
 export interface ToolsProps extends ComponentPropsWithRef<'div'> {
   /** Stays on a phone too, for the one field a page is about (Search). */
@@ -14,8 +14,9 @@ export interface ToolsProps extends ComponentPropsWithRef<'div'> {
  *
  * What the page scrolls to keeps clear of it (the scroller's scroll padding).
  */
-export function Tools({ pinned = false, className, children, ...rest }: ToolsProps) {
+export function Tools({ pinned = false, className, children, ref, ...rest }: ToolsProps) {
   const box = useRef<HTMLDivElement>(null);
+  const merged = useMergedRef(ref, box);
   const mark = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -52,7 +53,7 @@ export function Tools({ pinned = false, className, children, ...rest }: ToolsPro
     <>
       <span ref={mark} aria-hidden className="block h-px -mb-px shrink-0" />
       <div
-        ref={box}
+        ref={merged}
         data-page-tools=""
         className={cn(
           'group/tools -top-1.5 z-4 flex shrink-0 items-center gap-2.5 px-(--page-gutter) py-1.5',

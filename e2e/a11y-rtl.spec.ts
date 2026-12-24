@@ -18,7 +18,7 @@ const LANGUAGES = [
   { code: 'ar', dir: 'rtl' },
 ] as const;
 
-test.describe.serial('axe on every page, left to right and right to left', () => {
+test.describe('axe on every page, left to right and right to left', () => {
   let filled: Filled;
 
   test.beforeAll(async ({ request }) => {

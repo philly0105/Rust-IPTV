@@ -57,9 +57,10 @@ export async function faintWords(page: Page, decoder: Page): Promise<string[]> {
     /** The page behind it is darkened and out of reach. What a dialog opens over itself comes after it in the document. */
     const modal = [...document.querySelectorAll('[aria-modal="true"]')].filter((d) => d.checkVisibility()).at(-1);
     const outOfReach = (el: Element) => !!modal && !modal.contains(el) && !(modal.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-    // What takes no presses is told apart from what lies over it too. Gone before the next frame.
+    // What takes no presses is told apart from what lies over it too. In the first of the app's layers an
+    // important rule wins over the app's own. Gone before the next frame.
     const reachAll = document.createElement('style');
-    reachAll.textContent = '* { pointer-events: auto !important; }';
+    reachAll.textContent = '@layer properties { * { pointer-events: auto !important; } }';
     document.head.append(reachAll);
     const out: Word[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

@@ -6,7 +6,6 @@
  */
 
 export {
-  Badge,
   Button,
   buttonClass,
   cn,
@@ -26,9 +25,8 @@ export {
   Tooltip,
   TOUCH_TARGET,
   toast,
-  useImageChain,
 } from '@/ui';
-export type { MenuAction } from '@/ui';
+export type { MenuItem } from '@/ui';
 export { useShellHeader, useShortcut } from '@/shell';
 export { useMediaQuery } from '@/shell/useMediaQuery';
 export { playItem, usePlayerStore } from '@/features/player';

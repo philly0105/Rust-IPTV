@@ -147,8 +147,8 @@ export function AddGroupDialog({ group, onClose }: { group: GroupTarget; onClose
         </Button>
       }
     >
-      <div className="mb-3 flex items-center gap-3 rounded-md border border-edge bg-surface-2 p-2">
-        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-3 text-fg-muted">
+      <div className="mb-3 flex items-center gap-3">
+        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-2 text-fg-muted">
           <ListTree size={18} />
         </span>
         <div className="min-w-0">
@@ -159,13 +159,13 @@ export function AddGroupDialog({ group, onClose }: { group: GroupTarget; onClose
         </div>
       </div>
       {channels.data && group.count > MAX_ITEMS ? (
-        <p className="mb-3 rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted" role="note">
+        <p className="mb-3 text-body-sm text-fg-muted" role="note">
           {t('groupCapped', { max: fmt.format(MAX_ITEMS) })}
         </p>
       ) : null}
       {body}
-      <div className={cn('mt-3 border-t border-divider pt-3', !channels.data && 'pointer-events-none opacity-50')}>
-        <p className="mb-2 text-xs text-fg-muted">{t('groupNewList')}</p>
+      <div className={cn('mt-4', !channels.data && 'pointer-events-none opacity-50')}>
+        <p className="mb-2 text-body-sm text-fg-muted">{t('groupNewList')}</p>
         <NewListForm
           lists={lists.data}
           channels={loaded}

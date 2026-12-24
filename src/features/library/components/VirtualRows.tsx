@@ -46,6 +46,10 @@ export interface VirtualRowsProps<R extends RowBase> {
    * without it. A row that takes no focus (a heading) has the width to itself.
    */
   columnWidth?: number;
+  /** PageUp and PageDown belong to the player (channel up and down). With Shift they go by a screenful all the same. */
+  zapKeys?: boolean;
+  /** Told which rows are in the DOM, by their places, when that changes: what is looked up for a row follows them. */
+  onRange?: (first: number, last: number) => void;
   className?: string;
   testId?: string;
 }
@@ -67,7 +71,7 @@ interface Line {
  */
 const ROW_BUTTONS = ':is(button, a[href]):not(:disabled, [aria-hidden="true"], [data-action="open"], [data-card-menu])';
 
-export function VirtualRows<R extends RowBase>({ rows, rowHeight, renderRow, isFocusable, label, onRowKeyDown, columnWidth, className, testId }: VirtualRowsProps<R>) {
+export function VirtualRows<R extends RowBase>({ rows, rowHeight, renderRow, isFocusable, label, onRowKeyDown, columnWidth, zapKeys, onRange, className, testId }: VirtualRowsProps<R>) {
   const listRef = useRef<HTMLDivElement>(null);
   const pageScroll = usePageScroll(listRef, true);
   const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
@@ -109,6 +113,11 @@ export function VirtualRows<R extends RowBase>({ rows, rowHeight, renderRow, isF
   useEffect(() => {
     virtualizer.measure();
   }, [rows, columns, virtualizer]);
+
+  const drawn = virtualizer.getVirtualItems();
+  const firstDrawn = lines[drawn[0]?.index ?? 0]?.from ?? 0;
+  const lastDrawn = Math.max(firstDrawn, (lines[drawn[drawn.length - 1]?.index ?? 0]?.to ?? 1) - 1);
+  useEffect(() => onRange?.(firstDrawn, lastDrawn), [onRange, firstDrawn, lastDrawn]);
 
   const firstFocusable = rows.findIndex(isFocusable);
   const activeIndex = activeKey !== undefined ? rows.findIndex((r) => r.key === activeKey) : -1;
@@ -231,6 +240,7 @@ export function VirtualRows<R extends RowBase>({ rows, rowHeight, renderRow, isF
       focusIndex(beside);
       return;
     }
+    if (zapKeys && !e.shiftKey && (e.key === 'PageDown' || e.key === 'PageUp')) return;
     // Other keys inside a row's own buttons stay with those buttons; Up and Down lead on from the row.
     if (!own && !((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.matches('button, a'))) return;
     const screenful = Math.max(1, Math.floor(pageScroll.page() / (lines[lineOf(index)]?.size || 64)) - 1);
@@ -276,7 +286,7 @@ export function VirtualRows<R extends RowBase>({ rows, rowHeight, renderRow, isF
         if (next instanceof Node && !e.currentTarget.contains(next)) lastFocus.current = null;
       }}
     >
-      {virtualizer.getVirtualItems().flatMap((vi) => {
+      {drawn.flatMap((vi) => {
         const line = lines[vi.index];
         if (!line) return [];
         return rows.slice(line.from, line.to).map((row, column) => {

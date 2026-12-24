@@ -74,6 +74,21 @@ describe('what a card says', () => {
     expect(screen.getByTestId('sports-notes').textContent).toBe('Rain - Makeup date April 30');
   });
 
+  it('never cuts a start, not one that falls on the next day further east', async () => {
+    const day = strip()[8]!;
+    const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+    // Twenty past two at night, here, after the evening of that day in the East.
+    const late = h.game('1', { startMs: new Date(y, m - 1, d + 1, 2, 20).getTime(), etDate: day });
+    // Another, so that there is a line of games.
+    setDay([late, bearsGame('2', { startMs: late.startMs, etDate: day })], day);
+    pickDay(day);
+    await openReady(`/sports?day=${day}`);
+    const at = `${new Intl.DateTimeFormat('en', { weekday: 'short' }).format(late.startMs)}, 2:20 AM`;
+    const starts = [...screen.getAllByTestId('sports-start'), ...screen.getAllByTestId('sports-tile').map((tile) => within(tile).getByText((text) => text.includes('2:20')))];
+    expect(starts.map((el) => el.textContent!.replace(/\s/g, ' '))).toEqual([at, at, at, at]);
+    for (const el of starts) expect(`${el.className} ${el.innerHTML}`).not.toMatch(/truncate|max-w-|line-clamp|overflow-hidden/);
+  });
+
   it("gives the cards of a section the same lines, so a row's lines stand level", async () => {
     const games = [h.liveGame('1', { note: 'NBA Cup' }), h.liveGame('2'), h.game('3', { note: 'NBA Cup' }), h.game('4'), h.finalGame('5'), h.game('6', { phase: 'postponed', state: 'post' })];
     setDay(games);

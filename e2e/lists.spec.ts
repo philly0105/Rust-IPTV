@@ -7,13 +7,11 @@ import { expect, test } from './helpers/fixtures';
 import { expectNoHorizontalScroll, settle } from './helpers/layout';
 import { liveListsSection } from './helpers/ui';
 
-// Custom channel lists (contract C3) end to end against the real core: add a
-// channel from Live with the L key and from the context menu, open the list
-// page with channels from two sources, manage lists (rename, reorder by
-// keyboard, delete with Undo), find the list on Home, and check axe and
-// layout from phone to wide desktop. Needs the integration wiring: the
-// /lists routes, ListsDialogHost, the Live sidebar section, the Live context
-// menu item, the L shortcut on LivePage and the dashboard rails.
+// Custom channel lists end to end against the real core: add a channel from
+// Live with the L key and from the context menu, open the list page with
+// channels from two sources, put them in order and take one off there, manage
+// lists (rename, reorder by keyboard, delete with Undo), find the list on Home,
+// and check axe and layout from phone to wide desktop.
 
 let xtreamId = '';
 let m3uId = '';
@@ -51,6 +49,12 @@ async function manageNames(page: Page): Promise<string[]> {
     .getByTestId('manage-lists')
     .locator('[data-sort-key] [data-sort-part="name"] > span:first-child')
     .allInnerTexts();
+}
+
+/** Manage lists, from the open list's menu. */
+async function openManage(page: Page): Promise<void> {
+  await page.getByTestId('list-more').click();
+  await page.getByRole('menuitem', { name: 'Manage lists' }).click();
 }
 
 async function seriousViolations(page: Page): Promise<string[]> {
@@ -113,11 +117,20 @@ test.describe('Custom lists', () => {
     await picker.getByRole('button', { name: 'Done' }).click();
     await expect.poll(async () => (await itemsOf(request, evening!.id)).map((e) => e.ref.sourceId)).toEqual([xtreamId, m3uId]);
 
-    // The sidebar section leads to the list page with both channels.
-    await (await liveListsSection(page)).getByRole('link', { name: /Evening/ }).click();
+    // Its chip opens the list on Live, with both channels, whatever source the page is on.
+    await (await liveListsSection(page)).getByRole('link', { name: 'Evening', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${m3uId}/live/(@|%40)list(:|%3A)${evening!.id}$`));
+    await expect(page.getByTestId('live-group').getByRole('heading', { level: 2, name: 'Evening' })).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText(a.name);
+    await expect(rows.nth(1)).toContainText(b.name);
+
+    // Channel lists opens it too, and says which sources its channels come from.
+    await page.goto('/lists');
     await expect(page).toHaveURL(new RegExp(`/lists/${evening!.id}$`));
     const listPage = page.getByTestId('list-page');
-    await expect(listPage.getByTestId('channel-list').locator('button[data-row-index]')).toHaveCount(2);
+    await expect(listPage.getByRole('tab', { name: /Evening/, selected: true })).toBeVisible();
+    await expect(listPage.getByTestId('list-channels').locator('[data-row-index]')).toHaveCount(2);
     await expect(listPage.getByTestId('list-sources')).toContainText('Lists Xtream');
     await expect(listPage.getByTestId('list-sources')).toContainText('Lists Playlist');
     await expect(listPage.getByText(b.name).first()).toBeVisible();
@@ -131,7 +144,7 @@ test.describe('Custom lists', () => {
 
     await page.goto('/lists');
     await expect(page).toHaveURL(/\/lists\/[^/]+$/);
-    await page.getByRole('button', { name: 'Manage lists' }).first().click();
+    await openManage(page);
     const dialog = page.getByTestId('manage-lists-dialog');
     await expect(dialog).toBeVisible();
     expect(await manageNames(page)).toEqual(['Sports', 'Kids', 'News']);
@@ -167,8 +180,32 @@ test.describe('Custom lists', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await page.reload();
-    await page.getByRole('button', { name: 'Manage lists' }).first().click();
+    await openManage(page);
     await expect.poll(() => manageNames(page)).toEqual(['Kids', 'Football', 'News']);
+  });
+
+  test("on the list's own page: reorder by keyboard and by drag, remove with Undo", async ({ page, request }) => {
+    const [a, b, c] = xtream as [Channel, Channel, Channel];
+    const list = await makeList(request, 'Mornings', [a, b, c]);
+    const order = async () => (await itemsOf(request, list.id)).map((e) => e.ref.itemId);
+    const ids = (...channels: Channel[]) => channels.map((x) => x.ref.itemId);
+    await page.goto(`/lists/${list.id}`);
+    await page.getByTestId('list-view').getByRole('radio', { name: 'List' }).click();
+    const rows = page.getByTestId('list-channels').locator('[data-row-index]');
+    await expect(rows).toHaveCount(3);
+    await rows.first().focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect.poll(order).toEqual(ids(b, a, c));
+    // Focus went along, so the next key means the same channel.
+    await expect(rows.nth(1)).toBeFocused();
+    await page.keyboard.press('Delete');
+    await expect.poll(order).toEqual(ids(b, c));
+    await toastWith(page, `Removed ${a.name} from Mornings`).getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(order).toEqual(ids(b, a, c));
+    // The handle shows on the line under the pointer.
+    await rows.nth(2).hover();
+    await rows.nth(2).getByTestId('line-grip').dragTo(rows.first(), { targetPosition: { x: 200, y: 6 } });
+    await expect.poll(order).toEqual(ids(c, b, a));
   });
 
   test('edit channels: reorder by keyboard and remove with Undo', async ({ page, request }) => {
@@ -228,7 +265,7 @@ test.describe('Custom lists', () => {
         for (const v of await seriousViolations(page)) failures.push(`${path} @ ${vp.width}: ${v}`);
       }
       await page.goto(`/lists/${list.id}`);
-      await page.getByRole('button', { name: 'Manage lists' }).first().click();
+      await openManage(page);
       await expect(page.getByTestId('manage-lists-dialog')).toBeVisible();
       await settle(page, 300);
       await expectNoHorizontalScroll(page, `manage @ ${vp.width}x${vp.height}`);

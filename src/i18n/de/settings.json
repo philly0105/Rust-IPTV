@@ -201,11 +201,7 @@
   "epgRefreshAll": "Alle Programmführer aktualisieren",
   "epgRefreshFailed": "Der Programmführer konnte nicht aktualisiert werden",
   "epgUnreadable": "Ein Teil dieses Programmführers konnte nicht gelesen werden: {{skipped}} von {{seen}} Sendungen haben eine Zeit in einem unbekannten Format. Prüfen Sie die URL oder fragen Sie Ihren Anbieter.",
-  "epgViewMode": "Layout des Programmführers",
   "epgDisplayGroup": "Anzeige",
-  "epgViewModeHint": "Wie der Programmführer die Sendungen eines Senders zeigt.",
-  "epgViewList": "Liste",
-  "epgViewTimeline": "Zeitleiste",
 
   "tmdbEnabled": "Poster und Details von TMDB abrufen",
   "tmdbEnabledHint": "Sendet Film- und Serientitel an TMDB, um Poster und Details nachzuschlagen.",

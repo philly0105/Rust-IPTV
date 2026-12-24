@@ -124,13 +124,15 @@ describe('the full window', () => {
   });
 
   it('nor do the second click and a held Enter on what opens a panel', async () => {
-    // Loaded before the press, so the panel is up within a double click's time however busy the machine is.
     await import('./cinema/PanelSheet');
     phone(false);
     playing(live);
     render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);
     act(() => usePlayerStore.getState().toggleWindowFill());
+    // The time a second click may take starts on a clock that stands still: a busy machine can need longer to draw the panel.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fireEvent.click(screen.getByRole('button', { name: 'More' }), { detail: 1 });
+    vi.useRealTimers();
     const stop = await screen.findByRole('button', { name: 'Stop' });
     fireEvent.click(stop, { detail: 2 });
     fireEvent.keyDown(stop, { key: 'Enter', repeat: true });
@@ -207,6 +209,38 @@ describe('the full window', () => {
     act(() => usePlayerStore.getState().toggleWindowFill());
     expect(row.inert).toBe(false);
     expect(document.activeElement).toBe(row);
+  });
+
+  it('when what opened it is gone, the focus goes to the main button of the page, else to the strip', () => {
+    phone(false);
+    playing(live);
+    const view = (channel: string) => (
+      <>
+        <main id="main">
+          <div data-hero="" key={channel}>
+            <div data-hero-actions="">
+              <button type="button">Watch {channel}</button>
+            </div>
+          </div>
+        </main>
+        <PlayerDock />
+      </>
+    );
+    const { rerender } = render(view('One'));
+    const toggle = () => act(() => usePlayerStore.getState().toggleWindowFill());
+    screen.getByRole('button', { name: 'Watch One' }).focus();
+    toggle();
+    // Another channel on Live: its top is another one now.
+    rerender(view('Two'));
+    const lead = screen.getByText('Watch Two');
+    vi.spyOn(lead, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 400, 120, 44));
+    toggle();
+    expect(document.activeElement).toBe(lead);
+    // Scrolled away (jsdom's boxes are empty, which says so), it stays where it is.
+    toggle();
+    rerender(view('Three'));
+    toggle();
+    expect(region().contains(document.activeElement)).toBe(true);
   });
 
   it('wraps Tab inside the filled player instead of letting it out to the browser (v-player-09)', () => {

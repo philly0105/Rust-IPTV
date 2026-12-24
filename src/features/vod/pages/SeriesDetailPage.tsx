@@ -1,4 +1,4 @@
-import { Maximize2, Play, RotateCcw, SkipBack } from 'lucide-react';
+import { Play, RotateCcw, SkipBack } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigationType, useParams } from 'react-router';
@@ -14,6 +14,7 @@ import { useLockMenuItems } from '@/features/parental/lockMenu';
 import { usePlayerStore } from '@/features/player';
 import { intlLocale, listSeparator } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
+import { HeroPlay } from '@/shell/Hero';
 import { openPlayer } from '@/shell/playFromShell';
 import { Button, Page, TEXT_LINK, errorDescription, useToast, type MenuItem } from '@/ui';
 
@@ -222,7 +223,7 @@ export function SeriesDetailPage() {
   // Playing an episode hands the player the rest of the season (and the next one), so it auto-advances anywhere.
   const playEpisode = (ep: Episode, { fromStart = false }: { fromStart?: boolean } = {}) => {
     // Playing already, it needs no new connection: the picture takes the window.
-    if (watch.active && watch.episodeId === ep.id && !fromStart) return void openPlayer();
+    if (watch.openable && watch.episodeId === ep.id && !fromStart) return void openPlayer();
     const opts = { episodeId: ep.id, subtitle: episodeSubtitle(ep.season, ep.episode, ep.title, snapshot.title), fromStart };
     // VL-offline-play, per episode: a finished download whose file is on disk plays from the file
     // (offline, and past a provider's connection limit); the episodes after it still queue as streams.
@@ -344,19 +345,17 @@ export function SeriesDetailPage() {
         }
       >
         {(placeholder || start || watch.active) && (
-          <Button
+          <HeroPlay
             ref={playRef}
-            size="lg"
-            variant="primary"
-            icon={watch.active ? <Maximize2 aria-hidden size={18} /> : <Play aria-hidden size={18} className="fill-current" />}
+            playing={watch.openable}
             aria-describedby={on ? 'vod-detail-title vod-detail-line' : 'vod-detail-title'}
             // Which episode Play starts depends on the seasons: it holds its place until they come.
-            disabled={!start && !watch.active}
-            onClick={() => (watch.active ? void openPlayer() : start && playEpisode(start.episode))}
+            disabled={!start}
+            onPlay={() => start && playEpisode(start.episode)}
             data-testid="vod-play"
           >
-            {watch.active ? t('player:windowFill') : resumes ? resumeLabel : t('play')}
-          </Button>
+            {resumes ? resumeLabel : t('play')}
+          </HeroPlay>
         )}
         {resumes && !watch.active && (
           <Button

@@ -16,18 +16,13 @@ import { joinList } from '@/shell/dashboard/cards';
 import { useToastStore } from '@/ui/Toast';
 import type { Category, Channel, EpgNowNext, Page, PageQuery } from '@/api/types';
 
-import { ACTIVE_SETTLE_MS, ChannelList } from '../components/ChannelList';
-import { ChannelRow } from '../components/ChannelRow';
 import { ChannelLogo } from '../components/ChannelLogo';
 import { EpgGridPage } from '../components/EpgGridPage';
 import { nearestSlot, NOW_LEAD_MIN } from '../guide/layout';
 import { pickMore } from '../guide/test/harness';
 import { EpgMappingDialog } from '../components/EpgMappingDialog';
-import { EpgRibbon } from '../components/EpgRibbon';
-import { cellTextPadPx } from '../guide/GuideRow';
 import { ManageCategoriesDialog } from '../components/ManageCategoriesDialog';
-import type { PagedChannels } from '../hooks/usePagedChannels';
-import { addLocalDays, floorTo, MINUTE } from '../lib/epgTime';
+import { addLocalDays, MINUTE } from '../lib/epgTime';
 import { resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
 import { lineHeight } from '../page/layout';
 import { i18n, installDomStubs, makeChannel, program, settings } from './harness';
@@ -391,32 +386,6 @@ describe('language switch', () => {
   });
 });
 
-describe('ribbon list view across days', () => {
-  it('marks the first programme of each local day with its date', async () => {
-    rpcMock.handlers['settings.get'] = () => settings({ epgViewMode: 'list' });
-    // Pinned clock: 22:00 local, so tomorrow's first programme is inside the ribbon's 12 h window.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 9, 12, 22, 0));
-    const now = Date.now();
-    const m = new Date(2026, 9, 13, 0, 0).getTime();
-    rpcMock.handlers['epg.programs'] = () => [
-      program('Today', now - 30 * 60_000, now + 30 * 60_000),
-      program('Before midnight', m - 60 * 60_000, m),
-      program('After midnight', m, m + 60 * 60_000),
-    ];
-    renderIn('/', [
-      {
-        path: '/',
-        element: <EpgRibbon channel={makeChannel(5)} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} />,
-      },
-    ]);
-    await screen.findByText('After midnight');
-    const days = screen.getAllByTestId('ribbon-list-day');
-    expect(days).toHaveLength(1);
-    expect(days[0]!.closest('button')!.textContent).toContain('After midnight');
-  });
-});
-
 describe('Live list: 50k channels (SC: every list stays fast at 50k)', () => {
   // No wall-clock budget: jsdom on a shared, busy machine is too noisy for one. O(n) work shows up
   // as an unbounded DOM or as whole-list queries, which are asserted instead.
@@ -456,87 +425,6 @@ describe('Live list: 50k channels (SC: every list stays fast at 50k)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Review round 1
-
-describe('ribbon with a guide time offset', () => {
-  const HOUR = 60 * MINUTE;
-  /** A guide that only answers for the window it is asked about, like the core. */
-  const windowed = (all: ReturnType<typeof program>[]) => (a: unknown) => {
-    const { from, to } = a as { from: string; to: string };
-    return all.filter((p) => Date.parse(p.end) > Date.parse(from) && Date.parse(p.start) < Date.parse(to));
-  };
-  const ribbon = () => (
-    <EpgRibbon channel={makeChannel(5)} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} />
-  );
-
-  it('+300 min: asks for the window that lands on screen, so the airing show is in the ribbon', async () => {
-    const now = Date.now();
-    rpcMock.handlers['settings.get'] = () => settings({ epgOffsetMinutes: 300 });
-    // Guide time 5 h ago: shown as airing now once shifted by +300.
-    rpcMock.handlers['epg.programs'] = windowed([program('Politics Live', now - 5 * HOUR - 20 * MINUTE, now - 5 * HOUR + 33 * MINUTE)]);
-    renderIn('/', [{ path: '/', element: ribbon() }]);
-    await screen.findByTestId('ribbon-remaining');
-    expect(screen.getAllByText('Politics Live').length).toBeGreaterThan(0);
-    const asked = calls('epg.programs').at(-1)!.args as { from: string };
-    expect(Date.parse(asked.from)).toBe(floorTo(now, 15 * MINUTE) - 3 * HOUR - 300 * MINUTE);
-  });
-
-  it('-720 min: future programmes are fetched and shown', async () => {
-    const now = Date.now();
-    rpcMock.handlers['settings.get'] = () => settings({ epgOffsetMinutes: -720 });
-    rpcMock.handlers['epg.programs'] = windowed([
-      program('Airing', now + 12 * HOUR - 10 * MINUTE, now + 12 * HOUR + 20 * MINUTE),
-      program('Later tonight', now + 12 * HOUR + 2 * HOUR, now + 12 * HOUR + 3 * HOUR),
-    ]);
-    renderIn('/', [{ path: '/', element: ribbon() }]);
-    await waitFor(() => expect(document.querySelector('button[data-when="future"]')).toBeTruthy());
-    expect(document.querySelector('button[data-when="now"]')?.getAttribute('aria-label')).toContain('Airing');
-  });
-});
-
-describe('channel row in RTL', () => {
-  // LG-03 took the next programme off the rows (the stage column's Up next has it); the airing
-  // programme's line is built the same way and keeps what this protected.
-  it('truncates only the programme title, in its own direction, with the time left outside it', () => {
-    const now = Date.now();
-    const nn: EpgNowNext = {
-      now: program('World News Today', now - 10 * MINUTE, now + 20 * MINUTE),
-      next: program('الأخبار', now + 20 * MINUTE, now + 80 * MINUTE),
-    };
-    render(
-      <I18nextProvider i18n={i18n}>
-        <div dir="rtl">
-          <ChannelRow
-            index={0}
-            channel={{ ...makeChannel(4), name: 'BBC World' }}
-            nowNext={nn}
-            favorite={false}
-            playing={false}
-            active
-            now={now}
-            onActivate={() => undefined}
-            onToggleFavorite={() => undefined}
-            onContextMenu={() => undefined}
-          />
-        </div>
-      </I18nextProvider>,
-    );
-    const title = screen.getByTestId('row-now-title');
-    expect(title.textContent).toBe('World News Today');
-    expect(title.getAttribute('dir')).toBe('auto');
-    expect(title.className).toContain('truncate');
-    expect(title.className).toContain('min-w-0');
-    // The time left is a sibling, not inside the truncating span.
-    const line = screen.getByTestId('row-now');
-    expect(line.className).not.toContain('truncate');
-    expect(line.textContent).not.toBe(title.textContent);
-    expect(screen.getByText('BBC World').getAttribute('dir')).toBe('auto');
-    // Three lines: no next-programme line.
-    expect(screen.queryByText('الأخبار')).toBeNull();
-  });
-});
-
 describe('Live list: fast keys on 50k channels', () => {
   it('no keystroke is lost and nothing loops when arrows and PageDown arrive faster than renders', async () => {
     const N = 50_000;
@@ -545,8 +433,8 @@ describe('Live list: fast keys on 50k channels', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await live();
     rowButton(0)!.focus();
-    // jsdom's page has no height: a page down is one line there.
-    const page = 1;
+    // The test's page shows 800 px, and a page down keeps one line of it.
+    const page = Math.floor(800 / LINE) - 1;
     // Dispatched back to back, outside act: React has not re-rendered between these.
     const send = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     // Kept inside the rows jsdom renders (it does not scroll): 10 down, 2 pages down.
@@ -624,56 +512,6 @@ describe('guide grid', () => {
 // Review round 2
 
 describe('Live list: keys survive row recycling (round 2)', () => {
-  const fakePaged = (total: number): PagedChannels => ({
-    total,
-    getChannel: (i) => (i >= 0 && i < total ? makeChannel(i) : undefined),
-    getNowNext: () => undefined,
-    isFavorite: () => false,
-    setVisibleRange: () => undefined,
-    isLoading: false,
-    refreshing: false,
-    error: null,
-    retry: () => undefined,
-    loaded: [],
-    pageSize: 120,
-    guideUnavailable: false,
-    retryGuide: () => undefined,
-  });
-
-  it('the parent hears about the cursor once, after it settles, not once per key', async () => {
-    const onActiveChange = vi.fn();
-    const paged = fakePaged(200);
-    render(
-      <QueryClientProvider client={queryClient}>
-        <I18nextProvider i18n={i18n}>
-          <ChannelList
-            paged={paged}
-            resetKey="k"
-            openOnDoubleClick={false}
-            now={Date.now()}
-            onPlay={() => undefined}
-            onToggleFavorite={() => undefined}
-            onContextMenu={() => undefined}
-            onActiveChange={onActiveChange}
-          />
-        </I18nextProvider>
-      </QueryClientProvider>,
-    );
-    rowButton(0)!.focus();
-    const send = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    for (let i = 0; i < 10; i++) {
-      send('ArrowDown');
-      await act(async () => undefined); // let each key commit, like a real key repeat
-    }
-    // Each key committed, but none of them told the parent (a parent update per key was #185).
-    expect(document.activeElement?.getAttribute('data-row-index')).toBe('10');
-    expect(onActiveChange).not.toHaveBeenCalled();
-    await waitFor(() => expect(onActiveChange).toHaveBeenCalledTimes(1));
-    expect((onActiveChange.mock.calls[0]![0] as Channel).name).toBe('Channel 10');
-    await new Promise((r) => setTimeout(r, ACTIVE_SETTLE_MS + 50));
-    expect(onActiveChange).toHaveBeenCalledTimes(1);
-  });
-
   it('a key onto a row that is still loading keeps focus in the list, and focus lands on the row once it loads', async () => {
     const all = Array.from({ length: 200 }, (_, i) => makeChannel(i));
     let release: () => void = () => undefined;
@@ -701,15 +539,6 @@ describe('Live list: keys survive row recycling (round 2)', () => {
 
 describe('guide grid (round 2)', () => {
   const grid = () => screen.getByTestId('epg-grid');
-
-  it('ribbon text padding keeps a clipped title inside its programme block', () => {
-    // A cell 100 px into the track, 300 px wide: text starts at left + 10, so it is padded by scroll - 102,
-    // and keeps at least 48 px of text (300 - 20 - 48 = 232 max).
-    expect(cellTextPadPx(200, 100, 300)).toBe(98);
-    expect(cellTextPadPx(1000, 100, 300)).toBe(232);
-    // A cell too narrow to keep 48 px is never padded.
-    expect(cellTextPadPx(500, 0, 60)).toBe(0);
-  });
 
   it('the grid keeps a clipped title sticky without per-scroll transforms or an inherited variable', async () => {
     const now = Date.now();

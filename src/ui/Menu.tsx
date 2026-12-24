@@ -106,6 +106,15 @@ function isAction(i: MenuItem): i is MenuAction {
   return !('type' in i);
 }
 
+/**
+ * The size an element is laid out at. Its box on screen is smaller while the pop-in scales it, and
+ * a menu placed by that box ended below the window. (jsdom lays nothing out: there it is the box.)
+ */
+export function laidOutSize(el: HTMLElement): { width: number; height: number } {
+  const box = el.getBoundingClientRect();
+  return { width: el.offsetWidth || box.width, height: el.offsetHeight || box.height };
+}
+
 /** Gap between trigger and menu, and the minimum distance kept from the viewport edge. */
 const GAP = 6;
 const MARGIN = 8;
@@ -136,11 +145,13 @@ interface MenuAnchor {
  * Where a menu of `size` opens next to its trigger. It drops below the
  * trigger, or opens upward when it would leave the viewport and there is more
  * room above; `align` lines it up with the trigger's start or end edge
- * (logical, so `end` is the left edge in RTL). With `placement: 'inline-end'`
- * it opens beside the trigger instead, on its inline-end side (the other side
+ * (logical, so `end` is the left edge in RTL). A menu too tall for either
+ * opens beside the trigger when a side has room: over it, the item under the
+ * pointer would take a double click. With `placement: 'inline-end'`
+ * it opens beside the trigger in any case, on its inline-end side (the other side
  * when that has more room), top edges lined up, or bottom edges near the
  * bottom of the screen. The result is clamped so the menu stays fully on
- * screen. Exported for tests.
+ * screen.
  */
 export function placeMenu(
   anchor: MenuAnchor,
@@ -164,6 +175,10 @@ export function placeMenu(
   }
   const below = viewport.height - anchor.bottom - GAP - MARGIN;
   const above = anchor.top - GAP - MARGIN;
+  if (size.height > below && size.height > above) {
+    const beside = placeMenu(anchor, size, viewport, { ...opts, placement: 'inline-end' });
+    if (beside.left >= anchor.right || beside.left + size.width <= anchor.left) return beside;
+  }
   const side = size.height > below && above > below ? 'above' : 'below';
   let top = side === 'below' ? anchor.bottom + GAP : anchor.top - GAP - size.height;
   const alignRight = (opts.align === 'end') !== opts.rtl;
@@ -218,9 +233,8 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
       setPos({ top: 0, left: 0, side: 'below' });
       return;
     }
-    const size = menu.getBoundingClientRect();
     setPos(
-      placeMenu(anchor.rect, { width: size.width, height: size.height }, { width: window.innerWidth, height: window.innerHeight }, {
+      placeMenu(anchor.rect, laidOutSize(menu), { width: window.innerWidth, height: window.innerHeight }, {
         align,
         rtl: anchor.rtl,
         placement,

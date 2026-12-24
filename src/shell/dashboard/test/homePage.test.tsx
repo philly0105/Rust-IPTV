@@ -434,7 +434,7 @@ describe('when something fails', () => {
     it('one error stands for them, in the place of the picture, and what did load stays below it', async () => {
       open(full(), down());
       const error = await screen.findByTestId('dashboard-error');
-      expect(within(error).getByRole('heading', { name: "Couldn't load your dashboard" })).toBeTruthy();
+      expect(within(error).getByRole('heading', { name: "Couldn't load Home" })).toBeTruthy();
       // What to do about it is about their own data, not about the provider.
       expect(within(error).getByText(/stored on your Tsrust server/)).toBeTruthy();
       expect(within(error).queryByText(/provider/)).toBeNull();

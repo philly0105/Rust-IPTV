@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { vi } from 'vitest';
 import { create } from 'zustand';
 
-import type { ItemRef, Settings, Source } from '@/api/types';
+import type { Category, ItemRef, Settings, Source } from '@/api/types';
 import { DEFAULT_SETTINGS } from '@/api/types';
 import common from '@/i18n/en/common.json';
 // The pages borrow words from their neighbours: the bar's Back, a menu's entries, the list button.
@@ -21,6 +21,8 @@ import shell from '@/i18n/en/shell.json';
 import vod from '@/i18n/en/vod.json';
 import { PageHead } from '@/shell/PageHead';
 import { useOutletScrollMemory } from '@/shell/scrollMemory';
+
+import type { Categories } from '../hooks/useCategories';
 
 export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
@@ -54,6 +56,9 @@ interface FakePlayer {
   positionSeconds: number;
   durationSeconds?: number;
   queue: { ref?: ItemRef; episodeId?: string; url: string; resumeSeconds?: number }[];
+  /** The picture has the whole window (Full window). */
+  isWindowFilled: boolean;
+  toggleWindowFill: () => void;
   stop: () => void;
 }
 export const usePlayerStore = create<FakePlayer>((set) => ({
@@ -62,7 +67,9 @@ export const usePlayerStore = create<FakePlayer>((set) => ({
   status: 'idle',
   positionSeconds: 0,
   queue: [],
-  stop: () => set({ source: undefined, status: 'idle', queue: [] }),
+  isWindowFilled: false,
+  toggleWindowFill: () => set((s) => ({ isWindowFilled: !s.isWindowFilled })),
+  stop: () => set({ source: undefined, status: 'idle', queue: [], isWindowFilled: false }),
 }));
 export const played: unknown[] = [];
 export async function playItem(args: { ref: ItemRef; episodeId?: string }): Promise<void> {
@@ -104,10 +111,10 @@ export function installDomStubs(): void {
 }
 
 /**
- * A ResizeObserver the test drives (P2-RAILS). The rails, the edge fades and the landing's
- * viewport height read their sizes in its callback, after the browser's layout, and jsdom never
- * lays out: `layOut()` stands in for that layout and delivers each watched element's first
- * callback, as an observer reports a new target once and then only when its size changes.
+ * A ResizeObserver the test drives (P2-RAILS). The rails and the edge fades read their sizes in its
+ * callback, after the browser's layout, and jsdom never lays out: `layOut()` stands in for that
+ * layout and delivers each watched element's first callback, as an observer reports a new target
+ * once and then only when its size changes.
  * Install before rendering; `restore()` puts the previous global back.
  */
 export function fakeResizeObservers(): { layOut: () => void; restore: () => void } {
@@ -173,11 +180,11 @@ export function layOutBox(el: Element, box: { clientWidth: number; scrollWidth: 
 
 /**
  * Focuses `el` the way Tab does. VirtualGrid starts its cursor on the first title only for
- * keyboard focus (`:focus-visible`), and jsdom decides that from the last input event, which an
- * earlier click (in this test or the one before) leaves as a mouse event.
+ * keyboard focus (`:focus-visible`), which jsdom guesses from what came before it: pinned here.
  */
 export function keyboardFocus(el: HTMLElement): void {
-  fireEvent.keyDown(document.documentElement, { key: 'Tab' });
+  const real = el.matches.bind(el);
+  vi.spyOn(el, 'matches').mockImplementation((selector: string) => (selector === ':focus-visible' ? document.activeElement === el : real(selector)));
   act(() => el.focus());
 }
 
@@ -202,6 +209,14 @@ function Outlet({ children }: { children: ReactNode }) {
 
 /** The scroller a page scrolls with. */
 export const pageScroller = (): HTMLElement => document.getElementById('main')!;
+
+/** Scrolls the page. jsdom lays nothing out, so the scroller is first given the height to scroll in, which Back waits for. */
+export function scrollPageTo(top: number): void {
+  const main = pageScroller();
+  Object.defineProperty(main, 'scrollHeight', { configurable: true, value: 100_000 });
+  main.scrollTop = top;
+  fireEvent.scroll(main);
+}
 
 /**
  * Renders `routes` at `path`, as the shell shows a page. `gcTime` 0 drops a query once no page reads
@@ -245,6 +260,22 @@ export function makeSource(id: string, kind: Source['kind'], name: string): Sour
   } as Source;
 }
 
+/** What a page knows about its categories (useCategories), for the parts of it that are rendered alone. */
+export function categoriesOf(list: readonly Category[] | undefined, patch: Partial<Categories> = {}): Categories {
+  const shown = list?.filter((c) => !c.hidden);
+  return {
+    query: { isPending: list === undefined, isError: false, error: null, refetch: async () => undefined } as unknown as Categories['query'],
+    shown,
+    hiddenCount: (list?.length ?? 0) - (shown?.length ?? 0),
+    titles: shown?.reduce((n, c) => n + c.itemCount, 0),
+    regions: [],
+    region: null,
+    pickRegion: () => undefined,
+    picked: shown,
+    ...patch,
+  };
+}
+
 /** Opens the "…" menu of a title's page (favorite, watched, download, other sources, the lock) and returns it. */
 export async function openHeroMenu(): Promise<HTMLElement> {
   fireEvent.click(await within(await screen.findByTestId('vod-hero-actions')).findByRole('button', { name: /^More actions/ }));
@@ -254,6 +285,17 @@ export async function openHeroMenu(): Promise<HTMLElement> {
 /** Presses an entry of that menu. */
 export async function pickHeroAction(name: string | RegExp): Promise<void> {
   fireEvent.click(within(await openHeroMenu()).getByRole('menuitem', { name }));
+}
+
+/** Opens the "…" menu beside the categories (search, Hide watched, Manage categories) and returns it. */
+export async function openToolsMenu(): Promise<HTMLElement> {
+  fireEvent.click(within(await screen.findByTestId('vod-tools')).getByRole('button', { name: /^More actions/ }));
+  return screen.findByRole('menu');
+}
+
+/** Presses an entry of that menu. Its name goes on with the keys that do the same. */
+export async function pickTool(name: string): Promise<void> {
+  fireEvent.click(within(await openToolsMenu()).getByRole('menuitem', { name: new RegExp(`^${name}`) }));
 }
 
 /** Opens an episode's menu from its own button and returns it. `episode` is its code, and its title where the code is not enough: "S01E02". */

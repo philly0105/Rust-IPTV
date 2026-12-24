@@ -200,11 +200,7 @@
   "epgRefreshAll": "刷新所有节目指南",
   "epgRefreshFailed": "无法刷新节目指南",
   "epgUnreadable": "此节目指南有一部分无法读取：{{seen}} 个节目中有 {{skipped}} 个的时间格式无法识别。请检查 URL 或咨询你的服务商。",
-  "epgViewMode": "节目指南布局",
   "epgDisplayGroup": "显示",
-  "epgViewModeHint": "节目指南显示频道节目的方式。",
-  "epgViewList": "列表",
-  "epgViewTimeline": "时间轴",
 
   "tmdbEnabled": "从 TMDB 获取海报和详情",
   "tmdbEnabledHint": "将电影和剧集标题发送到 TMDB，以查找海报和详情。",

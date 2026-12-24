@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type CatchupChannel, fillCatchupTemplate, isM3uCatchupSupported, m3uCatchupMode, resolveM3uCatchupUrl } from '../lib/catchup';
 import { displayChannelName, stripCountryPrefix } from '../lib/channelName';
-import { HOUR, MINUTE, canCatchUp, hasUsableArchive, lookbackMs, shiftNowNext, shiftProgram } from '../lib/epgTime';
+import { HOUR, MINUTE, canCatchUp, hasUsableArchive, shiftNowNext, shiftProgram } from '../lib/epgTime';
 
 // 2026-10-11 10:00 UTC to 11:30 UTC, watched at 12:00 UTC.
 const START = Date.UTC(2026, 9, 11, 10, 0);
@@ -102,11 +102,6 @@ describe('catch-up gating for M3U', () => {
     expect(hasUsableArchive({ archive: { enabled: true } }, 'xtream')).toBe(true);
     // outside the 72 h window
     expect(canCatchUp(p(NOW - 80 * HOUR, NOW - 79 * HOUR), usable, 'm3u', NOW)).toBe(false);
-  });
-
-  it('looks back over the archive window, at most 7 days', () => {
-    expect(lookbackMs({ archive: { enabled: true, durationHours: 72 } })).toBe(72 * HOUR);
-    expect(lookbackMs({ archive: { enabled: true, durationHours: 24 * 14 } })).toBe(168 * HOUR);
   });
 });
 

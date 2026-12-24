@@ -18,7 +18,7 @@ vi.mock('@/features/player/components/HeroStage', () => ({ default: ({ melt }: {
 vi.mock('@/ui/artSeed', async (orig) => ({ ...(await orig<typeof import('@/ui/artSeed')>()), useArtSeed: (src?: string | null) => (src ? asked.seeds.get(src) : null) }));
 vi.mock('react-i18next', async (orig) => ({ ...(await orig<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
-const { Hero, HeroActions } = await import('../Hero');
+const { Hero, HeroActions, HeroPlay } = await import('../Hero');
 const { Ident, Shot, ShotLogo } = await import('../Ident');
 const { NowTile } = await import('../NowTile');
 const { usePlaying } = await import('../playing');
@@ -236,6 +236,43 @@ describe('what plays', () => {
   });
 });
 
+describe('the white button', () => {
+  it('starts what the page is about; while that plays, it gives it the whole window and starts nothing', () => {
+    const start = vi.fn();
+    const view = render(
+      <HeroPlay playing={false} onPlay={start}>
+        Watch live
+      </HeroPlay>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Watch live' }));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(asked.opened).toBe(0);
+    view.rerender(
+      <HeroPlay playing onPlay={start}>
+        Watch live
+      </HeroPlay>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'windowFill' }));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(asked.opened).toBe(1);
+  });
+
+  it('what plays can always be opened, also when it could not be started from here', () => {
+    const view = render(
+      <HeroPlay playing={false} disabled onPlay={() => undefined}>
+        Play
+      </HeroPlay>,
+    );
+    expect(screen.getByRole<HTMLButtonElement>('button').disabled).toBe(true);
+    view.rerender(
+      <HeroPlay playing disabled onPlay={() => undefined}>
+        Play
+      </HeroPlay>,
+    );
+    expect(screen.getByRole<HTMLButtonElement>('button').disabled).toBe(false);
+  });
+});
+
 describe('the words', () => {
   it('stand in the page in reading order: what it is, what to do, what is beside and under them', () => {
     render(
@@ -252,6 +289,44 @@ describe('the words', () => {
     // Where the arrow keys enter a page (arrowFlow.ts).
     expect(document.querySelector('[data-hero] [data-hero-actions] button')!.textContent).toBe('Play');
     expect(document.querySelector('[data-hero]')!.textContent).toBe('FathomPlayGamesstills');
+  });
+});
+
+describe('beside a picture shown whole', () => {
+  const words = () => screen.getByRole('heading').parentElement!;
+  /** What the newest picture is, in the words' own terms: the selector they give way by. */
+  const beside = () => document.querySelector<HTMLElement>('[data-hero]')!.querySelector<HTMLElement>(':last-child > [data-hero-framed]')?.dataset.heroFramed;
+  const page = (art: Art) => (
+    <Hero size="home" art={art}>
+      <h1>{art.name}</h1>
+    </Hero>
+  );
+
+  it('the words end before it, so that no button stands on a poster in a small window', () => {
+    const view = render(page(film({ wide: undefined })));
+    // From the start, not once it has loaded: the buttons would move.
+    expect(beside()).toBe('poster');
+    expect(words().className).toContain('group-has-[:last-child>[data-hero-framed=poster]]/hero:max-w-');
+    expect(words().closest('.group\\/hero')).toBe(document.querySelector('[data-hero]'));
+    // One that fills the window leaves them their whole width, also while the poster dissolves under it.
+    view.rerender(page(film({ id: 'next' })));
+    expect(layers()).toHaveLength(2);
+    expect(beside()).toBeUndefined();
+    view.unmount();
+    render(page(film()));
+    load(pictures()[0]!, 480, 270);
+    expect(beside()).toBe('still');
+    expect(words().className).toContain('group-has-[:last-child>[data-hero-framed=still]]/hero:max-w-');
+  });
+
+  it('not while what it is of plays: the moving picture has the whole top', () => {
+    usePlaying.setState({ movable: true });
+    render(
+      <Hero size="home" art={film({ wide: undefined })} playing>
+        <h1>Fathom</h1>
+      </Hero>,
+    );
+    expect(words().className).not.toContain('data-hero-framed');
   });
 });
 

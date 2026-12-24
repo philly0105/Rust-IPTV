@@ -2,12 +2,11 @@
  * Campaign loop 2 (live channels): search answers within the budget (L2-live-2), the list jumps
  * to a channel tuned outside its loaded pages (L2-live-3), pages are read ahead of a scroll
  * (L2-live-4) but not while a drag passes them (LV-1), number entry commits as soon as no longer number exists (L2-live-7), a source
- * emptied by parental Hide mode says so (L2-settings-4), focus comes back to the row on Back even
- * from the shell's sidebar (L2-live-14), the ribbon header wraps on a phone (L2-live-15) and the
- * idle stage shrinks to a bar on a phone (L2-visual-13).
+ * emptied by parental Hide mode says so (L2-settings-4) and focus comes back to the channel on Back even
+ * from the shell's bar (L2-live-14).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, configure, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
@@ -17,11 +16,11 @@ import { channelPageArgs } from '@/api/bootPrefetch';
 import { rpcKey } from '@/api/query';
 import type { Channel, ItemRef, Page, PageQuery } from '@/api/types';
 
-import { resetChannelListMemory } from '../components/ChannelList';
-import { EpgRibbon } from '../components/EpgRibbon';
-import { LivePage, SEARCH_DEBOUNCE_MS } from '../components/LivePage';
+import { LivePage } from '../components/LivePage';
 import { DIGIT_COMMIT_MS, digitsComplete, useDigitEntry } from '../hooks/useDigitEntry';
 import { CHANNEL_PAGE_SIZE, PAGE_SETTLE_MS, usePagedChannels } from '../hooks/usePagedChannels';
+import { resetChannelGridMemory } from '../page/ChannelGrid';
+import { SEARCH_DEBOUNCE_MS } from '../page/useFind';
 import { i18n, installDomStubs, makeChannel, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
@@ -58,6 +57,9 @@ vi.mock('@/features/player/remote', async () => await import('./fakes'));
 const fakes = await import('./fakes');
 
 const ROUTE = [{ path: '/s/:sourceId/live', element: <LivePage /> }];
+/** Waits for a channel of the list; the top of the page may name it too. */
+const inList = async (name: string) => within(await screen.findByTestId('channel-list')).findByText(name);
+const channelAt = (i: number) => document.querySelector<HTMLButtonElement>(`[data-testid="channel-list"] button[data-row-index="${i}"]`)!;
 
 function serve(all: Channel[]) {
   return (a: unknown) => {
@@ -107,7 +109,8 @@ beforeAll(() => {
 beforeEach(() => {
   rpcMock.env.desktop = false;
   baseHandlers();
-  resetChannelListMemory();
+  localStorage.clear();
+  resetChannelGridMemory();
   fakes.usePlayerStore.setState({ source: undefined, zapContext: undefined });
   fakes.recorded.playItem.length = 0;
 });
@@ -126,17 +129,16 @@ describe('live search answers within 150 ms of the last key (L2-live-2)', () => 
   it('asks for the typed query after a short pause, well under the budget', async () => {
     expect(SEARCH_DEBOUNCE_MS).toBeLessThanOrEqual(100);
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     rpcMock.calls.length = 0;
     const started = performance.now();
-    // The group filter is a search field too now (the kit SearchInput).
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search channels' }), { target: { value: 'Channel 3' } });
     await waitFor(() => expect(channelCalls().some((q) => q.search === 'Channel 3')).toBe(true));
     const waited = performance.now() - started;
     // The request waits for the pause (jsdom render time varies too much to time the upper bound here).
     expect(waited).toBeGreaterThanOrEqual(SEARCH_DEBOUNCE_MS - 5);
     // The old rows stay up meanwhile: no loading skeleton between keys.
-    expect(screen.queryByTestId('channel-list-loading')).toBeNull();
+    expect(channelAt(0).textContent).toContain('Channel');
   });
 });
 
@@ -187,7 +189,7 @@ describe('number entry commits once no longer number exists (L2-live-7)', () => 
 
   it('the Live page asks for the highest number only once digits are typed', async () => {
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     const top = () => channelCalls().filter((q) => q.sort === 'number' && q.dir === 'desc' && q.limit === 1);
     expect(top()).toHaveLength(0);
     rpcMock.handlers['catalog.channelByNumber'] = (a) => makeChannel((a as { number: number }).number - 1);
@@ -317,7 +319,7 @@ describe('a channel tuned outside the loaded pages (L2-live-3)', () => {
   it("the list reads the playing channel's page when it is not loaded", async () => {
     baseHandlers(20000);
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     rpcMock.calls.length = 0;
     // Channel number 15001 (row 15000), tuned by number entry or a zap from elsewhere.
     act(() =>
@@ -348,19 +350,19 @@ describe('parental Hide mode emptying a source (L2-settings-4)', () => {
   });
 });
 
-describe('focus back on the row after Back from the sidebar (L2-live-14)', () => {
+describe('focus back on the channel after Back from the bar (L2-live-14)', () => {
   function Shell() {
     const navigate = useNavigate();
     return (
       <>
         <nav>
-          <button type="button" data-testid="side-fav" onClick={() => void navigate('/fav')}>
+          <button type="button" data-testid="bar-fav" onClick={() => void navigate('/fav')}>
             Favorites
           </button>
-          <button type="button" data-testid="side-live" onClick={() => void navigate('/s/src1/live')}>
+          <button type="button" data-testid="bar-live" onClick={() => void navigate('/s/src1/live')}>
             Live
           </button>
-          <button type="button" data-testid="side-back" onClick={() => void navigate(-1)}>
+          <button type="button" data-testid="bar-back" onClick={() => void navigate(-1)}>
             Back
           </button>
         </nav>
@@ -384,103 +386,53 @@ describe('focus back on the row after Back from the sidebar (L2-live-14)', () =>
       </QueryClientProvider>,
     );
 
-  it('Back with focus on a sidebar link returns focus to the row', async () => {
+  it('Back with focus on a link of the bar returns focus to the channel', async () => {
     renderShell();
-    await screen.findByText('Channel 0');
-    const row0 = document.querySelector<HTMLButtonElement>('[data-row-index="0"]')!;
+    await inList('Channel 0');
+    const row0 = channelAt(0);
     row0.focus();
     fireEvent.keyDown(row0, { key: 'ArrowDown' });
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     await waitFor(() => expect(document.activeElement?.getAttribute('data-row-index')).toBe('2'));
-    const fav = screen.getByTestId('side-fav');
+    const fav = screen.getByTestId('bar-fav');
     fav.focus();
     fireEvent.click(fav);
     await screen.findByText('Favorites page');
-    const back = screen.getByTestId('side-back');
+    const back = screen.getByTestId('bar-back');
     back.focus();
     fireEvent.click(back);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     await waitFor(() => expect(document.activeElement?.getAttribute('data-row-index')).toBe('2'));
   });
 
-  it('a sidebar link to Live (not Back) leaves focus on the link', async () => {
+  it('a link of the bar to Live (not Back) leaves focus on the link', async () => {
     renderShell();
-    await screen.findByText('Channel 0');
-    const row0 = document.querySelector<HTMLButtonElement>('[data-row-index="0"]')!;
+    await inList('Channel 0');
+    const row0 = channelAt(0);
     row0.focus();
     fireEvent.keyDown(row0, { key: 'ArrowDown' });
     await waitFor(() => expect(document.activeElement?.getAttribute('data-row-index')).toBe('1'));
-    fireEvent.click(screen.getByTestId('side-fav'));
+    fireEvent.click(screen.getByTestId('bar-fav'));
     await screen.findByText('Favorites page');
-    const live = screen.getByTestId('side-live');
+    const live = screen.getByTestId('bar-live');
     live.focus();
     fireEvent.click(live);
-    await screen.findByText('Channel 0');
+    await inList('Channel 0');
     await new Promise((r) => setTimeout(r, 50));
     expect(document.activeElement).toBe(live);
   });
 });
 
-describe('phone layout (L2-live-15, L2-visual-13)', () => {
-  it('the ribbon header wraps its buttons under the programme below 480 px', () => {
-    renderAt('/', [
-      {
-        path: '/',
-        element: <EpgRibbon channel={makeChannel(1)} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} />,
-      },
-    ]);
-    const header = screen.getByTestId('ribbon-header');
-    expect(header.className).toContain('flex-wrap');
-    expect((header.firstElementChild as HTMLElement).className).toContain('max-[480px]:basis-full');
-  });
-
-  it('with nothing playing the stage is a slim bar on a phone and the ribbon waits for a channel', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    const stage = screen.getByTestId('live-stage');
-    expect(stage.hasAttribute('data-idle')).toBe(true);
-    expect(stage.className).toContain('max-md:h-14');
-    // 16:9 from md up only (L3-player-4); a phone gets the slim bar.
-    expect(stage.className).not.toMatch(/(^|\s)aspect-video(\s|$)/);
-    expect(stage.className).toContain('md:aspect-video');
-    expect(stage.nextElementSibling?.className).toContain('max-md:hidden');
-
-    act(() =>
-      fakes.usePlayerStore.setState({ source: { url: '', kind: 'hls', title: 'Channel 1', ref: makeChannel(1).ref, isLive: true, isRadio: false } }),
-    );
-    await waitFor(() => expect(screen.getByTestId('live-stage').hasAttribute('data-idle')).toBe(false));
-    expect(screen.getByTestId('live-stage').className).toMatch(/(^|\s)aspect-video(\s|$)/);
-    expect(screen.getByTestId('live-stage').nextElementSibling?.className).not.toContain('max-md:hidden');
-  });
-
-  it('on a phone held sideways the screen keeps its 16:9 and the whole ribbon scrolls under it', async () => {
-    renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 0');
-    // Under 30rem tall on a touch screen: a 330 px column left a 68 px picture under a full ribbon.
-    const short = 'pointer-coarse:[@media(max-height:30rem)]:md:';
-    const stage = screen.getByTestId('live-stage');
-    expect(stage.className).toContain(`${short}shrink-0!`);
-    expect(stage.nextElementSibling?.className).toContain(`${short}shrink!`);
-    expect(stage.nextElementSibling?.className).toContain(`${short}overflow-y-auto`);
-    // In block flow, so the ribbon keeps its timeline instead of being squeezed to its header.
-    expect(stage.nextElementSibling?.className).toContain(`${short}block`);
-    // Elsewhere the screen gives way first, and the ribbon keeps its height.
-    expect(stage.className).toContain('md:shrink');
-    expect(stage.nextElementSibling?.className).toContain('md:shrink-0');
-  });
-});
-
 describe('Play in MPV from the list (L2-desktop-9)', () => {
-  it('hands the stage to the external player instead of leaving "Nothing playing"', async () => {
+  it('hands the channel to the external player, and the app says that it plays there', async () => {
     rpcMock.env.desktop = true;
     rpcMock.handlers['parental.status'] = () => ({ enabled: false, mode: 'ask', unlocked: false, hasPin: false });
     rpcMock.handlers['parental.check'] = () => ({ allowed: true });
     rpcMock.handlers['xtream.streamUrl'] = () => ({ url: 'http://mock/live/2.ts', kind: 'mpegts' });
     rpcMock.handlers['player.openExternal'] = () => null;
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 2');
-    const row = document.querySelector<HTMLElement>('[data-testid="channel-list"] [data-row-index="2"]')!.parentElement!;
-    fireEvent.contextMenu(row, { clientX: 40, clientY: 40 });
+    await inList('Channel 2');
+    fireEvent.contextMenu(channelAt(2), { clientX: 40, clientY: 40 });
     fireEvent.click(await screen.findByRole('menuitem', { name: /mpv/ }));
     await waitFor(() => expect(fakes.usePlayerStore.getState().mode).toBe('external'));
     expect(rpcMock.calls.some((c) => c.cmd === 'player.openExternal' && (c.args as { player: string }).player === 'mpv')).toBe(true);
@@ -488,7 +440,7 @@ describe('Play in MPV from the list (L2-desktop-9)', () => {
     expect(state.source?.url).toBe('http://mock/live/2.ts');
     expect(state.source?.ref?.itemId).toBe('c2');
     expect(state.status).toBe('playing');
-    // Through the store, with the player chosen here, so the stage's Reopen uses it too (L3-live-ch-x4).
+    // Through the store, with the player chosen here, so Reopen uses it too (L3-live-ch-x4).
     expect(fakes.recorded.play.at(-1)?.opts).toEqual({ mode: 'external', externalPlayer: 'mpv', queue: [] });
   });
 
@@ -499,9 +451,8 @@ describe('Play in MPV from the list (L2-desktop-9)', () => {
     rpcMock.handlers['xtream.streamUrl'] = () => ({ url: 'http://mock/live/3.ts', kind: 'mpegts' });
     rpcMock.handlers['player.openExternal'] = () => null;
     renderAt('/s/src1/live', ROUTE);
-    await screen.findByText('Channel 3');
-    const row = document.querySelector<HTMLElement>('[data-testid="channel-list"] [data-row-index="3"]')!.parentElement!;
-    fireEvent.contextMenu(row, { clientX: 40, clientY: 40 });
+    await inList('Channel 3');
+    fireEvent.contextMenu(channelAt(3), { clientX: 40, clientY: 40 });
     fireEvent.click(await screen.findByRole('menuitem', { name: /VLC/ }));
     await waitFor(() => expect(fakes.usePlayerStore.getState().status).toBe('playing'));
     expect(fakes.recorded.play.at(-1)?.opts).toEqual({ mode: 'external', externalPlayer: 'vlc', queue: [] });

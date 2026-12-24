@@ -205,11 +205,7 @@
   "epgRefreshAll": "Atualizar todos os guias",
   "epgRefreshFailed": "Não foi possível atualizar o guia",
   "epgUnreadable": "Não foi possível ler parte deste guia: {{skipped}} de {{seen}} programas têm uma hora num formato desconhecido. Verifique o URL ou contacte o seu fornecedor.",
-  "epgViewMode": "Layout do guia",
   "epgDisplayGroup": "Exibição",
-  "epgViewModeHint": "Como o guia mostra os programas de um canal.",
-  "epgViewList": "Lista",
-  "epgViewTimeline": "Linha do tempo",
 
   "tmdbEnabled": "Buscar pôsteres e detalhes no TMDB",
   "tmdbEnabledHint": "Envia títulos de filmes e séries ao TMDB para buscar pôsteres e detalhes.",

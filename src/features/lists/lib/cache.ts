@@ -103,6 +103,17 @@ export function move<T>(list: readonly T[], from: number, to: number): T[] {
   return out;
 }
 
+/**
+ * A list's entries once the channel at `from` has moved to `to`, both counted among the ones that can be
+ * watched, as its page shows them. What the provider dropped stays where it is between them.
+ */
+export function moveAvailable(entries: readonly CustomListEntry[], from: number, to: number): CustomListEntry[] {
+  const watchable = (e: CustomListEntry) => e.available && !!e.channel;
+  const moved = move(entries.filter(watchable), from, to);
+  let next = 0;
+  return entries.map((e) => (watchable(e) ? moved[next++]! : e));
+}
+
 /** Puts `item` back at `index` (clamped) in `list`, unless an equal item is already there. */
 export function reinsert<T>(list: readonly T[], item: T, index: number, same: (a: T, b: T) => boolean): T[] {
   const out = list.filter((x) => !same(x, item));

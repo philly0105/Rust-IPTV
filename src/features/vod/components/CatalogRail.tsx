@@ -21,7 +21,6 @@ export const CATALOG_RAIL_LIMIT = 20;
  */
 const MIN_RATED = 3;
 
-
 export interface CatalogRailProps {
   title: ReactNode;
   count?: ReactNode;

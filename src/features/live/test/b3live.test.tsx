@@ -11,11 +11,9 @@ import type { Category, Channel, Page, PageQuery } from '@/api/types';
 import { scaleRowPx, setUiScaleState } from '@/ui/scale';
 
 import { EpgGridPage } from '../components/EpgGridPage';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { ManageCategoriesDialog } from '../components/ManageCategoriesDialog';
-import { HOUR, MINUTE } from '../lib/epgTime';
 import { cardHeight, lineHeight } from '../page/layout';
-import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
+import { installDomStubs, makeChannel, renderAt, settings } from './harness';
 import { address, forgetLive, goTo, openChip, openLive, scrollPage } from './page';
 
 const rpcMock = vi.hoisted(() => {
@@ -125,11 +123,6 @@ describe('Live list: place kept on return', () => {
   });
 
   it('restores the scroll offset, so the same channels are on screen', async () => {
-    // What is in the outlet moves with it, as in a browser: the list reads there where it begins.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const top = -(this.parentElement?.closest('[data-shell-outlet]')?.scrollTop ?? 0);
-      return { x: 0, y: top, top, bottom: top, left: 0, right: 0, width: 0, height: 0, toJSON: () => ({}) };
-    });
     openLive();
     await inList('Channel 0');
     await scrollPage(LINE * 200);
@@ -406,39 +399,7 @@ describe('Live list: 10k channels (SC7)', () => {
   });
 });
 
-describe('Guide ribbon and guide page states', () => {
-  const ribbon = (channel?: Channel) => (
-    <EpgRibbon channel={channel} sourceKind="xtream" watchingLive={false} onPlayLive={() => undefined} onMapEpg={() => undefined} />
-  );
-
-  it('ribbon: no channel asks you to pick one', () => {
-    renderAt('/', [{ path: '/', element: ribbon(undefined) }]);
-    expect(screen.getByText('Pick a channel to see what is on')).toBeTruthy();
-  });
-
-  it('ribbon: loading shows a busy skeleton', async () => {
-    rpcMock.handlers['epg.programs'] = () => new Promise(() => undefined);
-    renderAt('/', [{ path: '/', element: ribbon(makeChannel(4)) }]);
-    expect((await screen.findByLabelText('Loading guide')).getAttribute('aria-busy')).toBe('true');
-  });
-
-  it('ribbon: a failed guide shows the error and Retry asks again', async () => {
-    let fail = true;
-    rpcMock.handlers['epg.programs'] = () => {
-      if (fail) throw new Error('Guide timed out');
-      return [];
-    };
-    renderAt('/', [{ path: '/', element: ribbon(makeChannel(4)) }]);
-    expect(await screen.findByText('Guide timed out')).toBeTruthy();
-    fail = false;
-    fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
-    // L1-live-3: one line that does not repeat the channel name already shown above it.
-    const note = await screen.findByTestId('ribbon-no-guide');
-    expect(note.textContent).toContain('No guide data');
-    expect(note.textContent).not.toContain('Channel 4');
-    expect(screen.getByRole('button', { name: 'Match guide channel' })).toBeTruthy();
-  });
-
+describe('What is asked of the guide', () => {
   it('holding an arrow key asks the guide for nothing: what is on is known for the channels on screen', async () => {
     // A playlist has no short guide of its own to ask for the channels on screen meanwhile.
     rpcMock.handlers['sources.get'] = () => ({ id: 'src1', kind: 'm3u', name: 'Demo', epg: { detectedUrls: [], manualUrls: [], disabledUrls: [] } });
@@ -547,7 +508,7 @@ describe('Live list: density and UI scale', () => {
   });
 });
 
-describe('Ribbon list and group manager: density and UI scale', () => {
+describe('Group manager: density and UI scale', () => {
   afterEach(() => {
     cleanup();
     setUiScaleState(1, 'comfortable');
@@ -561,32 +522,6 @@ describe('Ribbon list and group manager: density and UI scale', () => {
       expect(slot.style.transform, `row ${i} offset`).toBe(`translateY(${i * h}px)`);
     });
   }
-
-  it("the ribbon's list rows follow a density or scale change without a remount", async () => {
-    const now = Date.now();
-    rpcMock.handlers['settings.get'] = () => settings({ epgViewMode: 'list' });
-    rpcMock.handlers['epg.programs'] = () => [
-      program('Morning News', now - 30 * MINUTE, now + 30 * MINUTE),
-      program('Midday Report', now + 30 * MINUTE, now + 90 * MINUTE),
-      program('Evening Film', now + 90 * MINUTE, now + 3 * HOUR),
-    ];
-    renderAt('/', [{ path: '/', element: <EpgRibbon channel={makeChannel(1)} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} /> }]);
-    const list = await screen.findByRole('list', { name: 'List' }, { timeout: 10_000 });
-    await within(list).findByText('Evening Film');
-    const slots = () => within(list).getAllByRole('listitem');
-    // 52 px at 100 %: a text-sm title over a text-xs line, with 16 px of room around them.
-    expectSlots(slots(), 52);
-
-    act(() => setUiScaleState(1.25, 'comfortable'));
-    const large = scaleRowPx(52, 16, 1.25, 'comfortable');
-    expect(large).toBeGreaterThan(52);
-    expectSlots(slots(), large);
-
-    act(() => setUiScaleState(1, 'compact'));
-    const compact = scaleRowPx(52, 16, 1, 'compact');
-    expect(compact).toBeLessThan(52);
-    expectSlots(slots(), compact);
-  });
 
   it("the group manager's rows follow the UI scale, and a density change while it is open", async () => {
     rpcMock.handlers['catalog.categories'] = () =>
@@ -604,20 +539,5 @@ describe('Ribbon list and group manager: density and UI scale', () => {
     const compact = scaleRowPx(42, 20, 1, 'compact');
     expect(compact).toBeLessThan(42);
     expectSlots(slots(), compact);
-  });
-});
-
-describe('Up next in a gap in the guide (live3 follow-up)', () => {
-  it('does not list again the programme the Now card already shows as up next', async () => {
-    const now = Date.now();
-    // A gap past the timeline's end: the card rests on "Off Air", the list starts after it.
-    rpcMock.handlers['epg.programs'] = () => [program('Off Air', now + 6 * HOUR, now + 6 * HOUR + 10 * MINUTE), program('Classic Sitcom Marathon', now + 7 * HOUR, now + 8 * HOUR)];
-    renderAt('/', [
-      { path: '/', element: <EpgRibbon channel={makeChannel(1)} sourceKind="xtream" watchingLive onPlayLive={() => undefined} onMapEpg={() => undefined} details /> },
-    ]);
-    const list = await screen.findByTestId('up-next', {}, { timeout: 10_000 });
-    expect(screen.getByTestId('ribbon-header').textContent).toContain('Off Air');
-    expect(within(list).getByText('Classic Sitcom Marathon')).toBeTruthy();
-    expect(within(list).queryByText('Off Air')).toBeNull();
   });
 });

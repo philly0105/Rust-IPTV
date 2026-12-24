@@ -37,7 +37,7 @@ const onToggleWatched = vi.fn();
 const onDownload = vi.fn();
 const onDownloadSeason = vi.fn();
 
-type Patch = Partial<Omit<EpisodesSectionProps, 'episodes' | 'season' | 'onSeason'>>;
+type Patch = Partial<Omit<EpisodesSectionProps, 'episodes' | 'season' | 'onSeason' | 'seasons'>>;
 
 function Section({ seasons, ...patch }: Patch & { seasons: Season[] }) {
   const [at, setAt] = useState(seasons[0]?.number);

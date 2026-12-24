@@ -204,7 +204,7 @@ export function SourcesPage() {
   // now (Home's first-run welcome opens the dialog in place and does the same itself), but a link
   // can. After a successful add they go back there, to the content they came for. The very first
   // source opens on its own content instead (SS-6), from wherever the add started: its channels
-  // are one click from playing. Sent by the rail's Movies or Series row (`?for=`), it opens on
+  // are one click from playing. Sent by the bar's Movies or Shows (`?for=`), it opens on
   // that section when the source has it.
   const returnTo = safeReturnPath(params.get('from'));
   const forSection = params.get('for');
@@ -480,7 +480,7 @@ export function SourcesPage() {
         const list = queryClient.getQueryData<Source[]>(rpcKey('sources.list'));
         if (list) setCache(list.filter((s) => s.id !== target.id));
         // Its titles leave My List, Favorites, Recent and Continue watching now, before the
-        // source is un-hidden: the rails must not show them again until the refetch lands.
+        // source is un-hidden: Home's rows must not show them again until the refetch lands.
         dropSourcesFromLists(queryClient, [target.id]);
         useImportProgressStore.getState().clear(target.id);
         void Promise.all([

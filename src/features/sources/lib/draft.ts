@@ -481,8 +481,8 @@ export function patchNeedsRefresh(patch: SourcePatch, before?: Pick<Source, 'm3u
 /**
  * The name an add uses when the optional Name field is left empty: the one the current address or
  * file suggests, or `pasted` for a pasted playlist, which has neither. A name another source already
- * has (`taken`, any case) gets the first free number, "sports (2)", so the rail never lists two
- * sources that read the same.
+ * has (`taken`, any case) gets the first free number, "sports (2)", so no list shows two sources
+ * that read the same.
  */
 export function defaultName(d: SourceDraft, pasted: string, taken: readonly string[] = []): string {
   const name =

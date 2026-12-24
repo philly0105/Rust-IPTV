@@ -215,6 +215,19 @@ describe('a rest on a card', () => {
     expect(opened()).toEqual([]);
   });
 
+  it('something else that scrolls leaves it open: the notification that its own button brought up', () => {
+    render(<Row />);
+    const notes = document.body.appendChild(document.createElement('ol'));
+    point('Night Train');
+    wait(OPEN_REST_MS);
+    fireEvent.scroll(notes);
+    expect(opened()).toEqual(['Play Night Train']);
+    notes.remove();
+    // Its own row, scrolled sideways, does not.
+    fireEvent.scroll(screen.getByTestId('row').firstElementChild!);
+    expect(opened()).toEqual([]);
+  });
+
   it('other titles in the same places: the row is simply new', () => {
     const onOpen = vi.fn();
     const view = render(<Row onOpen={onOpen} resetKey="a" />);
@@ -290,6 +303,61 @@ describe('with the keyboard', () => {
     } finally {
       window.removeEventListener('keydown', outer);
     }
+  });
+
+  it('leaves Escape to a menu that came up over it, not to the dialog it stands in', () => {
+    render(
+      <>
+        <Row />
+        <div role="menu">
+          <button type="button" role="menuitem">
+            Add to list
+          </button>
+        </div>
+      </>,
+    );
+    point('Night Train');
+    wait(OPEN_REST_MS);
+    expect(fireEvent.keyDown(screen.getByRole('menuitem'), { key: 'Escape' })).toBe(true);
+    expect(opened()).toEqual(['Play Night Train']);
+    cleanup();
+    render(
+      <div role="dialog" aria-label="Pick one">
+        <button type="button">Close</button>
+        <Row />
+      </div>,
+    );
+    point('Night Train');
+    wait(OPEN_REST_MS);
+    expect(fireEvent.keyDown(screen.getByRole('button', { name: 'Close' }), { key: 'Escape' })).toBe(false);
+    expect(opened()).toEqual([]);
+  });
+
+  it('gives the focus on one of its buttons back to the card as it goes, and stays shut', () => {
+    const view = render(<Row resetKey="a" />);
+    const toButton = () => {
+      act(() => card('Night Train').focus());
+      wait(OPEN_REST_MS);
+      act(() => screen.getByRole('button', { name: 'Play Night Train' }).focus());
+    };
+    toButton();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(card('Night Train'));
+    wait(2000);
+    expect(opened()).toEqual([]);
+    // The title left the row by its own button: what stands there now has the focus.
+    act(() => card('Night Train').blur());
+    toButton();
+    view.rerender(<Row resetKey="b" />);
+    expect(document.activeElement).toBe(card('Night Train'));
+    // Another card opens under the pointer.
+    act(() => card('Night Train').blur());
+    toButton();
+    point('Quiet Coast');
+    wait(OPEN_NEXT_MS);
+    expect(document.activeElement).toBe(card('Night Train'));
+    wait(2000);
+    expect(opened()).toEqual(['Play Quiet Coast']);
   });
 
   it("follows a listbox's cursor, whose cells take no focus", () => {

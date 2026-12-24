@@ -200,11 +200,7 @@
   "epgRefreshAll": "모든 가이드 새로 고침",
   "epgRefreshFailed": "가이드를 새로 고칠 수 없습니다",
   "epgUnreadable": "이 편성표의 일부를 읽을 수 없습니다. 프로그램 {{seen}}개 중 {{skipped}}개의 시간이 알 수 없는 형식입니다. URL을 확인하거나 제공업체에 문의하세요.",
-  "epgViewMode": "가이드 레이아웃",
   "epgDisplayGroup": "표시",
-  "epgViewModeHint": "가이드에서 채널의 프로그램을 표시하는 방식입니다.",
-  "epgViewList": "목록",
-  "epgViewTimeline": "타임라인",
 
   "tmdbEnabled": "TMDB에서 포스터와 상세 정보 가져오기",
   "tmdbEnabledHint": "포스터와 세부 정보를 찾기 위해 영화 및 시리즈 제목을 TMDB로 보냅니다.",

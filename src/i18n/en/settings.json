@@ -201,11 +201,7 @@
   "epgRefreshAll": "Refresh all guides",
   "epgRefreshFailed": "Couldn't refresh the guide",
   "epgUnreadable": "Part of this guide couldn't be read: {{skipped}} of {{seen}} programmes have a time in a format the app doesn't recognize. Check the URL or ask your provider.",
-  "epgViewMode": "Guide layout",
   "epgDisplayGroup": "Display",
-  "epgViewModeHint": "How the guide shows a channel's programmes.",
-  "epgViewList": "List",
-  "epgViewTimeline": "Timeline",
 
   "tmdbEnabled": "Get posters and details from TMDB",
   "tmdbEnabledHint": "Sends movie and series titles to TMDB to look up posters and details.",

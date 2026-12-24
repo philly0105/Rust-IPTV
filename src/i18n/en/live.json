@@ -20,7 +20,7 @@
   "channelsFor": "Channels for \"{{query}}\"",
   "stationsFor": "Stations for \"{{query}}\"",
   "onlyIn": "Only in {{group}}",
-  "findElsewhere": "The main search also looks through movies, series and the guide.",
+  "findElsewhere": "The main search also looks through movies, shows and the guide.",
   "sourceLoading": "This source is still loading",
   "gamesAndScores": "Games and scores",
   "channelPrograms": "Programmes on this channel",

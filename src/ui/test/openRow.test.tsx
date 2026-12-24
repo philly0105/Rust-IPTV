@@ -30,7 +30,7 @@ beforeAll(() => {
   const matches = Element.prototype.matches;
   Element.prototype.matches = function (this: Element, sel: string) {
     return sel === ':focus-visible' ? shows && document.activeElement === this : matches.call(this, sel);
-  };
+  } as typeof matches;
   window.matchMedia = ((query: string) => ({ matches: still && query.includes('reduced-motion'), media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 });
 beforeEach(() => {

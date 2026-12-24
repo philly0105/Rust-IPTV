@@ -54,7 +54,7 @@ beforeAll(() => {
   const matches = Element.prototype.matches;
   Element.prototype.matches = function (this: Element, sel: string) {
     return sel === ':focus-visible' ? shows && document.activeElement === this : matches.call(this, sel);
-  };
+  } as typeof matches;
 });
 beforeEach(() => {
   shows = true;
@@ -353,7 +353,7 @@ describe('what keeps the arrows', () => {
     const list = document.querySelector('select')!;
     // jsdom has no `:open`.
     const matches = list.matches.bind(list);
-    list.matches = (selector: string) => selector === ':open' || matches(selector);
+    list.matches = ((selector: string) => selector === ':open' || matches(selector)) as typeof list.matches;
     for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(press(list, key), key).toBeNull();
   });
 

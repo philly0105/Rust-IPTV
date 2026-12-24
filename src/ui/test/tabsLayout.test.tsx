@@ -149,14 +149,14 @@ describe('A chip half under the arrow', () => {
 
   it('comes into view whole when Tab reaches it: the browser leaves what is half in view where it is', () => {
     const { chip, left } = cutChip();
-    chip.matches = (s) => s === ':focus-visible';
+    chip.matches = ((s: string): boolean => s === ':focus-visible') as typeof chip.matches;
     fireEvent.focus(chip);
     expect(left()).toBe(350 - (300 - 24));
   });
 
   it('stays under the pointer that presses it, or the press would miss it', () => {
     const { chip, left } = cutChip();
-    chip.matches = () => false;
+    chip.matches = (() => false) as unknown as typeof chip.matches;
     fireEvent.focus(chip);
     expect(left()).toBe(0);
   });

@@ -18,7 +18,7 @@ function movesOn(el: HTMLElement, key: string): boolean {
   el.focus();
   // Shown focus, as after a key; jsdom has no notion of it.
   const matches = el.matches.bind(el);
-  el.matches = (selector: string) => (selector === ':focus-visible' ? true : matches(selector));
+  el.matches = ((selector: string) => (selector === ':focus-visible' ? true : matches(selector))) as typeof el.matches;
   // Laid out in one column, so there is always something above and below.
   return arrowMove(new KeyboardEvent('keydown', { key })) !== null;
 }

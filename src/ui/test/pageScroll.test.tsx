@@ -40,7 +40,7 @@ beforeAll(() => {
   const matches = Element.prototype.matches;
   Element.prototype.matches = function (this: Element, sel: string) {
     return sel === ':focus-visible' ? document.activeElement === this : matches.call(this, sel);
-  };
+  } as typeof matches;
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => VIEW });
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => VIEW });

@@ -123,12 +123,12 @@ interface Rect {
 }
 
 /** Boxes of every slot drawn on the wall, in slot order: the tiles, and the next free one while there is room. */
-function slotRects(page: Page): Promise<Rect[]> {
+function slotRects(page: Page): Promise<(Rect & { free: boolean })[]> {
   return page.locator('[data-testid="multiview-wall"] > [data-slot]').evaluateAll((els) =>
     els
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.width > 0 && r.height > 0)
-      .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom })),
+      .map((el) => ({ r: el.getBoundingClientRect(), free: el.getAttribute('data-testid') === 'multiview-next-slot' }))
+      .filter(({ r }) => r.width > 0 && r.height > 0)
+      .map(({ r, free }) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, free })),
   );
 }
 
@@ -138,8 +138,9 @@ function intersects(a: Rect, b: Rect): boolean {
 }
 
 /**
- * The slots drawn on the wall: no two overlap, each has the shape of a TV picture, none runs off the
- * side of the window, and stacked slots follow each other without a band between them.
+ * The slots drawn on the wall: no two overlap, each tile has the shape of a TV picture (a free slot
+ * under stacked tiles is lower), none runs off the side of the window, and stacked slots follow each
+ * other without a band between them.
  */
 async function expectSlotsTiled(page: Page, count: number): Promise<void> {
   await expect.poll(async () => (await slotRects(page)).length).toBe(count);
@@ -154,7 +155,7 @@ async function expectSlotsTiled(page: Page, count: number): Promise<void> {
   }));
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i]!;
-    expect((r.right - r.left) / (r.bottom - r.top), `shape of slot ${i + 1}: ${JSON.stringify(r)}`).toBeCloseTo(16 / 9, 1);
+    if (!r.free) expect((r.right - r.left) / (r.bottom - r.top), `shape of slot ${i + 1}: ${JSON.stringify(r)}`).toBeCloseTo(16 / 9, 1);
     expect(r.left, `slot ${i + 1} starts in the window`).toBeGreaterThanOrEqual(0);
     expect(r.right, `slot ${i + 1} ends in the window`).toBeLessThanOrEqual(width);
     for (let j = i + 1; j < rects.length; j++) {

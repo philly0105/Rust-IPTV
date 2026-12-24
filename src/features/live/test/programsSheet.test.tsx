@@ -9,7 +9,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Channel, EpgProgram } from '@/api/types';
 import { useToastStore } from '@/ui';
 
-import { HOUR, MINUTE } from '../lib/epgTime';
 import { ProgramsSheet } from '../page/ProgramsSheet';
 import { answers, asked, group, handlers, refOf } from './core';
 import { recorded, usePlayerStore } from './fakes';
@@ -79,7 +78,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   answers([ARCHIVED, PLAIN], [group('g1', 'News', 2)], settings());
-  handlers['xtream.catchupUrl'] = () => ({ url: 'http://portal.test/archive.ts', kind: 'mpegts', title: '', isLive: false, isRadio: false });
+  handlers['xtream.catchupUrl'] = () => ({ url: 'http://portal.test/archive.ts', kind: 'direct', title: '', isLive: false, isRadio: false });
   usePlayerStore.setState({ source: undefined, zapContext: undefined });
   useToastStore.setState({ toasts: [] });
   recorded.playSource.length = 0;
@@ -186,7 +185,7 @@ describe('from the sheet', () => {
     expect(within(on).queryByRole('button', { name: 'Watch live' })).toBeNull();
     expect(within(on).getByRole('button', { name: 'Start over' })).toBeTruthy();
     // From the archive, the mark is on what plays.
-    act(() => usePlayerStore.setState({ source: { url: 'x', kind: 'mpegts', title: 'Channel 1', ref: refOf('c1'), isLive: false, isRadio: false, catchupProgramStart: new Date(at(18, 30)).toISOString() } }));
+    act(() => usePlayerStore.setState({ source: { url: 'x', kind: 'direct', title: 'Channel 1', ref: refOf('c1'), isLive: false, isRadio: false, catchupProgramStart: new Date(at(18, 30)).toISOString() } }));
     expect((await row(sheet, 'The quiz')).getAttribute('aria-current')).toBe('true');
     expect(on.getAttribute('aria-current')).toBeNull();
     expect(within(on).getByRole('button', { name: 'Watch live' })).toBeTruthy();

@@ -200,7 +200,8 @@ export function ErrorState({ error, onRetry, action, className, size = 'page', t
         <div className={cn('flex flex-wrap items-center justify-center gap-2.5', size === 'page' ? 'mt-3' : 'mt-1')}>
           {retry && (
             <Button
-              variant="primary"
+              // Inside a page or a dialog, the white button is that place's own.
+              variant={size === 'page' ? 'primary' : 'secondary'}
               size={size === 'page' ? 'md' : 'sm'}
               icon={<RotateCw size={16} aria-hidden />}
               loading={retrying}

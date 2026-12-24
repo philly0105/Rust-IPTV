@@ -12,15 +12,16 @@
  */
 
 import { useQueries, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { LIVE_VIEW_ID, liveFavoritesArgs, liveRecentArgs } from '@/api/bootPrefetch';
-import { batchedItemQuery, invalidate, rpcKey, useRpcQuery } from '@/api/query';
+import { batchedItemQuery, rpcKey, useRpcQuery } from '@/api/query';
 import type { RpcResult } from '@/api/transport';
 import { itemKey, type Channel, type ContentType, type EpgNowNext, type FavoriteEntry, type ItemKey, type ItemRef, type RecentEntry } from '@/api/types';
 
 import { foldForFilter } from '../components/CategorySidebar';
 import { MINUTE, ms } from '../lib/epgTime';
+import { refreshNowNext } from './refreshNowNext';
 import type { PagedChannels } from './usePagedChannels';
 
 export type LiveView = 'favorites' | 'recent';
@@ -43,14 +44,20 @@ const AROUND = 20;
 /** now/next chunk: the one or two chunks on screen are asked, with stable keys while scrolling. */
 const CHUNK = 60;
 const CHANNEL_STALE_MS = 5 * 60_000;
-const NO_ENTRIES: (FavoriteEntry | RecentEntry)[] = [];
+const NO_ENTRIES: readonly ChannelEntry[] = [];
+
+/** A channel known by its ref, with what to draw should the catalog no longer have it. */
+export interface ChannelEntry {
+  ref: ItemRef;
+  snapshot: { title: string; subtitle?: string | null | undefined; posterUrl?: string | null | undefined };
+}
 
 /** An entry the catalog no longer answers for: its stored name and logo still fill the row. */
-function snapshotChannel(e: FavoriteEntry | RecentEntry): Channel {
+function snapshotChannel(e: ChannelEntry): Channel {
   return {
     ref: e.ref,
     name: e.snapshot.title,
-    logoUrl: e.snapshot.posterUrl,
+    logoUrl: e.snapshot.posterUrl ?? undefined,
     categoryId: '',
     categoryName: e.snapshot.subtitle ?? '',
     isRadio: e.ref.contentType === 'radio',
@@ -67,15 +74,13 @@ export interface LiveViewArgs {
 }
 
 export function useLiveViewChannels(view: LiveView | undefined, args: LiveViewArgs): PagedChannels | null {
-  const queryClient = useQueryClient();
   const { sourceId, contentType } = args;
-  const offsetMinutes = args.epgOffsetMinutes ?? 0;
   const favs = useRpcQuery('favorites.list', liveFavoritesArgs(sourceId), { enabled: view === 'favorites' && !!sourceId });
   const recents = useRpcQuery('recent.list', liveRecentArgs(sourceId), { enabled: view === 'recent' && !!sourceId });
   const q = view === 'favorites' ? favs : recents;
 
   const search = foldForFilter(args.search?.trim() ?? '');
-  const entries = useMemo(() => {
+  const entries = useMemo((): readonly ChannelEntry[] => {
     if (!view) return NO_ENTRIES;
     const raw: (FavoriteEntry | RecentEntry)[] =
       view === 'favorites'
@@ -87,6 +92,32 @@ export function useLiveViewChannels(view: LiveView | undefined, args: LiveViewAr
       .slice(0, VIEW_CAP);
   }, [view, favs.data, recents.data, contentType, search]);
 
+  const refetch = q.refetch;
+  const retry = useCallback(() => void refetch(), [refetch]);
+  const paged = useEntryChannels(entries, { known: !!q.data, isLoading: q.isLoading, error: q.error, retry, allFavorites: view === 'favorites', now: args.now, epgOffsetMinutes: args.epgOffsetMinutes });
+  return view ? paged : null;
+}
+
+export interface EntryChannelsArgs {
+  /** The entries are the answer, not what stands in for it. */
+  known: boolean;
+  isLoading: boolean;
+  error: unknown;
+  retry(): void;
+  /** Every one of them is a favorite: that need not be asked. */
+  allFavorites?: boolean;
+  now?: number | undefined;
+  epgOffsetMinutes?: number | undefined;
+}
+
+/**
+ * Channels known by their refs alone, as a paged list: the rows near the screen ask for their
+ * channels in one call, and what is on follows the rows in view.
+ */
+export function useEntryChannels(entries: readonly ChannelEntry[], args: EntryChannelsArgs): PagedChannels {
+  const queryClient = useQueryClient();
+  const { known, isLoading, error, retry, allFavorites = false } = args;
+  const offsetMinutes = args.epgOffsetMinutes ?? 0;
   const [range, setRange] = useState({ start: 0, end: 0 });
   const setVisibleRange = useCallback((start: number, end: number) => {
     setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
@@ -117,8 +148,8 @@ export function useLiveViewChannels(view: LiveView | undefined, args: LiveViewAr
   const nnArgs = (refs: ItemRef[]) => (offsetMinutes ? { refs, offsetMinutes, withDescription: false } : { refs, withDescription: false });
   const nnA = useRpcQuery('epg.nowNext', nnArgs(refsA), { enabled: refsA.length > 0, staleTime: 60_000 });
   const nnB = useRpcQuery('epg.nowNext', nnArgs(refsB), { enabled: refsB.length > 0, staleTime: 60_000 });
-  const favA = useRpcQuery('favorites.contains', { refs: refsA }, { enabled: view === 'recent' && refsA.length > 0 });
-  const favB = useRpcQuery('favorites.contains', { refs: refsB }, { enabled: view === 'recent' && refsB.length > 0 });
+  const favA = useRpcQuery('favorites.contains', { refs: refsA }, { enabled: !allFavorites && refsA.length > 0 });
+  const favB = useRpcQuery('favorites.contains', { refs: refsB }, { enabled: !allFavorites && refsB.length > 0 });
   const favSet = useMemo(() => new Set<ItemKey>([...(favA.data ?? []), ...(favB.data ?? [])].map(itemKey)), [favA.data, favB.data]);
 
   const getNowNext = useCallback(
@@ -132,54 +163,46 @@ export function useLiveViewChannels(view: LiveView | undefined, args: LiveViewAr
   );
   const isFavorite = useCallback(
     (index: number) => {
-      if (view === 'favorites') return true;
       const e = entries[index];
-      return !!e && favSet.has(itemKey(e.ref));
+      return !!e && (allFavorites || favSet.has(itemKey(e.ref)));
     },
-    [view, entries, favSet],
+    [allFavorites, entries, favSet],
   );
 
   // Refresh now/next once an airing programme has ended, at most once per clock tick.
   const now = args.now;
-  const refreshedAt = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (now === undefined || !view) return;
+    if (now === undefined) return;
     const guideNow = now - offsetMinutes * MINUTE;
     const ended = (nn: EpgNowNext) =>
       nn.now ? ms(nn.now.end) > 0 && ms(nn.now.end) <= guideNow : !!nn.next && ms(nn.next.start) > 0 && ms(nn.next.start) <= guideNow;
-    const stale = [nnA.data, nnB.data].some((m) => m && Object.values(m).some(ended));
-    if (stale && refreshedAt.current !== now) {
-      refreshedAt.current = now;
-      void invalidate('epg.nowNext');
-    }
-  }, [now, view, offsetMinutes, nnA.data, nnB.data]);
+    if ([nnA.data, nnB.data].some((m) => m && Object.values(m).some(ended))) refreshNowNext(queryClient, now);
+  }, [queryClient, now, offsetMinutes, nnA.data, nnB.data]);
 
-  const refetch = q.refetch;
-  const retry = useCallback(() => void refetch(), [refetch]);
-
+  const guidePending = (refsA.length > 0 && nnA.isPending) || (refsB.length > 0 && nnB.isPending);
   return useMemo(() => {
-    if (!view) return null;
     const loaded: { index: number; channel: Channel }[] = [];
     for (let i = nearFrom; i < nearFrom + near.length; i++) {
       const channel = getChannel(i);
       if (channel) loaded.push({ index: i, channel });
     }
     return {
-      total: q.data ? entries.length : undefined,
+      total: known ? entries.length : undefined,
       getChannel,
       getNowNext,
       isFavorite,
       setVisibleRange,
-      isLoading: q.isLoading,
+      isLoading,
       refreshing: false,
-      error: q.error,
+      error,
       retry,
       loaded,
       pageSize: CHUNK,
+      guidePending,
       guideUnavailable: false,
       retryGuide: () => undefined,
     };
     // `near` follows `entries` and the range.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, q.data, q.isLoading, q.error, entries, nearFrom, near.length, getChannel, getNowNext, isFavorite, setVisibleRange, retry]);
+  }, [known, isLoading, error, entries, nearFrom, near.length, getChannel, getNowNext, isFavorite, setVisibleRange, guidePending, retry]);
 }

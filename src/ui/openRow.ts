@@ -58,6 +58,8 @@ export interface OpenRowOptions {
   enabled: boolean;
   /** Changes when the cards do: an open one shuts at once, since its place may hold another title. */
   resetKey?: unknown;
+  /** What stands at a place: an open card shuts at once when something else takes it (a move, a removal). */
+  itemAt?: ((index: number) => unknown) | undefined;
   /** How wide a card opens, from its closed size in px. By default as wide as a 16:9 picture of its height. */
   widen?: (card: { width: number; height: number }) => number;
   /**
@@ -110,7 +112,7 @@ export interface OpenRow {
  * the target changes half way. Never by touch, which has no hover, and without movement when that is
  * switched off.
  */
-export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, resetKey, widen, cursor, onOpen }: OpenRowOptions): OpenRow {
+export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, resetKey, itemAt, widen, cursor, onOpen }: OpenRowOptions): OpenRow {
   const [state, setState] = useState<{ open: OpenBox | null; closing: readonly OpenBox[] }>({ open: null, closing: [] });
   const { open, closing } = state;
   const openRef = useRef<OpenBox | null>(null);
@@ -119,6 +121,10 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
   tell.current = onOpen;
   const size = useRef(widen);
   size.current = widen;
+  const placed = useRef(itemAt);
+  placed.current = itemAt;
+  /** What the open card is about. */
+  const openItem = useRef<unknown>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** The cell under the pointer (-1: none), and where the pointer is. */
   const over = useRef<{ index: number; x: number; y: number }>({ index: -1, x: NaN, y: NaN });
@@ -162,6 +168,7 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
       const box: OpenBox = { index, width: r.width, height: r.height, wide, shift, x: left - frame.left, y: r.top - frame.top };
       const was = openRef.current;
       openRef.current = box;
+      openItem.current = placed.current?.(index);
       setState((s) => ({ open: box, closing: [...s.closing.filter((b) => b.index !== index && b.index !== was?.index), ...(was ? [was] : [])] }));
       tell.current?.(index);
     },
@@ -215,7 +222,8 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
   // Other cards in the same places: nothing slides back, the row is simply new.
   const shown = useRef(resetKey);
   useLayoutEffect(() => {
-    if (shown.current === resetKey) return;
+    const at = openRef.current;
+    if (shown.current === resetKey && !(at && placed.current && placed.current(at.index) !== openItem.current)) return;
     shown.current = resetKey;
     cancel();
     over.current.index = -1;
@@ -224,7 +232,7 @@ export function useOpenRow(root: RefObject<HTMLElement | null>, { enabled, reset
     if (openRef.current) tell.current?.(null);
     openRef.current = null;
     setState((s) => (s.open || s.closing.length > 0 ? { open: null, closing: [] } : s));
-  }, [resetKey]);
+  });
 
   // A scroll shuts it (the row moved on, not the pointer), and puts off one that is about to open.
   useEffect(() => {

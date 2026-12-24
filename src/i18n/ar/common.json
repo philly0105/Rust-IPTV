@@ -15,6 +15,7 @@
   "retry": "إعادة المحاولة",
   "live": "مباشر",
   "timeLeft": "المتبقي {{time}}",
+  "dayAtTime": "{{day}} الساعة {{time}}",
   "moreActions": "إجراءات أخرى",
   "noActions": "لا توجد إجراءات متاحة",
   "dismiss": "تجاهل",

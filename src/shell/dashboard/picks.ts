@@ -58,8 +58,13 @@ export interface PickSources {
   channels: readonly Channel[] | undefined;
   /** What each of these channels airs (by `itemKey`). */
   airing: ReadonlyMap<string, EpgProgram> | undefined;
-  /** Items that ask for the PIN: their pictures and programmes stay off the top of the page. */
-  locked: ReadonlySet<string> | undefined;
+  /** The sources there are. What plays from another one, or was on show from it, is not offered. */
+  sources: { has(sourceId: string): boolean };
+  /**
+   * Whether an item (by `itemKey`) asks for the PIN: its picture and its name stay off the top of the
+   * page. Undefined while that is being asked, which counts as a list still being asked for.
+   */
+  locked(key: string): boolean | undefined;
 }
 
 /** How many are offered. */
@@ -143,19 +148,32 @@ export interface PicksOnShow {
 
 const NONE: PicksOnShow = { picks: [], chosen: null };
 
+export interface BuiltPicks {
+  picks: HomePick[];
+  /** More may come: a list, or a lock, is still being asked for. */
+  pending: boolean;
+  /** The chosen one, when it is there only because it fills the window: no list has it any more. */
+  held?: HomePick | undefined;
+}
+
+/** `pick` as the lists have it now. While the guide has not answered, what was on is on still. */
+function renewed(pick: HomePick, was: HomePick, guide: boolean): HomePick {
+  return pick.kind === 'live' && was.kind === 'live' && !guide ? { ...pick, programme: was.programme, picture: was.picture } : pick;
+}
+
 /**
  * Up to {@link PICK_LIMIT} picks, and whether more may come. What is on show keeps its place when the
  * lists behind it change; what starts to play goes in front.
  */
-export function buildPicks(from: PickSources, shown: PicksOnShow = NONE, limit = PICK_LIMIT): { picks: HomePick[]; pending: boolean } {
-  if (!from.locked) return { picks: [], pending: true };
+export function buildPicks(from: PickSources, shown: PicksOnShow = NONE, limit = PICK_LIMIT): BuiltPicks {
+  // Nothing takes the place of one that may be back in a moment.
+  if (shown.picks.some((p) => from.locked(p.key) === undefined)) return { picks: [], pending: true };
   const known = new Known(from);
-  const locked = from.locked;
   const picks: HomePick[] = [];
   const keys = new Set<string>();
   const pictures = new Set<string>();
   const add = (pick: HomePick | undefined, again = false): boolean => {
-    if (!pick || picks.length >= limit || keys.has(pick.key) || locked.has(pick.key)) return false;
+    if (!pick || picks.length >= limit || keys.has(pick.key) || from.locked(pick.key) !== false || !from.sources.has(pick.ref.sourceId)) return false;
     if (!again && pick.picture && pictures.has(pick.picture)) return false;
     keys.add(pick.key);
     if (pick.picture) pictures.add(pick.picture);
@@ -163,10 +181,13 @@ export function buildPicks(from: PickSources, shown: PicksOnShow = NONE, limit =
     return true;
   };
 
+  let held: HomePick | undefined;
   if (from.playing) add(known.playing(from.playing), true);
   for (const old of shown.picks) {
+    const now = known.get(old.ref);
+    if (now) add(renewed(now, old, !!from.airing), true);
     // A half-watched title taken off that list goes; the one on show otherwise stays as it was.
-    add(known.get(old.ref) ?? (old.key === shown.chosen && !(old.kind === 'title' && old.position) ? old : undefined), true);
+    else if (old.key === shown.chosen && !(old.kind === 'title' && old.position) && add(old, true)) held = old;
   }
 
   const { half, favorites, saved, recent, arrivals, channels, airing } = from;
@@ -197,18 +218,21 @@ export function buildPicks(from: PickSources, shown: PicksOnShow = NONE, limit =
   let pending = false;
   for (const [ready, offers, most] of steps) {
     if (picks.length >= limit) break;
-    if (!ready) {
-      pending = true;
-      break;
-    }
+    pending = !ready;
     // What an earlier step or an earlier look put on show counts towards the most it takes.
     let taken = 0;
-    for (const pick of offers()) {
-      if (taken >= most) break;
-      if (pick && (keys.has(pick.key) || add(pick))) taken++;
+    for (const pick of ready ? offers() : []) {
+      if (taken >= most || picks.length >= limit) break;
+      if (!pick) continue;
+      if (from.locked(pick.key) === undefined) {
+        pending = true;
+        break;
+      }
+      if (keys.has(pick.key) || add(pick)) taken++;
     }
+    if (pending) break;
   }
-  return { picks, pending };
+  return { picks, pending, held };
 }
 
 /** The pick that fills the window: the chosen one while it is offered, else the first. */

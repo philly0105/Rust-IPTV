@@ -1,13 +1,13 @@
 /**
- * Review round 2 (2026-10-20): one rule for group titles, About's term lists and lead, the theme
- * cards' check and radii, the image cache row's label column and neutral meter, the backup drop
- * zone's edge, the short startup choices, and the settings components kept out of Home's first
- * load.
+ * Review round 2 (2026-10-20): one rule for group titles, About's term lists and lead, how the
+ * theme and color cards show the choice, the image cache row's label column and neutral meter, the
+ * backup drop zone's edge, the short startup choices, and the settings components kept out of
+ * Home's first load.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { eagerRoutes, installDomStubs, renderAt, rpcMock, settings } from '../../sources/test/harness';
@@ -53,8 +53,9 @@ describe.each(SECTION_IDS)('/settings/%s groups', (id) => {
     flags.desktop = id === 'players';
     renderAt(settingsRoutes, `/settings/${id}`);
     const section = await screen.findByTestId(`settings-${id}`);
-    // An untitled group after a titled one reads as the overflow of the one above.
-    await waitFor(() => expect(section.querySelector('[data-settings-group]')).not.toBeNull());
+    // An untitled group after a titled one reads as the overflow of the one above. The shortcut
+    // reference has no groups of settings: its areas are titled lists.
+    await waitFor(() => expect(section.querySelector('[data-settings-group], [data-testid="shortcut-area"] h3')).not.toBeNull());
     const groups = [...section.querySelectorAll<HTMLElement>('[data-settings-group]')];
     if (groups.length > 1) {
       const untitled = groups.filter((g) => g.dataset['settingsGroup'] !== 'titled').map((g) => g.textContent?.slice(0, 60));
@@ -63,29 +64,37 @@ describe.each(SECTION_IDS)('/settings/%s groups', (id) => {
   });
 });
 
-describe('Appearance', () => {
-  it('titles the accent group, which describes the swatches, and has no heading inside its card', async () => {
+describe('Look', () => {
+  it('names the color swatches once and describes them by the help line under the name', async () => {
     renderAt(settingsRoutes, '/settings/appearance');
     const picker = await screen.findByTestId('accent-picker');
-    const group = picker.closest<HTMLElement>('[data-settings-group]')!;
-    expect(within(group).getByRole('heading', { level: 3 }).textContent).toBe('Accent color');
-    expect(document.getElementById(picker.getAttribute('aria-describedby')!)?.textContent).toBe('Used for highlights, the selected item and play buttons.');
-    // The card holds the swatches and the preview, no title of its own.
-    expect(within(group).getAllByText('Accent color')).toHaveLength(1);
+    expect(picker).toBe(screen.getByRole('radiogroup', { name: 'Color' }));
+    const row = picker.closest<HTMLElement>('[data-settings-row]')!;
+    expect(document.getElementById(picker.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'The app takes its color from the picture on screen, or keeps one you choose.',
+    );
+    // The row holds its name and the swatches, no title of its own.
+    expect(within(row).getAllByText('Color')).toHaveLength(1);
+    expect(within(row).queryByRole('heading')).toBeNull();
   });
 
-  it("puts the chosen theme's check inside its preview, and rounds the cards one step under the group", async () => {
+  it.each([
+    ['theme', 'theme-dark', 'theme-light', 'label'],
+    ['color', 'accent-violet', 'accent-rose', 'button'],
+  ])('frames the chosen %s and fills its name, and only there', async (_, chosenId, otherId, card) => {
+    rpcMock.handlers['settings.get'] = () => settings({ theme: 'dark', accent: 'violet' });
     renderAt(settingsRoutes, '/settings/appearance');
-    const check = await screen.findByTestId('theme-check');
-    expect(check.className).toContain('top-2');
-    expect(check.className).toContain('end-2');
-    // The positioned box is the preview's wrapper, not the card with its padding.
-    const box = check.parentElement!;
-    expect(box.className).toContain('relative');
-    expect(box.querySelector('[aria-hidden].h-24')).not.toBeNull();
-    const card = check.closest('label')!;
-    expect(card.className).toContain('rounded-md');
-    expect(card.className).not.toContain('rounded-lg');
+    const chosen = (await screen.findByTestId(chosenId)).closest(card)!;
+    const other = screen.getByTestId(otherId).closest(card)!;
+    const [art, name] = [...chosen.children].slice(-2) as [HTMLElement, HTMLElement];
+    const [otherArt, otherName] = [...other.children].slice(-2) as [HTMLElement, HTMLElement];
+    // Two signs, a frame and a filled name, so neither color nor a thin line carries it alone.
+    expect(art.className.split(' ')).toContain('outline-3');
+    expect(otherArt.className.split(' ')).toContain('outline-0');
+    expect(name.className.split(' ')).toContain('on-pale');
+    expect(otherName.className.split(' ')).not.toContain('on-pale');
+    // The picture says nothing to a screen reader: the radio does.
+    for (const el of art.children) expect(el.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('lays the three theme cards side by side at every width, a phone too', async () => {
@@ -94,25 +103,18 @@ describe('Appearance', () => {
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
     // Not one column until @2xl: stacked on a phone the cards took the whole first screen.
     expect(group.className).toMatch(/(^| )grid-cols-3( |$)/);
-    expect(group.className).not.toContain('@2xl:grid-cols-3');
-    // Narrow, the preview is shorter and the hint line goes; the card keeps its name.
-    const card = dark.closest('label')!;
-    expect(card.querySelector('[aria-hidden].h-24')!.className).toContain('@max-md:h-16');
-    expect(within(card).getByText('Dim surfaces for watching.').className).toContain('@max-md:hidden');
-    expect(within(card).getByText('Dark')).toBeTruthy();
+    expect(within(dark.closest('label')!).getByText('Dark')).toBeTruthy();
   });
 });
 
 describe('About', () => {
-  it('names itself a step under the header, with no lead line, like every other section', async () => {
+  it('names itself for a screen reader, with no lead line, like every other section', async () => {
     renderAt(settingsRoutes, '/settings/about');
     const section = await screen.findByTestId('settings-about');
     // The lead only listed what follows; the phone's list of sections still shows it.
     expect(within(section).queryByText('Version, updates, and where your data is kept.')).toBeNull();
-    // The shell header's "Settings" is the page title (text-title); the section heading sits under it.
-    const h2 = within(section).getByRole('heading', { level: 2, name: 'About' });
-    expect(h2.className).toContain('text-title-sm');
-    expect(h2.className).not.toMatch(/\btext-title\b(?!-)/);
+    // The list beside it says which section this is, so its heading is not drawn a second time.
+    expect(within(section).getByRole('heading', { level: 2, name: 'About' }).className).toBe('sr-only');
   });
 
   it("keeps What's new and the tour together in one row of equal buttons", async () => {
@@ -173,21 +175,24 @@ describe('Backup and storage', () => {
     expect(full.className).toContain('bg-warning');
   });
 
-  it('outlines the drop zone with the container edge at rest, one radius under its group', async () => {
+  it('sinks the drop zone into the sheet at rest, and rings it while a file is held over it', async () => {
     renderAt(settingsRoutes, '/settings/backup');
     const zone = await screen.findByTestId('backup-dropzone');
-    expect(zone.className).toContain('border-edge');
-    expect(zone.className).toContain('hover:border-border');
-    expect(zone.className).toMatch(/(^|\s)rounded-md(\s|$)/);
+    expect(zone.className).toContain('bg-field');
+    expect(zone.className).not.toContain('inset-ring-focus');
     // The control border is for controls.
     expect(zone.className.split(/\s+/)).not.toContain('border-border');
+    fireEvent.dragOver(zone, { dataTransfer: { types: ['Files'] } });
+    expect(zone.className).toContain('inset-ring-focus');
+    fireEvent.dragLeave(zone);
+    expect(zone.className).not.toContain('inset-ring-focus');
   });
 });
 
 describe('General', () => {
   it('keeps the startup choices short enough for one line each on a phone', async () => {
     renderAt(settingsRoutes, '/settings/general');
-    const group = await screen.findByRole('radiogroup', { name: 'On startup' });
+    const group = await screen.findByRole('radiogroup', { name: 'When the app opens' });
     const labels = within(group)
       .getAllByRole('radio')
       .map((r) => r.textContent ?? '');

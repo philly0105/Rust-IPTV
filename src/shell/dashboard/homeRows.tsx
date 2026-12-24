@@ -5,17 +5,15 @@
  * shared error, the layout gate and the quiet state read all of them.
  */
 
-// Icons Home already shares with the shell: a lucide glyph that the player also uses (Trash2) was
+// An icon Home already shares with the shell: a lucide glyph that the player also uses (Trash2) was
 // grouped into a chunk with player code, which put the player store in Home's first render.
-import { CircleCheck, Info, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import type { NavigateFunction } from 'react-router';
 
 import { useRpcQuery } from '@/api/query';
 import type { CatalogSearchResult } from '@/api/rpc';
-import { itemKey, type Channel, type EpgProgram, type FavoriteEntry, type ItemRef, type PlaybackPosition, type RecentEntry, type SeriesItem, type Source, type TmdbBrief, type VodItem } from '@/api/types';
+import { itemKey, type Channel, type EpgProgram, type FavoriteEntry, type ItemRef, type RecentEntry, type SeriesItem, type Source, type TmdbBrief, type VodItem } from '@/api/types';
 import { isDesktop } from '@/api/transport';
 import { GridMyListProvider } from '@/features/vod/components/PosterCard';
 import { titleOf } from '@/features/vod/components/OpenTitle';
@@ -26,15 +24,14 @@ import { Button, whenIdle } from '@/ui';
 
 import { sourceBasePath } from '../railLinks';
 import { WIDE_CARD, WIDE_CARD_PHONE } from './cardWidths';
-import { ChannelCard, ContinueCard, NameCard, REMOVE_FAVORITE_ID, RailPoster, SearchPoster, SourceCard, itemPath, joinList, useOpenPosters, type CardMenuItem } from './cards';
+import { ChannelCard, NameCard, REMOVE_FAVORITE_ID, RailPoster, SourceCard, TrendingPoster, useOpenPosters, type CardMenuItem } from './cards';
 import { snapshotChannel } from './ChannelCardMenu';
 import { DashboardRail, type RailCardProps } from './DashboardRail';
+import { HalfCard } from './HalfCard';
 import { useNearView } from './nearView';
 import { programmeMinutesLeft, programmeProgress } from './onAir';
 import type { PlayFn } from './play';
-import { minutesLeft, watchedFraction } from './progress';
-import { useStableNavigate } from './stableNavigate';
-import type { FavoriteItem, HalfItem, UpNextItem } from './upNext';
+import type { FavoriteItem, UpNextItem } from './upNext';
 
 const WIDE = { cardWidth: WIDE_CARD, phoneCardWidth: WIDE_CARD_PHONE, skeletonAspect: 16 / 9 } as const;
 
@@ -57,68 +54,8 @@ const trendingKey = (b: TmdbBrief) => `${b.mediaType}-${b.tmdbId}`;
 /** The rows read what the app keeps on this computer or on its server. */
 const dataHint = () => (isDesktop ? 'dashboardLocalDataHint' : 'dashboardServerDataHint');
 
-/**
- * The card menu's actions load on the click: their watched-state module shares a chunk with the
- * player store, and a static import put that store in Home's first render (C4, SH-2).
- */
-const continueActions = () => import('./continueActions');
-/** The channel cards' Remove actions, loaded on the click like the card menu's. */
+/** The channel cards' Remove actions, loaded on the click like the half-watched card's menu (HalfCard.tsx). */
 const railActions = () => import('./railActions');
-
-/** The title of what was left half-watched, as its page has it: a snapshot of an older version still carries the provider's tags and year (L2-visual-3). */
-export const halfTitle = (p: PlaybackPosition, t: TFunction): string => (p.snapshot?.title && snapshotTitle(p.ref, p.snapshot.title).title) || t('untitled');
-
-/**
- * The menu of a title to resume (CB-CONTINUE-MENU): Go to details, Mark watched (the episode
- * it resumes), Remove from continue watching, the last two with an Undo. Shared by the card in
- * the row and the picture at the top, so the two never offer different things.
- */
-export function continueMenu(p: PlaybackPosition, title: string, navigate: NavigateFunction, t: TFunction): CardMenuItem[] {
-  return [
-    { id: 'details', label: t('goToDetails'), icon: <Info className="size-4" />, onSelect: () => navigate(itemPath(p.ref)) },
-    { id: 'watched', label: t('vod:markWatched'), icon: <CircleCheck className="size-4" />, onSelect: () => void continueActions().then((m) => m.markContinueWatched(p, title, t)) },
-    { id: 'remove', label: t('removeFromContinue'), icon: <X className="size-4" />, onSelect: () => void continueActions().then((m) => m.removeFromContinue(p, title, t)) },
-  ];
-}
-
-/**
- * The detail page's backdrop of a resumed movie or series (a local catalog read, shared with the
- * top picture's query), read once the card is near the view: until then, and while it loads, the card
- * draws its poster (SH-home-rpc-fanout).
- */
-function useBackdrop(ref: ItemRef, near: boolean): string | undefined {
-  const vod = ref.contentType === 'movie' || ref.contentType === 'series';
-  const item = useRpcQuery('catalog.item', { ref }, { enabled: vod && near, staleTime: 10 * 60_000 });
-  const d = item.data as { backdropUrl?: string } | undefined;
-  return d && 'backdropUrl' in d ? d.backdropUrl : undefined;
-}
-
-/** Something half-watched: its picture, the episode, the time left, and its menu (CB-CONTINUE-MENU). */
-function HalfCard({ position: p, rail, play }: { position: HalfItem['position']; rail: RailCardProps; play: PlayFn }) {
-  const { t, i18n } = useTranslation('shell');
-  const navigate = useStableNavigate();
-  const [card, setCard] = useState<HTMLElement | null>(null);
-  const backdropUrl = useBackdrop(p.ref, useNearView(card));
-  const title = halfTitle(p, t);
-  const left = minutesLeft(p);
-  const series = p.ref.contentType === 'series';
-  const snapshot = p.snapshot;
-  return (
-    <ContinueCard
-      rail={{ ...rail, ref: setCard }}
-      title={title}
-      episode={series ? snapshot?.subtitle : undefined}
-      left={left !== undefined ? timeLeftText(left, t, i18n.language) : !series ? snapshot?.subtitle : undefined}
-      progress={watchedFraction(p)}
-      posterUrl={snapshot?.posterUrl}
-      backdropUrl={backdropUrl}
-      sourceId={p.ref.sourceId}
-      ariaLabel={t('resumeTitle', { title })}
-      menu={continueMenu(p, title, navigate, t)}
-      onPlay={() => play({ ref: p.ref, episodeId: p.episodeId, title, subtitle: snapshot?.subtitle, posterUrl: snapshot?.posterUrl })}
-    />
-  );
-}
 
 /** What a card says of the programme on air, at the times the app shows. */
 function useAiring(programme: EpgProgram | undefined): { now?: string; still?: string | undefined; nowProgress?: number | undefined; left?: string | undefined } {
@@ -263,7 +200,7 @@ export const RecentLiveRow = memo(function RecentLiveRow({
   refetch,
   sourceName,
   play,
-}: RowQueryProps & SourceNames & { items: readonly RecentEntry[] | undefined; airing: ReadonlyMap<string, EpgProgram> | undefined; play: PlayFn }) {
+}: RowQueryProps & SourceNames & { items: readonly RecentEntry[] | undefined; airing: ReadonlyMap<string, EpgProgram>; play: PlayFn }) {
   const { t } = useTranslation('shell');
   return (
     <DashboardRail<RecentEntry>
@@ -281,7 +218,7 @@ export const RecentLiveRow = memo(function RecentLiveRow({
         <LiveCard
           rail={rail}
           entry={r}
-          programme={airing?.get(itemKey(r.ref))}
+          programme={airing.get(itemKey(r.ref))}
           sourceName={sourceName(r.ref.sourceId)}
           play={play}
           remove={{
@@ -330,7 +267,7 @@ export const FavoriteTitlesRow = memo(function FavoriteTitlesRow({ items, loadin
         open={open}
         renderCard={(f, rail) => {
           const { title, year, posterUrl } = savedTitle(f);
-          return <RailPoster rail={rail} itemRef={f.ref} title={title} year={year} posterUrl={posterUrl} />;
+          return <RailPoster rail={rail} itemRef={f.ref} title={title} year={year} posterUrl={posterUrl} meta={t(f.ref.contentType === 'series' ? 'series' : 'movie')} />;
         }}
         {...usePosterRow()}
       />
@@ -342,7 +279,7 @@ type NewTitlesProps<T> = RowQueryProps & SourceNames & { items: readonly T[]; se
 
 /** What the sources have added lately: movies as posters, each opening in place. */
 export const NewMoviesRow = memo(function NewMoviesRow({ items, seeAll, loading, loaded, error, refetch, sourceName }: NewTitlesProps<VodItem>) {
-  const { t, i18n } = useTranslation('shell');
+  const { t } = useTranslation('shell');
   const open = useOpenPosters<VodItem>(titleOf);
   return (
     <GridMyListProvider>
@@ -367,7 +304,7 @@ export const NewMoviesRow = memo(function NewMoviesRow({ items, seeAll, loading,
             rating={v.rating}
             posterUrl={v.posterUrl}
             backdropUrl={v.backdropUrl}
-            meta={joinList([v.year, sourceName(v.ref.sourceId)], i18n.language) || undefined}
+            meta={sourceName(v.ref.sourceId)}
           />
         )}
         {...usePosterRow()}
@@ -447,7 +384,6 @@ type Matches = Map<string, VodItem | SeriesItem>;
  * (SH-home-rpc-fanout).
  */
 function TrendingCard({ b, rail, ready, matches, sourceName }: SourceNames & { b: TmdbBrief; rail: RailCardProps; ready: boolean; matches: Matches }) {
-  const { i18n } = useTranslation('shell');
   const [card, setCard] = useState<HTMLElement | null>(null);
   const near = useNearView(card);
   const found = useRpcQuery(
@@ -462,19 +398,16 @@ function TrendingCard({ b, rail, ready, matches, sourceName }: SourceNames & { b
     if (match) matches.set(trendingKey(b), match);
     else matches.delete(trendingKey(b));
   }, [b, match, matches]);
-  const cardRail: RailCardProps = { ...rail, ref: setCard };
-  if (!match) return <SearchPoster rail={cardRail} title={b.title} posterUrl={b.posterUrl} year={b.year} />;
-  const year = match.year ?? b.year;
   return (
-    <RailPoster
-      rail={cardRail}
-      itemRef={match.ref}
-      title={match.titleBase || match.title}
-      year={year}
+    <TrendingPoster
+      rail={{ ...rail, ref: setCard }}
+      itemRef={match?.ref}
+      title={match ? match.titleBase || match.title : b.title}
+      year={match?.year ?? b.year}
       rating={b.rating}
-      posterUrl={match.posterUrl ?? b.posterUrl}
-      backdropUrl={match.backdropUrl}
-      meta={joinList([year, sourceName(match.ref.sourceId)], i18n.language) || undefined}
+      posterUrl={match?.posterUrl ?? b.posterUrl}
+      backdropUrl={match?.backdropUrl}
+      meta={match && sourceName(match.ref.sourceId)}
     />
   );
 }

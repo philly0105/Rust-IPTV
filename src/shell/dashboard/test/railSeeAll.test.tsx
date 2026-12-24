@@ -1,8 +1,7 @@
 /**
- * A Home rail's "See all" is the kit's link (SEE_ALL_LINK) whichever way the rail draws its
- * heading: through SectionHeader, or by hand when a meta line sits beside the title (My List's
- * "6 titles"). The hand-built copy had the look but not the invisible touch band, so on a phone
- * one rail's See all was a 44 px target and the next a 59 x 19 tap.
+ * A Home row's "See all" is the kit's link (SEE_ALL_LINK), with or without a quiet line beside the
+ * heading (My List's "6 titles"): on a phone each is a target a finger can hit. One of them had the look
+ * but not the invisible touch band, so one row's See all was 44 px high and the next 19.
  */
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
@@ -36,8 +35,17 @@ function rail(id: string, meta?: string) {
   );
 }
 
-describe('a rail’s See all link', () => {
-  it('carries the 44 px touch band with and without a meta line beside the title', () => {
+/** How high a finger's target is, in px on the 15 px root: the link's own height and the band above and below it. */
+function touchHeight(link: HTMLElement): number {
+  const own = /(?:^| )h-(\d+(?:\.\d+)?)(?: |$)/.exec(link.className);
+  const band = /pointer-coarse:after:-inset-y-\[calc\((\d+(?:\.\d+)?)rem\/15\)\]/.exec(link.className);
+  expect(link.className).toMatch(/(?:^| )relative(?: |$)/);
+  expect(link.className).toContain('pointer-coarse:after:absolute');
+  return Number(own?.[1] ?? 0) * 0.25 * 15 + 2 * Number(band?.[1] ?? 0);
+}
+
+describe('a row’s See all link', () => {
+  it('is 44 px high to a finger with and without a line beside the heading', () => {
     render(
       <MemoryRouter>
         {rail('plain')}
@@ -45,16 +53,12 @@ describe('a rail’s See all link', () => {
       </MemoryRouter>,
     );
     for (const id of ['plain', 'with-meta']) {
-      const region = screen.getByRole('region', { name: `Rail ${id}` });
-      const seeAll = within(region).getByRole('link', { name: 'See all' });
+      const seeAll = within(screen.getByRole('region', { name: `Rail ${id}` })).getByRole('link', { name: 'See all' });
       expect(seeAll.getAttribute('href')).toBe(`/${id}`);
-      expect(seeAll.className).toContain('relative');
-      expect(seeAll.className).toContain('pointer-coarse:after:absolute');
-      expect(seeAll.className).toContain('pointer-coarse:after:-inset-y-[calc(12.5rem/15)]');
+      expect(Math.round(touchHeight(seeAll)), id).toBeGreaterThanOrEqual(44);
+      // The heading gives way in a narrow window, not the link.
+      expect(seeAll.className).toContain('shrink-0');
     }
-    // The meta line stays beside the title, and its link does not shrink.
-    const withMeta = screen.getByRole('region', { name: 'Rail with-meta' });
-    expect(within(withMeta).getByText('6 titles')).toBeTruthy();
-    expect(within(withMeta).getByRole('link', { name: 'See all' }).className).toContain('shrink-0');
+    expect(within(screen.getByRole('region', { name: 'Rail with-meta' })).getByText('6 titles')).toBeTruthy();
   });
 });

@@ -1,5 +1,5 @@
 import { CircleAlert, TriangleAlert, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -10,6 +10,8 @@ import { expiryAlerts, loadDismissed, saveDismissed, type ExpiryAlert } from '@/
 import { absoluteTime, relativeTime } from '@/features/sources/lib/format';
 
 import { IconButton, buttonClass, cn } from '@/ui';
+
+import { useKeepFocus } from './keepFocus';
 
 /**
  * account: subscriptions that expired or expire within `accountExpiryWarnDays`, one row per
@@ -32,6 +34,12 @@ export function AccountAlerts({ sources }: { sources: readonly Source[] }) {
     () => expiryAlerts(statuses.data ?? [], { warnDays, dismissed, sourceIds: new Set(byId.keys()) }),
     [statuses.data, warnDays, dismissed, byId],
   );
+  const list = useRef<HTMLElement>(null);
+  // Dismissing one with the keyboard goes on to the next.
+  const keepFocus = useKeepFocus((_, at) => {
+    const buttons = list.current?.querySelectorAll<HTMLElement>('[data-testid="account-alert-dismiss"]') ?? [];
+    return buttons[Math.min(Math.max(at, 0), buttons.length - 1)];
+  });
   if (alerts.length === 0) return null;
 
   const dismiss = (a: ExpiryAlert) => {
@@ -42,7 +50,7 @@ export function AccountAlerts({ sources }: { sources: readonly Source[] }) {
 
   return (
     // The page gutter, as the hero copy and every rail use it (SH-alerts-gutter).
-    <section aria-label={t('accountAlertsLabel')} className="mx-(--page-gutter) flex flex-col gap-2" data-testid="account-alerts">
+    <section ref={list} {...keepFocus} aria-label={t('accountAlertsLabel')} className="mx-(--page-gutter) flex flex-col gap-2" data-testid="account-alerts">
       {alerts.map((a) => {
         const name = byId.get(a.sourceId)?.name ?? '';
         const expired = a.state.kind === 'expired';

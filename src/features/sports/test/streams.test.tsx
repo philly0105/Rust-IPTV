@@ -122,6 +122,7 @@ function team(abbreviation: string, location: string, name: string): GameTeam {
     location,
     logo: null,
     color: null,
+    alternateColor: null,
     score: null,
     winner: null,
     record: null,

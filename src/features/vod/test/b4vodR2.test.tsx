@@ -2,18 +2,17 @@
  * B4-vod review round 2.
  * D16: the cast chip row scrolls sideways; with no linked chip it must be
  * focusable and named itself (axe scrollable-region-focusable).
- * D17: the poster caption joins year and language with the locale's list
- * separator, not a hard-coded middle dot.
+ * D17: a poster's name joins its facts with the locale's list separator,
+ * not a hard-coded middle dot.
  */
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { Person } from '@/api/types';
-import { joinList } from '@/shell/dashboard/cards';
 
 import { CastRow } from '../components/detail/CastRow';
-import { PosterCard } from '../components/PosterCard';
+import { PosterCard, posterCardLabel } from '../components/PosterCard';
 import { PosterRail } from '../components/PosterRail';
 import { i18n, installDomStubs, QueryWrapper } from './harness';
 
@@ -60,11 +59,14 @@ describe('B4-vod-D16: horizontally scrolling VOD rows are keyboard reachable', (
   });
 });
 
-describe('B4-vod-D17: poster caption uses the locale list separator', () => {
-  it('joins year and language with joinList, no middle dot', () => {
-    render(<MemoryRouter><PosterCard title="Arrival" href="/a" year={2016} language={{ code: 'EN', tag: 'en' }} /></MemoryRouter>);
+describe('B4-vod-D17: a poster is named with the locale list separator', () => {
+  it('joins its language and what else is known of it, no middle dot', () => {
+    render(<MemoryRouter><PosterCard title="Arrival" href="/a" year={2016} meta="Movie" language={{ code: 'EN', tag: 'en' }} /></MemoryRouter>);
     const lang = new Intl.DisplayNames([i18n.language], { type: 'language' }).of('en')!;
-    const caption = screen.getByText(joinList(['2016', lang], i18n.language));
-    expect(caption.textContent).not.toContain('·');
+    expect(screen.getByRole('link').getAttribute('aria-label')).toBe(`Arrival (2016), Movie, ${lang}`);
+  });
+
+  it.each([['en', ', '], ['ar', '، '], ['ja', '、']])('in %s', (language, separator) => {
+    expect(posterCardLabel({ title: 'Arrival', year: 2016, meta: 'Movie', watchedLabel: 'Watched', ratedLabel: String, language })).toBe(['Arrival (2016)', 'Movie', 'Watched'].join(separator));
   });
 });

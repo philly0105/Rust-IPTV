@@ -1,38 +1,26 @@
 import { EyeOff } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { HiddenChannelsDialog, useHiddenChannelCount } from '@/features/channeledit';
-import { intlLocale } from '@/lib/intl';
-import { countClass, linkClass } from './CategorySidebar';
+import { intlLocale, numberFormat } from '@/lib/intl';
+import { Button } from '@/ui';
 
 /**
- * "Hidden channels  n" with the pinned views above All channels (C2, walkthrough-09): opens the
- * source's hidden channels and stations. Shown only while the source has any. It sat under the
- * last group, out of sight past hundreds of groups, where "Find it under Hidden channels" sent you.
- * `height` is the group column's row slot, so it lines up with Favorites and Recently watched.
+ * "Hidden channels 3", in the Groups panel: opens the source's hidden channels and stations. Only
+ * there while the source has any.
  */
-export function HiddenChannelsButton({ sourceId, height }: { sourceId: string; height: number }) {
+export function HiddenChannelsButton({ sourceId }: { sourceId: string }) {
   const { t, i18n } = useTranslation('channels');
-  const fmt = useMemo(() => new Intl.NumberFormat(intlLocale(i18n.language)), [i18n.language]);
   const count = useHiddenChannelCount(sourceId);
   const [open, setOpen] = useState(false);
   return (
     <>
       {count ? (
-        <div className="px-2" style={{ height }}>
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-haspopup="dialog"
-            data-testid="hidden-channels-button"
-            className={`${linkClass(false)} w-full`}
-          >
-            <EyeOff size={14} className="shrink-0 text-fg-subtle" aria-hidden />
-            <span className="flex-1 truncate text-start">{t('hiddenTitle')}</span>
-            <span className={countClass(false)}>{fmt.format(count)}</span>
-          </button>
-        </div>
+        <Button size="sm" variant="ghost" icon={<EyeOff aria-hidden size={16} />} onClick={() => setOpen(true)} aria-haspopup="dialog" data-testid="hidden-channels-button">
+          {t('hiddenTitle')}
+          <span className="font-normal text-fg-subtle tabular">{numberFormat(intlLocale(i18n.language)).format(count)}</span>
+        </Button>
       ) : null}
       <HiddenChannelsDialog sourceId={sourceId} open={open} onOpenChange={setOpen} />
     </>

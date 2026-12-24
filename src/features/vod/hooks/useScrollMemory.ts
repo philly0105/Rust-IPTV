@@ -144,7 +144,7 @@ export interface ScrollMemoryOptions {
    * False makes this visit start at the top (a PUSH: a link or a new sort is a fresh visit).
    * Read when the key first becomes ready; the offset is recorded either way. Defaults to true.
    */
-  restore?: boolean;
+  restore?: boolean | (() => boolean);
 }
 
 /**
@@ -166,7 +166,8 @@ export function useScrollMemory({ key, getScroller, ready, onRestored, restore =
     const el = getRef.current();
     if (!el) return;
     restoredFor.current = key;
-    if (!restoreRef.current) return;
+    const wanted = restoreRef.current;
+    if (!(typeof wanted === 'function' ? wanted() : wanted)) return;
     const spot = recallSpot(key);
     if (!spot) return;
     el.scrollTop = spot.scrollTop;

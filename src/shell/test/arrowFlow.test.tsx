@@ -278,7 +278,7 @@ describe('what keeps the arrows', () => {
     ['a slider', <div key="x" role="slider" aria-valuenow={1} tabIndex={0} data-own="" data-at="400 640 100 40" />, ALL],
     ['a list with a cursor of its own', <div key="x" role="listbox" tabIndex={0} data-own="" data-at="400 640 100 40" />, ALL],
     ["the guide's grid", <div key="x" role="grid" tabIndex={0} data-own="" data-at="400 640 100 40" />, ALL],
-    ['a drop-down', <select key="x" data-own="" data-at="400 640 100 40" />, ALL],
+    ['a closed drop-down, none (Enter opens it)', <select key="x" data-own="" data-at="400 640 100 40" />, NONE],
     ['a box for a long text', <textarea key="x" data-own="" data-at="400 640 100 40" />, ALL],
     ['a number or a time', <input key="x" type="time" data-own="" data-at="400 640 100 40" />, ALL],
     ['a search field, along its text', <input key="x" type="search" data-own="" data-at="400 640 100 40" />, SIDE],
@@ -302,6 +302,19 @@ describe('what keeps the arrows', () => {
     const el = document.querySelector('[data-own]');
     const keys = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
     for (const dir of ALL) expect(press(el, keys[dir]) === null, dir).toBe(own.includes(dir));
+  });
+
+  it('a drop-down that shows its choices', () => {
+    render(
+      <Fixture>
+        <select data-at="400 640 100 40" />
+      </Fixture>,
+    );
+    const list = document.querySelector('select')!;
+    // jsdom has no `:open`.
+    const matches = list.matches.bind(list);
+    list.matches = (selector: string) => selector === ':open' || matches(selector);
+    for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) expect(press(list, key), key).toBeNull();
   });
 
   it('a row of tabs is entered at the chosen one', () => {
@@ -494,7 +507,9 @@ describe('leaving a list whose rows take no focus of their own', () => {
   it('goes to what is above it, else to the bar', () => {
     render(
       <Fixture>
-        <div role="listbox" aria-label="Channels" tabIndex={0} data-at="0 600 1000 200" onKeyDown={(e) => e.key === 'ArrowUp' && leaveUp(e)} />
+        <div role="listbox" aria-label="Channels" tabIndex={0} data-at="0 600 1000 200" onKeyDown={(e) => e.key === 'ArrowUp' && leaveUp(e)}>
+          <div role="option" id="first" aria-selected data-at="0 600 200 200" />
+        </div>
       </Fixture>,
     );
     const list = screen.getByRole('listbox');
@@ -502,6 +517,12 @@ describe('leaving a list whose rows take no focus of their own', () => {
     expect(fireEvent.keyDown(list, { key: 'ArrowUp' })).toBe(false);
     // Straight above its middle.
     expect(document.activeElement?.textContent).toBe('Card 3');
+    // With a cursor, straight above that.
+    list.setAttribute('aria-activedescendant', 'first');
+    list.focus();
+    fireEvent.keyDown(list, { key: 'ArrowUp' });
+    expect(document.activeElement?.textContent).toBe('Card 1');
+    list.removeAttribute('aria-activedescendant');
     document.querySelectorAll('main > :not([role="listbox"])').forEach((el) => el.remove());
     list.focus();
     fireEvent.keyDown(list, { key: 'ArrowUp' });

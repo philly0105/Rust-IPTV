@@ -37,8 +37,9 @@ export interface TabsProps {
 }
 
 /**
- * WAI-ARIA tabs with roving focus: ArrowLeft/Right (and Up/Down), Home, End
- * move focus and activate (automatic activation).
+ * WAI-ARIA tabs with roving focus: ArrowLeft/Right, Home, End move focus and
+ * activate (automatic activation). Up and Down are left to the page: they lead
+ * out of the row, to what is above and below it.
  */
 export function Tabs({ items, value, onChange, label, className, variant = 'chips', panelIdPrefix }: TabsProps) {
   const autoId = useId();
@@ -85,12 +86,6 @@ export function Tabs({ items, value, onChange, label, className, variant = 'chip
         break;
       case 'ArrowLeft':
         next = rtl ? forward : back;
-        break;
-      case 'ArrowDown':
-        next = forward;
-        break;
-      case 'ArrowUp':
-        next = back;
         break;
       case 'Home':
         next = 0;

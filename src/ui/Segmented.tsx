@@ -181,11 +181,11 @@ function Segment<T extends string>({
 
 /**
  * Single choice among two to six short options shown side by side (a radio group drawn as
- * segments). Arrow keys follow the screen (mirrored in RTL) and choose as they move, Home and
- * End jump, and only the chosen segment is in the Tab order. Up and Down move too on app
- * surfaces; in the glass tone they are left to the menu around it. The keys are claimed, so
- * page and player shortcuts never see them. A segment with a `disabledReason` takes focus from
- * the arrows (so its reason is heard) but is never chosen.
+ * segments). Left and right follow the screen (mirrored in RTL) and choose as they move, Home and
+ * End jump, and only the chosen segment is in the Tab order. Up and down are left to what is
+ * around it, the page's way from row to row or a menu: passing a row must not change it. The keys
+ * it uses are claimed, so page and player shortcuts never see them. A segment with a
+ * `disabledReason` takes focus from the arrows (so its reason is heard) but is never chosen.
  */
 export function SegmentedControl<T extends string>({
   value,
@@ -209,8 +209,8 @@ export function SegmentedControl<T extends string>({
     const fwd = (i + 1) % reachable.length;
     const back = i < 0 ? reachable.length - 1 : (i - 1 + reachable.length) % reachable.length;
     let target: number | null = null;
-    if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight') || (tone === 'default' && e.key === 'ArrowDown')) target = fwd;
-    else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft') || (tone === 'default' && e.key === 'ArrowUp')) target = back;
+    if (e.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) target = fwd;
+    else if (e.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) target = back;
     else if (e.key === 'Home') target = 0;
     else if (e.key === 'End') target = reachable.length - 1;
     if (target === null) return;

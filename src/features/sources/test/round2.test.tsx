@@ -1,8 +1,7 @@
 /**
- * Sources, review round 2 (2026-10-20): the header's count as a number and none for an empty
- * list, the empty state at the headline size, a phone's actions in the header (no Add bar above
- * the cards), Refresh all's progress still on the page there, the toolbar's More in the cards'
- * More column, and the shared count columns.
+ * The Sources page around its cards: the count beside "Your sources" and none for one source, the
+ * empty state, what waits in the menus of a phone, Refresh all's progress still on the page there,
+ * the row over the list on a wider window, and the shared count columns.
  */
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -79,7 +78,7 @@ describe('the head of the page', () => {
     await screen.findByTestId('source-card');
     expect(screen.queryByTestId('sources-count')).toBeNull();
     expect(screen.queryByTestId('sources-view')).toBeNull();
-    expect(screen.queryByTestId('sources-toolbar-actions')).toBeNull();
+    expect(screen.queryByTestId('sources-list-actions')).toBeNull();
     expect(screen.queryByTestId('source-actions')?.querySelector('[data-testid="source-refresh"]')).toBeTruthy();
   });
 });
@@ -101,7 +100,7 @@ describe('on a phone', () => {
     phoneWindow(true);
     renderAt(sourcesRoutes, '/sources');
     await screen.findAllByTestId('source-card');
-    const actions = screen.getByTestId('sources-toolbar-actions');
+    const actions = screen.getByTestId('sources-list-actions');
     expect(within(actions).getAllByRole('button')).toHaveLength(2);
     expect(within(actions).getByTestId('sources-view-button')).toBeTruthy();
     expect(screen.queryByTestId('sources-refresh-all')).toBeNull();
@@ -175,7 +174,7 @@ describe('the row over the list on a wider window', () => {
   it('holds the order, Refresh all and More', async () => {
     renderAt(sourcesRoutes, '/sources');
     await screen.findAllByTestId('source-card');
-    const group = screen.getByTestId('sources-toolbar-actions');
+    const group = screen.getByTestId('sources-list-actions');
     expect(within(group).getByTestId('sources-view-trigger')).toBeTruthy();
     expect(within(group).getByTestId('sources-refresh-all')).toBeTruthy();
     expect(within(group).getByRole('button', { name: 'More source actions' })).toBeTruthy();

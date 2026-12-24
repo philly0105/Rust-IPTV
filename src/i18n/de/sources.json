@@ -3,7 +3,6 @@
   "sourceCount_one": "{{count, number}} Quelle",
   "sourceCount_other": "{{count, number}} Quellen",
   "listLabel": "Ihre Quellen",
-  "add": "Quelle hinzufügen",
   "addSource": "Quelle hinzufügen",
   "noSourcesAdd": "Quelle hinzufügen",
   "addSourceSubmit": "Quelle hinzufügen",
@@ -189,8 +188,6 @@
   "statChannels_one": "Sender",
   "statChannels_other": "Sender",
 
-  "removeTitle": "{{name}} entfernen?",
-  "removeBody": "Ihre Sender, Favoriten, der Wiedergabeverlauf und ihre Titel in meiner Liste werden mit entfernt. Sie können die Quelle später erneut hinzufügen.",
   "removedTitle": "{{name}} entfernt",
   "removeFailed": "{{name}} konnte nicht entfernt werden",
 

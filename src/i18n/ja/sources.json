@@ -3,7 +3,6 @@
   "sourceCount_one": "{{count, number}}件のソース",
   "sourceCount_other": "{{count, number}}件のソース",
   "listLabel": "あなたのソース",
-  "add": "ソースを追加",
   "addSource": "ソースを追加",
   "noSourcesAdd": "ソースを追加",
   "addSourceSubmit": "ソースを追加",
@@ -189,8 +188,6 @@
   "statChannels_one": "チャンネル",
   "statChannels_other": "チャンネル",
 
-  "removeTitle": "{{name}}を削除しますか？",
-  "removeBody": "チャンネル、お気に入り、視聴履歴、マイリストの作品もあわせて削除されます。ソースは後で再度追加できます。",
   "removedTitle": "{{name}}を削除しました",
   "removeFailed": "{{name}}を削除できませんでした",
 

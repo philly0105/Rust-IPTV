@@ -3,7 +3,6 @@
   "sourceCount_one": "{{count, number}} bron",
   "sourceCount_other": "{{count, number}} bronnen",
   "listLabel": "Je bronnen",
-  "add": "Bron toevoegen",
   "addSource": "Een bron toevoegen",
   "noSourcesAdd": "Bron toevoegen",
   "addSourceSubmit": "Bron toevoegen",
@@ -189,8 +188,6 @@
   "statChannels_one": "kanaal",
   "statChannels_other": "kanalen",
 
-  "removeTitle": "{{name}} verwijderen?",
-  "removeBody": "De kanalen, favorieten, kijkgeschiedenis en titels in Mijn lijst van deze bron worden ook verwijderd. Je kunt de bron later opnieuw toevoegen.",
   "removedTitle": "{{name}} verwijderd",
   "removeFailed": "Kan {{name}} niet verwijderen",
 

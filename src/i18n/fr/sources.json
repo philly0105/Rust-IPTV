@@ -4,7 +4,6 @@
   "sourceCount_many": "{{count, number}} sources",
   "sourceCount_other": "{{count, number}} sources",
   "listLabel": "Vos sources",
-  "add": "Ajouter une source",
   "addSource": "Ajouter une source",
   "noSourcesAdd": "Ajouter une source",
   "addSourceSubmit": "Ajouter la source",
@@ -197,8 +196,6 @@
   "statChannels_many": "chaînes",
   "statChannels_other": "chaînes",
 
-  "removeTitle": "Supprimer {{name}} ?",
-  "removeBody": "Ses chaînes, favoris, historique de visionnage et titres de Ma liste seront supprimés avec elle. Vous pourrez ajouter la source de nouveau plus tard.",
   "removedTitle": "{{name}} supprimé",
   "removeFailed": "Impossible de supprimer {{name}}",
 

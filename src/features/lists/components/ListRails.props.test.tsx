@@ -67,8 +67,9 @@ describe('list rails (property)', () => {
         ]);
         const plain = plainChannelName(raw, false);
         const rail = await screen.findByTestId('dashboard-rail-list-L1', {}, { timeout: 5000 });
-        const card = await within(rail).findByRole('button', { name: /^Play / });
-        expect(card.getAttribute('aria-label'), raw).toMatch(new RegExp(`^Play ${escape(plain)}`));
+        const card = await within(rail).findByRole('button', { name: /Play / });
+        // As it is heard: each part of the name stands between two marks that keep its writing direction.
+        expect(card.getAttribute('aria-label')!.replace(/[\u2066-\u2069]/g, ''), raw).toMatch(new RegExp(`^Play ${escape(plain)}(,|$)`));
         fireEvent.contextMenu(card, { clientX: 40, clientY: 40 });
         fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Remove from this list' }));
         await waitFor(() => expect(h.lastToast()?.title, raw).toBe(`Removed ${plain} from Sports`));

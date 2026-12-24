@@ -131,6 +131,8 @@ export interface InlinePlayerProps {
    * its own line): no connecting notice and no error panel over it.
    */
   thumb?: boolean;
+  /** Says when a start takes long. Off where the caller says so itself (cinema/Opening). */
+  opening?: boolean;
 }
 
 /**
@@ -138,7 +140,7 @@ export interface InlinePlayerProps {
  * registers itself as the store's PlaybackController. Chrome is rendered by the caller.
  * Memoized: the surface's own re-renders (its chrome coming and going) leave it alone (P2-PLAYER-3).
  */
-export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className, compact = false, short = false, thumb = false }: InlinePlayerProps) {
+export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className, compact = false, short = false, thumb = false, opening = true }: InlinePlayerProps) {
   const source = usePlayerStore((s) => s.source);
   const status = usePlayerStore((s) => s.status);
   const error = usePlayerStore((s) => s.error);
@@ -351,8 +353,9 @@ export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className
       const now = performance.now();
       if (now - lastBufferedAt > 1000) {
         lastBufferedAt = now;
+        const start = el.seekable.length ? el.seekable.start(0) : 0;
         const seek = el.seekable.length
-          ? { start: el.seekable.start(0) + off, end: el.seekable.end(el.seekable.length - 1) + off }
+          ? { start: start + off, end: Math.max(start, Math.min(el.seekable.end(el.seekable.length - 1), engineRef.current?.liveEdge?.() ?? Infinity)) + off }
           : undefined;
         useMediaStore.setState({ buffered: rangesOf(el.buffered, off), seekable: isLive() ? seek : undefined });
       }
@@ -577,7 +580,7 @@ export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className
         />
       )}
       {as === 'video' && <div ref={subsRef} data-subtitle-overlay aria-hidden className="player-subs" />}
-      {status === 'loading' && !thumb && <ConnectingNotice source={source} compact={compact} />}
+      {status === 'loading' && !thumb && opening && <ConnectingNotice source={source} compact={compact} />}
       {status === 'error' && thumb && <RetryWhenOnline kind={errorKind} onRetry={retry} />}
       {status === 'error' && !thumb && (
         <ErrorOverlay
@@ -711,7 +714,7 @@ function ErrorOverlay({
       data-error-class={view.cls}
       data-tight={tight || undefined}
       className={cn(
-        'player-chrome pointer-events-auto absolute inset-0 z-20 flex overflow-y-auto bg-black/80',
+        'player-failure player-chrome pointer-events-auto absolute inset-0 z-20 flex overflow-y-auto bg-black/80',
         tight ? 'px-4 pt-3 pb-14' : 'px-6 pt-16 pb-24',
       )}
       onClick={(e) => e.stopPropagation()}
@@ -788,7 +791,7 @@ function ErrorOverlay({
  * under the loading dial, and offer another copy of a live channel right away instead of making
  * the user wait out the start timeout.
  */
-function ConnectingNotice({ source, compact }: { source?: PlayerSource | undefined; compact: boolean }) {
+export function ConnectingNotice({ source, compact, inFlow = false }: { source?: PlayerSource | undefined; compact: boolean; inFlow?: boolean }) {
   const { t } = useTranslation('player');
   const settings = usePlayerSettings();
   const connecting = useReconnectStore((s) => s.phase === 'connecting');
@@ -802,13 +805,13 @@ function ConnectingNotice({ source, compact }: { source?: PlayerSource | undefin
     void tryAnotherSource().finally(() => setBusy(false));
   };
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 flex justify-center pt-12">
+    <div className={cn('pointer-events-none flex justify-center', inFlow ? 'max-w-full' : 'absolute inset-x-0 top-1/2 z-10 pt-12')}>
       <p
         role="status"
         aria-live="polite"
         data-testid="connecting-notice"
         className={cn(
-          'player-glass-strong inline-flex max-w-[90%] items-center gap-2 rounded-full border py-1',
+          'cine-plate inline-flex max-w-[90%] items-center gap-2 rounded-full py-1',
           offerSwitch ? 'pe-1 ps-3' : 'px-3',
           compact ? 'text-caption' : 'text-body-sm',
         )}

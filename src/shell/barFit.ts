@@ -8,14 +8,17 @@ import { flushSync } from 'react-dom';
  */
 export const BAR_TIGHTEST = 4;
 
-/** The three parts fit side by side, with the middle one in the middle. */
+/**
+ * The three parts fit side by side. The grid keeps the middle one in the middle while it can; short of
+ * room it stands a little to the side, which costs less than the words at the bar's ends.
+ */
 function fits(bar: HTMLElement): boolean {
   const [start, middle, end] = Array.from(bar.querySelectorAll<HTMLElement>(':scope > [data-bar]'));
   if (!start || !middle || !end) return true;
   const style = getComputedStyle(bar);
   const room = bar.clientWidth - (parseFloat(style.paddingInlineStart) || 0) - (parseFloat(style.paddingInlineEnd) || 0);
   const gap = parseFloat(style.columnGap) || 0;
-  return middle.offsetWidth + 2 * (Math.max(start.offsetWidth, end.offsetWidth) + gap) <= room;
+  return start.offsetWidth + middle.offsetWidth + end.offsetWidth + 2 * gap <= room;
 }
 
 /**

@@ -7,7 +7,7 @@
  * passing `channel` to its ChannelCard.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import type { Channel, ItemRef, ItemSnapshot } from '@/api/types';
 import { scheduleIdleLoad } from '@/shell/idleLoad';
@@ -46,48 +46,29 @@ export function snapshotChannel(ref: ItemRef, snapshot: ItemSnapshot): Channel {
  * (PosterMenuContext, the Movies grids' menu). One menu shows at a time. Mount once around the rails.
  */
 export function ChannelMenuHost({ children }: { children: ReactNode }) {
-  const [menu, setMenuState] = useState<ChannelMenuRequest | null>(null);
-  const [actions, setActionsState] = useState<CardMenuRequest | null>(null);
+  const [menu, setMenu] = useState<ChannelMenuRequest | null>(null);
+  const [actions, setActions] = useState<CardMenuRequest | null>(null);
   const [poster, setPoster] = useState<PosterMenuRequest | null>(null);
-  // The open action menu, so whatever replaces or closes it tells its opener (the hero pauses for it).
-  const openRequest = useRef<CardMenuRequest | null>(null);
-  const setActions = useCallback((request: CardMenuRequest | null) => {
-    const was = openRequest.current;
-    openRequest.current = request;
-    if (was && was !== request) was.onClose?.();
-    setActionsState(request);
+  const openChannel = useCallback((request: ChannelMenuRequest) => {
+    setActions(null);
+    setPoster(null);
+    setMenu(request);
   }, []);
-  const setMenu = useCallback(
-    (request: ChannelMenuRequest) => {
-      setActions(null);
-      setPoster(null);
-      setMenuState(request);
-    },
-    [setActions],
-  );
-  const openActions = useCallback(
-    (request: CardMenuRequest) => {
-      setMenuState(null);
-      setPoster(null);
-      setActions(request);
-    },
-    [setActions],
-  );
-  const openPoster = useCallback(
-    (request: PosterMenuRequest) => {
-      setMenuState(null);
-      setActions(null);
-      setPoster(request);
-    },
-    [setActions],
-  );
+  const openActions = useCallback((request: CardMenuRequest) => {
+    setMenu(null);
+    setPoster(null);
+    setActions(request);
+  }, []);
+  const openPoster = useCallback((request: PosterMenuRequest) => {
+    setMenu(null);
+    setActions(null);
+    setPoster(request);
+  }, []);
   const closePoster = useCallback(() => setPoster(null), []);
   const close = useCallback(() => {
-    setMenuState(null);
+    setMenu(null);
     setActions(null);
-  }, [setActions]);
-  // A host that goes (leaving Home) closes its menu for good.
-  useEffect(() => () => openRequest.current?.onClose?.(), []);
+  }, []);
 
   // The menus mount with the first request and stay mounted (their closing pop-out); their chunk
   // loads ahead on the player's schedule, or at the first press, so a first menu rarely waits.
@@ -99,7 +80,7 @@ export function ChannelMenuHost({ children }: { children: ReactNode }) {
   }, [bodyMounted]);
 
   return (
-    <ChannelMenuContext.Provider value={setMenu}>
+    <ChannelMenuContext.Provider value={openChannel}>
       <CardMenuContext.Provider value={openActions}>
         <PosterMenuContext.Provider value={openPoster}>
           {children}

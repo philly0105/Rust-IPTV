@@ -1,38 +1,47 @@
 /**
- * The team search's answer for the coming week, when the picked day has no game it names: searching
- * a team mostly asks when it plays next. It reads the week's scoreboards on a press (React Query
- * keeps each day, so the day strip opens them at once afterwards) and lists the games the search
- * finds, each opening its day.
+ * The days ahead, for a question the picked day cannot answer: when a searched team, or one of theirs, plays
+ * next. It reads the week's scoreboards on a press (React Query keeps each day, so the day strip opens them at
+ * once afterwards) and lists the games it finds, each opening its day.
  */
 
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { EmptyState, formatClock, formatDay, SearchEverythingLink } from '../deps';
+import { EmptyState, SearchEverythingLink, SectionHeader } from '../deps';
 import { useSportsDays } from '../hooks/useGames';
-import { filterGames } from '../lib/filter';
+import { dayLabel, matchUp } from '../lib/say';
 import { LEAGUES, type Game } from '../lib/types';
 import { LEAGUE_SHORT_KEYS } from './LeagueFilter';
+import { MatchTile } from './MatchArt';
 
 /** At most this many games: the next few are the answer, not the whole season. */
 const SHOWN = 8;
 
-/** Midday of an Eastern date on the viewer's calendar, so the formatter names that date. */
-function localNoon(day: string): number {
-  const [y = NaN, m = NaN, d = NaN] = day.split('-').map(Number);
-  return new Date(y, m - 1, d, 12).getTime();
-}
-
-export function WeekSearch({ days, query, onPick }: { days: readonly string[]; query: string; onPick(game: Game): void }) {
+export function WeekSearch({
+  days,
+  today,
+  finds,
+  query,
+  onPick,
+}: {
+  days: readonly string[];
+  /** 'YYYY-MM-DD', today in the East. */
+  today: string;
+  /** Which games are the answer. */
+  finds(game: Game): boolean;
+  /** What was typed, or null when it is about the followed teams. */
+  query: string | null;
+  onPick(game: Game): void;
+}) {
   const { t, i18n } = useTranslation('sports');
   const lang = i18n.language;
-  // Every league: a team plays in one, whichever tab is picked.
+  // Every league: a team plays in one, whichever is picked.
   const week = useSportsDays(days, LEAGUES);
-  const found = useMemo(() => filterGames(week.games, null, query).slice(0, SHOWN), [week.games, query]);
+  const found = useMemo(() => week.games.filter(finds).slice(0, SHOWN), [week.games, finds]);
   if (found.length === 0) {
     if (week.loading) {
       return (
-        <p role="status" className="text-body-sm text-fg-muted" data-testid="sports-week-loading">
+        <p role="status" className="py-10 text-center text-body text-fg-muted" data-testid="sports-week-loading">
           {t('searchingWeek')}
         </p>
       );
@@ -40,43 +49,37 @@ export function WeekSearch({ days, query, onPick }: { days: readonly string[]; q
     // No game this week: the search of everything may still find the team's channel or a show about it.
     return (
       <EmptyState
-        title={t('noTeamWeek', { query: query.trim() })}
+        size="inline"
+        title={query === null ? t('noMyTeamsWeek') : t('noTeamWeek', { query })}
         description={t('emptyDayHint')}
-        action={<SearchEverythingLink query={query} size="sm" />}
+        action={query === null ? undefined : <SearchEverythingLink query={query} size="sm" />}
       />
     );
   }
   return (
-    <section aria-labelledby="sports-week-heading" className="flex flex-col gap-3" data-testid="sports-week">
-      <h2 id="sports-week-heading" className="text-title-sm text-fg">
-        {t('nextGames')}
-      </h2>
-      <ul className="flex max-w-2xl flex-col divide-y divide-divider overflow-hidden rounded-lg border border-edge bg-surface">
-        {found.map((g) => {
-          const time = g.timeValid && !g.timeNote ? formatClock(g.startMs, lang) : t('tbd');
-          const leagueName = t(LEAGUE_SHORT_KEYS[g.league]);
-          // On a phone the date sits over the matchup, with the league after it: in one row the date
-          // column left the matchup half the width and cut every opponent ("Utah Jazz at Los An…").
-          return (
-            <li key={g.key}>
-              <button
-                type="button"
-                onClick={() => onPick(g)}
-                className="flex w-full min-w-0 flex-col items-start gap-0.5 px-3.5 py-2.5 text-start hover:bg-hover active:bg-active sm:flex-row sm:items-center sm:gap-3"
-                data-testid="sports-week-game"
-              >
-                <span className="shrink-0 text-caption text-fg-muted tabular-nums sm:w-36">
-                  {formatDay(localNoon(g.etDate), lang)} · {time}
-                  <span className="sm:hidden"> · {leagueName}</span>
+    <section aria-labelledby="sports-week-heading" className="flex flex-col gap-2" data-testid="sports-week">
+      <SectionHeader id="sports-week-heading" title={t('nextGames')} />
+      <ul className="-mx-2 grid grid-cols-[repeat(auto-fill,minmax(min(27rem,100%),1fr))] gap-x-4">
+        {found.map((g) => (
+          <li key={g.key} className="min-w-0">
+            <button
+              type="button"
+              onClick={() => onPick(g)}
+              className="flex w-full min-w-0 items-center gap-3.5 rounded-lg p-2 text-start hover:bg-hover active:bg-pressed"
+              data-testid="sports-week-game"
+            >
+              <MatchTile game={g} />
+              <span className="grid min-w-0 flex-1 gap-px">
+                <span dir="auto" className="truncate text-match-parent text-body leading-5.5 font-semibold text-fg">
+                  {matchUp(g, t)}
                 </span>
-                <span dir="auto" className="w-full min-w-0 truncate text-body-sm font-medium text-fg sm:w-auto sm:flex-1">
-                  {t('matchup', { away: g.away.displayName, home: g.home.displayName })}
+                <span className="truncate text-body-sm text-fg-muted tabular">
+                  {dayLabel(g, today, lang, t)} · {t(LEAGUE_SHORT_KEYS[g.league])}
                 </span>
-                <span className="shrink-0 text-caption font-semibold text-fg-subtle max-sm:hidden">{leagueName}</span>
-              </button>
-            </li>
-          );
-        })}
+              </span>
+            </button>
+          </li>
+        ))}
       </ul>
     </section>
   );

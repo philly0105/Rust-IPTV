@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ItemRef, PlayerSource, Recording, Reminder, ReminderFiredEvent } from '@/api/types';
+import common from '@/i18n/en/common.json';
 
 import { FIRE_TOAST_MS, claimFiring, handleReminderFired, type FireDeps, type FireText } from '../lib/fire';
 import {
+  airTimeText,
   airingLabel,
   buildScheduleIndex,
   clockDuration,
@@ -254,5 +256,21 @@ describe('airingLabel (L2-guide-library-13)', () => {
 
   it('uses the locale\'s own words for today', () => {
     expect(airingLabel(at(16, 2, 45), now, 'de')).toBe('heute 02:45');
+  });
+});
+
+describe('airTimeText', () => {
+  const now = new Date(2026, 9, 16, 13, 0).getTime();
+  const at = (day: number, h: number, m: number) => new Date(2026, 9, day, h, m).getTime();
+  const t = ((key: string, args: Record<string, string>) =>
+    (common as unknown as Record<string, string>)[key.replace('common:', '')]!.replace(/\{\{(\w+)\}\}/g, (_, name: string) => args[name]!)) as unknown as Parameters<typeof airTimeText>[2];
+
+  it('says the day as anyone would inside a sentence: its nearness, its name within the week, then its date', () => {
+    expect(airTimeText(at(16, 20, 45), now, t, 'en-US')).toBe('today at 8:45 PM');
+    expect(airTimeText(at(17, 2, 45), now, t, 'en-US')).toBe('tomorrow at 2:45 AM');
+    // A full week ahead has today's name again, so it needs its date.
+    expect(airTimeText(at(22, 21, 0), now, t, 'en-US')).toBe('Thursday at 9:00 PM');
+    expect(airTimeText(at(23, 21, 0), now, t, 'en-US')).toBe('Fri, Oct 23 at 9:00 PM');
+    expect(airTimeText(at(14, 21, 0), now, t, 'en-US')).toBe('Wed, Oct 14 at 9:00 PM');
   });
 });

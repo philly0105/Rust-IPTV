@@ -1,7 +1,8 @@
-import { Pause, PictureInPicture2, Play, RotateCcw, SkipBack, SkipForward, Volume1, Volume2, VolumeX, X } from 'lucide-react';
+import { Lock, Pause, PictureInPicture2, Play, RotateCcw, SkipBack, SkipForward, Volume1, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { listSeparator } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
 import { Button, IconButton } from '@/ui/Button';
 import { Poster } from '@/ui/Poster';
@@ -9,10 +10,10 @@ import { Poster } from '@/ui/Poster';
 import { cn } from '../cn';
 import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV } from '../format';
 import { useMediaStore } from '../media';
-import { airingPair, peekNowNext } from '../nowNext';
-import { cancelUpNext, playUpNextNow, replay, selectEnded, usePlayerStore, zap, type PlayerState } from '../store';
+import { cancelUpNext, isLockedZap, playUpNextNow, replay, selectEnded, usePlayerStore, zap, type PlayerState } from '../store';
 import { liveWindowOf, PositionSeekBar, retryPlayback } from './Controls';
-import { PlayerChannelName, ZapHeaderLine } from './lazyParts';
+import { PlayerChannelName } from './lazyParts';
+import { useOnAir } from './onAir';
 import { useReconnectLabel } from './ReconnectNotice';
 import { useUnmutePromptShown, useUpNextCountdown } from './stripState';
 
@@ -31,97 +32,109 @@ export function StripArt() {
   return <Poster src={src} sourceId={sourceId} alt="" label={title} aspect="wide" fit={isChannel ? 'contain' : 'cover'} rounded="md" className="h-full" eager />;
 }
 
+/**
+ * Over the small picture until this stream has shown one of its own, and after it failed: what the
+ * item is, instead of a black box or the channel before it. Not over embedded mpv, whose window
+ * lies above the page.
+ */
+export function StripCover() {
+  const url = usePlayerStore((s) => s.source?.url);
+  const status = usePlayerStore((s) => s.status);
+  const inline = usePlayerStore((s) => s.mode === 'inline');
+  const [shownUrl, setShownUrl] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (status === 'playing' || status === 'paused') setShownUrl(url);
+  }, [status, url]);
+  if (!inline || !(status === 'error' || (status === 'loading' && shownUrl !== url))) return null;
+  return (
+    <div data-testid="strip-cover" className="absolute inset-0 z-20 bg-deep motion-safe:animate-fade-in">
+      <StripArt />
+    </div>
+  );
+}
+
 const selectTitle = (s: PlayerState): string | undefined => s.source?.title;
 /** The title names a channel: live, or a catch-up programme. */
 const selectNamesChannel = (s: PlayerState): boolean => !!s.source?.isLive || !!s.source?.catchupProgramStart;
 
-/** The strip's first line: the item's name, or during a zap its number and what airs. */
-export function StripTitle({ miniZap }: { miniZap: boolean }) {
-  const title = usePlayerStore(selectTitle);
-  const isChannel = usePlayerStore(selectNamesChannel);
-  return miniZap && title !== undefined ? (
-    <ZapHeaderLine title={title} />
-  ) : isChannel && title !== undefined ? (
-    <PlayerChannelName title={title} className="min-w-0" />
-  ) : (
-    <span dir="auto" className="min-w-0 truncate">
-      {title}
-    </span>
-  );
-}
-
-/** How often the minutes left are worked out again (ms). */
-const LEFT_TICK_MS = 20_000;
-
-/** What a live channel airs: the programme's title and the whole minutes it still runs. */
-interface OnAir {
-  title: string;
-  left: number;
-}
-
-/**
- * The programme on now, from the guide answer already in hand (never a new request). Looked up again
- * as it runs, and when a new programme patches the item's subtitle.
- */
-function useOnAir(): OnAir | undefined {
-  const ref = usePlayerStore((s) => (s.source?.isLive ? s.source.ref : undefined));
-  const subtitle = usePlayerStore((s) => s.source?.subtitle);
-  const [onAir, setOnAir] = useState<OnAir | undefined>(undefined);
-  useEffect(() => {
-    if (!ref) {
-      setOnAir(undefined);
-      return;
-    }
-    const work = (): void => {
-      const now = Date.now();
-      const airing = airingPair(peekNowNext(ref, now), now).current;
-      const left = airing ? Math.round((Date.parse(String(airing.end)) - now) / 60_000) : Number.NaN;
-      setOnAir((prev) => {
-        if (!airing || !Number.isFinite(left)) return undefined;
-        return prev?.title === airing.title && prev.left === left ? prev : { title: airing.title, left };
-      });
-    };
-    work();
-    const id = setInterval(work, LEFT_TICK_MS);
-    return () => clearInterval(id);
-  }, [ref, subtitle]);
-  return onAir;
-}
-
-/** Whole minutes left of the movie or episode; nothing while its length is unknown. */
+/** Whole minutes left of the movie, episode or catch-up programme; nothing while its length is unknown. */
 const selectVodLeft = (s: PlayerState): number | undefined =>
   s.source && !s.source.isLive && !s.source.isRadio && s.durationSeconds ? Math.round((s.durationSeconds - s.positionSeconds) / 60) : undefined;
 
-/** The strip's second line: what airs or the episode, or what the player is doing when that matters more. */
-export function StripLine() {
+/**
+ * The strip's two lines. What is on leads: a channel's programme, with the channel and the time left
+ * under it; a title, with its episode. While the player is busy (reconnecting, a failure, opening)
+ * the second line says so; a failure, and a channel still being tuned, are told under the channel's
+ * own name. For as long as the zap banner would show, the channel has its number before its name.
+ */
+export function StripWords({ zapping = false }: { zapping?: boolean }) {
   const { t, i18n } = useTranslation('player');
+  const title = usePlayerStore(selectTitle);
   const subtitle = usePlayerStore((s) => s.source?.subtitle);
+  const isChannel = usePlayerStore(selectNamesChannel);
   const isLive = usePlayerStore((s) => !!s.source?.isLive);
   const isRadio = usePlayerStore((s) => !!s.source?.isRadio);
+  const locked = usePlayerStore((s) => isLockedZap(s.source));
   const status = usePlayerStore((s) => s.status);
   const ended = usePlayerStore(selectEnded);
   const reconnecting = useReconnectLabel();
   const onAir = useOnAir();
   const vodLeft = usePlayerStore(selectVodLeft);
-  const left = isLive ? onAir?.left : vodLeft;
-  const trouble = status === 'error';
-  const doing = reconnecting ?? (trouble ? t('errorTitle') : status === 'loading' ? t('loading') : ended ? t('playbackFinished') : undefined);
-  // The programme by name: an item played from a list or resumed brings its source's name as its subtitle.
-  const text = doing ?? onAir?.title ?? subtitle ?? (isRadio ? t('radio') : isLive ? t('live') : undefined);
-  if (!text) return null;
-  return (
-    <p className={cn('flex min-w-0 items-center gap-1.5 text-sm', trouble && !reconnecting ? 'text-danger' : 'text-fg-muted')}>
-      {isLive && !doing && <span className="size-1.5 shrink-0 rounded-full bg-live-dot" aria-hidden />}
-      {/* dir="auto" truncates a Latin programme at its own end; text-match-parent keeps it on the name's side in RTL. */}
-      <span dir="auto" data-testid="mini-bar-status" className="min-w-0 truncate text-match-parent">
-        {text}
-      </span>
-      {!doing && left !== undefined && left >= 1 && (
-        <span data-testid="mini-bar-left" className="shrink-0 whitespace-nowrap tabular-nums max-sm:hidden">
-          · {timeLeftText(left, t, i18n.language)}
+  if (title === undefined) return null;
+
+  const failed = status === 'error' && !reconnecting;
+  const doing = reconnecting ?? (failed ? t('errorTitle') : status === 'loading' ? t('loading') : ended ? t('playbackFinished') : undefined);
+  const onNow = isLive ? onAir.current?.title : isChannel ? subtitle : undefined;
+  const programme = failed || locked || (zapping && doing) ? undefined : onNow;
+  const minutes = isLive ? onAir.left : vodLeft;
+  const left = doing || minutes === undefined || minutes < 1 ? undefined : timeLeftText(minutes, t, i18n.language);
+  const number = zapping ? onAir.info?.number : undefined;
+  const channel = (
+    <span className="flex min-w-0 items-baseline gap-1.5">
+      {number !== undefined && (
+        <span data-testid="zap-number" className="shrink-0 text-fg-muted tabular-nums">
+          {number}
         </span>
       )}
-    </p>
+      <PlayerChannelName title={title} className="min-w-0" />
+      {locked && (
+        <span data-testid="zap-locked" className="shrink-0 self-center text-fg-muted">
+          <Lock size={14} aria-hidden />
+          <span className="sr-only">{t('zapLocked')}</span>
+        </span>
+      )}
+    </span>
+  );
+  // Without a programme the channel leads, and its line is what it was started with (a programme this
+  // guide does not have, its source's name), or just that it is live.
+  const line = doing ?? (programme ? channel : locked ? undefined : (subtitle ?? (isRadio ? t('radio') : isLive ? t('live') : undefined)));
+  return (
+    <>
+      <p className="flex min-w-0 items-center text-body leading-snug font-semibold text-fg">
+        {programme || !isChannel ? (
+          <span dir="auto" className="min-w-0 truncate" title={programme ?? title}>
+            {programme ?? title}
+          </span>
+        ) : (
+          channel
+        )}
+      </p>
+      {(line || left) && (
+        <p className={cn('flex min-w-0 items-center text-sm', failed ? 'text-danger' : 'text-fg-muted')}>
+          {isLive && !doing && <span className="me-1.5 size-1.5 shrink-0 rounded-full bg-live-dot" aria-hidden />}
+          {/* dir="auto" truncates a Latin programme at its own end; text-match-parent keeps it on the name's side in RTL. */}
+          <span dir="auto" data-testid="mini-bar-status" className="min-w-0 truncate text-match-parent">
+            {line}
+          </span>
+          {left && (
+            <span data-testid="mini-bar-left" className="shrink-0 whitespace-pre tabular-nums">
+              {line && listSeparator(i18n.language)}
+              {left}
+            </span>
+          )}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -245,7 +258,7 @@ function StripProgressLine() {
   const share = usePlayerStore((s) => (s.durationSeconds ? Math.round((s.positionSeconds / s.durationSeconds) * 1000) / 10 : 0));
   return (
     <div aria-hidden dir="ltr" data-testid="strip-progress" className="absolute inset-x-0 top-0 h-0.5 bg-track">
-      <div className="h-full bg-accent" style={{ width: `${Math.min(100, Math.max(0, share))}%` }} />
+      <div className="h-full bg-accent-mark" style={{ width: `${Math.min(100, Math.max(0, share))}%` }} />
     </div>
   );
 }

@@ -31,21 +31,22 @@ export function clampTip(x: number, width: number): number {
   return Math.min(width - TIP_HALF, Math.max(TIP_HALF, x));
 }
 
-/**
- * The preview labels over the bar: the glass tooltip's look. The time under the pointer is what
- * the user reads while aiming, so it is body size (PV-18).
- */
-const SEEK_LABEL =
-  'pointer-events-none absolute bottom-7 rounded-sm border border-glass-border bg-glass-strong px-2.5 py-1 font-numeric text-body-sm text-on-glass tabular-nums shadow-2 pointer-coarse:bottom-10';
+export interface ScrubOptions {
+  min: number;
+  max: number;
+  value: number;
+  /** The part that can be gone to, where it is less than the bar shows (a live rewind window). Default: all of it. */
+  from?: number | undefined;
+  to?: number | undefined;
+  /** `step`: an arrow or Page key, one of a run the store coalesces (`pendingSeek`). */
+  onSeek(seconds: number, step?: boolean): void;
+}
 
 /**
- * The seek bar (PL-BAR-HIERARCHY): a 4 px track that thickens under the pointer, the buffered
- * ranges, a lighter fill up to the time under the pointer with that time over it, the accent
- * played fill and a round thumb that shows on hover, focus and while scrubbing. Scrubbing previews
- * locally and commits one seek on release. Under a coarse pointer the hit area grows to 36 px
- * around the same track and the thumb to 16 px (PL-TOUCH-ERGONOMICS).
+ * The pointer and the keys of a seek bar, whatever it looks like: a press previews the place it
+ * holds, and letting go is one seek. Spread `props` on the slider; its box is the timeline.
  */
-export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = false, onSeek, className }: SeekBarProps) {
+export function useScrub({ min, max, value, from = min, to = max, onSeek }: ScrubOptions) {
   const { t } = useTranslation('player');
   const trackRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<number | null>(null);
@@ -53,6 +54,7 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
   const span = Math.max(0.001, max - min);
   const shown = preview ?? value;
   const pct = (v: number): number => Math.min(100, Math.max(0, ((v - min) / span) * 100));
+  const within = (v: number): number => Math.min(to, Math.max(from, v));
 
   const timeAt = useCallback(
     (clientX: number): { time: number; x: number } => {
@@ -70,17 +72,17 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
     const at = timeAt(e.clientX);
     // Touch has no hover: the press itself shows the preview time.
     setHover(at);
-    setPreview(at.time);
+    setPreview(within(at.time));
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>): void => {
     const at = timeAt(e.clientX);
     setHover(at);
-    if (preview !== null) setPreview(at.time);
+    if (preview !== null) setPreview(within(at.time));
   };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>): void => {
     if (preview === null) return;
     e.currentTarget.releasePointerCapture(e.pointerId);
-    const target = timeAt(e.clientX).time;
+    const target = within(timeAt(e.clientX).time);
     setPreview(null);
     if (e.pointerType === 'touch') setHover(null);
     if (Number.isFinite(target)) onSeek(target);
@@ -93,28 +95,63 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
     else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = value + step;
     else if (e.key === 'PageDown') next = value - 60;
     else if (e.key === 'PageUp') next = value + 60;
-    else if (e.key === 'Home') next = min;
-    else if (e.key === 'End') next = max;
+    else if (e.key === 'Home') next = from;
+    else if (e.key === 'End') next = to;
     if (next === null) return;
     e.preventDefault();
     e.stopPropagation();
-    onSeek(Math.min(max, Math.max(min, next)), e.key !== 'Home' && e.key !== 'End');
+    onSeek(within(next), e.key !== 'Home' && e.key !== 'End');
   };
 
-  const valueText = positionReadout(t, { position: shown, duration: max, liveEnd: live ? max : undefined, edgeSlack });
+  return {
+    /** The place shown: the one held, else where playback is. */
+    shown,
+    span,
+    pct,
+    hover,
+    scrubbing: preview !== null,
+    /** Where the label over the pointer goes: inside the bar, so its ends never clip at the player's edge. */
+    labelLeft: hover ? clampTip(hover.x, trackRef.current?.getBoundingClientRect().width ?? 0) : 0,
+    props: {
+      ref: trackRef,
+      role: 'slider',
+      tabIndex: 0,
+      'aria-label': t('seek'),
+      'aria-valuemin': Math.floor(min),
+      'aria-valuemax': Math.floor(max),
+      'aria-valuenow': Math.floor(shown),
+      'data-scrubbing': preview !== null ? '' : undefined,
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel: () => setPreview(null),
+      onPointerLeave: () => setHover(null),
+      onKeyDown,
+    },
+  } as const;
+}
 
-  const scrubbing = preview !== null;
+/**
+ * The preview labels over the bar: the glass tooltip's look. The time under the pointer is what
+ * the user reads while aiming, so it is body size (PV-18).
+ */
+const SEEK_LABEL =
+  'pointer-events-none absolute bottom-7 rounded-sm border border-glass-border bg-glass-strong px-2.5 py-1 font-numeric text-body-sm text-on-glass tabular-nums shadow-2 pointer-coarse:bottom-10';
+
+/**
+ * The seek bar (PL-BAR-HIERARCHY): a 4 px track that thickens under the pointer, the buffered
+ * ranges, a lighter fill up to the time under the pointer with that time over it, the accent
+ * played fill and a round thumb that shows on hover, focus and while scrubbing. Scrubbing previews
+ * locally and commits one seek on release. Under a coarse pointer the hit area grows to 36 px
+ * around the same track and the thumb to 16 px (PL-TOUCH-ERGONOMICS).
+ */
+export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = false, onSeek, className }: SeekBarProps) {
+  const { t } = useTranslation('player');
+  const { shown, span, pct, hover, scrubbing, labelLeft, props } = useScrub({ min, max, value, onSeek });
   return (
     <div
-      ref={trackRef}
-      role="slider"
-      tabIndex={0}
-      aria-label={t('seek')}
-      aria-valuemin={Math.floor(min)}
-      aria-valuemax={Math.floor(max)}
-      aria-valuenow={Math.floor(shown)}
-      aria-valuetext={valueText}
-      data-scrubbing={scrubbing ? '' : undefined}
+      {...props}
+      aria-valuetext={positionReadout(t, { position: shown, duration: max, liveEnd: live ? max : undefined, edgeSlack })}
       // A finger gets the 44 px floor: the row is 34 px tall and the hit area reaches 10 px up over
       // the picture (not down, where the buttons are), so the bar and the row keep their size.
       className={cn(
@@ -124,12 +161,6 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
           : 'h-6 items-center pointer-coarse:h-9 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-[calc(100%-44rem/15)] pointer-coarse:before:bottom-0',
         className,
       )}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={() => setPreview(null)}
-      onPointerLeave={() => setHover(null)}
-      onKeyDown={onKeyDown}
     >
       <div
         className={cn(
@@ -156,14 +187,14 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
         {hover && !scrubbing && (
           <div aria-hidden data-testid="seek-hover-fill" className="absolute inset-y-0 left-0 bg-white/45" style={{ width: `${pct(hover.time)}%` }} />
         )}
-        <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${pct(shown)}%` }} />
+        <div className="absolute inset-y-0 left-0 bg-accent-mark" style={{ width: `${pct(shown)}%` }} />
       </div>
       {/* The thumb: on hover, focus and while scrubbing. */}
       <div
         aria-hidden
         data-testid="seek-thumb"
         className={cn(
-          'pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-accent shadow-[0_0_0_3px_rgb(0_0_0/0.25)] group-hover/seek:scale-100 group-focus-visible/seek:scale-100 group-data-[scrubbing]/seek:scale-100 motion-safe:transition-transform motion-safe:duration-(--duration-fast) pointer-coarse:size-4',
+          'pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-accent-mark shadow-[0_0_0_3px_rgb(0_0_0/0.25)] group-hover/seek:scale-100 group-focus-visible/seek:scale-100 group-data-[scrubbing]/seek:scale-100 motion-safe:transition-transform motion-safe:duration-(--duration-fast) pointer-coarse:size-4',
           edge ? 'top-[0.1875rem]' : 'top-1/2',
         )}
         style={{ left: `${pct(shown)}%` }}
@@ -189,8 +220,7 @@ export function SeekBar({ min, max, value, buffered, live, edgeSlack, edge = fal
           data-mpv-overlay=""
           data-mpv-seek-preview=""
           className={cn(SEEK_LABEL, '-translate-x-1/2')}
-          // Kept inside the bar so the ends never clip at the player's edge.
-          style={{ left: clampTip(hover.x, trackRef.current?.getBoundingClientRect().width ?? 0) }}
+          style={{ left: labelLeft }}
         >
           {live ? `-${formatTime(Math.max(0, max - hover.time))}` : formatTime(hover.time)}
         </div>

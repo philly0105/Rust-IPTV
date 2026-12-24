@@ -138,15 +138,21 @@ describe('P2-GRID-1: the movie grid', () => {
 });
 
 describe('P2-GRID-2: search', () => {
-  it("loads the channel logos at the logo's width without reading their boxes", async () => {
-    const channel = { ref: { sourceId: 'src1', contentType: 'live', itemId: 'c1' }, name: 'Film News', categoryId: 'g', isRadio: false, logoUrl: 'http://cdn.example/news.png' } as Channel;
-    rpcMock.handlers['catalog.search'] = () => ({ live: [channel], movies: [film(0)], series: [] });
+  it('loads the channel logos at one width for every card, without reading their boxes', async () => {
+    const channel = (i: number, name: string) =>
+      ({ ref: { sourceId: 'src1', contentType: 'live', itemId: `c${i}` }, name, categoryId: 'g', isRadio: false, logoUrl: `http://cdn.example/news${i}.png` }) as Channel;
+    rpcMock.handlers['catalog.search'] = () => ({ live: [channel(1, 'Film'), channel(2, 'Film News')], movies: [film(0)], series: [] });
     renderAt('/search?q=film', [{ path: '/search', element: <SearchPage /> }]);
-    // Live TV's tile (w-realdata-04): a decorative image inside the card the channel's name labels.
+    // The channel's own card, a picture inside the tile its name labels.
     const card = await screen.findByRole('button', { name: /Film News/ });
-    const logo = await waitFor(() => card.querySelector('img')!);
-    // w-12 is 45 px at 100 %: the 64 px copy, as the measured frame asked for.
-    expect(sizeOf(logo as HTMLImageElement)).toBe('64');
+    const logo = await waitFor(() => {
+      const img = card.querySelector('img');
+      expect(img).toBeTruthy();
+      return img!;
+    });
+    // 224 px, the cache's 256 px copy: the same for a tile, a row and the answer's large card.
+    expect(sizeOf(logo)).toBe('256');
+    expect(sizeOf(screen.getByTestId('search-best').querySelector('img')!)).toBe('256');
     expect(pictureReads).toEqual([]);
   });
 });

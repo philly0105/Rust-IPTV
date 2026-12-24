@@ -27,7 +27,7 @@ vi.mock('../engines', async (importOriginal) => ({
 
 const { createEngine } = await import('../engines');
 const { usePlayerStore, __resetPlayerForTests } = await import('../store');
-const { resetMedia } = await import('../media');
+const { resetMedia, useMediaStore } = await import('../media');
 const { InlinePlayer, holdLastFrame, ZAP_HOLD_MAX_MS } = await import('./InlinePlayer');
 
 const live = (id: string): PlayerSource => ({ url: `http://h/live/${id}.m3u8`, kind: 'hls', title: `Channel ${id}`, isLive: true, isRadio: false });
@@ -158,6 +158,35 @@ describe('element errors on an extensionless live channel (PB-2)', () => {
     rejects();
     await vi.waitFor(() => expect(usePlayerStore.getState().status).toBe('error'));
     expect(createEngine).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('how far live TV can go', () => {
+  afterEach(() => vi.mocked(createEngine).mockImplementation(async () => ({ destroy: vi.fn() }) as never));
+
+  /** The element has buffered, or knows of, ten minutes. */
+  const reaches = async (engine: object): Promise<{ start: number; end: number } | undefined> => {
+    vi.mocked(createEngine).mockClear();
+    vi.mocked(createEngine).mockImplementation(async () => ({ destroy: vi.fn(), ...engine }) as never);
+    render(<InlinePlayer />);
+    await tune(live('1'));
+    await vi.waitFor(() => expect(createEngine).toHaveBeenCalled());
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+    Object.defineProperty(video(), 'seekable', { configurable: true, value: { length: 1, start: () => 0, end: () => 600 } });
+    vi.spyOn(performance, 'now').mockReturnValue(1e9);
+    act(() => void video().dispatchEvent(new Event('timeupdate')));
+    return useMediaStore.getState().seekable;
+  };
+
+  it('to where the engine says live is: a channel just tuned in is not behind it', async () => {
+    expect(await reaches({ liveEdge: () => 585 })).toEqual({ start: 0, end: 585 });
+  });
+
+  it("to the element's own end, where the engine has no such place", async () => {
+    expect(await reaches({})).toEqual({ start: 0, end: 600 });
+    cleanup();
+    resetMedia();
+    expect(await reaches({ liveEdge: () => undefined })).toEqual({ start: 0, end: 600 });
   });
 });
 

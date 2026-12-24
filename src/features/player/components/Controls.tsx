@@ -13,9 +13,6 @@ import {
   History,
   Lock,
   Maximize,
-  Minimize,
-  Minimize2,
-  PanelLeftOpen,
   Pause,
   PictureInPicture2,
   Play,
@@ -49,7 +46,6 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
 import { isDesktop, rpc } from '@/api/transport';
-import { itemKey } from '@/api/types';
 import { intlLocale } from '@/lib/intl';
 
 import { comboKeys, Kbd } from '@/ui/Misc';
@@ -58,7 +54,7 @@ import { Tooltip } from '@/ui/Tooltip';
 import { errorDescription } from '@/ui/States';
 import { cn } from '../cn';
 import { focusFromPointer, formatTime, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pressKeepsFocus, SEEK_STEP_JL } from '../format';
-import { playHistoryEntry, setHistoryOpen, useHistoryStore } from '../history';
+import { setHistoryOpen, useHistoryStore, watchLive } from '../history';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { useMediaStore, type TimeRange } from '../media';
 import { noteMenuDismissed } from '../menuDismiss';
@@ -85,13 +81,13 @@ import {
 import { SeekBar } from './SeekBar';
 import { SyncRows, useSyncAvailable, useSyncSummary } from './SyncMenu';
 
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 /**
  * The key behind each control: `combo` is drawn as key caps in the tooltip, with key names in the
  * UI language (Kbd: "Leertaste", "Umschalt"); `aria` is the `aria-keyshortcuts` form.
  */
-const KEYS = {
+export const CTL_KEYS = {
   playPause: { combo: 'space', aria: 'Space K' },
   fullscreen: { combo: 'f', aria: 'F' },
   windowFill: { combo: 'shift+f', aria: 'Shift+F' },
@@ -109,21 +105,21 @@ const KEYS = {
   channelDown: { combo: 'pagedown', aria: 'PageDown' },
   channelPanel: { combo: 'c', aria: 'C' },
 } as const;
-export type CtlShortcut = keyof typeof KEYS;
+export type CtlShortcut = keyof typeof CTL_KEYS;
 
 /** The key combo a control's tooltip shows (`space`, `shift+b`), for Kbd. */
 export function ctlCombo(shortcut?: CtlShortcut): string | undefined {
-  return shortcut ? KEYS[shortcut].combo : undefined;
+  return shortcut ? CTL_KEYS[shortcut].combo : undefined;
 }
 
 export { pressKeepsFocus };
 
 /**
  * The size the bar's controls take: `mini` in the mini player (a coarse pointer grows them from sm
- * up, where the frame is 280 px at least; a phone's mini player is the dock's bar, not this frame),
- * `big` in fullscreen, where the bar is seen from a sofa.
+ * up, where the frame is 280 px at least; a phone's mini player is the dock's bar, not this frame).
+ * The full window and full screen have controls of their own (cinema/CinemaChrome).
  */
-type ChromeScale = 'mini' | 'normal' | 'big';
+type ChromeScale = 'mini' | 'normal';
 const ChromeScaleContext = createContext<ChromeScale>('normal');
 
 /**
@@ -136,7 +132,6 @@ const CTL_SIZE: Record<ChromeScale, { regular: string; primary: string }> = {
     primary: 'size-9 sm:pointer-coarse:size-[calc(44rem/15)] [&_svg]:size-5',
   },
   normal: { regular: 'size-10 pointer-coarse:size-[calc(44rem/15)] [&_svg]:size-5', primary: 'size-12 pointer-coarse:size-14 [&_svg]:size-7' },
-  big: { regular: 'size-12 [&_svg]:size-6', primary: 'size-16 [&_svg]:size-9' },
 };
 
 export function CtlButton({
@@ -183,7 +178,7 @@ export function CtlButton({
         role={role}
         data-ctl={id}
         aria-label={label}
-        aria-keyshortcuts={shortcut ? KEYS[shortcut].aria : undefined}
+        aria-keyshortcuts={shortcut ? CTL_KEYS[shortcut].aria : undefined}
         aria-pressed={pressed}
         aria-haspopup={popup ? 'menu' : undefined}
         aria-expanded={popup ? popup.expanded : undefined}
@@ -196,7 +191,7 @@ export function CtlButton({
           primary ? CTL_SIZE[scale].primary : CTL_SIZE[scale].regular,
           (pressed || popup?.expanded) && 'bg-white/12',
           // An on toggle: a short accent tick under the icon, like the rail's active mark.
-          pressed && 'after:absolute after:bottom-1.5 after:h-0.5 after:w-4 after:rounded-full after:bg-accent',
+          pressed && 'after:absolute after:bottom-1.5 after:h-0.5 after:w-4 after:rounded-full after:bg-accent-mark',
           className,
         )}
       >
@@ -208,14 +203,11 @@ export function CtlButton({
 
 /** 10 s back or ahead (J/L): a turn arrow with the step written inside it. */
 function SkipIcon({ forward }: { forward: boolean }) {
-  const big = useContext(ChromeScaleContext) === 'big';
   const Icon = forward ? RotateCw : RotateCcw;
   return (
     <span className="relative inline-flex" aria-hidden>
-      <Icon className={big ? 'size-8!' : 'size-6!'} strokeWidth={1.75} />
-      <span className={cn('absolute inset-0 flex items-center justify-center pt-px font-numeric leading-none tabular-nums', big ? 'text-[0.75rem]' : 'text-[0.6rem]')}>
-        {SEEK_STEP_JL}
-      </span>
+      <Icon className="size-6!" strokeWidth={1.75} />
+      <span className="absolute inset-0 flex items-center justify-center pt-px font-numeric text-[0.6rem] leading-none tabular-nums">{SEEK_STEP_JL}</span>
     </span>
   );
 }
@@ -237,17 +229,14 @@ const ICON = {
   captionsOn: <Captions />,
   captionsOff: <CaptionsOff />,
   fullscreen: <Maximize />,
-  exitFullscreen: <Minimize />,
   // A window, not a second pair of arrows beside Fullscreen's corners.
   windowFill: <AppWindow />,
-  exitWindowFill: <Minimize2 />,
   muted: <VolumeX />,
   quiet: <Volume1 />,
   loud: <Volume2 />,
   // A chevron is a small glyph in its box: a heavier stroke matches the weight of the icons beside it.
   channelUp: <ChevronUp strokeWidth={2.25} />,
   channelDown: <ChevronDown strokeWidth={2.25} />,
-  channels: <PanelLeftOpen className="rtl:-scale-x-100" />,
 };
 
 /** Memoized with the row's icons (P2-PLAYER-4): it follows the volume itself. */
@@ -321,7 +310,7 @@ const VolumeControl = memo(function VolumeControl({ compact, onDragChange }: { c
 });
 
 /** Start or stop `mpv.record` (embedded mpv live recording), with a toast for the outcome. */
-function useRecordToggle(): { recording: boolean; busy: boolean; toggle(): void } {
+export function useRecordToggle(): { recording: boolean; busy: boolean; toggle(): void } {
   const { t } = useTranslation('player');
   const { toast } = useToast();
   const recording = useMediaStore((s) => !!s.mpv?.recording);
@@ -552,14 +541,14 @@ export function MenuAction({
     <button
       type="button"
       role="menuitem"
-      aria-keyshortcuts={shortcut ? KEYS[shortcut].aria : undefined}
+      aria-keyshortcuts={shortcut ? CTL_KEYS[shortcut].aria : undefined}
       disabled={disabled}
       onClick={onClick}
       className={cn(MENU_ITEM, 'gap-2', danger && 'text-danger')}
     >
       <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {shortcut && <MenuHint combo={KEYS[shortcut].combo} />}
+      {shortcut && <MenuHint combo={CTL_KEYS[shortcut].combo} />}
     </button>
   );
 }
@@ -600,7 +589,7 @@ export function PictureRows() {
   );
 }
 
-function pictureZoomLabel(z: PictureZoom, t: (key: string) => string, lang: string): string {
+export function pictureZoomLabel(z: PictureZoom, t: (key: string) => string, lang: string): string {
   if (z === 'none') return t('zoomNone');
   if (z === 'crop') return t('zoomCrop');
   return new Intl.NumberFormat(intlLocale(lang), { style: 'percent' }).format(Number(z) / 100);
@@ -637,7 +626,7 @@ export function SpeedRows({ onDone }: { onDone(): void }) {
 }
 
 /** Takes a screenshot, loading the capture code on first use (it stays out of the player's chunk). */
-function captureScreenshot(): void {
+export function captureScreenshot(): void {
   void import('../screenshot').then((m) => m.takeScreenshot());
 }
 
@@ -652,7 +641,7 @@ const MENU_EDGE = 8;
 export function roomAbove(menu: HTMLElement): number | null {
   const bottom = menu.getBoundingClientRect().bottom;
   const host = menu.closest<HTMLElement>('[data-player-host]');
-  const header = fillsWindow(host) ? null : document.querySelector<HTMLElement>('[data-testid="shell-header"]');
+  const header = fillsWindow(host) ? null : document.querySelector<HTMLElement>('[data-testid="top-bar"]');
   const top = Math.max(0, header?.getBoundingClientRect().bottom ?? 0, host?.getBoundingClientRect().top ?? 0) + MENU_EDGE;
   const room = Math.floor(bottom - top);
   return Number.isFinite(room) && bottom > 0 ? Math.max(room, 0) : null;
@@ -689,7 +678,7 @@ export function placeMenu(
   const host = frame.closest<HTMLElement>('[data-player-host]');
   if (!host || host.closest('[data-player-mini]')) return null;
   if (fillsWindow(host)) return { side: true };
-  const header = document.querySelector<HTMLElement>('[data-testid="shell-header"]')?.getBoundingClientRect().bottom ?? 0;
+  const header = document.querySelector<HTMLElement>('[data-testid="top-bar"]')?.getBoundingClientRect().bottom ?? 0;
   const bottom = window.innerHeight - MENU_EDGE;
   const top = Math.max(header + MENU_EDGE, Math.min(host.getBoundingClientRect().bottom + MENU_EDGE / 2, bottom - natural));
   const room = Math.floor(bottom - top);
@@ -1159,8 +1148,6 @@ export interface ControlsProps {
   onVolumeDragChange?(dragging: boolean): void;
   /** Dock bar: a lasting status (embedded mpv buffering) shown in the readout when no transient one is up. */
   readoutIdle?: ReactNode;
-  /** The fullscreen channel panel can open here (`FullscreenChannelPanel`): the bar gets its button. */
-  channelPanel?: boolean;
 }
 
 export { InlineSpinner };
@@ -1191,7 +1178,7 @@ export const LIVE_PULSES = 3;
  * The one live mark of the player (PL-DUPLICATE-CHROME): the title bar has none. Memoized: the
  * readout around it follows the position several times a second while the chrome shows (P2-PLAYER-4).
  */
-const LiveBadge = memo(function LiveBadge({ status, pulseKey, className }: { status: PlayerState['status']; pulseKey: string; className?: string }) {
+export const LiveBadge = memo(function LiveBadge({ status, pulseKey, className }: { status: PlayerState['status']; pulseKey: string; className?: string }) {
   const { t } = useTranslation('player');
   const failed = status === 'error';
   const onAir = status === 'playing';
@@ -1200,7 +1187,7 @@ const LiveBadge = memo(function LiveBadge({ status, pulseKey, className }: { sta
       data-testid="live-badge"
       data-state={failed ? 'no-signal' : onAir ? 'on-air' : 'standby'}
       className={cn(
-        'ms-1 inline-flex shrink-0 items-center gap-1.5 px-2 py-0.5 font-numeric text-caption tracking-wide whitespace-nowrap uppercase [[data-big]_&]:text-body-sm',
+        'ms-1 inline-flex shrink-0 items-center gap-2 px-2 py-0.5 text-sm font-semibold whitespace-nowrap',
         onAir ? 'text-on-glass' : 'text-on-glass-muted',
         className,
       )}
@@ -1211,7 +1198,7 @@ const LiveBadge = memo(function LiveBadge({ status, pulseKey, className }: { sta
         data-testid="live-dot"
         className={cn(
           'size-2 rounded-full',
-          onAir ? 'bg-live motion-safe:animate-live-pulse' : failed ? 'ring-1 ring-white/60 ring-inset' : 'bg-white/45',
+          onAir ? 'bg-live-dot motion-safe:animate-live-pulse' : failed ? 'ring-1 ring-white/60 ring-inset' : 'bg-white/45',
         )}
         style={onAir ? { animationIterationCount: LIVE_PULSES } : undefined}
         aria-hidden
@@ -1236,13 +1223,13 @@ interface Subscribable<S> {
  * times a second; chrome that is hidden keeps what it last showed instead of re-rendering with
  * it, and reads the current value when it shows again.
  */
-function useWhileShown<S, T>(store: Subscribable<S>, select: (s: S) => T, shown: boolean): T {
+export function useWhileShown<S, T>(store: Subscribable<S>, select: (s: S) => T, shown: boolean): T {
   const subscribe = useCallback((onChange: () => void) => (shown ? store.subscribe(onChange) : () => undefined), [store, shown]);
   return useSyncExternalStore(subscribe, () => select(store.getState()));
 }
 
 /** The time at one end of the seek bar: tabular, on-glass, wide enough that the bar never shifts. */
-const SEEK_TIME = 'shrink-0 font-numeric text-caption text-on-glass tabular-nums [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] [[data-big]_&]:text-body';
+const SEEK_TIME = 'shrink-0 font-numeric text-caption text-on-glass tabular-nums [text-shadow:0_1px_2px_rgb(0_0_0/0.6)]';
 
 /** Elapsed time, left of the seek bar (in right-to-left languages too). */
 function ElapsedTime({ shown }: { shown: boolean }) {
@@ -1317,7 +1304,7 @@ export function PositionSeekBar({
 function TimeReadout({ shown, duration, tiny }: { shown: boolean; duration: number | undefined; tiny: boolean }) {
   const position = useWhileShown(usePlayerStore, (s) => s.positionSeconds, shown);
   return (
-    <span className="ms-1 font-numeric text-caption whitespace-nowrap text-on-glass tabular-nums [[data-big]_&]:text-body">
+    <span className="ms-1 font-numeric text-caption whitespace-nowrap text-on-glass tabular-nums">
       {formatTime(position)}
       {!tiny && duration !== undefined && <span className="text-on-glass-muted"> / {formatTime(duration)}</span>}
     </span>
@@ -1365,16 +1352,10 @@ function WatchLiveButton({ short, className }: { short: boolean; className?: str
         type="button"
         data-ctl="watchlive"
         onMouseDown={pressKeepsFocus}
-        onClick={() => {
-          const src = usePlayerStore.getState().source;
-          if (!src?.ref) return;
-          void playHistoryEntry({ key: itemKey(src.ref), ref: src.ref, title: src.title, isRadio: false, ...(src.posterUrl ? { posterUrl: src.posterUrl } : {}) }).catch(
-            () => undefined,
-          );
-        }}
+        onClick={watchLive}
         aria-label={t('watchLive')}
         className={cn(
-          'ms-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-caption font-medium text-on-glass ring-1 ring-white/30 hover:bg-white/12 hover:ring-white/50 motion-safe:transition-colors [[data-big]_&]:h-9 [[data-big]_&]:px-3.5 [[data-big]_&]:text-body-sm',
+          'ms-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-caption font-medium text-on-glass ring-1 ring-white/30 hover:bg-white/12 hover:ring-white/50 motion-safe:transition-colors',
           !short && 'pointer-coarse:h-9',
           className,
         )}
@@ -1446,7 +1427,7 @@ function LiveEdge({
           }}
           aria-label={t('goLive')}
           className={cn(
-            'ms-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-caption font-medium text-on-glass ring-1 ring-white/30 hover:bg-white/12 hover:ring-white/50 motion-safe:transition-colors [[data-big]_&]:h-9 [[data-big]_&]:px-3.5 [[data-big]_&]:text-body-sm',
+            'ms-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-caption font-medium text-on-glass ring-1 ring-white/30 hover:bg-white/12 hover:ring-white/50 motion-safe:transition-colors',
             !short && 'pointer-coarse:h-[calc(44rem/15)]',
           )}
         >
@@ -1457,7 +1438,7 @@ function LiveEdge({
       {!tiny && (
         <span
           className={cn(
-            'ms-1.5 min-w-0 truncate font-numeric text-body-sm whitespace-nowrap text-on-glass tabular-nums [[data-big]_&]:text-body',
+            'ms-1.5 min-w-0 truncate font-numeric text-body-sm whitespace-nowrap text-on-glass tabular-nums',
             narrow && NARROW_YIELD_TO_VOLUME,
           )}
           data-testid="behind-live"
@@ -1604,7 +1585,7 @@ function jump(seconds: number): void {
  * what the bar does not show (the pointer resting on it, the chrome's idle timer, a stall), which
  * re-rendered every button, tooltip and icon with it (P2-PLAYER-3).
  */
-export const Controls = memo(function Controls({ variant, visible, compact, short, onMenuOpenChange, onVolumeDragChange, readoutIdle, channelPanel = false }: ControlsProps) {
+export const Controls = memo(function Controls({ variant, visible, compact, short, onMenuOpenChange, onVolumeDragChange, readoutIdle }: ControlsProps) {
   const { t } = useTranslation('player');
   // What the bar lays out from the item, not the item itself: a zap's placeholder (a new title over
   // the same stream) and its status steps (playing, loading, playing) re-rendered every button,
@@ -1618,8 +1599,6 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
   const hasPosition = usePlayerStore((s) => !s.source?.isLive && s.positionSeconds > 0);
   const duration = usePlayerStore((s) => s.durationSeconds);
   const programmeLength = usePlayerStore((s) => s.source?.catchupProgramSeconds);
-  const isFullscreen = usePlayerStore((s) => s.isFullscreen);
-  const isWindowFilled = usePlayerStore((s) => s.isWindowFilled);
   const mode = usePlayerStore((s) => s.mode);
   const mpvAttached = useMediaStore((s) => !!s.mpv?.attached);
   const ended = usePlayerStore(selectEnded);
@@ -1762,15 +1741,11 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
   const showPip = canPip && (variant === 'overlay' || !compact) && !tiny && (!panelOwnsError || inPip);
   // An iPhone has no element fullscreen; its video goes fullscreen natively (PL-IOS-FULLSCREEN).
   const showFullscreen = !windowPip && canEnterFullscreen();
-  // Fullscreen: larger controls, further in from the edges, read from across a room.
-  const scale: ChromeScale = compact ? 'mini' : (isFullscreen || isWindowFilled) && !windowPip ? 'big' : 'normal';
-  const big = scale === 'big';
   // The 10 s skips (PL-BAR-HIERARCHY): VOD with a known length, outside the mini player.
   const canJump = isVod && !!duration && !compact && !ended && !failed;
   // Live TV (C5): channel up and down on the bar, so changing channel needs no keyboard. Over a
-  // failed stream too: zapping away is often the way out. Fullscreen also has the channel list's
-  // button (it replaced a lone disc at the screen's edge); a page's stage has its list beside it,
-  // and there the pair is the first thing a narrow row gives up, and the menu does not take it.
+  // failed stream too: zapping away is often the way out. A page's stage has its list beside it, so
+  // the pair is the first thing a narrow row gives up, and the menu does not take it.
   const canZapHere = variant === 'overlay' && !compact && source.zappable;
 
   const store = usePlayerStore.getState();
@@ -1782,12 +1757,11 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
   const kept = narrow
     ? keepSpares<Spare>(
         [
-          ['zap', canZapHere && big ? 2 : 0],
           ['jump', canJump ? 2 : 0],
           ['captions', tracks.text.length > 0 ? 1 : 0],
           ['pip', showPip && !windowPip ? 1 : 0],
           ['skip', (prev ? 1 : 0) + (next ? 1 : 0)],
-          ['zap', canZapHere && !big ? 2 : 0],
+          ['zap', canZapHere ? 2 : 0],
         ],
         spareRoom.slots,
       )
@@ -1834,11 +1808,6 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
       </CtlButton>
     </>
   );
-  const channelsButton = channelPanel && (
-    <CtlButton id="channels" className={spareClass} shortcut="channelPanel" label={t('openChannelPanel')} onClick={() => useMediaStore.setState({ channelPanelOpen: true })}>
-      {ICON.channels}
-    </CtlButton>
-  );
 
   /** A moved control did its job: close the menu, focus back on its trigger. */
   const done = (): void => setMenuView(null);
@@ -1848,24 +1817,16 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
       done();
       run();
     };
-  const movedZap = canZapHere && big && !inRow('zap');
   const movedJump = canJump && !inRow('jump');
   const movedPip = showPip && !windowPip && !inRow('pip');
   const movedSkip = (prev || next) && !inRow('skip');
-  // Fill window: on a mouse's wide bar beside Fullscreen. A narrow or touch bar has no slot to spare
-  // for it (a phone's fullscreen already turns it sideways), and in fullscreen it has nothing to
-  // fill, so it waits in the options menu there; while the player fills the window it stays on the
-  // bar, the way out. Shift+F and the video's own menu reach it everywhere.
+  // The full window: on a mouse's wide bar beside Fullscreen. A narrow or touch bar has no slot to
+  // spare for it (a phone's fullscreen already turns it sideways), so it waits in the options menu
+  // there. Shift+F and the video's own menu reach it everywhere.
   const canFill = !compact && !windowPip;
-  const fillInRow = canFill && (isWindowFilled || (!narrow && !coarse && !isFullscreen));
-  const movedFill = canFill && !fillInRow && !isFullscreen;
+  const fillInRow = canFill && !narrow && !coarse;
+  const movedFill = canFill && !fillInRow;
   const moved: MovedControl[] = [];
-  if (movedZap) {
-    moved.push(
-      { id: 'channel-up', icon: ICON.channelUp, label: t('previousChannel'), shortcut: 'channelUp', onClick: closeThen(() => void zap('up').catch(() => undefined)) },
-      { id: 'channel-down', icon: ICON.channelDown, label: t('nextChannel'), shortcut: 'channelDown', onClick: closeThen(() => void zap('down').catch(() => undefined)) },
-    );
-  }
   if (movedJump) {
     moved.push(
       { id: 'back10', icon: ICON.back10, rowIcon: <RotateCcw />, label: t('seekBack', { count: SEEK_STEP_JL }), shortcut: 'skipBack', onClick: () => jump(-SEEK_STEP_JL) },
@@ -1903,7 +1864,7 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
     </CtlButton>
   );
 
-  const rowGap = compact ? 'gap-0.5' : big ? 'gap-2' : 'gap-1';
+  const rowGap = compact ? 'gap-0.5' : 'gap-1';
   // The row's start: previous, play, next and the 10 s skips (a narrow row keeps the spares at its end).
   const transport = (!compact && !narrow && (prev || next)) || !panelOwnsError || (!narrow && canJump);
   const overlay = variant === 'overlay';
@@ -1934,12 +1895,11 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
   );
 
   return (
-    <ChromeScaleContext.Provider value={scale}>
+    <ChromeScaleContext.Provider value={compact ? 'mini' : 'normal'}>
       <div
         ref={setRoot}
         data-player-controls=""
         data-narrow={narrow ? '' : undefined}
-        data-big={big ? '' : undefined}
         className={cn(
           'player-chrome relative',
           // Over a failed stream the error screen has darkened the picture already: no scrim
@@ -1948,10 +1908,8 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
           overlay
             ? compact
               ? cn('px-1', failed ? 'pt-1' : 'player-scrim-bottom player-scrim-compact pt-8')
-              : big
-                ? cn('px-4 pb-4 sm:px-10 sm:pb-8', failed ? 'pt-4' : 'player-scrim-bottom player-scrim-big pt-24')
-                : cn('px-2 pb-1.5 sm:px-4 sm:pb-3', failed ? 'pt-2' : short ? 'player-scrim-bottom player-scrim-compact pt-8' : 'player-scrim-bottom pt-16')
-            : cn('player-glass-strong border-t py-1.5', big ? 'px-6' : 'px-3'),
+              : cn('px-2 pb-1.5 sm:px-4 sm:pb-3', failed ? 'pt-2' : short ? 'player-scrim-bottom player-scrim-compact pt-8' : 'player-scrim-bottom pt-16')
+            : 'player-glass-strong border-t px-3 py-1.5',
           variant === 'overlay' && 'motion-safe:transition-opacity motion-safe:duration-(--duration-base)',
           // The scrim's padding is only shade: the pointer goes through it to what is under it (a
           // stream error's Retry, the picture), and only the pane and its menus take it.
@@ -1973,7 +1931,7 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
             role="toolbar"
             aria-label={t('playerControls')}
             // The arrow keys stay the player's (seek, volume): a toolbar here does not move focus with them.
-            className={cn('flex flex-col', floating && (big ? 'gap-3' : 'gap-1'), variant === 'overlay' && compact && 'px-0.5')}
+            className={cn('flex flex-col', floating && 'gap-1', variant === 'overlay' && compact && 'px-0.5')}
           >
             {showSeek && (
               <PositionSeekBar
@@ -1996,13 +1954,8 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
               )}
               {/* Over an error a narrow row has no volume, so nothing makes the channel buttons step aside:
                   they stay together at the start, as on a wide bar. */}
-              {(!narrow || panelOwnsError) && channelsButton}
               {(!narrow || (panelOwnsError && inRow('zap'))) && zapButtons}
               {!panelOwnsError && <VolumeControl compact={compact || narrow} onDragChange={onVolumeDragChange} />}
-              {/* With the volume, the channel list steps aside while its slider is out. Right of it, like
-                  the spares, so the volume button does not move under the finger that opened it. */}
-              {narrow && !panelOwnsError && channelsButton}
-
               {panelOwnsError ? null : isLive ? (
                 <LiveEdge
                   shown={visible}
@@ -2046,13 +1999,12 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
                 </Transport>
               )}
 
-              <div className={cn('flex items-center', big ? 'gap-2' : 'gap-1')}>
+              <div className="flex items-center gap-1">
                 {tracks.text.length > 0 && !compact && inRow('captions') && (
                   <CtlButton
                     id="captions"
                     className={spareClass}
-                    // In live fullscreen, C opens the channel list instead.
-                    shortcut={isLive && (isFullscreen || isWindowFilled) ? undefined : 'captions'}
+                    shortcut="captions"
                     label={t('captions')}
                     tooltip={captionsOn ? t('captionsOn') : t('captionsOff')}
                     pressed={captionsOn}
@@ -2079,7 +2031,7 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
                 )}
               </div>
               {(showPip && (windowPip || inRow('pip'))) || showFullscreen || fillInRow ? (
-                <div className={cn('flex items-center', big ? 'ms-4 gap-2' : 'gap-1', !compact && !big && 'ms-1 sm:ms-2')}>
+                <div className={cn('flex items-center gap-1', !compact && 'ms-1 sm:ms-2')}>
                   {showPip && (windowPip || inRow('pip')) && (
                     <CtlButton
                       id="pip"
@@ -2095,20 +2047,20 @@ export const Controls = memo(function Controls({ variant, visible, compact, shor
                     <CtlButton
                       id="window-fill"
                       shortcut="windowFill"
-                      label={isWindowFilled ? t('exitWindowFill') : t('windowFill')}
+                      label={t('windowFill')}
                       onClick={() => store.toggleWindowFill()}
                     >
-                      {isWindowFilled ? ICON.exitWindowFill : ICON.windowFill}
+                      {ICON.windowFill}
                     </CtlButton>
                   )}
                   {showFullscreen && (
                     <CtlButton
                       id="fullscreen"
                       shortcut="fullscreen"
-                      label={isFullscreen ? t('exitFullscreen') : t('fullscreen')}
+                      label={t('fullscreen')}
                       onClick={() => store.toggleFullscreen()}
                     >
-                      {isFullscreen ? ICON.exitFullscreen : ICON.fullscreen}
+                      {ICON.fullscreen}
                     </CtlButton>
                   )}
                 </div>

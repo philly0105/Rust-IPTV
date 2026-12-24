@@ -15,6 +15,7 @@
   "retry": "عاود جرّب",
   "live": "مباشر",
   "timeLeft": "باقي {{time}}",
+  "dayAtTime": "{{day}} ف {{time}}",
   "moreActions": "خيارات أخرى",
   "noActions": "ما كاين حتى إجراء متوفر",
   "dismiss": "تجاهل",

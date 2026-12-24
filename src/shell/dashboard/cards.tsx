@@ -1,5 +1,5 @@
-import { Ellipsis, Play, Search } from 'lucide-react';
-import { createContext, useContext, useMemo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { Play, Search } from 'lucide-react';
+import { createContext, useContext, useMemo, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -14,13 +14,16 @@ import { usePrefetchIntent, type PrefetchTarget } from '@/features/vod/hooks/pre
 import type { PosterMenuItem } from '@/features/vod/hooks/usePosterMenu';
 import { plainChannelName } from '@/lib/channelName';
 import { intlLocale, listSeparator } from '@/lib/intl';
-import { CARD_ART, CARD_ROOT, LivePill, ProgressBar, TINT, Tooltip, WideArt, cn, initialsOf, tintVars, useMergedRef, useScaledPx, useTooltip, type OpenCards } from '@/ui';
+import { CARD_ART, CARD_ROOT, LivePill, ProgressBar, TINT, WideArt, cn, initialsOf, tintVars, useMergedRef, useScaledPx, useTooltip, type OpenCards } from '@/ui';
 
 import { focusRoom } from '../ambient';
+import { CardMenuButton, buttonMenuAnchor, menuHandlers } from '../cardMenu';
 import { Shot, ShotLogo } from '../Ident';
 import { sourceHomePath } from '../railLinks';
 import { kindShortKey } from '../sourceKind';
 import type { RailCardProps } from './DashboardRail';
+
+export { CardMenuButton, buttonMenuAnchor, menuHandlers };
 
 /** The focusable card; its frames and its press are drawn on the picture (CARD_ART). */
 const cardRoot = cn(CARD_ROOT, 'block w-full rounded-lg text-start');
@@ -147,14 +150,11 @@ export interface RailPosterProps {
   watched?: boolean | undefined;
   /** What the accessible name says besides ("Show", the source's name). */
   meta?: string | undefined;
+  /** The accessible name also says when the title is in My List. Off in the row of My List itself, where all are. */
+  saysSaved?: boolean;
 }
 
-/**
- * A title in one of Home's rows: the poster of the Movies page as the row's Tab stop, with the poster's
- * menu on a right click, the menu key and a long press. It opens into its card in place (the row's
- * `open`), and a press opens its page.
- */
-export function RailPoster({ rail, itemRef, title, posterUrl, backdropUrl, year, rating, watched, meta }: RailPosterProps) {
+function useRailPoster({ rail, itemRef, title, posterUrl, backdropUrl, year, rating, watched, meta, saysSaved = true }: RailPosterProps): ComponentProps<typeof PosterCard> {
   const openPosterMenu = useContext(PosterMenuContext);
   const kinds = useContext(SourceKindContext);
   const openMenu = openPosterMenu
@@ -168,27 +168,34 @@ export function RailPoster({ rail, itemRef, title, posterUrl, backdropUrl, year,
   // iOS fires no contextmenu on a long press of a link (it shows its own preview): a timer does.
   const longPress = useLongPress((x, y) => openMenu?.({ x, y }));
   const snapshot: ItemSnapshot = { title, contentType: itemRef.contentType };
-  return (
-    <PosterCard
-      title={title}
-      href={itemPath(itemRef)}
-      posterUrl={posterUrl}
-      year={year}
-      rating={rating}
-      watched={watched}
-      meta={meta}
-      sourceId={itemRef.sourceId}
-      myList={{ itemRef, snapshot }}
-      prefetch={usePrefetchTarget(itemRef, posterUrl, backdropUrl) ?? undefined}
-      link={{
-        ...rail,
-        ...menuHandlers<HTMLAnchorElement>(openMenu),
-        ...(openMenu ? longPress : {}),
-        // A long press opens the menu: no link preview or text selection on touch.
-        className: 'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
-      }}
-    />
-  );
+  return {
+    title,
+    href: itemPath(itemRef),
+    posterUrl,
+    year,
+    rating,
+    watched,
+    meta,
+    sourceId: itemRef.sourceId,
+    myList: saysSaved ? { itemRef, snapshot } : undefined,
+    prefetch: usePrefetchTarget(itemRef, posterUrl, backdropUrl) ?? undefined,
+    link: {
+      ...rail,
+      ...menuHandlers<HTMLAnchorElement>(openMenu),
+      ...(openMenu ? longPress : {}),
+      // A long press opens the menu: no link preview or text selection on touch.
+      className: 'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
+    },
+  };
+}
+
+/**
+ * A title in one of Home's rows: the poster of the Movies page as the row's Tab stop, with the poster's
+ * menu on a right click, the menu key and a long press. It opens into its card in place (the row's
+ * `open`), and a press opens its page.
+ */
+export function RailPoster(props: RailPosterProps) {
+  return <PosterCard {...useRailPoster(props)} />;
 }
 
 /**
@@ -213,28 +220,38 @@ export function useOpenPosters<T>(title: (entry: T) => OpenTitleItem | undefined
 
 const NOTHING: OpenTitleItem = { ref: { sourceId: '', contentType: 'movie', itemId: '' }, title: '' };
 
-/** A title none of the sources is known to have (TMDB trending): a press looks for it, and a magnifier says so. */
-export function SearchPoster({ rail, title, posterUrl, year }: { rail: RailCardProps; title: string; posterUrl?: string | undefined; year?: number | undefined }) {
+/**
+ * A title that TMDB calls trending. Without an `itemRef` none of the sources is known to have it: a press
+ * looks for it, and a magnifier says so. Both are one and the same link, so the focus stays on it when
+ * the source is found.
+ */
+export function TrendingPoster({ itemRef, ...props }: Omit<RailPosterProps, 'itemRef'> & { itemRef: ItemRef | undefined }) {
   const { t } = useTranslation('shell');
   const label = t('findInSources');
-  const { triggerProps, tooltip } = useTooltip({ content: label, describe: false });
+  const { triggerProps, tooltip } = useTooltip({ content: itemRef ? null : label, describe: false });
+  const found = useRailPoster({ ...props, itemRef: itemRef ?? NOTHING.ref });
+  const { rail, title, posterUrl, year } = props;
   const ref = useMergedRef(rail.ref, triggerProps.ref);
   return (
     <>
-      <PosterCard
-        title={title}
-        href={`/search?q=${encodeURIComponent(title)}`}
-        posterUrl={posterUrl}
-        year={year}
-        opens={false}
-        badge={
-          <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-glass-strong text-on-glass">
-            <Search aria-hidden size={14} />
-          </span>
-        }
-        badgeLabel={label}
-        link={{ ...rail, ...triggerProps, ref }}
-      />
+      {itemRef ? (
+        <PosterCard {...found} link={{ ...found.link, ref }} />
+      ) : (
+        <PosterCard
+          title={title}
+          href={`/search?q=${encodeURIComponent(title)}`}
+          posterUrl={posterUrl}
+          year={year}
+          opens={false}
+          badge={
+            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-glass-strong text-on-glass">
+              <Search aria-hidden size={14} />
+            </span>
+          }
+          badgeLabel={label}
+          link={{ ...rail, ...triggerProps, ref }}
+        />
+      )}
       {tooltip}
     </>
   );
@@ -315,43 +332,6 @@ export const REMOVE_FAVORITE_ID = 'remove-favorite';
  */
 export const ChannelMenuContext = createContext<((request: ChannelMenuRequest) => void) | null>(null);
 
-/** Anchor for a menu opened from the keyboard: near the card's inline start, low on its artwork. */
-function menuAnchor(el: HTMLElement): { x: number; y: number } {
-  const r = el.getBoundingClientRect();
-  const rtl = getComputedStyle(el).direction === 'rtl';
-  return { x: rtl ? r.right - 48 : r.left + 48, y: r.top + Math.min(r.height - 8, 96) };
-}
-
-/**
- * Anchor for a menu a "more" button opens: just under the button, from its inline start (the
- * menu grows toward the inline end and keeps inside the window).
- */
-export function buttonMenuAnchor(el: HTMLElement): { x: number; y: number } {
-  const r = el.getBoundingClientRect();
-  const rtl = getComputedStyle(el).direction === 'rtl';
-  return { x: rtl ? r.right : r.left, y: r.bottom + 4 };
-}
-
-/** Right click, the context-menu key and Shift+F10 on a card, as one pair of handlers (`open` gets where to draw the menu). */
-export function menuHandlers<E extends HTMLElement>(open: ((pos: { x: number; y: number }) => void) | undefined) {
-  if (!open) return {};
-  return {
-    onContextMenu: (e: MouseEvent<E>) => {
-      e.preventDefault();
-      // Focused, so closing the menu hands focus back to this card.
-      e.currentTarget.focus({ preventScroll: true });
-      // A keyboard-made contextmenu event (no keydown seen) has no pointer position.
-      open(e.clientX === 0 && e.clientY === 0 ? menuAnchor(e.currentTarget) : { x: e.clientX, y: e.clientY });
-    },
-    onKeyDown: (e: KeyboardEvent<E>) => {
-      if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      open(menuAnchor(e.currentTarget));
-    },
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Channels.
 
@@ -387,6 +367,12 @@ export function useChannelMenu(channel: Channel | undefined, onPlay: () => void,
   return (pos) => openMenu({ pos, channel, onPlay, ...(nowTitle ? { nowTitle } : {}), ...(extra ? { extra } : {}) });
 }
 
+/**
+ * The hover text of a channel's name, which its line may cut: as the provider writes it, and from which
+ * source when there are several. On the line, not on the button, where it would be read out as well.
+ */
+export const hoverName = (name: string, sourceName: string | undefined): string => (sourceName ? `${name} · ${sourceName}` : name);
+
 /** A channel, wide: what is on, on which channel and how long it still runs. A press watches it in the full window. */
 export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgress, left, sourceName, isRadio, ariaLabel, onPlay, channel, sourceId, menuExtra }: ChannelCardProps) {
   const { t, i18n } = useTranslation('shell');
@@ -406,7 +392,6 @@ export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgre
         {...menuHandlers<HTMLButtonElement>(menu)}
         {...(menu ? longPress : {})}
         aria-label={joinList([ariaLabel ?? t('playTitle', { title: label }), now, sourceName], i18n.language)}
-        title={sourceName ? `${name} · ${sourceName}` : undefined}
         className={cardRoot}
       >
         <span className={cn(CARD_ART, 'block aspect-video')}>
@@ -417,18 +402,18 @@ export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgre
           {nowProgress !== undefined && <FootBar value={nowProgress} />}
         </span>
         {now ? (
-          <span dir="auto" className={CAPTION_TITLE}>
+          <span dir="auto" title={now} className={CAPTION_TITLE}>
             {now}
           </span>
         ) : (
-          <ChannelName name={name} strip={strip} className={CAPTION_TITLE} />
+          <ChannelName name={name} strip={strip} title={hoverName(name, sourceName)} className={CAPTION_TITLE} />
         )}
         <span className={CAPTION_LINE}>
           {isRadio ? <span className="shrink-0">{t('radio')}</span> : <LivePill dot="still" className="gap-2 leading-5.5" />}
           {now ? (
             <>
               <Dot />
-              <ChannelName name={name} strip={strip} className="min-w-0 truncate text-match-parent" />
+              <ChannelName name={name} strip={strip} title={hoverName(name, sourceName)} className="min-w-0 truncate text-match-parent" />
               {left && (
                 <>
                   <Dot />
@@ -440,7 +425,7 @@ export function ChannelCard({ rail, name, logoUrl, number, now, still, nowProgre
             (sourceName || !isRadio) && (
               <>
                 <Dot />
-                <span dir="auto" className="min-w-0 truncate text-match-parent">
+                <span dir="auto" title={sourceName} className="min-w-0 truncate text-match-parent">
                   {sourceName ?? t('player:zapNoGuide')}
                 </span>
               </>
@@ -466,8 +451,6 @@ export interface CardMenuRequest {
   items: CardMenuItem[];
   /** Drawn above the items (a phone's sheet covers the card): the title and its episode or time left. */
   header?: { title: string; subtitle?: string };
-  /** Called once the menu closes (an item ran, Escape, a click elsewhere, another menu opened). */
-  onClose?(): void;
 }
 
 export interface CardMenuItem {
@@ -490,50 +473,6 @@ export interface PosterMenuRequest {
 
 /** Opens a poster's menu. `ChannelMenuHost` provides it; without it a poster has no menu. */
 export const PosterMenuContext = createContext<((request: PosterMenuRequest) => void) | null>(null);
-
-/**
- * The visible "more" button of a card, beside the card's own button (a button inside a button is a
- * nested control), in the picture's corner. It shows on hover and on the focused card, and always on
- * touch screens, where there is no hover and no reliable long press.
- */
-export function CardMenuButton({ label, tabIndex, onOpen, className }: { label: string; tabIndex?: number | undefined; onOpen: (anchor: HTMLElement) => void; className?: string }) {
-  return (
-    <Tooltip content={label} side="top" describe={false}>
-      <button
-        type="button"
-        tabIndex={tabIndex}
-        aria-label={label}
-        aria-haspopup="menu"
-        onClick={(e) => onOpen(e.currentTarget)}
-        data-card-menu=""
-        className={cn(
-          'absolute top-2.5 end-2.5 z-3 inline-flex size-8 items-center justify-center rounded-full bg-glass-strong text-on-glass',
-          'opacity-0 group-hover/wide:opacity-100 group-focus-within/wide:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
-          // On touch it is on every card at once: a lighter disc, so a row of them is not a row of dark dots.
-          '[@media(hover:none)]:bg-glass/50',
-          // A finger gets the 44 px target every phone control has: an invisible band round the 30 px
-          // disc, above the card's own button, so a near miss opens the menu instead of playing.
-          "pointer-coarse:after:absolute pointer-coarse:after:-inset-[calc(7rem/15)] pointer-coarse:after:rounded-full pointer-coarse:after:content-['']",
-          'hover:on-white active:scale-95 motion-safe:transition-[opacity,scale] motion-safe:duration-(--duration-fast)',
-          className,
-        )}
-      >
-        <Ellipsis aria-hidden size={16} />
-      </button>
-    </Tooltip>
-  );
-}
-
-/**
- * "S2 E4 · Calm Before" as its code and its title. A line without the separator is a title
- * alone, unless it is only a code ("S2 E4"). Exported for tests.
- */
-export function splitEpisodeLine(line: string | undefined): [code: string | undefined, title: string | undefined] {
-  if (!line) return [undefined, undefined];
-  const at = line.indexOf(' · ');
-  if (at >= 0) return [line.slice(0, at).trim() || undefined, line.slice(at + 3).trim() || undefined];
-  return /^S\d+\s*E\d+$/i.test(line.trim()) ? [line.trim(), undefined] : [undefined, line];
-}
 
 export interface ContinueCardProps {
   rail: RailCardProps;

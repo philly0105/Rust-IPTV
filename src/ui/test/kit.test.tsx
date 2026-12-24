@@ -182,6 +182,39 @@ describe('SegmentedControl', () => {
   });
 });
 
+describe('Tabs', () => {
+  it('move with Left and Right, and leave Up and Down to the page around them', () => {
+    const onChange = vi.fn();
+    render(<Tabs label="Kind" value="all" onChange={onChange} items={['All', 'Movies', 'Series'].map((label) => ({ id: label.toLowerCase(), label }))} />);
+    const tab = screen.getByRole('tab', { name: 'All' });
+    // fireEvent answers false where the key was taken.
+    expect(fireEvent.keyDown(tab, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(tab, { key: 'ArrowUp' })).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(tab, { key: 'ArrowRight' })).toBe(false);
+    expect(onChange).toHaveBeenCalledWith('movies');
+  });
+});
+
+describe('Select on a phone', () => {
+  const options = [{ value: '', label: 'All sources' }, { value: 'a', label: 'Northwind Premium' }];
+
+  it('can be its icon alone, over a select that opens the same list, pale once something is picked', () => {
+    const { rerender, container } = render(<Select aria-label="Filter by source" value="" onValueChange={() => {}} options={options} phoneIcon={<i data-testid="icon" />} className="w-auto" />);
+    const select = screen.getByRole('combobox', { name: 'Filter by source' });
+    const face = screen.getByTestId('icon').parentElement!;
+    // Only below sm, and seen through there: it is still what a finger and a screen reader reach.
+    expect(face.className).toContain('sm:hidden');
+    expect(face.getAttribute('aria-hidden')).toBe('true');
+    expect(select.className).toContain('max-sm:opacity-0');
+    // The room its longest option needs is for the wide one only.
+    expect(container.querySelector('[data-select-sizer]')!.className).toContain('max-sm:hidden');
+    expect(face.className).toContain('pill-dark');
+    rerender(<Select aria-label="Filter by source" value="a" onValueChange={() => {}} options={options} phoneIcon={<i data-testid="icon" />} className="w-auto" />);
+    expect(screen.getByTestId('icon').parentElement!.className).toContain('on-pale');
+  });
+});
+
 describe('IconButton tooltip', () => {
   it('shows the themed tooltip with the shortcut as key caps instead of a native title', () => {
     vi.useFakeTimers();

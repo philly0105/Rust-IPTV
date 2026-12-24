@@ -127,7 +127,7 @@ function SleepChoice({
 type ProgrammeEnd = { state: 'loading' } | { state: 'none' } | { state: 'known'; at: number };
 
 /** The airing programme's end on the live channel playing now, looked up when the menu opens. */
-function useProgrammeEnd(enabled: boolean): ProgrammeEnd {
+export function useProgrammeEnd(enabled: boolean): ProgrammeEnd {
   const ref = usePlayerStore((s) => s.source?.ref);
   const live = usePlayerStore((s) => !!s.source?.isLive);
   const [end, setEnd] = useState<ProgrammeEnd>({ state: 'loading' });

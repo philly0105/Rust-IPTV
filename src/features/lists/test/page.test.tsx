@@ -697,6 +697,9 @@ describe('/lists', () => {
 });
 
 describe('Home rails', () => {
+  /** A card by its name as it is heard: without the marks round each part of it. */
+  const heard = (what: RegExp) => (name: string) => what.test(name.replace(/[\u2066-\u2069]/g, ''));
+
   it('one rail per list shown on Home, in list order; a card plays and zaps within its list', async () => {
     h.installCore(rpc, [
       h.coreList('L1', 'Sports', [BBC, CNN], { onDashboard: true }),
@@ -731,7 +734,7 @@ describe('Home rails', () => {
     ]);
     const sports = await screen.findByTestId('dashboard-rail-list-L1');
     // The card itself, not its visible "More actions for CNN" button beside it.
-    fireEvent.contextMenu(await within(sports).findByRole('button', { name: /^Play.*CNN/ }), { clientX: 40, clientY: 40 });
+    fireEvent.contextMenu(await within(sports).findByRole('button', { name: heard(/^Play CNN/) }), { clientX: 40, clientY: 40 });
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: /Add to list/ })).toBeTruthy();
     // The list's rail offers to take the channel out of the list.
@@ -749,12 +752,12 @@ describe('Home rails', () => {
     expect(await within(sports).findByText('Backup list')).toBeTruthy();
   });
 
-  it('with one source, a card with nothing on says Live TV, as the other Home rails do', async () => {
+  it('with one source, a card with nothing on says so instead, as the other Home rails do', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [CNN], { onDashboard: true })]);
     rpc.handlers['sources.list'] = () => [h.SOURCES[1]!];
     h.renderAt('/dashboard', [{ path: '/dashboard', element: <CustomListRails /> }]);
     const sports = await screen.findByTestId('dashboard-rail-list-L1');
-    expect(await within(sports).findByText('Live TV')).toBeTruthy();
+    expect(await within(sports).findByText('No guide information')).toBeTruthy();
     expect(within(sports).queryByText('Backup list')).toBeNull();
   });
 
@@ -774,7 +777,7 @@ describe('Home rails', () => {
       },
     ]);
     const sports = await screen.findByTestId('dashboard-rail-list-L1');
-    const card = await within(sports).findByRole('button', { name: /^Play BBC Two \(UK\)/ });
+    const card = await within(sports).findByRole('button', { name: heard(/^Play BBC Two \(UK\)/) });
     fireEvent.contextMenu(card, { clientX: 40, clientY: 40 });
     fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Remove from this list' }));
     await waitFor(() => expect(h.lastToast()?.title).toBe('Removed BBC Two (UK) from Sports'));

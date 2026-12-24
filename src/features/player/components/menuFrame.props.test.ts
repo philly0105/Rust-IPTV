@@ -16,8 +16,8 @@ afterEach(() => {
 describe('menu frame props (9ae29e08: the channel history grew past the top of the stage after a few zaps)', () => {
   it('a menu growing up from the bar is capped at the room up to the player top and the app header, or opens as a sheet when that is short', () => {
     const run = (headerBottom: number, hostTop: number, barTop: number) => {
-      document.body.innerHTML = '<div data-testid="shell-header"></div><div data-player-host><div id="frame"></div></div>';
-      const header = document.querySelector<HTMLElement>('[data-testid="shell-header"]')!;
+      document.body.innerHTML = '<div data-testid="top-bar"></div><div data-player-host><div id="frame"></div></div>';
+      const header = document.querySelector<HTMLElement>('[data-testid="top-bar"]')!;
       const host = document.querySelector<HTMLElement>('[data-player-host]')!;
       const frame = document.getElementById('frame')!;
       header.getBoundingClientRect = () => rect(0, headerBottom);

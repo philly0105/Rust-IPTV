@@ -141,15 +141,13 @@ export async function playFirstEpisode(page: Page, sourceId: string, title: stri
 /** Global search (header search box on /search) finds a movie by a word of its title. */
 export async function searchFindsMovie(page: Page, query: string, title: string, sourceId: string): Promise<void> {
   await page.goto('/search');
-  const box = page.getByRole('banner').getByRole('searchbox');
-  await box.fill(query);
-  const tab = page.getByRole('main').getByRole('tab', { name: /^Movies/ });
-  await tab.click();
-  const movies = page.getByRole('main').getByRole('tabpanel', { name: /^Movies/ });
-  await expect(movies).toBeVisible();
-  const hit = movies.getByRole('link', { name: new RegExp(title) }).first();
-  await expect(hit).toBeVisible();
-  await expect(hit).toHaveAttribute('href', new RegExp(`^/s/${sourceId}/movie/`));
-  await hit.click();
+  const main = page.getByRole('main');
+  await main.getByRole('searchbox').fill(query);
+  // No other name fits what is typed as well: it is the answer the page opens on.
+  const best = main.getByTestId('search-best');
+  await expect(best.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
+  const details = best.getByRole('link', { name: /^Details/ });
+  await expect(details).toHaveAttribute('href', new RegExp(`^/s/${sourceId}/movie/`));
+  await details.click();
   await expect(page.getByTestId('vod-movie-detail').getByRole('heading', { level: 1, name: new RegExp(title) })).toBeVisible();
 }

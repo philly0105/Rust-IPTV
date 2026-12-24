@@ -322,7 +322,11 @@ describe('live rewind bar', () => {
 });
 
 describe('DOM player overlay timing', () => {
-  const hidden = (): boolean => document.querySelector('[data-player-controls]')!.className.includes('opacity-0');
+  /** The bar fades itself; the full window's controls say it to the stylesheet. */
+  const hidden = (): boolean => {
+    const chrome = document.querySelector<HTMLElement>('[data-player-controls]')!;
+    return chrome.dataset['shown'] === 'false' || chrome.className.includes('opacity-0');
+  };
 
   beforeEach(() => {
     act(() => usePlayerStore.setState({ source: vod, mode: 'inline', status: 'playing', positionSeconds: 1, durationSeconds: 60 }));
@@ -383,7 +387,7 @@ describe('DOM player overlay timing', () => {
     expect(hidden()).toBe(true);
   });
 
-  it('hides after entering Fill window even if the pointer still rests on the bar', async () => {
+  it('hides after entering the full window even if the pointer still rests on the bar', async () => {
     vi.useFakeTimers();
     render(
       <div data-player-host="">
@@ -391,7 +395,7 @@ describe('DOM player overlay timing', () => {
       </div>,
     );
     fireEvent.pointerEnter(screen.getByTestId('overlay-chrome'));
-    fireEvent.click(screen.getByRole('button', { name: 'Fill window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full window' }));
     expect(usePlayerStore.getState().isWindowFilled).toBe(true);
     await advance(3000);
     expect(hidden()).toBe(true);
@@ -604,91 +608,6 @@ describe('up next card', () => {
   });
 });
 
-describe('fullscreen channel panel focus', () => {
-  it('gives focus back to the control that had it when the panel closes', async () => {
-    const { FullscreenChannelPanel } = await import('./FullscreenChannelPanel');
-    act(() =>
-      usePlayerStore.setState({ source: { ...live, ref: { sourceId: 's1', itemId: 'c1', kind: 'channel' } } as never, mode: 'inline', status: 'playing' }),
-    );
-    render(
-      <div>
-        <button type="button">Before</button>
-        <FullscreenChannelPanel available />
-      </div>,
-    );
-    const before = screen.getByRole('button', { name: 'Before' });
-    act(() => before.focus());
-    act(() => useMediaStore.setState({ channelPanelOpen: true }));
-    const search = screen.getByRole('searchbox');
-    act(() => search.focus());
-    expect(document.activeElement).not.toBe(before);
-    act(() => useMediaStore.setState({ channelPanelOpen: false }));
-    expect(document.activeElement).toBe(before);
-  });
-});
-
-describe('fullscreen channel panel from a channel list', () => {
-  const ch = (id: string, name: string, sourceId = 's1') => ({ ref: { sourceId, contentType: 'live', itemId: id }, name, isRadio: false });
-  const entry = (c: ReturnType<typeof ch>, position: number, available = true) => ({
-    ref: c.ref,
-    snapshot: { title: c.name },
-    channel: available ? c : undefined,
-    available,
-    position,
-    addedAt: '',
-  });
-
-  it('lists the list (not the whole source) in its order and plays without leaving the list', async () => {
-    const { rpc } = await import('@/api/transport');
-    const items = [entry(ch('9', 'Zulu News', 's2'), 0), entry(ch('3', 'Alpha Sport'), 1), entry(ch('5', 'Gone TV'), 2, false)];
-    vi.mocked(rpc).mockClear();
-    vi.mocked(rpc).mockImplementation((async (name: string) => {
-      if (name === 'lists.items') return items;
-      if (name === 'settings.get') return { player: 'html5' };
-      if (name === 'sources.get') return { id: 's1', kind: 'xtream' };
-      if (name === 'epg.nowNext') return {};
-      return undefined;
-    }) as unknown as typeof rpc);
-    const { FullscreenChannelPanel } = await import('./FullscreenChannelPanel');
-    act(() =>
-      usePlayerStore.setState({
-        source: { ...live, ref: { sourceId: 's1', contentType: 'live', itemId: '3' } } as never,
-        mode: 'inline',
-        status: 'playing',
-        zapContext: { sourceId: 's1', listId: 'list-7' },
-      }),
-    );
-    // A real height for the virtual list.
-    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 0, left: 0, right: 360, bottom: 600, width: 360, height: 600, x: 0, y: 0, toJSON: () => ({}) });
-    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600);
-    try {
-      render(<FullscreenChannelPanel available />);
-      await act(async () => {
-        useMediaStore.setState({ channelPanelOpen: true });
-        await Promise.resolve();
-      });
-      const names = await vi.waitFor(() => {
-        const rows = screen.getAllByRole('option').map((o) => o.textContent ?? '');
-        expect(rows.length).toBe(2);
-        return rows;
-      });
-      // List order, across sources; the dropped channel is left out.
-      expect(names[0]).toContain('Zulu News');
-      expect(names[1]).toContain('Alpha Sport');
-      const calls = vi.mocked(rpc).mock.calls.map((c) => c[0]);
-      expect(calls).toContain('lists.items');
-      expect(calls).not.toContain('catalog.channels');
-
-      fireEvent.click(screen.getByRole('option', { name: /Zulu News/ }));
-      await vi.waitFor(() => expect(usePlayerStore.getState().source?.ref?.itemId).toBe('9'));
-      expect(usePlayerStore.getState().zapContext?.listId).toBe('list-7');
-    } finally {
-      rect.mockRestore();
-      height.mockRestore();
-    }
-  });
-});
-
 describe('focus across host moves', () => {
   it('moveKeepingFocus puts focus back on the control that was focused', () => {
     const host = document.createElement('div');
@@ -767,37 +686,22 @@ describe('toasts and the docked mini player (L3-player-ui-x1)', () => {
   });
 });
 
-describe('the mini dock in right-to-left layouts', () => {
+describe('the bottom strip in right-to-left layouts', () => {
   afterEach(() => {
     document.documentElement.dir = 'ltr';
-    localStorage.removeItem('player.mini.pos');
   });
 
-  const dragHandle = () => screen.getByRole('button', { name: 'Drag to move the player' });
-  const saved = () => JSON.parse(localStorage.getItem('player.mini.pos') ?? 'null') as unknown;
-
-  it('keeps an offset saved under the old `right` name and moves it from the inline-end edge', () => {
-    localStorage.setItem('player.mini.pos', JSON.stringify({ right: 40, bottom: 30 }));
-    act(() => usePlayerStore.setState({ source: vod as never, mode: 'inline', status: 'playing', dock: 'mini' }));
-    render(<PlayerDock />);
-    fireEvent.keyDown(dragHandle(), { key: 'ArrowLeft' });
-    // LTR: the inline-end edge is the right one, so Left moves away from it.
-    expect(saved()).toEqual({ end: 56, bottom: 30 });
-  });
-
-  it('in RTL the frame docks at the left (inline-end) edge, so the arrows move it the other way', () => {
+  it('spans the window, and nothing in it is placed by a physical side but the timeline', () => {
     document.documentElement.dir = 'rtl';
-    localStorage.setItem('player.mini.pos', JSON.stringify({ end: 40, bottom: 30 }));
-    act(() => usePlayerStore.setState({ source: vod as never, mode: 'inline', status: 'playing', dock: 'mini' }));
+    act(() => usePlayerStore.setState({ source: vod as never, mode: 'inline', status: 'playing', dock: 'mini', durationSeconds: 600 }));
     render(<PlayerDock />);
-    const mini = screen.getByRole('region', { name: 'Now playing' });
-    // Logical, not `right`: the browser puts it on the left in RTL, clear of the rail.
-    expect(mini.getAttribute('style')).toContain('inset-inline-end: 40px');
-    expect(mini.style.right).toBe('');
-    fireEvent.keyDown(dragHandle(), { key: 'ArrowLeft' });
-    expect(saved()).toEqual({ end: 24, bottom: 30 });
-    fireEvent.keyDown(dragHandle(), { key: 'ArrowRight', shiftKey: true });
-    expect(saved()).toEqual({ end: 88, bottom: 30 });
+    const strip = screen.getByRole('region', { name: 'Now playing' });
+    expect(strip.className).toContain('inset-x-0');
+    const physical = /(?:^|\s)(?:[a-z-]+:)*-?(?:left|right|ml|mr|pl|pr|text-left|text-right)-/;
+    const placed = [strip, ...strip.querySelectorAll('*')].filter((el) => physical.test(el.getAttribute('class') ?? '') && !el.closest('[data-testid="strip-seek"]'));
+    expect(placed.map((el) => el.getAttribute('class'))).toEqual([]);
+    // The tape runs the same way in every language.
+    expect(screen.getByTestId('strip-seek').querySelector('[dir="ltr"]')).toBeTruthy();
   });
 });
 

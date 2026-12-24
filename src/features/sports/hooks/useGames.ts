@@ -1,13 +1,14 @@
 /**
  * ESPN scoreboards through React Query: one query per league and Eastern day, keyed
  * ['sports.espn', league, etDate], so the day view and "Live now" share their requests. How often a
- * day refetches follows what it holds (`dayPolicy`). Intervals pause while the document is hidden
- * and stop when the page unmounts; a failed refetch is retried twice with backoff and the last good
- * games stay on screen. Offline, fetches fail rather than pause, and reconnecting refetches at once.
+ * day refetches follows what it holds (`dayPolicy`). Nothing is asked while the document is hidden
+ * or the player covers the page, and nothing once the page is gone; a failed refetch is retried twice
+ * with backoff and the last good games stay on screen. Offline, fetches fail rather than pause, and
+ * reconnecting refetches at once.
  */
 
 import { queryOptions, useQueries, type UseQueryResult } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { etDate, fetchScoreboard, shiftEtDate } from '../lib/espn';
 import { LEAGUES, type Game, type League } from '../lib/types';
@@ -51,8 +52,22 @@ export function dayPolicy(day: string, games: readonly Game[] | undefined, now: 
   return { staleTime: TODAY_POLL_MS, refetchInterval: TODAY_POLL_MS };
 }
 
-function dayQuery(league: League, day: string) {
+/** The player makes the page under it inert while it has the whole window. */
+const pageShows = (): boolean => !document.getElementById('main')?.closest('[inert]');
+
+function watchPage(changed: () => void): () => void {
+  if (typeof MutationObserver === 'undefined') return () => undefined;
+  const watch = new MutationObserver(changed);
+  for (let el = document.getElementById('main'); el; el = el.parentElement) watch.observe(el, { attributes: true, attributeFilter: ['inert'] });
+  return () => watch.disconnect();
+}
+
+/** False while the player covers the page: nobody reads the scores under it. Back in sight, what is stale is asked for at once. */
+const usePageShows = (): boolean => useSyncExternalStore(watchPage, pageShows, () => true);
+
+function dayQuery(league: League, day: string, enabled: boolean) {
   return queryOptions({
+    enabled,
     queryKey: sportsKey(league, day),
     queryFn: ({ signal }) => fetchScoreboard(league, day, signal),
     // Functions, so the policy is re-read after every answer and on every render.
@@ -133,12 +148,14 @@ export function useSportsDay(
 ): { games: Game[]; loading: boolean; error: unknown; failedLeagues: League[]; refetch(): void } {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const combine = useCallback((results: UseQueryResult<Game[]>[]) => combineDay(results, leagues), [leagues.join()]);
-  return useQueries({ queries: leagues.map((l) => dayQuery(l, etDate)), combine });
+  const shows = usePageShows();
+  return useQueries({ queries: leagues.map((l) => dayQuery(l, etDate, shows)), combine });
 }
 
 /** Every game of several Eastern days for `leagues`, sorted by start; `loading` while any day has no answer yet. */
 export function useSportsDays(days: readonly string[], leagues: readonly League[]): { games: Game[]; loading: boolean } {
-  return useQueries({ queries: days.flatMap((d) => leagues.map((l) => dayQuery(l, d))), combine: combineDays });
+  const shows = usePageShows();
+  return useQueries({ queries: days.flatMap((d) => leagues.map((l) => dayQuery(l, d, shows))), combine: combineDays });
 }
 
 /**
@@ -147,6 +164,7 @@ export function useSportsDays(days: readonly string[], leagues: readonly League[
  */
 export function useLiveGames(leagues: readonly League[]): { games: Game[]; loading: boolean } {
   const today = useEtToday();
+  const shows = usePageShows();
   const days = [shiftEtDate(today, -1), today];
-  return useQueries({ queries: leagues.flatMap((l) => days.map((d) => dayQuery(l, d))), combine: combineLive });
+  return useQueries({ queries: leagues.flatMap((l) => days.map((d) => dayQuery(l, d, shows))), combine: combineLive });
 }

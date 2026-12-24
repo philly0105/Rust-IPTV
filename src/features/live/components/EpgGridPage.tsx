@@ -1,63 +1,20 @@
 import { hashKey, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import {
-  CalendarClock,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Copy,
-  Download,
-  Heart,
-  History,
-  LayoutList,
-  ListFilter,
-  ListVideo,
-  LocateFixed,
-  PanelTopClose,
-  PanelTopOpen,
-  Play,
-  Radio,
-  RotateCw,
-  Tv,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
-import {
-  createContext,
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from 'react';
-import { createPortal } from 'react-dom';
-import type { TFunction } from 'i18next';
+import { CalendarClock, Tv } from 'lucide-react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router';
+import { useLocation, useNavigationType, useSearchParams } from 'react-router';
 
-import { guideCategoriesArgs, setGuideGridPrefetch } from '@/api/bootPrefetch';
+import { guideCategoriesArgs, nowNextArgs, setGuideGridPrefetch } from '@/api/bootPrefetch';
 import { queryClient as appQueryClient, rpcKey, useRpcQuery } from '@/api/query';
 import { rpc, rpcRaw } from '@/api/transport';
-import { itemKey, sameRef, type Channel, type EpgProgram, type GuideSearchHit, type ItemKey, type ItemRef, type Settings, type Source, type SourceKind } from '@/api/types';
+import { itemKey, type Channel, type EpgProgram, type GuideSearchHit, type ItemKey, type ItemRef, type Settings, type SourceKind } from '@/api/types';
 
-import { Button, buttonClass, cn, Dialog, EmptyState, ErrorState, fieldClass, FilterChip, IconButton, TEXT_LINK, Skeleton, Tooltip, TOUCH_TARGET, useListVirtualizer, useRowHeight, useScaledPx, useToast, useUiScale, errorDescription } from '@/ui';
-import { portalContainer } from '@/ui/portal';
-import { copyText } from '@/lib/clipboard';
-import { formatDurationParts } from '@/lib/duration';
-import { dateTimeFormat, intlLocale, listSeparator, relativeTimeFormat } from '@/lib/intl';
-import { joinList } from '@/shell/dashboard/cards';
+import { Button, cn, EmptyState, ErrorState, Skeleton, useListVirtualizer, useRowHeight, useScaledPx, useToast, useUiScale, errorDescription } from '@/ui';
 import { useShortcut } from '@/shell';
+import { leaveUp } from '@/shell/arrowFlow';
+import { openPlayer } from '@/shell/playFromShell';
 import { usePlayerStore } from '@/features/player';
 import { toggleFavoriteWithUndo } from '@/features/library/lib/favoriteToggle';
-// Run 2 C2/C3 and Run 1 C2/C4: the channel row menu, as on the Live page.
-import { channelMenuHeader, useChannelMenuItems } from '../hooks/useChannelMenuItems';
-import { useProgrammeActions } from '../hooks/useProgrammeActions';
 import { useDigitEntry } from '../hooks/useDigitEntry';
 import { displayPrefsOf, useDisplayPrefs } from '../hooks/useDisplayPrefs';
 import { useNow } from '../hooks/useNow';
@@ -79,64 +36,78 @@ import {
   canCatchUp,
   floorLocal,
   formatClock,
-  formatClockBare,
-  formatDay,
-  formatRange,
-  formatTimeRange,
-  hasUsableArchive,
-  localDayDiff,
-  localDayKey,
   ms,
-  nowRestLeft,
   parseWindowAt,
   programIndexAt,
   programWhen,
   shiftPrograms,
 } from '../lib/epgTime';
-import { archivePath, canBrowseArchive } from '../lib/archive';
 import { playCatchup, playChannel } from '../lib/playback';
 import { inlineStart, scrollLeftFor, scrollStart, timeStep, useIsRtl } from '../lib/rtl';
-import { GuideUnavailableNotice } from './ChannelList';
-import { ChannelName } from './ChannelLogo';
-import { ContextMenu } from './ContextMenu';
 import { DigitOsd, type ZapFeedback } from './DigitOsd';
-import { ScopePicker, type PickerSection } from './ScopePicker';
 import { QualityEmptyState, useLiveQuality } from './QualityFilterButton';
 import { EpgMappingDialog } from './EpgMappingDialog';
 // recording:
-import { ProgramActions, usePrefetchSchedule, useScheduleIndex } from '@/features/recording';
+import { usePrefetchSchedule, useScheduleIndex } from '@/features/recording';
 // sources: the state every page shows until a source exists.
 import { NoSourcesState, useNoSourcesAdding } from '@/features/sources/components/NoSourcesState';
 // guide (Run 2 C5): jump to a date and time, guide search.
-import { GuideHeaderSearch } from '../guide/GuideSearchPanel';
+import { GuideSearch } from '../guide/GuideSearchPanel';
 import { JumpToDialog } from '../guide/JumpToDialog';
 import { defaultGuideSource, rememberGuideSource } from '../guide/lastSource';
 import { findChannelIndex, groupForHit } from '../guide/search';
 import { isGuideHitState } from '../guide/programmeSearch';
-import { createStickyTitleManager, updateGuideClock, GuideRow, GUIDE_MOVING_ATTR, type GuideRowHandlers, type GuideRowLabels } from '../guide/GuideRow';
+import { GuideDetails, type ProgrammeRef } from '../guide/GuideDetails';
+import { GuideNotices } from '../guide/GuideNotices';
+import { GuideQuickAction, type QuickActionHandle } from '../guide/GuideQuickAction';
+import { CELL_GAP_PX, createStickyTitleManager, updateGuideClock, GuideRow, GUIDE_MOVING_ATTR, type GuideRowHandlers, type GuideRowLabels } from '../guide/GuideRow';
+import { GuideRowMenu, ProgrammeLinkDialog, type GuideMenuRequest, type ProgrammeLink } from '../guide/GuideRowMenu';
+import { GuideRuler } from '../guide/GuideRuler';
+import { GuideMore, GuideTools, GuideWindowAnnouncer, GuideWindowContext } from '../guide/GuideTools';
+import { GuideTop } from '../guide/GuideTop';
 import { createGuideHydrator } from '../guide/hydration';
 import { attachGuideDragPan } from '../guide/dragPan';
+import {
+  currentJump,
+  defaultStart,
+  GRID_DATA_BEFORE,
+  GRID_DATA_STEP,
+  GRID_EXTEND,
+  GRID_FOOT,
+  GRID_HEADER,
+  GRID_LOGO,
+  GRID_ROW,
+  GRID_ROW_SPACING,
+  GRID_SLOT_MIN,
+  GRID_TRACK_AFTER,
+  GRID_TRACK_BEFORE,
+  GRID_WINDOW,
+  gridWindowFor,
+  GUIDE_PHONE_PX,
+  guideColumn,
+  guideDataLength,
+  guideDataStart,
+  guideJumps,
+  guideStep,
+  liveViewAt,
+  nearestSlot,
+  nowScroll,
+  slotLabels,
+  topKept,
+  visibleGuideTime,
+  type Span,
+} from '../guide/layout';
 import { nextGuideRenderWindow } from '../guide/renderWindow';
 import { createGuideWheelScroller, guideWheelMotionAllowed, isWheelStep } from '../guide/wheelScroll';
-import { GENRES, genreColor, genreOf, storedGenreFilter, storeGenreFilter, type Genre } from '../guide/genre';
-import { GuidePreview, storedPreviewOpen, storePreviewOpen } from '../guide/GuidePreview';
+import { GENRES, genreOf, storedGenreFilter, storeGenreFilter, type Genre } from '../guide/genre';
 import { useStable } from '../guide/useStable';
 import { clampGuideZoom, GUIDE_ZOOM_DEFAULT, GUIDE_ZOOM_SLOT_PX, storedGuideZoom, storeGuideZoom } from '../guide/zoom';
-import { guideViewParam, parseGuideView, useGuideViewChannels, type GuideView } from '../guide/viewChannels';
-import { prefetchProgramDescription, useProgramDescription } from '../guide/programDescription';
+import { parseGuideView, useGuideViewChannels } from '../guide/viewChannels';
+import { fetchProgramDescription } from '../guide/programDescription';
+import { subjectKey, useSettledSubject, type GuideSubject } from '../guide/subject';
+import { useTopFrame } from '../guide/useTopFrame';
 
-/** A guide row at 100 % UI scale and comfortable density; the page scales it (LG-18). */
-export const GRID_ROW = 56;
-/**
- * The part of {@link GRID_ROW} made of Tailwind spacing, which compact density tightens: the
- * cells' top-1 and bottom-1 insets and their py-1 (3.75 px each at the 15 px root).
- */
-const GRID_ROW_SPACING = 15;
-export const GRID_SLOT_MIN = 30;
-export const GRID_SLOT_PX = 150;
-export const GRID_WINDOW = 6 * HOUR;
 export const GRID_CHUNK = 40;
-const HEADER_H = 36;
 /** How long a window's guide answer counts as fresh (also for the windows prefetched beside it). */
 const GRID_STALE_MS = 5 * 60_000;
 /** Keep adjacent programme slices ready for a return scroll. */
@@ -156,77 +127,6 @@ const STALKER_GRID_LIMIT = 12;
 export function stalkerArchiveQuery(start: number, end: number, now: number, limit = STALKER_GRID_LIMIT): { from?: number; limit: number } {
   const inArchive = start < now && end > now - MAX_LOOKBACK_HOURS * HOUR;
   return { from: inArchive ? start : undefined, limit: end <= now ? 1 : limit };
-}
-
-/**
- * Grid window length for a page `width` px wide: whole 30-minute slots (`slotPx` wide, the zoom
- * step's) that fill the track beside the channel column, never less than 6 h (wide screens and
- * zoomed-out scales get a longer window, not a gap).
- */
-export function gridWindowFor(width: number, channelCol: number, slotPx: number = GRID_SLOT_PX): number {
-  const slots = Math.ceil(Math.max(0, width - channelCol) / slotPx);
-  return Math.max(GRID_WINDOW, slots * GRID_SLOT_MIN * MINUTE);
-}
-
-/** Time increment used by the guide's three-hour navigation controls. */
-export const GRID_EXTEND = 3 * HOUR;
-/** Fixed horizontal canvas: enough room for the full archive and future guide without resizing mid-gesture. */
-export const GRID_TRACK_BEFORE = (MAX_LOOKBACK_HOURS + 6) * HOUR;
-export const GRID_TRACK_AFTER = 14 * 24 * HOUR;
-/** At rest, programme data extends at least six hours beyond either visible edge. */
-export const GRID_DATA_STEP = 2 * GRID_EXTEND;
-export const GRID_DATA_BEFORE = GRID_DATA_STEP;
-export const GRID_DATA_LENGTH = 4 * GRID_DATA_STEP;
-/** UTC-aligned data slices keep their six-hour buffer even across daylight-saving changes. */
-export function guideDataStart(viewAt: number): number {
-  return Math.floor(viewAt / GRID_DATA_STEP) * GRID_DATA_STEP - GRID_DATA_BEFORE;
-}
-export function guideDataLength(viewportMs: number): number {
-  return Math.max(GRID_DATA_LENGTH, Math.ceil(viewportMs / GRID_DATA_STEP) * GRID_DATA_STEP + 2 * GRID_DATA_BEFORE + GRID_DATA_STEP);
-}
-/**
- * Channel column of a phone-width guide: the logo (else the name, two lines) over the number, so
- * the track gets the room. 88 px fits about ten capitals a line ("SPORTSNET", "CHANNEL ᵁᴴᴰ"); at
- * 72 the provider's long words broke mid-word or lost their last letters.
- */
-export const GRID_CHANNEL_COMPACT = 88;
-
-/**
- * Half the now pill's width in the ruler ("12:42 PM" at the 125 % UI scale) with a margin, in px:
- * the track keeps at least this much before now, so the pill is never cut by the channel column.
- */
-export const NOW_PILL_LEAD_PX = 40;
-
-/**
- * Where the track scrolls to when the guide opens on now (or Now is pressed), in px from the
- * window's `start`: the start of the local half hour now is in, so the visible track begins on a
- * slot line, its first label is whole, and rows start with whole cells instead of 60 px slivers;
- * the half hour before when now is so close to that line that its pill would be cut. A narrow
- * track keeps a quarter of its width before now instead (`view` px wide; 0: not measured yet).
- * See {@link nowRestLeft}.
- */
-export function nowScroll(now: number, start: number, pxPerMin: number, view: number): number {
-  return nowRestLeft(now, start, pxPerMin, view, NOW_PILL_LEAD_PX);
-}
-
-/**
- * The time at the left edge of a guide opened on now once its first layout has scrolled it there
- * (`view`: the track's width in px, 0 if not measured yet). The page's first request and the
- * return-visit prefetch ask for the data block this time is in, not the default start's: right
- * after a 6-hour block line the two differ, and the page would ask twice.
- */
-export function liveViewAt(now: number, pxPerMin: number, view: number): number {
-  const from = defaultStart(now);
-  return from + (nowScroll(now, from, pxPerMin, view) / pxPerMin) * MINUTE;
-}
-
-/** The times under the visible track, rounded outward to five minutes for a steady toolbar label. */
-export function visibleGuideTime(start: number, scroll: number, width: number, channelCol: number, pxPerMin: number, end: number): Span {
-  if (width <= channelCol) return [start, end];
-  const step = 5 * MINUTE;
-  const first = start + (Math.max(0, scroll) / pxPerMin) * MINUTE;
-  const last = Math.min(end, first + ((width - channelCol) / pxPerMin) * MINUTE);
-  return [Math.floor(first / step) * step, Math.min(end, Math.ceil(last / step) * step)];
 }
 
 /** Portal programmes per row for a window: 12 for 6 h, more for a longer window. */
@@ -263,68 +163,6 @@ function useElementWidth(): [(el: HTMLElement | null) => void, number, boolean] 
   return [ref, state.width, state.measured];
 }
 
-/** Below this page width the time controls take a row of their own and the window label stacks its day over its times. */
-export const GUIDE_BAR_STACK_PX = 640;
-/** Below this page width the day buttons give way; the window label's Jump dialog (and `t`) has every day. */
-export const GUIDE_BAR_DAYS_PX = 440;
-
-/**
- * The toolbar's layout for a page `width` px wide (0 before the first measurement): `full` keeps
- * everything on the toolbar's rows as space allows; `stacked` gives the time controls a full row
- * of their own; `phone` also drops the day buttons, so Now and the times fit beside the chevrons.
- */
-export function guideBarLayout(width: number): 'full' | 'stacked' | 'phone' {
-  if (!(width > 0) || width >= GUIDE_BAR_STACK_PX) return 'full';
-  return width >= GUIDE_BAR_DAYS_PX ? 'stacked' : 'phone';
-}
-
-/** "Yesterday", "Today" or "Tomorrow" in the UI language, capitalised. */
-function relativeDay(diff: -1 | 0 | 1, lang: string): string {
-  const rel = relativeTimeFormat(intlLocale(lang), { numeric: 'auto' }).format(diff, 'day');
-  return `${rel.charAt(0).toLocaleUpperCase(lang)}${rel.slice(1)}`;
-}
-
-/**
- * A phone's window label: "Today", "Tomorrow" or "Yesterday" in the UI language, else the month
- * and day ("Oct 29"), which is no wider than those words, so the label keeps its width from day
- * to day. The ruler right under the toolbar shows the times, so the label only needs to name the day.
- */
-export function shortDay(at: number, now: number, lang: string): string {
-  const diff = localDayDiff(at, now);
-  if (diff < -1 || diff > 1) return dateTimeFormat(intlLocale(lang), { month: 'short', day: 'numeric' }).format(at);
-  return relativeDay(diff as -1 | 0 | 1, lang);
-}
-
-/** The programme after `program` in a channel's sorted list, if the guide has it. */
-function nextProgram(list: readonly EpgProgram[] | undefined, program: EpgProgram): EpgProgram | undefined {
-  const end = ms(program.end);
-  return list?.find((p) => ms(p.start) >= end);
-}
-
-/** Half an hour before the current local :00/:30 slot (local, so +5:45 zones get :00/:30 columns too). */
-export function defaultStart(now: number): number {
-  return floorLocal(now, GRID_SLOT_MIN) - GRID_SLOT_MIN * MINUTE;
-}
-
-/**
- * Column labels: the day where the local date changes (midnight, or the first slot after a DST
- * jump over it), else the time, which names AM/PM on the hour only ("8:00 PM", "8:30"): the
- * period repeated on every half hour was noise. 24-hour locales are unchanged.
- */
-export function slotLabels(slots: readonly number[], locale: string): string[] {
-  return slots.map((s, i) => {
-    if (i > 0 && localDayKey(s) !== localDayKey(slots[i - 1]!)) return formatDay(s, locale);
-    return new Date(s).getMinutes() === 0 || i === 0 ? formatClock(s, locale) : formatClockBare(s, locale);
-  });
-}
-
-interface Selection {
-  channel: Channel;
-  program: EpgProgram;
-  /** The programme cell that opened the popover; the popover follows it while the grid scrolls. */
-  anchor: HTMLElement;
-}
-
 /** Ctrl+scroll zooms at most one step this often (a trackpad pinch sends a burst of wheel events). */
 export const WHEEL_ZOOM_MS = 150;
 /** A physical wheel can report lines or pages instead of pixels. */
@@ -333,8 +171,9 @@ function wheelDeltaPx(delta: number, mode: number, pagePx: number): number {
   if (mode === WheelEvent.DOM_DELTA_PAGE) return delta * pagePx;
   return delta;
 }
-/** The pointer rests on a cell this long before the preview band follows it (CB-GUIDE-PREVIEW). */
-export const PREVIEW_HOVER_MS = 150;
+/** The quick action needs this much of its cell on screen, in rows; more on a programme that is over, which few come back to. */
+const QUICK_ROWS = 2.9;
+const QUICK_ROWS_PAST = 4.2;
 
 /** How long a channel row stays highlighted after a guide search hit moved the grid to it. */
 export const HIGHLIGHT_MS = 3000;
@@ -352,7 +191,7 @@ interface Reveal {
   categoryId: string | undefined;
   /** Opening on the playing channel (LG-01): no toast when it is not in the list. */
   quiet?: boolean;
-  /** A programme picked in the palette or on the Search page: its detail opens once its cell is on screen. */
+  /** A programme picked in the palette or on the Search page: a phone opens its details once its cell is on screen. */
   open?: boolean;
 }
 
@@ -505,9 +344,6 @@ function prefetchFirstChunk(refs: ItemRef[], params: URLSearchParams, settings: 
 }
 setGuideGridPrefetch(prefetchFirstChunk);
 
-/** A window `[from, to)` an answer of the grid is for. */
-type Span = readonly [number, number];
-
 /**
  * react-i18next's `useTranslation(ns)` defaults its options to a new `{}`, which re-creates its
  * store subscription on every render; the page renders on each change of the visible rows.
@@ -524,18 +360,19 @@ export function EpgGridPage() {
   const navigationType = useNavigationType();
   const now = useNow(30_000);
   const prefs = useDisplayPrefs();
-  const wide = useMediaQuery('(min-width: 1024px)');
-  // Phones: a logo-and-number column, so the track shows more than one slot beside it.
-  const compact = !useMediaQuery(`(min-width: ${GUIDE_BAR_STACK_PX}px)`);
+  // Phones: a column of logos alone, so the track shows more than one slot beside it.
+  const compact = !useMediaQuery(`(min-width: ${GUIDE_PHONE_PX}px)`);
   // LG-18: the column, the rows and the ruler follow the UI scale (and compact density tightens
-  // the rows), like Live's list: at 125 % the old fixed 56 px rows clipped their two lines.
-  const channelCol = useScaledPx(compact ? GRID_CHANNEL_COMPACT : wide ? 220 : 168);
+  // the rows), like Live's list.
   const rowH = useRowHeight(GRID_ROW, GRID_ROW_SPACING);
-  const headerH = useScaledPx(HEADER_H);
+  const headerH = useScaledPx(GRID_HEADER);
+  const logoSize = useScaledPx(GRID_LOGO);
+  const foot = useScaledPx(GRID_FOOT);
+  const rem = 15 * useUiScale();
   const rtl = useIsRtl();
-  // The time scale: the zoom step's px per 30-minute slot (toolbar buttons, Ctrl+scroll).
+  // The time scale: the zoom step's px per 30-minute slot (the tools' menu, Ctrl+scroll).
   const [zoom, setZoom] = useState(storedGuideZoom);
-  const slotPx = GUIDE_ZOOM_SLOT_PX[zoom] ?? GRID_SLOT_PX;
+  const slotPx = useScaledPx(GUIDE_ZOOM_SLOT_PX[zoom] ?? GUIDE_ZOOM_SLOT_PX[GUIDE_ZOOM_DEFAULT]);
   const pxPerMin = slotPx / GRID_SLOT_MIN;
   const queryClient = useQueryClient();
   const [prefetchVersion, setPrefetchVersion] = useState(0);
@@ -596,6 +433,8 @@ export function EpgGridPage() {
   }
   const baseStart = winAt ?? nowStart;
   const [measurePage, pageWidth, pageMeasured] = useElementWidth();
+  // It begins with the page's margin, which follows the window.
+  const channelCol = guideColumn(pageWidth || window.innerWidth, rem, compact);
   const baseWindowMs = gridWindowFor(pageWidth, channelCol, slotPx);
   const start = trackBase - GRID_TRACK_BEFORE;
   const end = trackBase + GRID_TRACK_AFTER;
@@ -644,7 +483,7 @@ export function EpgGridPage() {
   // The Live TV quality filter applies here too; a guide it empties says so (Live sets it).
   const quality = useLiveQuality();
 
-  // ---- what plays, the genre filter, the preview band ----------------------------
+  // ---- what plays, the genre filter --------------------------------------------
   // Subscribe to the source itself: switching catch-up programmes on one channel must update its cell.
   const playingSource = usePlayerStore((s) => s.source);
   const playingRef = playingSource?.ref;
@@ -686,34 +525,20 @@ export function EpgGridPage() {
     : undefined;
   // The cells name their genre (CB-GUIDE-GENRE), so a filtered guide reads as it looks.
   const genreNames = useMemo(() => Object.fromEntries(GENRES.map((g) => [g, tg(`genre_${g}`)])) as Record<Genre, string>, [tg]);
-  // The strings every render of the grid shows, translated once (a t() call is not free, and the
-  // page renders on each change of the visible rows).
-  const text = useMemo(() => ({ guide: t('guide'), copyProgrammeUrl: t('copyProgrammeUrl'), copyManually: t('copyManually'), copyLink: t('copyLink'), close: t('close') }), [t]);
+  // What every render of the grid shows, translated once (a t() call is not free, and the page
+  // renders on each change of the visible rows).
+  const title = useMemo(() => t('guide'), [t]);
   const rowLabels = useMemo<GuideRowLabels>(
     () => ({
       onNow: t('onNow'),
       archive: t('archive'),
       playingNow: t('playingNow'),
+      playing: t('sports:playing'),
       noGuideShort: t('noGuideShort'),
       playChannel: (name) => t('playChannel', { name }),
     }),
     [t],
   );
-  // CB-GUIDE-PREVIEW: from md up, on a window tall enough to keep a useful grid under the band.
-  // Until the user opens or hides it, it is open only from 1000 px tall: on a laptop's 900 it
-  // cost the grid three or four rows.
-  const bandWide = useMediaQuery('(min-width: 768px)');
-  const bandTall = useMediaQuery('(min-height: 700px)');
-  const bandRoomy = useMediaQuery('(min-height: 1000px)');
-  const bandFits = bandWide && bandTall;
-  const [previewChoice, setPreviewChoice] = useState(storedPreviewOpen);
-  const previewOpen = previewChoice ?? bandRoomy;
-  const togglePreview = useStable(() => {
-    storePreviewOpen(!previewOpen);
-    setPreviewChoice(!previewOpen);
-  });
-  const showPreview = bandFits && previewOpen;
-
   // ---- virtual rows + chunked grid data --------------------------------------
   const scroller = useRef<HTMLDivElement>(null);
   const virtualizer = useListVirtualizer({
@@ -1111,7 +936,7 @@ export function EpgGridPage() {
     // made the scroll compete with router updates and programme-buffer replacement.
     if (!recenter && root && laidRoot.current === root && laidTrack.current === trackBase && laidPx.current === pxPerMin && laidRtl.current === rtl) {
       const target = live ? time + nowScroll(now, time, pxPerMin, (viewWidth.current || pageWidth) - channelCol) / pxPerMin * MINUTE : time;
-      if (live) navigationAt.current = floorLocal(target, GRID_SLOT_MIN);
+      if (live) navigationAt.current = target;
       moveViewTo(target, root, false, true);
     } else {
       if (recenter) setTrackBase(time);
@@ -1139,16 +964,17 @@ export function EpgGridPage() {
   /** Keep the URL near the visible time without making router renders part of a wheel gesture. */
   const settleScrollUrl = (time: number) => {
     const slot = floorLocal(time, GRID_SLOT_MIN);
-    navigationAt.current = slot;
+    navigationAt.current = time;
     window.clearTimeout(urlTimer.current);
     const base = latestParams.current.toString();
     urlTimer.current = window.setTimeout(() => {
       if (latestParams.current.toString() === base) writeUrl(() => undefined, slot, true);
     }, GRID_URL_SETTLE_MS);
   };
-  const shift = useStable((delta: number) => goTo(navigationAt.current + delta));
+  /** Earlier or later by most of what is on screen, onto a slot line. */
+  const step = useStable((dir: 1 | -1) => goTo(nearestSlot(navigationAt.current + dir * guideStep(viewportMs))));
   // A calendar day, not 24 h: across a DST change the window keeps its wall-clock time.
-  const shiftDay = useStable((days: number) => goTo(addLocalDays(navigationAt.current, days)));
+  const shiftDay = useStable((days: 1 | -1) => goTo(nearestSlot(addLocalDays(navigationAt.current, days))));
   const toNow = useStable(() => {
     const s = defaultStart(Date.now());
     setJumpSeq((n) => n + 1);
@@ -1180,7 +1006,7 @@ export function EpgGridPage() {
         if (key === 'category') p.delete('view');
         if (key === 'view') p.delete('category');
       },
-      manualView.current ? floorLocal(viewAtRef.current, GRID_SLOT_MIN) : winAt === null ? null : navigationAt.current,
+      manualView.current ? floorLocal(viewAtRef.current, GRID_SLOT_MIN) : winAt === null ? null : floorLocal(navigationAt.current, GRID_SLOT_MIN),
       true,
     );
   });
@@ -1188,7 +1014,7 @@ export function EpgGridPage() {
   // ---- keyboard cursor ------------------------------------------------------
   const [cursor, setCursor] = useState<{ row: number; time: number }>({ row: 0, time: now });
   const focusPending = useRef(false);
-  /** The cell the pending focus lands on also opens its detail (a programme picked elsewhere). */
+  /** On a phone the cell the pending focus lands on also opens its details (a programme picked elsewhere). */
   const openPending = useRef(false);
   const windowPrograms = (row: number) => (programsFor(paged.getChannel(row)) ?? []).filter((p) => ms(p.end) > dataStart && ms(p.start) < dataEnd);
   const cursorProgram = (row: number, time: number) => {
@@ -1252,6 +1078,7 @@ export function EpgGridPage() {
   const clockPositionRef = useRef(clockPosition);
   clockPositionRef.current = clockPosition;
   useLayoutEffect(() => {
+    stickyTitles.current.setClock(clockPosition, scrollX.current);
     if (scroller.current) updateGuideClock(scroller.current, clockPosition);
   }, [clockPosition, gridMounted]);
   const [hydration] = useState(createGuideHydrator);
@@ -1362,12 +1189,14 @@ export function EpgGridPage() {
   });
   /** Presses that may scroll sideways on the compositor (touch, the horizontal scrollbar). */
   const heldPointers = useRef(new Set<number>());
+  const quickAction = useRef<QuickActionHandle>(null);
   const observeHorizontalInput = useStable((markGesture: boolean = true) => {
     // Mark continuous motion for diagnostics. CSS sticky keeps clipped titles in place.
     // This marker has no CSS dependents: ancestor hover rules made every tile restyle here.
     if (markGesture && scroller.current && scroller.current.dataset.guideScrolling === undefined) scroller.current.dataset.guideScrolling = '';
     horizontalScrolling.current = true;
     setPinsMoving(true);
+    quickAction.current?.hide(true);
     window.clearTimeout(horizontalIdleTimer.current);
     horizontalIdleTimer.current = window.setTimeout(() => {
       // Read the final native offset even if its scroll event has not yet been delivered.
@@ -1449,19 +1278,41 @@ export function EpgGridPage() {
       const time = jump.live
         ? jump.time + nowScroll(now, jump.time, pxPerMin, root.clientWidth - channelCol) / pxPerMin * MINUTE
         : jump.time;
-      // Now shows the slot now is in, not the window's start: the day and 3-hour steps go from it.
-      if (jump.live) navigationAt.current = floorLocal(time, GRID_SLOT_MIN);
+      // Now shows what is on now, not the window's start: the steps go from there.
+      if (jump.live) navigationAt.current = time;
       moveViewTo(time, root, false, true);
     } else if (first && viewAtRef.current === baseStart && winAt === null) {
       // The first live view places now inside the track; later remounts keep their last time.
       const time = liveViewAt(now, pxPerMin, root.clientWidth - channelCol);
-      navigationAt.current = floorLocal(time, GRID_SLOT_MIN);
+      navigationAt.current = time;
       moveViewTo(time, root, false);
     } else if (first || trackChanged || scaleChanged || firstWidth) {
       // Zoom, direction and a deliberate re-centre preserve the time at the viewport edge.
       moveViewTo(viewAtRef.current, root, false);
     }
   }, [trackBase, requestedView, gridMounted, pageWidth, channelCol, pxPerMin, rtl]);
+
+  // ---- the top gives way to the grid ------------------------------------------
+  const topRef = useRef<HTMLElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const { tall, raised, follow, reset } = useTopFrame(topRef, sheetRef);
+  /** How much of the top the grid gains, px. Observed, so a scroll event measures nothing. */
+  const topGain = useRef(0);
+  useLayoutEffect(() => {
+    const el = topRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const kept = topKept(compact) * rem;
+    const observer = new ResizeObserver((entries) => {
+      const height = entries[0]?.contentRect.height ?? 0;
+      if (height > kept + 1) topGain.current = height - kept;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [rem, compact]);
+  // Another list starts at its first row; one that is gone or still loading has none.
+  useLayoutEffect(() => {
+    if (!gridMounted) reset();
+  }, [gridMounted, reset]);
 
   // ---- zoom -----------------------------------------------------------------
   const zoomRef = useRef(zoom);
@@ -1599,10 +1450,10 @@ export function EpgGridPage() {
     // (L2-guide-library-3): the sticky channel column covers the track's inline start.
     const p = cursorProgram(cursor.row, cursor.time);
     if (!p) return;
-    // A programme picked in the palette or on the Search page opens as a click on its cell would:
-    // its detail (record, remind, watch) and the cell marked, whether it was picked by mouse or keys.
-    const opening = paged.getChannel(cursor.row);
-    if (openPending.current && opening) openCell(cursor.row, opening, p, el);
+    // A programme picked in the palette or on the Search page is what the top of the page is about
+    // now (its cell has focus); a phone shows it as a press on its cell would.
+    const picked = paged.getChannel(cursor.row);
+    if (openPending.current && picked && compact) setDetails({ channel: picked, program: p });
     openPending.current = false;
     const left = ((ms(p.start) - start) / MINUTE) * pxPerMin;
     const right = ((ms(p.end) - start) / MINUTE) * pxPerMin;
@@ -1612,37 +1463,76 @@ export function EpgGridPage() {
     else if (right > x + view) scrollTrackTo(root, x + Math.min(right - x - view + 8, left - x));
   });
 
-  const [selection, setSelection] = useState<Selection | null>(null);
-  // The cell whose detail is open is marked (GuideRow styles `data-selected`): a popover kept
-  // inside the window can sit well away from it. Set on the element, so no row re-renders.
-  const selectedCell = selection?.anchor;
-  useLayoutEffect(() => {
-    if (!selectedCell) return;
-    selectedCell.dataset.selected = '';
-    return () => {
-      delete selectedCell.dataset.selected;
-    };
-  }, [selectedCell]);
-  /** The cell that opened the popover; focus returns to it when the popover closes. */
-  const invoker = useRef<HTMLElement | null>(null);
-  const closePopover = () => {
-    setSelection(null);
-    const el = invoker.current;
-    invoker.current = null;
-    if (el?.isConnected) {
-      el.focus({ preventScroll: true });
-    } else {
-      // The cell left the virtual window: the grid holds focus until the cursor cell renders.
-      scroller.current?.focus({ preventScroll: true });
-      focusPending.current = true;
-      setCursor((c) => ({ ...c }));
+  // ---- what the top is about ---------------------------------------------------
+  /** Chosen by a press, the keyboard or a search; `live`: it was on then, so what is on next follows it. */
+  const [picked, setPicked] = useState<(GuideSubject & { live: boolean }) | null>(null);
+  /** Until something is chosen: the first row on screen with something on. Kept while its list is up. */
+  const [lead, setLead] = useState<{ list: string; channel: Channel; row: number } | null>(null);
+  const choose = useStable((channel: Channel, program: EpgProgram | undefined) =>
+    setPicked((was) => {
+      const live = !program || programWhen(program, now) === 'now';
+      return was && was.program?.start === program?.start && itemKey(was.channel.ref) === itemKey(channel.ref) ? was : { channel, program, live };
+    }),
+  );
+  const onAir = (channel: Channel) => programsFor(channel)?.find((p) => programWhen(p, now) === 'now');
+  const playingRowChannel = playingHere && playingSource?.isLive ? (paged.loaded.find((l) => itemKey(l.channel.ref) === playingKey)?.channel ?? playingChannel) : undefined;
+  if (pageMeasured && gridMounted && !picked && !playingRowChannel && lead?.list !== listKey) {
+    // Once every row on screen has its guide, or as soon as one above the rest has something on.
+    let found: { channel: Channel; row: number } | null = null;
+    let firstChannel: { channel: Channel; row: number } | null = null;
+    let waiting = vItems.length === 0;
+    for (const { index } of vItems) {
+      const channel = paged.getChannel(index);
+      if (channel && isSeparatorName(channel.name)) continue;
+      const programs = rowPrograms(channel);
+      if (!channel || !programs) {
+        waiting = true;
+        break;
+      }
+      firstChannel ??= { channel, row: index };
+      if (programs.some((p) => programWhen(p, now) === 'now')) {
+        found = { channel, row: index };
+        break;
+      }
     }
-  };
+    const next = found ?? (waiting ? null : firstChannel);
+    if (next) setLead({ list: listKey, ...next });
+  }
+  // The first Tab into the grid lands on what the top shows.
+  const cursorMoved = useRef(false);
+  const leadRow = lead?.list === listKey ? lead.row : undefined;
+  useEffect(() => {
+    if (leadRow !== undefined && !cursorMoved.current) setCursor((c) => (c.row === leadRow ? c : { ...c, row: leadRow }));
+  }, [leadRow]);
+  const own = picked && picked.channel.ref.sourceId === sourceId ? picked : null;
+  const aboutChannel = own?.channel ?? playingRowChannel ?? (lead?.list === listKey ? lead.channel : undefined);
+  // What was on when it was chosen gives way to what is on now.
+  const rolls = !own || (own.live && (!own.program || programWhen(own.program, now) !== 'now'));
+  // A channel whose row is not on screen (the one that plays, further down) has no guide in the grid's
+  // answers: the app's own now-and-next has it.
+  const askNow = !!aboutChannel && rolls && gridMounted && programsFor(aboutChannel) === undefined && !gridError;
+  const nowNext = useRpcQuery('epg.nowNext', nowNextArgs(aboutChannel ? [aboutChannel.ref] : NO_REFS, prefs.epgOffsetMinutes), { enabled: askNow, staleTime: 60_000 });
+  const subject = useMemo((): GuideSubject | null => {
+    if (!aboutChannel) return null;
+    if (!rolls) return { channel: aboutChannel, program: own?.program };
+    if (!askNow) return { channel: aboutChannel, program: onAir(aboutChannel) };
+    if (!nowNext.data) return nowNext.error ? { channel: aboutChannel } : null;
+    const p = nowNext.data[itemKey(aboutChannel.ref)]?.now;
+    return { channel: aboutChannel, program: p && shiftPrograms([p], prefs.epgOffsetMinutes)[0] };
+    // onAir reads the guide's answers, which the row's own list stands for.
+  }, [aboutChannel, own, rolls, askNow, nowNext.data, nowNext.error, prefs.epgOffsetMinutes, now, aboutChannel && programsFor(aboutChannel)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownSubject = useSettledSubject(subject, offsetMs);
+  const subjectChannel = subject && itemKey(subject.channel.ref);
+  /** The programme whose details are open. */
+  const [details, setDetails] = useState<ProgrammeRef | null>(null);
+  const closeDetails = useCallback(() => setDetails(null), []);
+  const openDetails = useCallback((channel: Channel, program: EpgProgram) => setDetails({ channel, program }), []);
 
   // ---- channel row menu (C2: rename and hide from the guide, plus the Live page's other entries) ----
-  const [rowMenu, setRowMenu] = useState<{ pos: { x: number; y: number }; channel: Channel; programme?: EpgProgram } | null>(null);
+  const [rowMenu, setRowMenu] = useState<GuideMenuRequest | null>(null);
   /** A programme link the clipboard refused, offered to copy from a field (see useProgrammeActions). */
-  const [programmeLink, setProgrammeLink] = useState<{ url: string; programme: EpgProgram } | null>(null);
+  const [programmeLink, setProgrammeLink] = useState<ProgrammeLink | null>(null);
+  const closeProgrammeLink = useCallback(() => setProgrammeLink(null), []);
   const offerProgrammeLink = useCallback((url: string, programme: EpgProgram) => setProgrammeLink({ url, programme }), []);
   const closeRowMenu = useCallback(() => setRowMenu(null), []);
   // "Match guide channel" from the row menu and the no-match notice, as on the Live page.
@@ -1683,23 +1573,23 @@ export function EpgGridPage() {
       setFavOverride(key, undefined);
     }
   });
-  /** The keyboard's way in: the menu of the cursor row's channel, anchored at its channel cell. */
-  const openRowMenuAt = (row: number) => {
+  /** The keyboard's way in: the menu of the cursor's programme and channel, anchored at the channel's cell. */
+  const openRowMenuAt = (row: number, time: number) => {
     const ch = paged.getChannel(row);
     const cell = scroller.current?.querySelector<HTMLElement>(`[data-channel-row="${row}"]`);
     if (!ch || !cell) return;
     const r = cell.getBoundingClientRect();
     // Near the cell's inline start, which is its right edge in RTL.
-    setRowMenu({ pos: { x: rtl ? r.right - 48 : r.left + 48, y: r.bottom - 8 }, channel: ch });
+    setRowMenu({ pos: { x: rtl ? r.right - 48 : r.left + 48, y: r.bottom - 8 }, channel: ch, programme: cursorProgram(row, time) });
   };
 
   const onGridKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (count === 0 || selection) return;
+    if (count === 0 || details) return;
     // A key pressed before the picked programme's cell arrived moves on from it: no detail opens.
     openPending.current = false;
     if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
       e.preventDefault();
-      openRowMenuAt(cursorRef.current.row);
+      openRowMenuAt(cursorRef.current.row, cursorRef.current.time);
       return;
     }
     let { row, time } = cursorRef.current;
@@ -1755,9 +1645,14 @@ export function EpgGridPage() {
       default:
         return;
     }
-    e.preventDefault();
     // Up and down pass over provider headings.
-    if (row !== cursorRef.current.row) row = cursorRowFrom(row, row > cursorRef.current.row ? 1 : -1);
+    const from = cursorRef.current.row;
+    if (row !== from) row = cursorRowFrom(row, row > from ? 1 : -1);
+    // From the first channel up, to the tools; from the last one down, the key is the page's.
+    if (key === 'ArrowUp' && row === from) return leaveUp(e);
+    if (key === 'ArrowDown' && row === from) return;
+    e.preventDefault();
+    cursorMoved.current = true;
     cursorRef.current = { row, time };
     focusPending.current = true;
     virtualizer.scrollToIndex(row, { align: 'auto' });
@@ -1846,6 +1741,7 @@ export function EpgGridPage() {
       vs.v = Math.abs(y - vs.y) / Math.max(1, t - vs.t);
       vs.t = t;
       vs.y = y;
+      follow(y, headerH + virtualizer.getTotalSize() + foot - (virtualizer.scrollRect?.height ?? 0) - topGain.current, rowH);
     }
   };
 
@@ -1880,13 +1776,14 @@ export function EpgGridPage() {
     for (const list of Object.values(extentGrid.data ?? {})) for (const p of list) end = Math.max(end, ms(p.end));
     return end > 0 ? end + offsetMs : undefined;
   }, [extentGrid.data, offsetMs]);
-  // The toolbar's window label reads the visible span from context (GuideWindowContext), so the
-  // rest of the toolbar (pickers, genre chips, buttons) does not re-render on every scroll frame.
+  // The tools' day label reads the visible span from context (GuideWindowContext), so the rest of the
+  // row (the scope, the days, buttons) does not re-render on every scroll frame.
   const guideWindow = useMemo(() => ({ start: shownTime[0], end: shownTime[1] }), [shownTime]);
   const openJump = useCallback(() => setJumpOpen(true), []);
   const closeJump = useCallback(() => setJumpOpen(false), []);
-  // The guide's search field, in the header's search slot (GuideHeaderSearch).
+  // The guide's search field: in the row of tools, or in a phone's header (GuideSearch).
   const searchRef = useRef<HTMLInputElement>(null);
+  const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [highlight, setHighlight] = useState<ItemKey | null>(null);
   // Shortcut descriptions, translated once rather than on every render.
@@ -2025,6 +1922,7 @@ export function EpgGridPage() {
       const index = known ?? paged.indexOf?.(reveal.ref);
       if (index === undefined) return;
       virtualizer.scrollToIndex(index, { align: 'center' });
+      cursorMoved.current = true;
       cursorRef.current = { row: index, time: reveal.time };
       setCursor({ row: index, time: reveal.time });
       focusPending.current = true;
@@ -2049,6 +1947,7 @@ export function EpgGridPage() {
           return;
         }
         virtualizer.scrollToIndex(index, { align: 'center' });
+        cursorMoved.current = true;
         cursorRef.current = { row: index, time: reveal.time };
         setCursor({ row: index, time: reveal.time });
         focusPending.current = true;
@@ -2095,55 +1994,73 @@ export function EpgGridPage() {
       isRadio: hit.ref.contentType === 'radio',
     }),
   );
-  const catchup = (channel: Channel, program: EpgProgram) => {
+  const catchup = useStable((channel: Channel, program: EpgProgram) => {
     const kind = ownKind(channel);
     if (!kind) return;
     playCatchup(channel, kind, program, undefined, displayChannelName(channel.name, prefs.stripCountryPrefix)).catch((err: unknown) =>
       toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }),
     );
+  });
+  /** What plays now is this programme (or its channel, live): its picture is the moving one. */
+  const playingAs = ({ channel, program }: GuideSubject): 'live' | 'archive' | null => {
+    if (!playingSource || playingKey !== itemKey(channel.ref)) return null;
+    if (playingSource.isLive) return !program || programWhen(program, now) === 'now' ? 'live' : null;
+    return program && playingSource.catchupProgramStart === program.start ? 'archive' : null;
   };
+  /** The chosen programme pressed again: watch it, live or from the archive; one that can only be waited for shows its details. */
+  const activate = useStable((channel: Channel, program?: EpgProgram) => {
+    // What plays already is only given the window: asking for it again would open a second stream.
+    if (playingAs({ channel, program }) && usePlayerStore.getState().status !== 'error') return void openPlayer();
+    const when = program ? programWhen(program, now) : 'now';
+    if (when === 'now') playLive(channel);
+    else if (program && when === 'past' && canCatchUp(program, channel, ownKind(channel), now)) catchup(channel, program);
+    else if (program) openDetails(channel, program);
+  });
 
   // What the memoised rows do: one stable object, each entry reading the latest render.
-  const openCell = useStable((row: number, channel: Channel, program: EpgProgram, el: HTMLElement) => {
-    setCursor({ row, time: ms(program.start) });
-    invoker.current = el;
-    setSelection({ channel, program, anchor: el });
+  /** The pointer is down on a cell: the focus that brings chooses nothing yet, the click will. A drag starts so too. */
+  const aimed = useRef(false);
+  const aimCell = useStable((channel: Channel, program: EpgProgram) => {
+    aimed.current = true;
+    void fetchProgramDescription(queryClient, channel.ref, program, offsetMs);
   });
-  const focusCell = useStable((row: number, program: EpgProgram) =>
-    setCursor((c) => (c.row === row && c.time >= ms(program.start) && c.time < ms(program.end) ? c : { row, time: ms(program.start) })),
-  );
+  const putCursor = (row: number, program: EpgProgram | undefined) => {
+    cursorMoved.current = true;
+    setCursor((c) => (c.row === row && (!program || (c.time >= ms(program.start) && c.time < ms(program.end))) ? c : { row, time: program ? ms(program.start) : c.time }));
+  };
+  const focusCell = useStable((row: number, channel: Channel, program: EpgProgram | undefined) => {
+    putCursor(row, program);
+    if (!aimed.current) choose(channel, program);
+  });
+  const pressCell = useStable((row: number, channel: Channel, program: EpgProgram | undefined, again: boolean) => {
+    aimed.current = false;
+    putCursor(row, program);
+    choose(channel, program);
+    // A phone has the room for the choice at the top, and for what to do about it in a sheet.
+    if (compact && program) openDetails(channel, program);
+    else if (again) activate(channel, program);
+  });
   const rowMenuAt = useStable((channel: Channel, x: number, y: number, programme?: EpgProgram) => setRowMenu({ pos: { x, y }, channel, programme }));
+  const topMenuAt = useStable(({ channel, program }: GuideSubject, pos: { x: number; y: number }) => setRowMenu({ pos, channel, programme: program }));
   const trackTitles = useCallback((row: HTMLElement) => {
     updateGuideClock(row, clockPositionRef.current);
     return stickyTitles.current.register(row, scrollX.current);
   }, []);
   const pinCell = useCallback((cell: HTMLElement) => stickyTitles.current.pin(cell), []);
-  const pressCell = useStable((channel: Channel, program: EpgProgram) => prefetchProgramDescription(queryClient, channel.ref, program, offsetMs));
-  // The preview band follows the pointer after it rests a moment (a sweep across the grid does
-  // not re-render the band per cell), and goes back to the keyboard cursor when it leaves.
-  const [hovered, setHovered] = useState<{ channel: Channel; program: EpgProgram } | null>(null);
-  const hoverTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
-  const hoverCell = useStable((_row: number, channel: Channel, program: EpgProgram | undefined) => {
-    if (!showPreview) return;
-    window.clearTimeout(hoverTimer.current);
-    const publish = () => {
-      if (horizontalScrolling.current) hoverTimer.current = window.setTimeout(publish, PREVIEW_HOVER_MS);
-      else setHovered(program ? { channel, program } : null);
-    };
-    hoverTimer.current = window.setTimeout(publish, PREVIEW_HOVER_MS);
-  });
-  // The band keeps a hovered programme while the pointer is on it. The way from a cell up to the
-  // band's Watch, Record or Remind leaves the grid, and the band used to go back to the cursor's
-  // programme on the way, so those buttons acted on another programme than the one just shown.
-  const holdHover = useStable(() => window.clearTimeout(hoverTimer.current));
-  const releaseHover = useStable(() => {
-    window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setHovered(null), PREVIEW_HOVER_MS);
+  const hovers = useMediaQuery('(hover: hover)');
+  const hoverCell = useStable((row: number, channel: Channel, program: EpgProgram | undefined, cell?: HTMLElement) => {
+    if (!hovers) return;
+    if (!program || !cell || horizontalScrolling.current) return quickAction.current?.hide();
+    // Where the cell is cut or ends, worked out from its times: a sweep across the grid measures nothing.
+    const at = (time: number) => ((time - start) / MINUTE) * pxPerMin;
+    const from = Math.max(at(ms(program.start)), scrollX.current);
+    const to = Math.min(at(ms(program.end)) - CELL_GAP_PX, scrollX.current + (viewWidth.current || pageWidth) - channelCol);
+    if (to - from < (programWhen(program, now) === 'past' ? QUICK_ROWS_PAST : QUICK_ROWS) * rowH) return quickAction.current?.hide();
+    quickAction.current?.show({ channel, program, cell, archive: canCatchUp(program, channel, ownKind(channel), now), top: headerH + row * rowH, end: channelCol + to });
   });
   const rowHandlers = useMemo<GuideRowHandlers>(
-    () => ({ play: playLive, open: openCell, focusCell, menu: rowMenuAt, trackTitles, pin: pinCell, press: pressCell, hover: hoverCell, hydration }),
-    [playLive, openCell, focusCell, rowMenuAt, trackTitles, pinCell, pressCell, hoverCell, hydration],
+    () => ({ play: playLive, press: pressCell, focusCell, menu: rowMenuAt, trackTitles, pin: pinCell, aim: aimCell, hover: hoverCell, hydration }),
+    [playLive, pressCell, focusCell, rowMenuAt, trackTitles, pinCell, aimCell, hoverCell, hydration],
   );
 
   // ---- render ---------------------------------------------------------------
@@ -2161,10 +2078,11 @@ export function EpgGridPage() {
   const nowInWindow = now >= start && now < end;
   const nowInViewport = now >= shownTime[0] && now < shownTime[1];
   const nowX = ((now - start) / MINUTE) * pxPerMin;
-  // The ruler's now pill: formatted once per clock tick, not on every scroll render.
+  // The ruler's time tag: formatted once per clock tick, not on every scroll render.
   const nowLabel = useMemo(() => (nowInWindow ? formatClock(now, i18n.language) : undefined), [nowInWindow, now, i18n.language]);
 
-  const bar = guideBarLayout(pageWidth);
+  // Which of the days is on screen: a word, so a scroll frame does not re-render the row of tools.
+  const jump = useMemo(() => currentJump(guideJumps(now), shownTime, now), [shownTime, now]);
   // LG-01: "Go to playing" while the playing channel's row is in this list but off screen. Only
   // then: offered for a channel of another group, a press read every page of this one for nothing.
   const playingRow = playingKey ? (paged.loaded.find((l) => itemKey(l.channel.ref) === playingKey)?.index ?? (playingRef ? paged.indexOf?.(playingRef) : undefined)) : undefined;
@@ -2177,29 +2095,32 @@ export function EpgGridPage() {
           if (playingRow !== undefined) virtualizer.scrollToIndex(playingRow, { align: 'center' });
         }
       : undefined;
-  // A phone's genre filter and Go to playing are header actions, so the toolbar is one row.
   const goToPlayingStable = useStable(() => goToPlaying?.());
-  const canGoToPlaying = !!goToPlaying;
+  // On a phone these are header actions, so the row of tools keeps its room for the days.
+  const rareTools = { zoom, onZoom: zoomBy, genre: genreFilter, onGenre: setGenreFilter, onShiftDay: shiftDay, onOpenJump: openJump, onGoToPlaying: goToPlaying ? goToPlayingStable : undefined };
   const phoneActions = useMemo(
-    () => (bar === 'phone' ? <GuidePhoneActions genre={genreFilter} onGenre={setGenreFilter} onGoToPlaying={canGoToPlaying ? goToPlayingStable : undefined} /> : undefined),
-    [bar, genreFilter, setGenreFilter, canGoToPlaying, goToPlayingStable],
+    () => (compact ? <GuideMore {...rareTools} /> : undefined),
+    [compact, ...Object.values(rareTools)], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  // The shell header title is a <p>; the page owns its single h1 (same text as the header title).
-  // GuideHeaderSearch sets the header (and its search field, when there is anything to search).
-  // The subtitle names the source only when there are several to tell apart, as Movies, Series
-  // and Live TV do; with one source its name told the user nothing.
+  // There is nothing to draw a guide of: the shell's own head has the title.
+  const none = !!sources.error || (!!sources.data && sources.data.length === 0) || adding;
+  // The page owns its single h1; what is drawn at its top is a programme. GuideSearch sets the shell's
+  // header, and a phone's search in it.
   const heading = (
     <>
-      <h1 className="sr-only">{text.guide}</h1>
-      <GuideHeaderSearch
-        title={text.guide}
-        subtitle={(sources.data?.length ?? 0) > 1 ? source?.name : undefined}
+      <h1 className="sr-only">{title}</h1>
+      <GuideSearch
+        title={title}
+        bare={!none}
         inputRef={searchRef}
+        inHeader={compact}
+        slot={searchSlot}
         sourceId={sourceId}
         disabled={!sourceId}
-        field={!sources.error && !(sources.data && sources.data.length === 0)}
+        field={!none}
         actions={phoneActions}
+        placeKey={raised}
         offsetMinutes={prefs.epgOffsetMinutes}
         now={now}
         stripCountryPrefix={prefs.stripCountryPrefix}
@@ -2224,1263 +2145,299 @@ export function EpgGridPage() {
       </>
     );
   }
-  if ((sources.data && sources.data.length === 0) || adding) {
+  if (none) {
     return (
       <>
-      {heading}
-      <NoSourcesState icon={<CalendarClock />} title={t('guideNoSources')} description={t('guideNoSourcesHint')} stay />
+        {heading}
+        <NoSourcesState icon={<CalendarClock />} title={t('guideNoSources')} description={t('guideNoSourcesHint')} stay />
       </>
     );
   }
 
   const cursorStart = cursorProg?.start ?? '';
   const lang = i18n.language;
-  // The band describes the hovered cell, else the open popover's, else the keyboard cursor's.
-  const previewSubject = hovered ?? (selection ? { channel: selection.channel, program: selection.program } : null) ?? (paged.getChannel(cursor.row) && cursorProg ? { channel: paged.getChannel(cursor.row)!, program: cursorProg } : null);
   // The guide failed and not one row on screen has a programme to show.
   const windowFailed = !!gridError && pageMeasured && vItems.length > 0 && vItems.every((v) => rowPrograms(paged.getChannel(v.index))?.length === 0);
   const gridRetrying = (!!gridA.error && gridA.isFetching) || (!!gridB.error && gridB.isFetching);
+  const topPending = !shownSubject && !paged.error && (paged.isLoading || !sourceId || count > 0);
+  const sourceOf = (channel: Channel) => (channel.ref.sourceId === source?.id ? source : undefined);
 
   return (
-    // data-guide-search-bounds (SEARCH_BOUNDS_ATTR): the search panel stays inside the page, clear of the rail.
-    <div ref={measurePage} className="flex h-full min-h-0 w-full min-w-0 flex-col bg-bg" data-testid="epg-grid-page" data-guide-bar={bar} data-guide-search-bounds="">
+    // data-guide-search-bounds (SEARCH_BOUNDS_ATTR): the search panel stays inside the page.
+    <div
+      ref={measurePage}
+      data-testid="epg-grid-page"
+      data-guide-search-bounds=""
+      className={cn(
+        'relative isolate -mt-(--top-bar) flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden',
+        // With nothing on to show, the top is only the page's title.
+        shownSubject || topPending ? '[--guide-top:clamp(18.5rem,46vh,34rem)] max-sm:[--guide-top:21.5rem]' : '[--guide-top:12.5rem] max-sm:[--guide-top:9.5rem]',
+      )}
+      style={{ '--guide-top-tall': `${topKept(compact)}rem` } as CSSProperties}
+    >
       {heading}
       <span role="status" className="sr-only" data-testid="guide-genre-note">
         {genreNote}
       </span>
-      <GuideWindowContext.Provider value={guideWindow}>
-      <GuideToolbar
-        sources={liveSources && source && !liveSources.includes(source) ? [...liveSources, source] : liveSources}
-        sourceId={sourceId}
-        categories={categories.data}
-        categoryId={categoryId}
-        view={view}
-        lists={lists.data}
-        withGuideView={guidesLoaded}
-        bar={bar}
-        nowInWindow={nowInViewport}
+      <GuideTop
+        ref={topRef}
+        subject={shownSubject}
+        pending={topPending}
+        playing={shownSubject && playingAs(shownSubject)}
+        source={shownSubject ? sourceOf(shownSubject.channel) : undefined}
         now={now}
-        onQuery={setQuery}
-        onShift={shift}
-        onShiftDay={shiftDay}
-        onNow={toNow}
-        onJump={openJump}
-        zoom={zoom}
-        onZoom={zoomBy}
-        genre={genreFilter}
-        onGenre={setGenreFilter}
-        genreHint={genreHint}
-        previewOpen={bandFits ? previewOpen : undefined}
-        onTogglePreview={togglePreview}
-        onGoToPlaying={canGoToPlaying ? goToPlayingStable : undefined}
+        tall={tall}
+        offsetMs={offsetMs}
+        favoriteOverride={shownSubject ? favOverrides.get(itemKey(shownSubject.channel.ref)) : undefined}
+        onWatch={playLive}
+        onCatchup={catchup}
+        onToggleFavorite={toggleFavorite}
+        onMore={topMenuAt}
       />
-      <GuideWindowAnnouncer seq={jumpSeq} lang={lang} />
-      </GuideWindowContext.Provider>
-      {showPreview && sourceId ? (
-        <GuidePreview
-          channel={previewSubject?.channel}
-          program={previewSubject?.program}
-          next={previewSubject ? nextProgram(programsFor(previewSubject.channel), previewSubject.program) : undefined}
-          now={now}
-          kind={previewSubject ? ownKind(previewSubject.channel) : undefined}
-          stripPrefix={prefs.stripCountryPrefix}
-          offsetMs={offsetMs}
-          onWatch={playLive}
-          onCatchup={catchup}
-          onPointerEnter={holdHover}
-          onPointerLeave={releaseHover}
-        />
-      ) : null}
-      <MemoJumpToDialog open={jumpOpen} onClose={closeJump} start={jumpOpen ? shownTime[0] : jumpIdleStart} now={now} guideEnd={jumpOpen ? guideEnd : undefined} onJump={goTo} onNow={toNow} />
+      <div
+        ref={sheetRef}
+        data-testid="guide-sheet"
+        className={cn(
+          'absolute inset-x-0 bottom-0 z-1 flex flex-col overflow-hidden rounded-t-sheet bg-deep/90 shadow-[inset_0_1px_0_var(--color-edge)] room-wash',
+          raised ? 'top-(--guide-top-tall)' : 'top-(--guide-top)',
+        )}
+      >
+        <GuideWindowContext.Provider value={guideWindow}>
+          <GuideTools
+            {...rareTools}
+            sources={liveSources && source && !liveSources.includes(source) ? [...liveSources, source] : liveSources}
+            sourceId={sourceId}
+            categories={categories.data}
+            categoryId={categoryId}
+            view={view}
+            lists={lists.data}
+            withGuideView={guidesLoaded}
+            phone={compact}
+            jump={jump}
+            now={now}
+            onQuery={setQuery}
+            onJump={goTo}
+            onNow={toNow}
+            onStep={step}
+            searchSlot={setSearchSlot}
+          />
+          <GuideWindowAnnouncer seq={jumpSeq} lang={lang} />
+        </GuideWindowContext.Provider>
 
-      {gridError && !windowFailed ? (
-        // Part of the window failed while other rows drew: one quiet line, the rows stay readable.
-        // A window with nothing to show gets the error state over the grid instead (v-guide-06).
-        <div role="alert" data-testid="guide-part-failed" className="flex items-center gap-2 border-b border-divider bg-surface-2 px-3 py-1 text-sm text-danger">
-          <span className="min-w-0">{t('guideLoadFailed')}</span>
-          <Button size="sm" variant="ghost" icon={<RotateCw className="size-4" />} loading={gridRetrying} onClick={retryGrid} className="shrink-0">
-            {t('retry')}
-          </Button>
-        </div>
-      ) : plainPortal.unavailable || archivePortal.unavailable ? (
-        <GuideUnavailableNotice
-          onRetry={() => {
-            plainPortal.retry();
-            archivePortal.retry();
-          }}
-        />
-      ) : null}
-
-      {paged.error ? (
-        <ErrorState error={paged.error} title={t('guideGridLoadFailed')} onRetry={paged.retry} />
-      ) : paged.isLoading || !sourceId ? (
-        <div className="flex flex-col gap-2 p-3" aria-busy="true" aria-label={t('loadingGuide')}>
-          {Array.from({ length: 10 }, (_, i) => (
-            <div key={i} className="flex gap-2">
-              <Skeleton className={compact ? 'h-12 w-16 shrink-0' : 'h-12 w-40 shrink-0'} />
-              <Skeleton className="h-12 flex-1" />
-            </div>
-          ))}
-        </div>
-      ) : count === 0 && quality.filtering && source?.channelCount !== 0 ? (
-        <QualityEmptyState quality={quality} />
-      ) : count === 0 && view ? (
-        <EmptyState
-          icon={<Tv className="size-8" />}
-          title={tg(view.kind === 'favorites' ? 'viewFavoritesEmpty' : view.kind === 'list' ? 'viewListEmpty' : 'viewWithGuideEmpty')}
-          description={tg(view.kind === 'withGuide' ? 'viewWithGuideHint' : 'viewEmptyHint')}
-          action={
-            <Button variant="secondary" size="sm" onClick={() => setQuery('view', undefined)}>
-              {t('allChannels')}
-            </Button>
-          }
-        />
-      ) : count === 0 && source?.channelCount === 0 ? (
-        // LG-11: a source with films and series only: say so, and offer one that has channels.
-        <EmptyState
-          icon={<Tv className="size-8" />}
-          title={tg('noLiveChannels')}
-          description={tg('noLiveChannelsHint')}
-          action={
-            liveSources?.[0] ? (
-              <Button variant="primary" size="sm" onClick={() => setQuery('source', liveSources[0]!.id)}>
-                {tg('openSourceGuide', { name: liveSources[0].name })}
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : count === 0 ? (
-        <EmptyState icon={<Tv className="size-8" />} title={t('noChannels')} description={t('noChannelsHint')} />
-      ) : (
-        // The grid with the no-guide notice floating over its foot: the notice comes and goes as
-        // chunks load without moving the grid (L1-perf-1).
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          {/* LG-01: the number being typed, over the grid's top end. */}
-          <DigitOsd state={osd} />
-          <div
-            ref={scroller}
-            role="grid"
-            aria-label={text.guide}
-            aria-rowcount={count + 1}
-            // Focusable from script only: it holds focus while the cursor's row is still loading.
-            tabIndex={-1}
-            onKeyDown={onGridKey}
-            onScroll={(e) => onGridScroll(e.currentTarget)}
-            onFocus={(e) => {
-              lastFocused.current = e.target as HTMLElement;
-            }}
-            data-testid="epg-grid"
-            // The shell's skip link lands on the grid's current cell, past the toolbar.
-            data-skip-target=""
-            data-view-at={viewAtRef.current}
-            // The ring shows only once the grid has held focus for 150 ms: the brief holds of a
-            // window shift (16-98 ms) would otherwise flash a frame around the whole grid. It goes
-            // at once when a cell takes focus (no delay out of the focused state). The bottom padding
-            // is the floating mini player's height over the window's foot (ShellLayout), so the last
-            // row scrolls clear of it.
-            className="relative min-h-0 flex-1 cursor-grab overflow-auto overscroll-x-none overscroll-y-contain outline-none transition-shadow duration-0 focus-visible:ring-2 focus-visible:ring-focus focus-visible:delay-150"
-            style={{ overflowAnchor: 'none' }}
-          >
-            <div
-              // Sized from its style, so a row added or removed by a scroll is laid out in here
-              // without the page's flex layout around the grid running again (P2-GUIDE-3).
-              className="[contain:size_layout]"
-              style={
-                {
-                  width: channelCol + trackWidth,
-                  height: virtualizer.getTotalSize() + headerH,
-                  position: 'relative',
-                  '--grid-total-width': `${channelCol + trackWidth}px`,
-                  '--grid-track-width': `${trackWidth}px`,
-                } as CSSProperties
-              }
-            >
-              <GuideHeader
-                height={headerH}
-                slots={slots}
-                labels={labels}
-                start={start}
-                channelCol={channelCol}
-                trackWidth={trackWidth}
-                slotPx={slotPx}
-                compact={compact}
-                nowLabel={nowLabel}
-                nowX={nowX}
-                rtl={rtl}
-                zoom={bar === 'phone' ? zoom : undefined}
-                onZoom={zoomBy}
-                trackTitles={trackTitles}
-                pin={pinCell}
-              />
-
-              {nowInWindow ? (
-                // Under the sticky channel column (z-10) and time header (z-20), and under the cells:
-                // drawn before the rows, it shows only in the gutters between them, and the opaque
-                // airing cell carries its stub at the foot, so it never strikes through a title or
-                // a time (L3-visual-3). Its head is the time pill in the ruler (GuideHeader), LG-18,
-                // and it takes the pill's red, so head and line read as one mark.
-                <div
-                  aria-hidden
-                  data-testid="epg-now-line"
-                  className="pointer-events-none absolute w-0.5 bg-live-solid"
-                  style={{ ...inlineStart(channelCol + nowX - 1, rtl), top: headerH, height: virtualizer.getTotalSize() }}
-                />
-              ) : null}
-
-              {/* The rows wait for the page's width, measured as this commit attaches the page
-                  (useElementWidth) and rendered before the first paint: the window's length follows
-                  the width, so rows rendered before it were laid out twice, inside the measurement's
-                  forced layout and again at the width it found (P2-GUIDE-2). */}
-              {pageMeasured && vItems.map((v) => {
-                const ch = paged.getChannel(v.index);
-                const programs = rowPrograms(ch);
-                const k = ch ? itemKey(ch.ref) : null;
-                const playing = k !== null && playingKey === k;
-                const playingProgramStart = playing
-                  ? playingSource?.isLive
-                    ? programs?.find((p) => ms(p.start) <= now && now < ms(p.end))?.start
-                    : playingSource?.catchupProgramStart
-                  : undefined;
-                return (
-                  <GuideRow
-                    key={v.key}
-                    index={v.index}
-                    top={headerH + v.start}
-                    height={rowH}
-                    channel={ch}
-                    programs={programs}
-                    origin={origin}
-                    renderWindow={renderWindow}
-                    now={now}
-                    pxPerMin={pxPerMin}
-                    channelCol={channelCol}
-                    compact={compact}
-                    rtl={rtl}
-                    kind={kind}
-                    highlighted={k !== null && highlight === k}
-                    playing={playing}
-                    playingProgramStart={playingProgramStart}
-                    genreFilter={genreFilter}
-                    genreNames={genreNames}
-                    labels={rowLabels}
-                    cursorStart={v.index === cursor.row ? cursorStart : null}
-                    lang={lang}
-                    stripCountryPrefix={prefs.stripCountryPrefix}
-                    schedule={schedule}
-                    handlers={rowHandlers}
-                  />
-                );
-              })}
-            </div>
-          </div>
-          {windowFailed ? (
-            // The guide for this window failed and no row has anything to show.
-            <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-bg/60 p-4 pt-12">
-              <div data-testid="guide-window-failed" className="pointer-events-auto w-full max-w-md rounded-xl border border-edge bg-surface shadow-3 motion-safe:animate-pop-in">
-                <ErrorState size="inline" error={gridError} title={t('guideWindowLoadFailed')} onRetry={retryGrid} retrying={gridRetrying} />
-              </div>
-            </div>
-          ) : noEpgAnywhere && nowInViewport && !guidesLoaded ? (
-            // LG-10: no guide at all. A proper empty state over the (quiet, flat) rows, not a pill
-            // cut short at the foot of a wall of empty cells; the channels stay under it.
-            <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-bg/60 p-4 pt-12">
-              <div
-                data-testid="guide-no-data"
-                role="status"
-                className="pointer-events-auto flex w-full max-w-md flex-col items-center gap-3 rounded-xl border border-edge bg-surface px-6 py-7 text-center shadow-3 motion-safe:animate-pop-in"
-              >
-                <span aria-hidden className="inline-flex size-12 items-center justify-center rounded-full bg-surface-3 text-fg-muted">
-                  <CalendarClock size={24} />
+        {paged.error ? (
+          <ErrorState error={paged.error} title={t('guideGridLoadFailed')} onRetry={paged.retry} />
+        ) : paged.isLoading || !sourceId ? (
+          <div className="min-h-0 flex-1 overflow-hidden" style={{ paddingTop: headerH }} aria-busy="true" aria-label={t('loadingGuide')}>
+            {Array.from({ length: 12 }, (_, i) => (
+              <div key={i} className="flex items-center" style={{ height: rowH }}>
+                <span className="flex shrink-0 items-center gap-3 ps-(--page-gutter) pe-3" style={{ width: channelCol }}>
+                  <Skeleton className="size-10 shrink-0 rounded-md" />
+                  {compact ? null : <Skeleton className="h-3.5 flex-1" />}
                 </span>
-                <h2 className="text-title-sm text-fg">{tg('noGuideTitle')}</h2>
-                <p className="text-body-sm text-fg-muted">{t('guideNoData')}</p>
-                <div className="mt-1 flex flex-wrap justify-center gap-2">
-                  <Link to="/settings/epg" className={buttonClass('primary', 'sm')}>
-                    {tg('addGuide')}
-                  </Link>
-                  <Link to={`/s/${encodeURIComponent(sourceId)}/live`} className={buttonClass('secondary', 'sm')}>
-                    {tg('watchChannels')}
-                  </Link>
-                </div>
+                <Skeleton className="h-[calc(100%-0.375rem)] flex-1 rounded-md" />
               </div>
-            </div>
-          ) : noEpgAnywhere ? (
-            <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center px-3">
+            ))}
+          </div>
+        ) : count === 0 && quality.filtering && source?.channelCount !== 0 ? (
+          <QualityEmptyState quality={quality} />
+        ) : count === 0 && view ? (
+          <EmptyState
+            icon={<Tv />}
+            title={tg(view.kind === 'favorites' ? 'viewFavoritesEmpty' : view.kind === 'list' ? 'viewListEmpty' : 'viewWithGuideEmpty')}
+            description={tg(view.kind === 'withGuide' ? 'viewWithGuideHint' : 'viewEmptyHint')}
+            action={<Button onClick={() => setQuery('view', undefined)}>{t('allChannels')}</Button>}
+          />
+        ) : count === 0 && source?.channelCount === 0 ? (
+          // LG-11: a source with films and series only: say so, and offer one that has channels.
+          <EmptyState
+            icon={<Tv />}
+            title={tg('noLiveChannels')}
+            description={tg('noLiveChannelsHint')}
+            action={
+              liveSources?.[0] ? (
+                <Button variant="primary" onClick={() => setQuery('source', liveSources[0]!.id)}>
+                  {tg('openSourceGuide', { name: liveSources[0].name })}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : count === 0 ? (
+          <EmptyState icon={<Tv />} title={t('noChannels')} description={t('noChannelsHint')} />
+        ) : (
+          <div className="relative isolate flex min-h-0 flex-1 flex-col">
+            {/* LG-01: the number being typed, over the grid's top end. */}
+            <DigitOsd state={osd} />
+            <div
+              ref={scroller}
+              role="grid"
+              aria-label={title}
+              aria-rowcount={count + 1}
+              // Focusable from script only: it holds focus while the cursor's row is still loading.
+              tabIndex={-1}
+              onKeyDown={onGridKey}
+              onScroll={(e) => onGridScroll(e.currentTarget)}
+              onFocus={(e) => {
+                lastFocused.current = e.target as HTMLElement;
+              }}
+              data-testid="epg-grid"
+              // The shell's skip link lands on the grid's current cell, past the tools.
+              data-skip-target=""
+              data-view-at={viewAtRef.current}
+              className="peer relative min-h-0 flex-1 cursor-grab overflow-auto overscroll-x-none overscroll-y-contain outline-none focus-visible:shadow-none"
+              style={{ overflowAnchor: 'none' }}
+            >
               <div
-                data-testid="guide-no-data"
-                className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-lg border border-edge bg-surface px-4 py-2 text-sm text-fg-muted shadow-2 motion-safe:animate-fade-in"
+                // Sized from its style, so a row added or removed by a scroll is laid out in here
+                // without the page's flex layout around the grid running again (P2-GUIDE-3).
+                className="[contain:size_layout]"
+                style={
+                  {
+                    width: channelCol + trackWidth,
+                    height: headerH + virtualizer.getTotalSize() + foot,
+                    position: 'relative',
+                    '--grid-total-width': `${channelCol + trackWidth}px`,
+                    '--grid-track-width': `${trackWidth}px`,
+                  } as CSSProperties
+                }
               >
-                {/* Away from now, an empty window is past the guide's end, not a missing guide (L4-live-1). */}
-                <span className="min-w-0">{nowInViewport ? t(guidesLoaded ? 'guideNoMatch' : 'guideNoData') : t('guideNoDataHere')}</span>
-                {nowInViewport && guidesLoaded ? (
-                  // The cursor row's channel (the first one until the keys moved it).
-                  <button
-                    type="button"
-                    className={cn(TEXT_LINK, 'shrink-0')}
-                    data-testid="guide-no-match-map"
-                    onClick={() => setMapping(paged.getChannel(cursor.row) ?? paged.getChannel(first) ?? null)}
-                  >
-                    {t('mapEpg')}
-                  </button>
-                ) : nowInViewport ? (
-                  <Link to="/settings/epg" className={cn(TEXT_LINK, 'shrink-0')}>
-                    {t('epgSettings')}
-                  </Link>
-                ) : (
-                  <button type="button" className={cn(TEXT_LINK, 'shrink-0')} onClick={toNow}>
-                    {t('guideBackToNow')}
-                  </button>
-                )}
+                <GuideRuler
+                  height={headerH}
+                  slots={slots}
+                  labels={labels}
+                  start={start}
+                  channelCol={channelCol}
+                  trackWidth={trackWidth}
+                  slotPx={slotPx}
+                  corner={(liveSources?.length ?? 0) > 1 ? source?.name : undefined}
+                  nowLabel={nowLabel}
+                  nowX={nowX}
+                  rtl={rtl}
+                  trackTitles={trackTitles}
+                  pin={pinCell}
+                />
+
+                {/* The rows wait for the page's width, measured as this commit attaches the page
+                    (useElementWidth) and rendered before the first paint: the window's length follows
+                    the width, so rows rendered before it were laid out twice, inside the measurement's
+                    forced layout and again at the width it found (P2-GUIDE-2). */}
+                {pageMeasured && vItems.map((v) => {
+                  const ch = paged.getChannel(v.index);
+                  const programs = rowPrograms(ch);
+                  const k = ch ? itemKey(ch.ref) : null;
+                  const playing = k !== null && playingKey === k;
+                  const playingProgramStart = playing
+                    ? playingSource?.isLive
+                      ? programs?.find((p) => ms(p.start) <= now && now < ms(p.end))?.start
+                      : playingSource?.catchupProgramStart
+                    : undefined;
+                  return (
+                    <GuideRow
+                      key={v.key}
+                      index={v.index}
+                      top={headerH + v.start}
+                      height={rowH}
+                      channel={ch}
+                      programs={programs}
+                      origin={origin}
+                      renderWindow={renderWindow}
+                      now={now}
+                      pxPerMin={pxPerMin}
+                      channelCol={channelCol}
+                      logoSize={logoSize}
+                      compact={compact}
+                      rtl={rtl}
+                      kind={kind}
+                      highlighted={k !== null && highlight === k}
+                      playing={playing}
+                      playingProgramStart={playingProgramStart}
+                      genreFilter={genreFilter}
+                      genreNames={genreNames}
+                      labels={rowLabels}
+                      cursorStart={v.index === cursor.row ? cursorStart : null}
+                      chosenStart={k !== null && k === subjectChannel ? (subject?.program?.start ?? '') : null}
+                      lang={lang}
+                      stripCountryPrefix={prefs.stripCountryPrefix}
+                      schedule={schedule}
+                      handlers={rowHandlers}
+                    />
+                  );
+                })}
+
+                {nowInWindow ? (
+                  // Over the cells, whose words keep clear of it, and under the channel column (z-10)
+                  // and the ruler (z-20), where its head is the time tag (LG-18).
+                  <div
+                    aria-hidden
+                    data-testid="epg-now-line"
+                    className="pointer-events-none absolute z-[2] w-0.5 bg-fg"
+                    style={{ ...inlineStart(channelCol + nowX - 1, rtl), top: headerH, height: virtualizer.getTotalSize() }}
+                  />
+                ) : null}
+                <GuideQuickAction ref={quickAction} height={rowH} now={now} rtl={rtl} chosen={subject && subjectKey(subject)} onWatch={activate} onCatchup={catchup} />
               </div>
             </div>
-          ) : null}
-        </div>
-      )}
+            {/* The grid itself holds focus while the cursor's row loads. A frame around it, but only
+                after 150 ms: the brief holds of a time step (16-98 ms) would flash it. */}
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-1 z-40 rounded-lg opacity-0 shadow-[inset_0_0_0_0.1875rem_var(--color-focus)] transition-opacity duration-0 peer-focus-visible:opacity-100 peer-focus-visible:delay-150"
+            />
+            <GuideNotices
+              sourceId={sourceId}
+              failed={gridError ? { all: windowFailed, error: gridError, retrying: gridRetrying, retry: retryGrid } : null}
+              empty={noEpgAnywhere}
+              atNow={nowInViewport}
+              guidesLoaded={guidesLoaded}
+              portalDown={
+                plainPortal.unavailable || archivePortal.unavailable
+                  ? {
+                      retry() {
+                        plainPortal.retry();
+                        archivePortal.retry();
+                      },
+                    }
+                  : null
+              }
+              genreHint={genreHint}
+              onAllGenres={() => setGenreFilter(null)}
+              // The cursor row's channel (the first one until the keys moved it).
+              onMatch={() => setMapping(paged.getChannel(cursor.row) ?? paged.getChannel(first) ?? null)}
+              onNow={toNow}
+            />
+          </div>
+        )}
+      </div>
 
+      <MemoJumpToDialog open={jumpOpen} onClose={closeJump} start={jumpOpen ? shownTime[0] : jumpIdleStart} now={now} guideEnd={jumpOpen ? guideEnd : undefined} onJump={goTo} onNow={toNow} />
+      <GuideDetails
+        programme={details}
+        source={details ? sourceOf(details.channel) : undefined}
+        now={now}
+        onWatch={playLive}
+        onCatchup={catchup}
+        onProgrammeLink={offerProgrammeLink}
+        onClose={closeDetails}
+      />
       {rowMenu ? (
         <GuideRowMenu
           menu={rowMenu}
-          source={rowMenu.channel.ref.sourceId === source?.id ? source : undefined}
-          // Opened on a programme: the header names it, since its entries (catch-up, download, link)
-          // act on it. On the channel cell: the airing one.
-          nowTitle={
-            rowMenu.programme
-              ? joinList([rowMenu.programme.title, formatRange(rowMenu.programme, i18n.language)], i18n.language)
-              : programsFor(rowMenu.channel)?.find((p) => ms(p.start) <= now && ms(p.end) > now)?.title
-          }
-          programme={rowMenu.programme}
+          source={sourceOf(rowMenu.channel)}
+          nowTitle={onAir(rowMenu.channel)?.title}
           favoriteOverride={favOverrides.get(itemKey(rowMenu.channel.ref))}
           now={now}
           onProgrammeLink={offerProgrammeLink}
           onPlay={playLive}
+          onDetails={openDetails}
           onMapGuide={setMapping}
           onToggleFavorite={toggleFavorite}
           onClose={closeRowMenu}
         />
       ) : null}
       <MemoMappingDialog channel={mapping} onClose={closeMapping} />
-      <Dialog
-        open={programmeLink !== null}
-        onClose={() => setProgrammeLink(null)}
-        title={text.copyProgrammeUrl}
-        description={programmeLink ? joinList([programmeLink.programme.title, `${formatDay(ms(programmeLink.programme.start), i18n.language)} ${formatRange(programmeLink.programme, i18n.language)}`], i18n.language) : undefined}
-        size="lg"
-      >
-        <p className="mb-2 text-body-sm text-fg-muted">{text.copyManually}</p>
-        <input
-          type="text"
-          readOnly
-          value={programmeLink?.url ?? ''}
-          aria-label={text.copyProgrammeUrl}
-          data-autofocus
-          data-testid="programme-link-field"
-          onFocus={(e) => e.currentTarget.select()}
-          className={fieldClass('md', 'w-full')}
-        />
-        <div className="mt-3 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setProgrammeLink(null)}>{text.close}</Button>
-          <Button
-            variant="primary"
-            icon={<Copy className="size-4" />}
-            onClick={() => {
-              // A press of its own: the clipboard takes it now that no request stands between.
-              copyText(programmeLink?.url ?? '').then(
-                () => {
-                  toast({ title: t('programmeLinkCopied'), variant: 'success' });
-                  setProgrammeLink(null);
-                },
-                (err: unknown) => toast({ title: t('copyFailed'), description: errorDescription(err), variant: 'error' }),
-              );
-            }}
-          >
-            {text.copyLink}
-          </Button>
-        </div>
-      </Dialog>
-
-      {selection ? (
-        <ProgramPopover
-          selection={selection}
-          kind={kind}
-          now={now}
-          rtl={rtl}
-          scroller={scroller.current}
-          channelCol={channelCol}
-          sheet={compact}
-          source={selection.channel.ref.sourceId === source?.id ? source : undefined}
-          onProgrammeLink={offerProgrammeLink}
-          onClose={closePopover}
-          onLive={() => {
-            playLive(selection.channel);
-            closePopover();
-          }}
-          onCatchup={() => {
-            catchup(selection.channel, selection.program);
-            closePopover();
-          }}
-        />
-      ) : null}
+      <ProgrammeLinkDialog link={programmeLink} onClose={closeProgrammeLink} />
     </div>
   );
 }
 
 const MemoJumpToDialog = memo(JumpToDialog);
 const MemoMappingDialog = memo(EpgMappingDialog);
-
-/**
- * Whether the now pill (its text `pill`, centred on `nowX`) covers a ruler label (its text
- * `label`, starting at `labelX` with the label's 8 px of padding), from the text lengths at the
- * ruler's 12 px: a short "5:30" 80 px after the slot line stays, a "12:30 PM" the pill lands on goes.
- */
-export function rulerLabelCovered(nowX: number, pill: string, labelX: number, label: string, scale = 1): boolean {
-  const [from, to] = rulerLabelCoverRange(nowX, pill, label, scale);
-  return labelX > from && labelX < to;
-}
-
-/** Text width at 12 px: `perChar` for Latin figures and letters, a full em for CJK and kana. */
-function rulerTextPx(text: string, perChar: number): number {
-  let px = 0;
-  for (const ch of text) px += ch.codePointAt(0)! >= 0x2e80 ? 12 : perChar;
-  return px;
-}
-
-/**
- * The label starts (px from the track's start) at which the now pill covers a ruler label: open
- * interval `[from, to]`. The edge label that sticks past the channel column starts at the scroll
- * position rather than its slot line, so the sticky-title tracker checks it against this range
- * too. `scale` is the UI scale the ruler's 12 px text is drawn at.
- */
-export function rulerLabelCoverRange(nowX: number, pill: string, label: string, scale = 1): [number, number] {
-  // Barlow Semi Condensed is about 0.5 em a character plus the pill's 6 px padding a side; Inter
-  // tabular figures about 0.6 em. A few px of margin round both.
-  const half = ((rulerTextPx(pill, 6) + 12) / 2 + 2) * scale;
-  const width = (8 + rulerTextPx(label, 7.2) + 4) * scale;
-  return [nowX - half - width, nowX + half];
-}
-
-const CORNER_ZOOM = 'absolute inset-0 h-full w-full rounded-none pointer-coarse:min-h-0 pointer-coarse:min-w-0';
-
-/** The time header: the channel column's corner and a label per 30-minute slot. */
-const GuideHeader = memo(function GuideHeader({
-  height,
-  slots,
-  labels,
-  start,
-  channelCol,
-  trackWidth,
-  slotPx,
-  compact,
-  nowLabel,
-  nowX,
-  rtl,
-  trackTitles,
-  pin,
-  zoom,
-  onZoom,
-}: {
-  height: number;
-  slots: readonly number[];
-  labels: readonly string[];
-  start: number;
-  channelCol: number;
-  trackWidth: number;
-  /** Px per 30-minute slot at the zoom step. */
-  slotPx: number;
-  compact: boolean;
-  /** The current time, when now is in the window: the now line's head in the ruler (LG-18). */
-  nowLabel?: string;
-  /** px from the track's inline start to now. */
-  nowX: number;
-  rtl: boolean;
-  /** The row handlers' sticky-title tracking: only the labels at the visible edge stick. */
-  trackTitles(row: HTMLElement): () => void;
-  /** The row handlers' pin: the corner stays over the channel column. */
-  pin(cell: HTMLElement): () => void;
-  /** A phone's time scale step: the corner holds its one zoom button. */
-  zoom?: number | undefined;
-  onZoom(delta: number): void;
-}) {
-  const { t } = useTranslation('live');
-  const { t: tg } = useTranslation('guide');
-  const scale = useUiScale();
-  const ruler = useRef<HTMLDivElement>(null);
-  const corner = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => (corner.current ? pin(corner.current) : undefined), [pin]);
-  // Re-registered as the pill moves, so the tracker re-checks the edge label against it.
-  useLayoutEffect(() => (ruler.current ? trackTitles(ruler.current) : undefined), [trackTitles, slots, start, slotPx, channelCol, nowLabel, nowX, scale]);
-  return (
-    <div ref={ruler} role="row" className="sticky top-0 z-20 border-b border-divider bg-surface" style={{ height, width: channelCol + trackWidth }}>
-      {nowLabel ? (
-        // The now line's labelled head: it used to be a dot the ruler painted over. Under the
-        // sticky channel column (z-10 here) when the track is scrolled past now.
-        <span
-          aria-hidden
-          data-testid="epg-now-pill"
-          // Over the slot labels (it covers the one it lands on), under the sticky corner (z-10).
-          className="pointer-events-none absolute top-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 rounded-full bg-live-solid px-1.5 py-px font-numeric text-xs leading-4 whitespace-nowrap tabular-nums text-white shadow-1 rtl:translate-x-1/2"
-          style={inlineStart(channelCol + nowX, rtl)}
-        >
-          {nowLabel}
-        </span>
-      ) : null}
-      <div ref={corner} role="columnheader" className="relative start-0 z-10 flex h-full items-center border-e border-divider bg-surface px-3 text-xs text-fg-subtle in-data-[guide-moving]:sticky" style={{ width: channelCol }}>
-        <span className={compact ? 'sr-only' : undefined}>{t('channels')}</span>
-        {/* A phone's time scale: one button that switches between the widest view (about two
-            hours on screen) and the default (about one), in the corner the column leaves empty
-            beside the times it scales. A third header icon cut the longer locales' page title
-            ("Οδηγός προγρά…"), and on the toolbar it pushed the time controls onto a second row. */}
-        {/* The whole corner is the press target: the 36 px ruler has no room for 44 px, the column's width does. */}
-        {zoom === undefined ? null : zoom > 0 ? (
-          <IconButton size="sm" label={tg('zoomOut')} icon={<ZoomOut className="size-4" />} onClick={() => onZoom(-zoom)} className={CORNER_ZOOM} data-testid="guide-zoom-out" />
-        ) : (
-          <IconButton size="sm" label={tg('zoomIn')} icon={<ZoomIn className="size-4" />} onClick={() => onZoom(GUIDE_ZOOM_DEFAULT)} className={CORNER_ZOOM} data-testid="guide-zoom-in" />
-        )}
-      </div>
-      {/* Slot keys keep nearby ruler labels stable as the visible time changes. */}
-      {slots.map((slot, i) => {
-        // The now pill stands on the ruler: a label it would cover, even in part, steps aside.
-        const slotX = ((slot - start) / (GRID_SLOT_MIN * MINUTE)) * slotPx;
-        const cover = nowLabel ? rulerLabelCoverRange(nowX, nowLabel, labels[i] ?? '', scale) : null;
-        const covered = !!cover && slotX > cover[0] && slotX < cover[1];
-        return (
-          <div role="columnheader" key={slot} data-slot={slot} className="absolute top-0 flex h-full items-center border-s border-divider text-xs tabular-nums text-fg-muted" style={{ ...inlineStart(channelCol + slotX, rtl), width: slotPx }}>
-            {/* Sticky past the channel column: the slot the window starts in keeps its time in
-                view while the column covers its start, so the left of the grid is never unlabelled.
-                Only the labels at the visible edge get the sticky class (trackTitles), and they
-                paint over the slots (z-index), so the ruler is a few layers rather than one per
-                slot. The class and the inline visibility are the tracker's (it hides an edge label
-                with no room, or one the pill covers where it sticks), so covered is an attribute
-                with a static class: an inline visibility of '' falls back to it. */}
-            <span
-              className="z-[1] px-2 whitespace-nowrap data-covered:invisible"
-              style={{ insetInlineStart: channelCol }}
-              data-testid="ruler-label"
-              data-covered={covered || undefined}
-              data-cover-from={cover?.[0]}
-              data-cover-to={cover?.[1]}
-              data-pad-left={slotX}
-              data-pad-width={slotPx}
-            >
-              {labels[i]}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-});
-
-/** Marks the group select's view entries (favorites, a list) apart from the source's group ids. */
-const VIEW_OPTION = '@view:';
-
-/**
- * The guide's toolbar: source and group, the search field and the time controls. Memoised with
- * stable handlers, so a scroll frame or a cursor move of the grid does not re-render it
- * (L2-perf-ui-1).
- */
-const GuideToolbar = memo(function GuideToolbar({
-  sources,
-  sourceId,
-  categories,
-  categoryId,
-  view,
-  lists,
-  withGuideView,
-  bar,
-  nowInWindow,
-  now,
-  onQuery,
-  onShift,
-  onShiftDay,
-  onNow,
-  onJump,
-  zoom,
-  onZoom,
-  genre,
-  onGenre,
-  genreHint,
-  previewOpen,
-  onTogglePreview,
-  onGoToPlaying,
-}: {
-  sources: readonly { id: string; name: string; channelCount?: number }[] | undefined;
-  sourceId: string;
-  categories: readonly { id: string; name: string; itemCount?: number; hidden?: boolean }[] | undefined;
-  categoryId: string | undefined;
-  view: GuideView | undefined;
-  lists: readonly { id: string; name: string }[] | undefined;
-  /** The guides hold programmes: offer the view of the channels that have some. */
-  withGuideView: boolean;
-  bar: 'full' | 'stacked' | 'phone';
-  nowInWindow: boolean;
-  /** For the phone's day label ("Today"). */
-  now: number;
-  onQuery(key: string, value: string | undefined): void;
-  onShift(delta: number): void;
-  onShiftDay(days: number): void;
-  onNow(): void;
-  onJump(): void;
-  /** The time scale's step (GUIDE_ZOOM_SLOT_PX). */
-  zoom: number;
-  onZoom(delta: 1 | -1): void;
-  /** CB-GUIDE-GENRE: the genre the cells are filtered to. */
-  genre: Genre | null;
-  onGenre(genre: Genre | null): void;
-  /** Shown after the chips when the chosen genre matched nothing in view. */
-  genreHint?: string | undefined;
-  /** The preview band's state; undefined where the band does not fit (no toggle then). */
-  previewOpen?: boolean;
-  onTogglePreview(): void;
-  /** Scrolls to the playing channel's row; undefined while it is on screen or not in this list. */
-  onGoToPlaying?: () => void;
-}) {
-  const { t, i18n } = useTranslation('live');
-  const { t: tg } = useTranslation('guide');
-  const lang = i18n.language;
-  // LG-11: the source and the group or view are pickers with sections, counts and a filter, not
-  // OS dropdowns holding hundreds of groups with the lists mixed in.
-  const sourceSections: PickerSection[] = useMemo(
-    () => [{ id: 'sources', options: (sources ?? []).map((s) => ({ value: s.id, label: s.name, count: s.channelCount })) }],
-    [sources],
-  );
-  // All channels (and those of them with guide data: a patchy guide leaves most rows empty), then
-  // the views (favorites, each custom list), then the source's groups.
-  const groupSections: PickerSection[] = useMemo(
-    () => [
-      {
-        id: 'all',
-        options: [
-          { value: '', label: t('allChannels'), icon: <LayoutList size={14} /> },
-          ...(withGuideView ? [{ value: `${VIEW_OPTION}${guideViewParam({ kind: 'withGuide' })}`, label: tg('viewWithGuide'), icon: <CalendarClock size={14} /> }] : []),
-        ],
-      },
-      {
-        id: 'views',
-        heading: t('pickerViews'),
-        options: [
-          { value: `${VIEW_OPTION}${guideViewParam({ kind: 'favorites' })}`, label: tg('viewFavorites'), icon: <Heart size={14} /> },
-          ...(lists ?? []).map((l) => ({
-            value: `${VIEW_OPTION}${guideViewParam({ kind: 'list', id: l.id })}`,
-            label: tg('viewList', { name: l.name }),
-            icon: <ListVideo size={14} />,
-          })),
-        ],
-      },
-      {
-        id: 'groups',
-        heading: t('groups'),
-        options: (categories ?? []).filter((c) => !c.hidden).map((c) => ({ value: c.id, label: c.name, count: c.itemCount })),
-      },
-    ],
-    [categories, lists, withGuideView, t, tg],
-  );
-  const stacked = bar !== 'full';
-  const phone = bar === 'phone';
-  // One source with channels and it is on show (most accounts): a picker with one entry chose
-  // nothing and took a phone's row from the group picker. The header names the source. While
-  // the list loads the picker holds its place, so the toolbar does not shift for two sources.
-  const sourcePicker = !sources || sources.length > 1 || (sources[0] !== undefined && sources[0].id !== sourceId);
-  const oneRow = phone && !sourcePicker;
-  // Wider pages: a picker starts at 9rem and grows to 12rem with the room the time controls leave.
-  // At a fixed 12rem the 44 px touch controls of a 1024 px tablet wrapped onto a row of their own.
-  const pickerWidth = 'min-w-0 max-w-48 grow basis-36';
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-divider bg-surface px-3 py-2">
-      {/* A phone with a source to choose puts the two pickers side by side on a row of their own,
-          of equal width. With one source the group picker shares the time controls' row when the
-          group's name fits beside them, so a single row of controls leads the grid; the search is
-          the header's field, and the genre filter and Go to playing are header actions
-          (GuidePhoneActions). */}
-      <div className={phone && sourcePicker ? 'grid w-full grid-cols-2 items-center gap-2' : 'contents'}>
-        {sourcePicker ? (
-          <ScopePicker
-            label={t('guideSource')}
-            value={sourceId}
-            sections={sourceSections}
-            onChange={(v) => onQuery('source', v)}
-            filterLabel={t('filterSources')}
-            className={phone ? 'h-9' : pickerWidth}
-            testId="guide-source"
-          />
-        ) : null}
-        <ScopePicker
-          label={t('guideGroup')}
-          value={view ? `${VIEW_OPTION}${guideViewParam(view)}` : (categoryId ?? '')}
-          sections={groupSections}
-          onChange={(v) => (v.startsWith(VIEW_OPTION) ? onQuery('view', v.slice(VIEW_OPTION.length)) : onQuery('category', v || undefined))}
-          // Sharing a phone's row with the time controls, the picker is never narrower than the
-          // group's name (fit-content, at most the row): a name that does not fit beside them pushes
-          // them onto a row of their own rather than being cut ("US| SPORTS …" read as "US| SPORTS").
-          // A name longer than the row wraps onto a second line. The group's name gets the icon's room.
-          className={phone ? (sourcePicker ? 'h-9' : 'h-auto min-h-9 w-auto min-w-fit grow py-1') : pickerWidth}
-          optionIcon={!oneRow}
-          wrapLabel={oneRow}
-          // Live TV's region select over the groups, sharing its pick for this source.
-          regionScope={`${sourceId}:live`}
-          testId="guide-group"
-        />
-      </div>
-      {/* Narrow pages give the time controls a full row; the window label takes what the buttons leave.
-          On a phone's one row they take what the group picker leaves (nearly all of the free room
-          goes to them, so the picker stays at its name's width), and a row of their own when they
-          wrap under a long group name. */}
-      <div
-        className={oneRow ? 'flex min-w-0 grow-[999] items-center gap-1' : stacked ? 'flex w-full min-w-0 items-center gap-1' : 'ms-auto flex max-w-full items-center gap-1'}
-        role="group"
-        aria-label={t('guideTime')}
-        data-testid="guide-time"
-      >
-        {bar !== 'phone' ? (
-          <IconButton size="sm" icon={<ChevronsLeft className="size-4 rtl:rotate-180" />} onClick={() => onShiftDay(-1)} label={t('previousDay')} />
-        ) : null}
-        <IconButton size="sm" icon={<ChevronLeft className="size-4 rtl:rotate-180" />} onClick={() => onShift(-3 * HOUR)} label={t('earlier')} />
-        {/* The window's span; pressing it opens Jump to date and time (`t`). The text is the same in
-            wide and stacked layouts (day, space, times; stacked, the day sits small over the times). */}
-        {oneRow ? <GuideWindowDay now={now} lang={lang} onJump={onJump} /> : <GuideWindowButton stacked={stacked} lang={lang} onJump={onJump} />}
-        <IconButton size="sm" icon={<ChevronRight className="size-4 rtl:rotate-180" />} onClick={() => onShift(3 * HOUR)} label={t('later')} />
-        {bar !== 'phone' ? (
-          <IconButton size="sm" icon={<ChevronsRight className="size-4 rtl:rotate-180" />} onClick={() => onShiftDay(1)} label={t('nextDay')} />
-        ) : null}
-        <Button size="sm" variant={nowInWindow ? 'ghost' : 'primary'} className="shrink-0" onClick={onNow}>
-          {t('jumpToNow')}
-        </Button>
-      </div>
-      {/* CB-GUIDE-GENRE: filter chips, one per bucket, with the bucket's stripe colour. One at a
-          time, like Channels DVR's; a chosen chip is inverted, never amber. */}
-      {phone ? (
-        // A phone picks the genre from a header action; the chosen one shows here as its pressed
-        // chip (a tap clears it), with the hint when nothing in view has it (v-guide-15).
-        genre ? (
-          <div className="flex w-full min-w-0 items-center gap-2" data-testid="guide-genre-active">
-            <FilterChip pressed dot={genreColor(genre)} count={<X aria-hidden className="size-3.5" />} onClick={() => onGenre(null)}>
-              {tg(`genre_${genre}`)}
-            </FilterChip>
-            {genreHint ? (
-              <span className="line-clamp-2 min-w-0 text-caption text-fg-muted" data-testid="guide-genre-hint">
-                {genreHint}
-              </span>
-            ) : null}
-          </div>
-        ) : null
-      ) : (
-        <div className="flex w-full min-w-0 items-center gap-1.5" data-testid="guide-genres">
-          {/* A row too narrow for every chip scrolls, its end fading out so a chip cut at the edge reads as more to come. */}
-          <div
-            role="group"
-            aria-label={tg('genreFilter')}
-            className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] [scrollbar-width:none] rtl:[mask-image:linear-gradient(to_left,#000_calc(100%-1.5rem),transparent)]"
-          >
-            {GENRES.map((g) => {
-              const on = genre === g;
-              return (
-                <FilterChip key={g} pressed={on} dot={genreColor(g)} onClick={() => onGenre(on ? null : g)}>
-                  {tg(`genre_${g}`)}
-                </FilterChip>
-              );
-            })}
-          </div>
-          {genreHint ? (
-            <span className="max-w-[50%] min-w-0 truncate text-caption text-fg-muted" title={genreHint} data-testid="guide-genre-hint">
-              {genreHint}
-            </span>
-          ) : null}
-          {onGoToPlaying ? (
-            <Button size="sm" variant="ghost" icon={<LocateFixed className="size-4" />} onClick={onGoToPlaying} className="shrink-0" data-testid="guide-go-to-playing">
-              <span className="max-sm:sr-only">{tg('goToPlaying')}</span>
-            </Button>
-          ) : null}
-          {/* The time scale (Ctrl+scroll over the grid too): one − / + control at the chips' end,
-              so the time controls fit one row beside the group picker on a touch tablet. A phone's
-              is one button in the ruler's corner. */}
-          {/* The frame is a ring outside the kit's buttons, so the group is exactly as tall as the
-              row's other buttons (a bordered, padded frame shrank them to 28 px). */}
-          <div role="group" aria-label={tg('zoom')} className="flex shrink-0 items-center rounded-md bg-surface-2 ring-1 ring-edge">
-            <IconButton size="sm" icon={<ZoomOut className="size-4" />} disabled={zoom <= 0} onClick={() => onZoom(-1)} label={tg('zoomOut')} data-testid="guide-zoom-out" />
-            <IconButton size="sm" icon={<ZoomIn className="size-4" />} disabled={zoom >= GUIDE_ZOOM_SLOT_PX.length - 1} onClick={() => onZoom(1)} label={tg('zoomIn')} data-testid="guide-zoom-in" />
-          </div>
-          {previewOpen !== undefined ? (
-            // The label says what a press does, so no state as well: "Hide preview, pressed"
-            // contradicted itself. Named on screen where there is room, like Go to playing: an
-            // unlabeled icon at the row's end hid that the band exists.
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={previewOpen ? <PanelTopClose className="size-4" /> : <PanelTopOpen className="size-4" />}
-              onClick={onTogglePreview}
-              className="shrink-0"
-              data-testid="guide-preview-toggle"
-            >
-              {/* Both labels share one cell, the other one invisible, so the button keeps the longer
-                  one's width and the controls beside it do not move when it is pressed. */}
-              <span className="grid max-xl:sr-only">
-                <span className="col-start-1 row-start-1">{previewOpen ? tg('hidePreview') : tg('showPreview')}</span>
-                <span aria-hidden className="invisible col-start-1 row-start-1">{previewOpen ? tg('showPreview') : tg('hidePreview')}</span>
-              </span>
-            </Button>
-          ) : null}
-        </div>
-      )}
-    </div>
-  );
-});
-
-
-/**
- * The visible span for the toolbar's window label. Only the label reads it, so a scroll frame
- * re-renders the label and not the toolbar around it.
- */
-const GuideWindowContext = createContext<{ start: number; end: number }>({ start: 0, end: 0 });
-
-/** How long after a jump the window is read out: the view has moved by then. */
-const JUMP_ANNOUNCE_MS = 400;
-
-/**
- * Reads the window's span out after an explicit jump (`seq` changes), not on every scroll: the
- * labels themselves were live regions, so each horizontal scroll step was spoken (w-a11y-08).
- */
-const GuideWindowAnnouncer = memo(function GuideWindowAnnouncer({ seq, lang }: { seq: number; lang: string }) {
-  const { start, end } = useContext(GuideWindowContext);
-  const latest = useRef({ start, end });
-  useLayoutEffect(() => {
-    latest.current = { start, end };
-  });
-  const [text, setText] = useState('');
-  useEffect(() => {
-    if (seq === 0) return;
-    const id = window.setTimeout(() => {
-      const w = latest.current;
-      setText(`${formatDay(w.start, lang)} ${formatTimeRange(w.start, w.end, lang)}`);
-    }, JUMP_ANNOUNCE_MS);
-    return () => window.clearTimeout(id);
-  }, [seq, lang]);
-  return (
-    <span role="status" className="sr-only" data-testid="guide-window-announce">
-      {text}
-    </span>
-  );
-});
-
-/** The window's span in the toolbar (wide and stacked layouts); pressing it opens Jump to date and time. */
-const GuideWindowButton = memo(function GuideWindowButton({ stacked, lang, onJump }: { stacked: boolean; lang: string; onJump(): void }) {
-  const { t: tg } = useTranslation('guide');
-  const { start, end } = useContext(GuideWindowContext);
-  const range = formatTimeRange(start, end, lang);
-  return (
-    <Tooltip content={tg('jumpTitle')} shortcut="t" describe={false}>
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        onClick={onJump}
-        data-testid="guide-window"
-        className={cn(
-          'inline-flex h-8 items-center justify-center rounded-md px-2 tabular-nums text-fg outline-none active:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus motion-safe:transition-colors',
-          // Wide: the secondary button's frame, so the date reads as something to press (the stacked
-          // and phone labels are filled the same way).
-          stacked ? 'min-w-0 flex-1 bg-surface-2 hover:bg-surface-3' : 'w-80 min-w-0 gap-1.5 border border-edge bg-surface-2 text-sm whitespace-nowrap hover:bg-surface-3',
-        )}
-      >
-        {stacked ? null : <CalendarClock className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />}
-        <span className={stacked ? 'flex max-w-full min-w-0 flex-col items-center leading-tight' : 'min-w-0 truncate'}>
-          <span className={stacked ? 'max-w-full truncate text-caption leading-tight text-fg-muted' : undefined}>{formatDay(start, lang)}</span>{' '}
-          <span className={stacked ? 'max-w-full truncate text-body-sm leading-tight font-medium' : undefined}>{range}</span>
-        </span>
-        <span className="sr-only">, {tg('jumpTitle')}</span>
-      </button>
-    </Tooltip>
-  );
-});
-
-/**
- * The window label on a phone's one-row toolbar; pressing it opens Jump to date and time (`t`).
- * Its narrowest width is the widest of "Yesterday", "Today", "Tomorrow" and the day it shows
- * (hidden copies under it), and that is what the toolbar counts when it decides whether the time
- * controls fit beside the group picker. So stepping across midnight neither moves the picker or
- * the buttons nor sends the time controls to another row. Sharing the row, it shows the day alone
- * (the ruler right under it has the times) and reads out the date and times after it. On a row of
- * its own, under a group name too long to share the row, it has the room for the date over the
- * times, as the stacked layout shows them.
- */
-const GuideWindowDay = memo(function GuideWindowDay({
-  now,
-  lang,
-  onJump,
-}: {
-  now: number;
-  lang: string;
-  onJump(): void;
-}) {
-  const { t: tg } = useTranslation('guide');
-  const { start, end } = useContext(GuideWindowContext);
-  const day = shortDay(start, now, lang);
-  const date = formatDay(start, lang);
-  const range = formatTimeRange(start, end, lang);
-  const sizes = [...new Set([relativeDay(-1, lang), relativeDay(0, lang), relativeDay(1, lang), day])];
-  return (
-    <span className="grid min-w-0 grow">
-      {sizes.map((text) => (
-        <span key={text} aria-hidden className="invisible col-start-1 row-start-1 truncate px-2.5 text-sm font-medium">
-          {text}
-        </span>
-      ))}
-      <Tooltip content={tg('jumpTitle')} shortcut="t" describe={false}>
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          onClick={onJump}
-          data-testid="guide-window"
-          className={cn(
-            '@container col-start-1 row-start-1 inline-flex h-8 min-w-0 items-center justify-center rounded-md bg-surface-2 px-2.5 tabular-nums text-fg outline-none hover:bg-surface-3 active:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus motion-safe:transition-colors',
-            TOUCH_TARGET,
-          )}
-        >
-          <span className="flex max-w-full min-w-0 justify-center">
-            {/* The visible day leads the spoken name, so "Today" is what voice control hears it called. */}
-            <span className="truncate text-sm font-medium @min-[11rem]:hidden">
-              {day}
-              <span className="sr-only">
-                , {date} {range}
-              </span>
-            </span>
-            <span className="hidden max-w-full min-w-0 flex-col items-center leading-tight @min-[11rem]:flex">
-              <span className="max-w-full truncate text-caption leading-tight text-fg-muted">{date}</span>{' '}
-              <span className="max-w-full truncate text-body-sm leading-tight font-medium">{range}</span>
-            </span>
-          </span>
-          <span className="sr-only">, {tg('jumpTitle')}</span>
-        </button>
-      </Tooltip>
-    </span>
-  );
-});
-
-/**
- * A phone's header actions on the guide (round 4): the genre filter as a picker, filled with the
- * genre's dot while one is chosen (the toolbar names it), and Go to playing while the playing row is off screen. In
- * the header they leave the toolbar a single row for the group and the time.
- */
-const GuidePhoneActions = memo(function GuidePhoneActions({
-  genre,
-  onGenre,
-  onGoToPlaying,
-}: {
-  genre: Genre | null;
-  onGenre(genre: Genre | null): void;
-  onGoToPlaying?: () => void;
-}) {
-  const { t: tg } = useTranslation('guide');
-  const genreSections = useMemo(
-    (): PickerSection[] => [
-      { id: 'all', options: [{ value: '', label: tg('allGenres') }] },
-      {
-        id: 'genres',
-        options: GENRES.map((g) => ({ value: g, label: tg(`genre_${g}`), icon: <span className="size-2 rounded-full" style={{ background: genreColor(g) }} /> })),
-      },
-    ],
-    [tg],
-  );
-  return (
-    <>
-      {onGoToPlaying ? <IconButton label={tg('goToPlaying')} icon={<LocateFixed size={18} />} onClick={onGoToPlaying} className="shrink-0" data-testid="guide-go-to-playing" /> : null}
-      <ScopePicker
-        label={tg('genreFilter')}
-        value={genre ?? ''}
-        sections={genreSections}
-        onChange={(v) => onGenre((v || null) as Genre | null)}
-        triggerIcon={
-          <span className="relative flex">
-            <ListFilter size={18} />
-            {genre ? <span className="absolute -end-1 -top-1 size-2.5 rounded-full ring-2 ring-surface-3" style={{ background: genreColor(genre) }} /> : null}
-          </span>
-        }
-        // It sits borderless among the header's icon buttons. A chosen genre fills it quietly and
-        // puts the genre's dot on it; the toolbar's chip names the genre (inverted, it was the
-        // loudest thing on the screen and still did not say which genre).
-        className={genre ? 'border-transparent bg-surface-3 text-fg hover:bg-hover' : 'border-transparent bg-transparent hover:bg-hover'}
-        testId="guide-genre-picker"
-      />
-    </>
-  );
-});
-
-/**
- * A channel row's menu (right click on the row, the context-menu key / Shift+F10 in the grid, or
- * a long press): Live's own menu (LG-13), headed by the channel and what is on (LG-16). Mounted
- * only while open, so the guide asks for favorite, list, edit and lock state on demand. F2 and
- * Shift+Delete belong to the Live list; the guide does not bind them, so no key hints here.
- */
-function GuideRowMenu({
-  menu,
-  source,
-  nowTitle,
-  programme,
-  favoriteOverride,
-  now,
-  onProgrammeLink,
-  onPlay,
-  onMapGuide,
-  onToggleFavorite,
-  onClose,
-}: {
-  menu: { pos: { x: number; y: number }; channel: Channel; programme?: EpgProgram };
-  source: Source | undefined;
-  nowTitle: string | undefined;
-  programme?: EpgProgram;
-  /** The state a toggle still in flight set, before `favorites.contains` has the core's answer. */
-  favoriteOverride?: boolean;
-  now: number;
-  onProgrammeLink(url: string, programme: EpgProgram): void;
-  onPlay(channel: Channel): void;
-  onMapGuide(channel: Channel): void;
-  onToggleFavorite(channel: Channel, wasFavorite: boolean): void;
-  onClose(): void;
-}) {
-  const { stripCountryPrefix } = useDisplayPrefs();
-  const ch = menu.channel;
-  const name = displayChannelName(ch.name, stripCountryPrefix);
-  const favorites = useRpcQuery('favorites.contains', { refs: [ch.ref] });
-  const favorite = favoriteOverride ?? (favorites.data ? favorites.data.some((r) => sameRef(r, ch.ref)) : undefined);
-  const items = useChannelMenuItems(ch, { source, favorite, onPlay, onToggleFavorite, onMapGuide, programme, now, onProgrammeLink });
-  return <ContextMenu pos={menu.pos} items={items} header={channelMenuHeader(ch, name, nowTitle)} label={plainChannelName(ch.name, stripCountryPrefix)} onClose={onClose} />;
-}
-
-function ProgramPopover({
-  selection,
-  kind,
-  now,
-  rtl,
-  scroller,
-  channelCol,
-  sheet,
-  source,
-  onProgrammeLink,
-  onClose,
-  onLive,
-  onCatchup,
-}: {
-  selection: Selection;
-  kind?: SourceKind;
-  now: number;
-  rtl: boolean;
-  /** The grid: the popover follows its cell while it scrolls, and closes once the cell is out of view. */
-  scroller: HTMLElement | null;
-  channelCol: number;
-  /** Phones: a bottom sheet over a scrim instead of a popover beside the cell. */
-  sheet: boolean;
-  /** The channel's source (the page's, when the channel is from it): Download and Copy link need it. */
-  source: Source | undefined;
-  onProgrammeLink(url: string, programme: EpgProgram): void;
-  onClose(): void;
-  onLive(): void;
-  onCatchup(): void;
-}) {
-  const { t, i18n } = useTranslation('live');
-  const navigate = useNavigate(); // guide: "Browse catch-up"
-  const location = useLocation(); // the archive's Back returns here
-  const ref = useRef<HTMLDivElement>(null);
-  const { program, channel, anchor } = selection;
-  const when = programWhen(program, now);
-  const catchupOk = canCatchUp(program, channel, kind, now);
-  const { stripCountryPrefix, epgOffsetMinutes } = useDisplayPrefs();
-  const channelName = displayChannelName(channel.name, stripCountryPrefix);
-  // Screen readers hear the cleaned name ("ESPN HD (US)").
-  const srChannelName = plainChannelName(channel.name, stripCountryPrefix);
-  // The grid comes without descriptions: this one is asked for when the detail opens.
-  const { description, pending: descriptionPending } = useProgramDescription(channel.ref, program, epgOffsetMinutes * MINUTE);
-  // An ended programme's archive: download it, copy its link (as the row's menu offers them).
-  const actions = useProgrammeActions(channel, source, program, now, onProgrammeLink);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-
-  // Placed from the cell before paint, then kept on it while the grid scrolls (written straight to
-  // the element's style: a scroll frame does not re-render). Once the cell leaves the visible
-  // track (or unmounts), the popover closes rather than float over unrelated rows.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    // The main action (Watch live, Play from catch-up, else Watch channel), so Enter on a cell and
-    // Enter again watches; the Close button only when there is no action.
-    (el.querySelector<HTMLElement>('[data-autofocus]') ?? el.querySelector<HTMLElement>('button'))?.focus();
-    if (sheet) return;
-    const place = () => {
-      const a = anchor.getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      // Align with the cell's inline-start edge: its left in LTR, its right in RTL.
-      const x = rtl ? a.right - r.width : a.left;
-      el.style.left = `${Math.max(8, Math.min(x, window.innerWidth - r.width - 8))}px`;
-      el.style.top = `${a.bottom + 6 + r.height > window.innerHeight - 8 ? Math.max(8, a.top - r.height - 6) : a.bottom + 6}px`;
-    };
-    place();
-    // A description that arrives after the popover opened grows it: placed again, so a popover
-    // above its cell still ends just above it.
-    const grow = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place()) : null;
-    grow?.observe(el);
-    if (!scroller) return () => grow?.disconnect();
-    const follow = () => {
-      if (!anchor.isConnected || !cellInView(anchor, scroller, channelCol, rtl)) closeRef.current();
-      else place();
-    };
-    scroller.addEventListener('scroll', follow, { passive: true });
-    window.addEventListener('resize', follow);
-    return () => {
-      grow?.disconnect();
-      scroller.removeEventListener('scroll', follow);
-      window.removeEventListener('resize', follow);
-    };
-  }, [anchor, rtl, sheet, scroller, channelCol]);
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      // A dialog opened from the popover (Record series) is a portal: pressing in it is not outside.
-      if (e.target instanceof Element && e.target.closest('[data-dialog-layer]')) return;
-      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) onClose();
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [onClose]);
-
-  // Portaled, as the kit's Dialog is: rendered in the page, the mini player (later in the DOM at
-  // the same z-index) painted over it, and its scrim left the mini player bright.
-  return createPortal(
-    <>
-      {/* The sheet's scrim: pressing it is a press outside, which closes the sheet. */}
-      {sheet ? <div aria-hidden data-scrim="" className="fixed inset-0 z-50 bg-scrim motion-safe:animate-fade-in" /> : null}
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-label={program.title}
-        onKeyDown={(e) => {
-          // Keys from a portal dialog opened here bubble through React; they are the dialog's.
-          if (!(e.target instanceof Node) || !ref.current?.contains(e.target)) return;
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            onClose();
-            return;
-          }
-          if (e.key === 'Tab') {
-            // Tab cycles inside the popover; Escape or Close hands focus back to the cell.
-            const items = [...(ref.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]') ?? [])];
-            const first = items[0];
-            const last = items[items.length - 1];
-            if (!first || !last) return;
-            const active = document.activeElement;
-            const inside = !!active && !!ref.current?.contains(active);
-            if (e.shiftKey && (active === first || !inside)) {
-              e.preventDefault();
-              last.focus();
-            } else if (!e.shiftKey && (active === last || !inside)) {
-              e.preventDefault();
-              first.focus();
-            }
-          }
-        }}
-        className={
-          sheet
-            ? 'fixed inset-x-0 bottom-0 z-50 max-h-[80dvh] overflow-y-auto rounded-t-xl border-t border-edge bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-fg shadow-3 motion-safe:animate-sheet-in'
-            : 'fixed z-50 w-[min(360px,calc(100vw-16px))] rounded-lg border border-edge bg-surface p-4 text-fg shadow-2'
-        }
-        data-testid="program-popover"
-        data-sheet={sheet ? '' : undefined}
-      >
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            {/* The channel as the grid's column names it: the place tag after the name, quiet. */}
-            {/* The time on its own line: after the quiet place tag, the locale's list comma read as
-                "US, 2:00 – 3:00 PM" (v-guide-09). Screen readers still hear the two parts joined by
-                that separator. Each part isolated (the name by its dir="auto"). */}
-            <p className="flex min-w-0 flex-col text-caption tabular-nums text-fg-muted">
-              <ChannelName name={channel.name} strip={stripCountryPrefix} srName={srChannelName} className="min-w-0 truncate" />
-              <span className="sr-only">{listSeparator(i18n.language)}</span>
-              <bdi>{formatRange(program, i18n.language)}</bdi>
-            </p>
-            <h3 dir="auto" className="mt-0.5 text-base font-semibold text-match-parent">{program.title}</h3>
-            {program.category ? <p className="text-xs text-fg-subtle">{program.category}</p> : null}
-            {/* guide: programmes from the provider's own guide, not XMLTV. */}
-            {program.fromProvider ? <p className="text-xs text-fg-subtle" data-testid="program-from-provider">{t('fromProvider')}</p> : null}
-          </div>
-          <IconButton size="sm" label={t('close')} icon={<X size={16} />} onClick={onClose} className="-me-2 -mt-1.5" />
-        </div>
-        {description ? (
-          <p dir="auto" data-testid="program-description" className="mt-2 line-clamp-6 text-sm text-fg-muted text-match-parent motion-safe:animate-fade-in">
-            {description}
-          </p>
-        ) : descriptionPending ? (
-          // Two lines held while the description is asked for, so the actions below rarely move.
-          <div aria-hidden data-testid="program-description-pending" className="mt-2 flex flex-col gap-2 py-1">
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-2/3" />
-          </div>
-        ) : null}
-        <div className="mt-3 flex flex-wrap gap-2">
-          {when === 'now' ? (
-            <Button size="sm" variant="primary" icon={<Radio className="size-3.5" />} onClick={onLive} data-autofocus>
-              {t('watchLive')}
-            </Button>
-          ) : null}
-          {catchupOk ? (
-            <Button size="sm" variant={when === 'now' ? 'secondary' : 'primary'} icon={<History className="size-3.5" />} onClick={onCatchup} data-autofocus={when !== 'now' || undefined}>
-              {when === 'now' ? t('startOver') : t('watchCatchup')}
-            </Button>
-          ) : null}
-          {when !== 'now' ? (
-            // A short label: a provider's long name ("UK| SKY SPORTS PREMIER LEAGUE FHD") filled the
-            // row. The header above names the channel, and so does the button's accessible name.
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<Play className="size-3.5" />}
-              onClick={onLive}
-              aria-label={t('playChannel', { name: srChannelName })}
-              data-autofocus={!catchupOk || undefined}
-            >
-              {t('watchChannel')}
-            </Button>
-          ) : null}
-          {/* guide: K6, the one archive entry point of the programme dialog. Not on a programme that
-              has not aired (walkthrough-10): there is nothing of it to catch up on yet. */}
-          {when !== 'future' && canBrowseArchive(channel, kind) ? (
-            <Button size="sm" variant="ghost" icon={<CalendarClock className="size-3.5" />} onClick={() => navigate(archivePath(channel.ref), { state: { from: location.pathname + location.search } })} data-testid="program-browse-archive">
-              {t('browseArchive')}
-            </Button>
-          ) : null}
-          {when === 'past' && actions.download ? (
-            <Button size="sm" variant="ghost" icon={<Download className="size-3.5" />} onClick={actions.download} data-testid="program-download">
-              {t('download', { ns: 'vod' })}
-            </Button>
-          ) : null}
-          {when === 'past' && actions.copy ? (
-            <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} onClick={actions.copy} data-testid="program-copy-link">
-              {t('copyLink')}
-            </Button>
-          ) : null}
-          {/* recording: */}
-          <ProgramActions channelRef={channel.ref} channelName={channelName} program={program} now={now} />
-          {/* A channel without catch-up has no window for the programme to fall out of. */}
-          {when === 'past' && !catchupOk ? <p className="w-full text-xs text-fg-subtle">{t(hasUsableArchive(channel, kind) ? 'noCatchup' : 'noCatchupChannel')}</p> : null}
-          {/* The header gives the start time; this says how far off it is. */}
-          {when === 'future' ? <p className="w-full text-xs text-fg-subtle">{t('startsIn', { duration: startsIn(ms(program.start) - now, i18n.language, t) })}</p> : null}
-        </div>
-      </div>
-    </>,
-    portalContainer(),
-  );
-}
-
-/** How long until a programme starts, in whole minutes rounded up ("2h 40m"; days and hours from a day). */
-function startsIn(leftMs: number, lang: string, t: TFunction): string {
-  const mins = Math.max(1, Math.ceil(leftMs / MINUTE));
-  const parts = mins >= 24 * 60 ? { days: Math.floor(mins / (24 * 60)), hours: Math.floor(mins / 60) % 24 } : { hours: Math.floor(mins / 60), minutes: mins % 60 };
-  return formatDurationParts(parts, { locale: lang, t: (key, vars) => t(key, { ns: 'vod', ...vars }) });
-}
-
-/** Whether `cell` still shows in the grid's track: below the time header and clear of the channel column. */
-function cellInView(cell: HTMLElement, grid: HTMLElement, channelCol: number, rtl: boolean): boolean {
-  const box = grid.getBoundingClientRect();
-  if (!(box.width > 0)) return true; // not laid out (tests): nothing to measure against
-  const a = cell.getBoundingClientRect();
-  const left = rtl ? box.left : box.left + channelCol;
-  const right = rtl ? box.right - channelCol : box.right;
-  // The ruler's height as drawn (it follows the UI scale).
-  const header = grid.querySelector<HTMLElement>('[role="row"]')?.getBoundingClientRect().height || HEADER_H;
-  return a.right > left && a.left < right && a.bottom > box.top + header && a.top < box.bottom;
-}

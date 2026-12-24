@@ -1,5 +1,5 @@
 /**
- * Guide search (Run 2 C5): the header's search field (`/` and Ctrl+F focus it) and a floating
+ * Guide search (Run 2 C5): the guide's search field (`/` and Ctrl+F focus it) and a floating
  * results panel under it. 120 ms after typing stops it asks for the source's channels whose name
  * matches (a few, listed first: choosing one moves the grid to its row) and `epg.search` for
  * programmes from what airs now to 14 days ahead, listed by day with time, title and channel. A
@@ -10,8 +10,9 @@
  */
 
 import type { TFunction } from 'i18next';
-import { CalendarOff, Radio, Search, SearchX, X } from 'lucide-react';
+import { CalendarOff, Play, Search, SearchX, X } from 'lucide-react';
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -20,11 +21,10 @@ import type { Channel, GuideSearchHit } from '@/api/types';
 import { ProgramActionsView, ScheduleMarkView, useProgramActionsShared, type ProgramActionsShared } from '@/features/recording';
 import { useShell } from '@/shell';
 import { SearchEverythingLink } from '@/shell/SearchEverythingLink';
-import { buttonClass, cn, EmptyState, ErrorState, IconButton, Skeleton, TOUCH_TARGET } from '@/ui';
+import { buttonClass, cn, EmptyState, ErrorState, IconButton, SearchInput, Skeleton, TOUCH_TARGET } from '@/ui';
 import { intlLocale, numberFormat } from '@/lib/intl';
 
 import { useDebounced } from '../hooks/useDebounced';
-import { useMediaQuery } from '../hooks/useMediaQuery';
 import { displayChannelName, isSeparatorName, plainChannelName } from '../lib/channelName';
 import { formatClock, formatDay, localDayDiff, ms, programWhen } from '../lib/epgTime';
 import { ChannelLogo, ChannelName } from '../components/ChannelLogo';
@@ -46,9 +46,9 @@ const PANEL_MAX_REM = 30;
 const PANEL_MAX_HEIGHT_REM = 34;
 /** Room the panel keeps from the bounds' edges and the window's bottom, px. */
 const PANEL_MARGIN = 8;
-/** The gap between the field and the panel (`mt-1.5`), px. */
+/** The gap between the field and the panel, px. */
 const PANEL_GAP = 6;
-/** Marks the element the panel must stay inside (the guide page, beside the rail). */
+/** Marks the element the panel must stay inside (the guide page). */
 export const SEARCH_BOUNDS_ATTR = 'data-guide-search-bounds';
 
 interface Span {
@@ -58,10 +58,9 @@ interface Span {
 
 /**
  * Where the results panel goes, horizontally: its inline start lined up with the field's (it hangs
- * from the field it answers, over the grid, not back over the pickers and the channel column), then slid
- * back inside `bounds` (the guide page) so that a field near the page's other edge (a phone, or a
- * toolbar that wrapped the field to the start of a row) never pushes it off screen or under the
- * rail. `left` is relative to the field's left edge; null when there is no room to measure.
+ * from the field it answers), then slid back inside `bounds` (the guide page) so that a field near the
+ * page's other edge never pushes it off screen. `left` is relative to the field's left edge; null when
+ * there is no room to measure.
  */
 export function panelPlacement(field: Span, bounds: Span, maxWidth: number, rtl: boolean, margin = PANEL_MARGIN): { left: number; width: number } | null {
   const room = bounds.right - bounds.left - 2 * margin;
@@ -87,27 +86,40 @@ interface SharedProps {
   onWatch(hit: GuideSearchHit): void;
 }
 
-export interface GuideHeaderSearchProps extends SharedProps {
-  /** The header's title and subtitle, which this component sets along with the search slot. */
+export interface GuideSearchProps extends SharedProps {
+  /** The page's title: this component sets the shell's header, because a phone's field is in it. */
   title: string;
-  subtitle?: string;
-  /** The header's field, for the `/` shortcut. */
+  /** The page draws its own top (HeaderState.bare). */
+  bare?: boolean;
+  /** The field, for the page. */
   inputRef: RefObject<HTMLInputElement | null>;
   /** No source yet (the sources list is loading): the field holds its place, disabled. */
   disabled?: boolean;
-  /** False: the header has no field (no sources, or they failed to load: nothing to search). */
+  /** False: there is no field (no sources, or they failed to load: nothing to search). */
   field?: boolean;
-  /** The header's actions (a phone's genre filter); left out with the field. */
+  /** A phone's field is the header's, folded into its button. */
+  inHeader: boolean;
+  /** Elsewhere: the place for it in the page's row of tools, once that is there. */
+  slot?: HTMLElement | null;
+  /** A phone's header actions (the genre filter, the menu); left out with the field. */
   actions?: ReactNode;
+  /** Changes when the field moves without the window changing its size. */
+  placeKey?: unknown;
 }
 
+/** A button in the row until it is used: the same input, so a click, Tab or Ctrl+F lands in it. */
+const FOLDED =
+  'w-10 shrink-0 focus-within:w-72 has-[input:not(:placeholder-shown)]:w-72 [&>input]:h-10 ' +
+  '[&:not(:focus-within):has(input:placeholder-shown)>svg]:start-[calc(50%-8px)] ' +
+  '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input:placeholder-shown]:bg-transparent [&:not(:focus-within)>input:placeholder-shown]:shadow-none ' +
+  '[&:not(:focus-within)>input:placeholder-shown]:hover:bg-hover [&:not(:focus-within)>input::placeholder]:text-transparent';
+
 /**
- * The guide's search in the shell header's search slot, where every page that searches its own
- * content has its field (and Ctrl+F reaches it), with the results panel hanging under it. It owns
- * the header (title, subtitle and the field) and the query, so typing re-renders this and the
- * header, not the grid. Renders the panel only; place it inside the page (SEARCH_BOUNDS_ATTR).
+ * The guide's own search, with the results panel hanging under its field. It owns the shell's header
+ * (the title, and a phone's field in it) and the query, so typing re-renders this and not the grid.
+ * Place it inside the page (SEARCH_BOUNDS_ATTR).
  */
-export const GuideHeaderSearch = memo(function GuideHeaderSearch({ title, subtitle, inputRef, onSelect, onSelectChannel, onWatch, disabled, field = true, actions, ...rest }: GuideHeaderSearchProps) {
+export const GuideSearch = memo(function GuideSearch({ title, bare, inputRef, onSelect, onSelectChannel, onWatch, disabled, field = true, inHeader, slot, actions, placeKey, ...rest }: GuideSearchProps) {
   const { t } = useTranslation('guide');
   const { setHeader } = useShell();
   const [query, setQuery] = useState('');
@@ -130,7 +142,8 @@ export const GuideHeaderSearch = memo(function GuideHeaderSearch({ title, subtit
     return () => window.removeEventListener('mousedown', onDown);
   }, [shown, inputRef, panelId]);
 
-  // The panel hangs under the header's field, kept inside the guide page: see panelPlacement.
+  // The panel hangs under the field, kept inside the guide page: see panelPlacement. In the row of
+  // tools it goes by the field, and moves with it; under the header it has a place of its own.
   const [place, setPlace] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     if (!shown) return;
@@ -148,66 +161,56 @@ export const GuideHeaderSearch = memo(function GuideHeaderSearch({ title, subtit
         return;
       }
       const top = field.bottom + PANEL_GAP;
-      const below = window.innerHeight - top - PANEL_MARGIN;
-      setPlace({ top, left: field.left + spot.left, width: spot.width, maxHeight: Math.max(160, Math.min(PANEL_MAX_HEIGHT_REM * rem, below)) });
+      const maxHeight = Math.max(160, Math.min(PANEL_MAX_HEIGHT_REM * rem, Math.min(window.innerHeight, bounds.bottom) - top - PANEL_MARGIN));
+      setPlace({ top: inHeader ? top : field.height + PANEL_GAP, left: (inHeader ? field.left : 0) + spot.left, width: spot.width, maxHeight });
     };
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [shown, inputRef, panelId]);
+  }, [shown, inputRef, panelId, inHeader, placeKey]);
 
   const close = useStable((refocus: boolean) => {
     setOpen(false);
     if (refocus) inputRef.current?.focus();
   });
 
-  // The header field is 24vw wide: below about 1360 px the full hint ("Search programmes and
-  // channels") was cut mid-word, losing the part that says channels are searchable, so a
-  // narrower field shows the field's name instead.
-  const roomy = useMediaQuery('(min-width: 1360px)');
   const label = t('searchLabel');
-  const placeholder = roomy ? t('searchPlaceholder') : label;
-  useLayoutEffect(() => {
-    if (!field) {
-      setHeader({ title, subtitle });
-      return;
-    }
-    setHeader({
-      title,
-      subtitle,
-      actions,
-      search: {
-        value: query,
-        onChange: (v) => {
-          setQuery(v);
-          setOpen(v.trim().length > 0);
-        },
-        onFocus: () => {
-          if (query.trim()) setOpen(true);
-        },
-        onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
-          if (e.key === 'Escape' && shown) {
-            // First Escape closes the panel, the next one clears the field.
-            e.preventDefault();
-            e.stopPropagation();
-            setOpen(false);
-          } else if ((e.key === 'ArrowDown' || e.key === 'Enter') && query.trim()) {
-            e.preventDefault();
-            setOpen(true);
-            // The first hit, once the panel shows one.
-            requestAnimationFrame(() => document.getElementById(panelId)?.querySelector<HTMLElement>('[data-hit]')?.focus());
-          }
-        },
-        placeholder,
-        label,
-        inputRef,
-        controls: shown ? panelId : undefined,
-        disabled,
+  const box = useMemo(
+    () => ({
+      value: query,
+      onChange: (v: string) => {
+        setQuery(v);
+        setOpen(v.trim().length > 0);
       },
-    });
-  }, [setHeader, title, subtitle, actions, query, shown, placeholder, label, inputRef, panelId, disabled, field]);
+      onFocus: () => {
+        if (query.trim()) setOpen(true);
+      },
+      onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'Escape' && shown) {
+          // First Escape closes the panel, the next one clears the field.
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(false);
+        } else if ((e.key === 'ArrowDown' || e.key === 'Enter') && query.trim()) {
+          e.preventDefault();
+          setOpen(true);
+          // The first hit, once the panel shows one.
+          requestAnimationFrame(() => document.getElementById(panelId)?.querySelector<HTMLElement>('[data-hit]')?.focus());
+        }
+      },
+      placeholder: t('searchPlaceholder'),
+      label,
+      disabled,
+    }),
+    [query, shown, label, disabled, panelId, t],
+  );
+  const controls = shown ? panelId : undefined;
+  useLayoutEffect(() => {
+    // A folded field shows no placeholder, and unfolded on a phone it has no room for a long one.
+    setHeader({ title, bare, ...(field && inHeader ? { actions, search: { ...box, placeholder: label, inputRef, controls } } : {}) });
+  }, [setHeader, title, bare, actions, box, label, inputRef, controls, field, inHeader]);
 
-  return shown ? (
+  const panel = shown ? (
     <GuideSearchPanel
       {...rest}
       id={panelId}
@@ -225,12 +228,20 @@ export const GuideHeaderSearch = memo(function GuideHeaderSearch({ title, subtit
         setOpen(false);
         onWatch(hit);
       }}
-      // Fixed, so the header's edge and the page's scroll box do not clip it. Before a layout
-      // exists it sits under the header at the page's end; the measurement places it under the field.
-      className={cn('fixed z-30', !place && 'end-2 top-[calc(var(--top-bar)+4rem)]')}
+      // Before a layout exists it sits under the field at the page's end; the measurement places it.
+      className={inHeader ? cn('fixed z-30', !place && 'end-2 top-[calc(var(--top-bar)+0.5rem)]') : cn('absolute z-30', !place && 'end-0 top-full')}
       style={place ?? undefined}
     />
   ) : null;
+  if (inHeader) return panel;
+  if (!slot || !field) return null;
+  return createPortal(
+    <>
+      <SearchInput {...box} ref={inputRef} title={label} aria-controls={controls} data-page-search="" className={FOLDED} />
+      {panel}
+    </>,
+    slot,
+  );
 });
 
 export interface GuideSearchPanelProps extends SharedProps {
@@ -240,7 +251,7 @@ export interface GuideSearchPanelProps extends SharedProps {
   /** `refocus`: hand focus back to the field. */
   onClose(refocus: boolean): void;
   className?: string;
-  /** Measured placement (top, left, width, max height), from GuideHeaderSearch. */
+  /** Measured placement (top, left, width, max height), from GuideSearch. */
   style?: CSSProperties;
 }
 
@@ -356,7 +367,7 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
   let state: 'hint' | 'noGuide' | 'loading' | 'error' | 'empty' | 'results';
   if (!typed) {
     state = 'hint';
-    body = <p className="px-4 py-6 text-center text-sm text-fg-muted">{t('searchHint')}</p>;
+    body = <p className="px-5 py-6 text-center text-body-sm text-fg-muted">{t('searchHint')}</p>;
   } else if (noGuide) {
     state = 'noGuide';
     body = (
@@ -378,7 +389,7 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
   } else if (!hits || !q || (hits.length === 0 && pending)) {
     state = 'loading';
     body = (
-      <div className="flex flex-col gap-3 px-4 py-3" aria-hidden data-testid="guide-search-loading">
+      <div className="flex flex-col gap-3 px-5 py-3" aria-hidden data-testid="guide-search-loading">
         {[0, 1, 2].map((i) => (
           <div key={i} className="flex items-center gap-3">
             <Skeleton className="h-4 w-[4.5rem]" />
@@ -396,7 +407,7 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
     // Under matching channels, one quiet line: the empty state's icon and hint would outweigh them.
     body =
       channels.length > 0 ? (
-        <p className="px-4 py-3 text-body-sm text-fg-muted" data-testid="guide-search-no-programmes">
+        <p className="px-5 py-3 text-body-sm text-fg-muted" data-testid="guide-search-no-programmes">
           {t('searchNoProgrammes', { query: q ?? typed })}
         </p>
       ) : (
@@ -415,10 +426,10 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
       <div className={cn('flex flex-col', pending && 'opacity-70 motion-safe:transition-opacity')}>
         {days.map((d) => (
           <section key={d.day} aria-label={dayHeading(d.day, now, lang, t)}>
-            <h3 className="sticky top-0 z-10 border-b border-divider bg-surface-2 px-4 py-1.5 text-xs font-medium text-fg-muted" data-testid="guide-search-day">
+            <h3 className={DAY_HEADING} data-testid="guide-search-day">
               {dayHeading(d.day, now, lang, t)}
             </h3>
-            <ul className="flex flex-col divide-y divide-divider">
+            <ul className="flex flex-col px-1.75">
               {d.hits.map((h) => (
                 <HitRow
                   key={hitKey(h)}
@@ -438,7 +449,7 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
           </section>
         ))}
         {capped ? (
-          <p className="px-4 py-3 text-center text-xs text-fg-subtle" data-testid="guide-search-more">
+          <p className="px-4 py-3 text-center text-caption text-fg-subtle" data-testid="guide-search-more">
             {t('searchMore', { time: `${formatDay(ms(hits[hits.length - 1]!.program.start), lang)} ${formatClock(ms(hits[hits.length - 1]!.program.start), lang)}` })}
           </p>
         ) : null}
@@ -457,39 +468,39 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
       data-state={state}
       style={style}
       className={cn(
-        'flex max-h-[min(34rem,calc(100dvh-9rem))] w-[min(30rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-lg border border-edge bg-surface text-fg shadow-2',
-        'motion-safe:animate-fade-in',
+        'flex max-h-[min(34rem,calc(100dvh-9rem))] w-[min(30rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-xl bg-deep text-fg shadow-2',
+        'motion-safe:animate-pop-in',
         className,
       )}
     >
-      <div className="flex items-center gap-2 border-b border-divider py-1.5 ps-4 pe-1.5">
-        <h2 id={headingId} className="min-w-0 flex-1 truncate font-display text-[calc(13rem/15)] font-semibold">
+      <div className="flex items-center gap-2 pt-2 ps-5 pe-2">
+        <h2 id={headingId} className="min-w-0 flex-1 truncate text-title-sm">
           {t('searchResults')}
         </h2>
-        <span className="font-display text-xs tabular-nums text-fg-subtle" aria-live="polite" data-testid="guide-search-count">
+        <span className="text-caption tabular text-fg-subtle" aria-live="polite" data-testid="guide-search-count">
           {state === 'results' && hits ? t(capped ? 'resultCountMore' : 'resultCount', { count: hits.length }) : ''}
         </span>
         <IconButton size="sm" label={t('closeSearch')} icon={<X className="size-4" aria-hidden />} onClick={() => onClose(true)} />
       </div>
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1.75">
         {channels.length > 0 && state !== 'hint' ? (
           <section aria-label={tl('channels')} data-testid="guide-search-channels">
-            <h3 className="sticky top-0 z-10 border-b border-divider bg-surface-2 px-4 py-1.5 text-xs font-medium text-fg-muted">{tl('channels')}</h3>
-            <ul className="flex flex-col divide-y divide-divider">
+            <h3 className={DAY_HEADING}>{tl('channels')}</h3>
+            <ul className="flex flex-col px-1.75">
               {channels.map((ch) => (
-                <li key={ch.ref.itemId} className="flex hover:bg-hover" data-hit-row="">
+                <li key={ch.ref.itemId} className="flex rounded-lg hover:bg-hover" data-hit-row="">
                   <button
                     type="button"
                     data-hit=""
                     onClick={() => channelsRef.current(ch)}
                     data-testid="guide-search-channel"
-                    className="flex min-w-0 flex-1 items-center gap-3 py-2 ps-4 pe-2 text-start outline-none focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+                    className={cn(HIT, 'py-2 pe-2')}
                   >
                     {/* The programme rows' time column, so the logos line up; the number sits at its
                         end, beside the logo, as the grid's channel column puts it. */}
-                    <span className="min-w-[4.5rem] shrink-0 text-end font-numeric text-body-sm tabular-nums text-fg-muted">{ch.number ?? ''}</span>
+                    <span className="min-w-[4.5rem] shrink-0 text-end text-body-sm tabular text-fg-muted">{ch.number ?? ''}</span>
                     <ChannelLogo src={ch.logoUrl} name={displayChannelName(ch.name, stripCountryPrefix)} size={28} sourceId={ch.ref.sourceId} />
-                    <ChannelName name={ch.name} strip={stripCountryPrefix} className="min-w-0 flex-1 truncate text-sm font-medium" />
+                    <ChannelName name={ch.name} strip={stripCountryPrefix} className="min-w-0 flex-1 truncate text-ui font-medium" />
                   </button>
                 </li>
               ))}
@@ -499,12 +510,12 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
         {body}
         {/* Not what was meant: the same words across the whole library. */}
         {typed ? (
-          <div data-hit-row="">
+          <div data-hit-row="" className="px-1.75 pt-1.5">
             <Link
               to={`/search?q=${encodeURIComponent(typed)}`}
               onClick={() => onClose(false)}
               data-hit=""
-              className="flex items-center gap-3 border-t border-divider px-4 py-2.5 text-body-sm text-fg outline-none hover:bg-hover focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+              className="flex items-center gap-3 rounded-lg px-3.25 py-2.5 text-ui font-medium text-fg -outline-offset-2 hover:bg-hover active:bg-active"
               data-testid="guide-search-everything"
             >
               <Search size={16} aria-hidden className="shrink-0 text-fg-muted" />
@@ -518,6 +529,11 @@ export function GuideSearchPanel({ id, query, sourceId, offsetMinutes, now, stri
     </div>
   );
 }
+
+/** A day over its hits, or the channels': it stays in view while they scroll by under it. */
+const DAY_HEADING = 'sticky top-0 z-10 bg-deep px-5 pt-3 pb-1.5 text-caption font-medium text-fg-subtle';
+/** The part of a row that moves the grid. */
+const HIT = 'flex min-w-0 flex-1 items-center gap-3 rounded-lg ps-3.25 text-start -outline-offset-2';
 
 /**
  * Other channels listed at first when a row's "+N channels" opens, as the Search page lists them:
@@ -575,38 +591,38 @@ const HitRow = memo(function HitRow({
   }, [all]);
   return (
     <li data-testid="guide-search-hit">
-      <div className="group flex items-center gap-1 pe-2 hover:bg-hover" data-hit-row="">
+      <div className="group flex items-center gap-1 rounded-lg pe-1.5 hover:bg-hover" data-hit-row="">
         <button
           type="button"
           data-hit=""
           onClick={() => onSelect(hit)}
           aria-label={t('hitLabel', { title: program.title, channel: srName, time })}
-          className="flex min-w-0 flex-1 items-center gap-3 py-2 ps-4 pe-1 text-start outline-none focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+          className={cn(HIT, 'py-2 pe-1')}
         >
           {/* Wide enough for a 12-hour "05:00 AM" on one line; a longer local format widens it, never wraps it. */}
           <span className="flex min-w-[4.5rem] shrink-0 flex-col items-start">
             {/* The title leads; the time is a quieter readout beside it. */}
-            <span className={cn('font-numeric text-body-sm leading-tight whitespace-nowrap tabular-nums', airing ? 'text-live' : 'text-fg-muted')}>{time}</span>
-            {airing ? <span className="text-[calc(10rem/15)] leading-tight text-live">{t('airingNow')}</span> : null}
+            <span className={cn('text-body-sm leading-tight whitespace-nowrap tabular', airing ? 'text-live' : 'text-fg-muted')}>{time}</span>
+            {airing ? <span className="text-2xs leading-tight text-live">{t('airingNow')}</span> : null}
           </span>
           <ChannelLogo src={hit.logoUrl} name={name} size={28} sourceId={hit.ref.sourceId} />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span dir="auto" className="truncate text-sm font-medium text-match-parent">
+              <span dir="auto" className="truncate text-ui font-medium text-match-parent">
                 {program.title}
               </span>
               {/* recording: what is set shows at rest; the buttons that change it come on hover. */}
               <ScheduleMarkView index={shared.index} channelRef={hit.ref} program={program} />
             </span>
-            <span className="flex min-w-0 gap-1.5 text-xs text-fg-muted">
-              {hit.channelNumber !== undefined ? <span className="shrink-0 tabular-nums text-fg-subtle">{hit.channelNumber}</span> : null}
+            <span className="flex min-w-0 gap-1.5 text-caption text-fg-muted">
+              {hit.channelNumber !== undefined ? <span className="shrink-0 tabular text-fg-subtle">{hit.channelNumber}</span> : null}
               <ChannelName name={hit.channelName} strip={strip} srName={srName} className="min-w-0 truncate" />
             </span>
           </span>
         </button>
         <span className="flex shrink-0 items-center">
           {airing ? (
-            <IconButton size="sm" label={t('watchNow', { channel: srName })} icon={<Radio className="size-4 text-live" aria-hidden />} onClick={() => onWatch(hit)} data-testid="guide-search-watch" />
+            <IconButton size="sm" label={t('watchNow', { channel: srName })} icon={<Play aria-hidden size={16} className="fill-current" />} onClick={() => onWatch(hit)} data-testid="guide-search-watch" />
           ) : null}
           {/* A column of record and remind buttons on every hit read as a list of alerts: they
               come with hover or focus. A touch screen has neither, and three 44 px buttons per hit
@@ -626,7 +642,7 @@ const HitRow = memo(function HitRow({
             onClick={() => onToggle(key)}
             data-testid="guide-search-also-toggle"
             className={cn(
-              '-ms-1 inline-flex items-center rounded-xs px-1 text-caption font-medium text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus',
+              '-ms-1 inline-flex items-center rounded-xs px-1 text-caption font-medium text-fg-muted hover:bg-hover hover:text-fg',
               TOUCH_TARGET,
             )}
           >
@@ -640,22 +656,22 @@ const HitRow = memo(function HitRow({
             const other = displayChannelName(a.channelName, strip);
             const otherSr = plainChannelName(a.channelName, strip);
             return (
-              <li key={hitKey(a)} className="flex items-center gap-1 pe-2 hover:bg-hover" data-hit-row="">
+              <li key={hitKey(a)} className="flex items-center gap-1 rounded-lg pe-1.5 hover:bg-hover" data-hit-row="">
                 <button
                   type="button"
                   data-hit=""
                   onClick={() => onSelect(a)}
                   aria-label={t('hitLabel', { title: program.title, channel: otherSr, time })}
-                  className="flex min-w-0 flex-1 items-center gap-3 py-1.5 ps-[calc(7rem+28px)] pe-1 text-start text-xs text-fg-muted outline-none focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+                  className={cn(HIT, 'py-1.5 ps-[calc(7rem+28px)] pe-1 text-caption text-fg-muted')}
                 >
                   <ChannelLogo src={a.logoUrl} name={other} size={20} sourceId={a.ref.sourceId} />
                   <span className="flex min-w-0 gap-1.5">
-                    {a.channelNumber !== undefined ? <span className="shrink-0 tabular-nums text-fg-subtle">{a.channelNumber}</span> : null}
+                    {a.channelNumber !== undefined ? <span className="shrink-0 tabular text-fg-subtle">{a.channelNumber}</span> : null}
                     <ChannelName name={a.channelName} strip={strip} className="min-w-0 truncate" />
                   </span>
                 </button>
                 {airing ? (
-                  <IconButton size="sm" label={t('watchNow', { channel: other })} icon={<Radio className="size-4 text-live" aria-hidden />} onClick={() => onWatch(a)} />
+                  <IconButton size="sm" label={t('watchNow', { channel: other })} icon={<Play aria-hidden size={16} className="fill-current" />} onClick={() => onWatch(a)} />
                 ) : null}
               </li>
             );
@@ -671,7 +687,7 @@ const HitRow = memo(function HitRow({
                 }}
                 data-testid="guide-search-also-all"
                 className={cn(
-                  '-ms-1 inline-flex items-center rounded-xs px-1 text-caption font-medium text-fg outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus',
+                  '-ms-1 inline-flex items-center rounded-xs px-1 text-caption font-medium text-fg hover:bg-hover',
                   TOUCH_TARGET,
                 )}
               >

@@ -29,9 +29,8 @@ const meta = () => document.querySelector('meta[name="theme-color"]')!.getAttrib
 
 beforeEach(() => {
   localStorage.clear();
-  for (const a of ['data-theme', 'data-oled', 'data-accent', 'data-density']) html.removeAttribute(a);
-  html.style.removeProperty('--ui-scale');
-  document.head.innerHTML = '<meta name="theme-color" content="#0c1320" />';
+  for (const a of ['data-theme', 'data-oled', 'data-accent', 'data-density', 'style']) html.removeAttribute(a);
+  document.head.innerHTML = '<meta name="theme-color" content="#1b2a21" />';
   html.setAttribute('data-theme', 'dark');
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -67,7 +66,8 @@ describe('theme boot script', () => {
     expect('oled' in html.dataset).toBe(true);
     expect(html.dataset['accent']).toBe('teal');
     expect(html.dataset['density']).toBe('compact');
-    expect(html.style.getPropertyValue('--ui-scale')).toBe('1.25');
+    // 1.25, the most a user can ask for, times 16 of the root's 15 px in a window this wide.
+    expect(html.style.getPropertyValue('--ui-scale')).toBe(String(Math.round((1.25 * 16 * 10000) / 15) / 10000));
     expect(meta()).toBe(bg(':root[data-oled]:not([data-theme=\'light\'])'));
 
     localStorage.setItem('tsrust.theme', 'light');
@@ -86,5 +86,35 @@ describe('theme boot script', () => {
     await Promise.resolve();
     await new Promise((r) => setTimeout(r, 0));
     expect(meta()).toBe(bg(":root[data-theme='light']"));
+  });
+
+  describe('the room the app was last in (src/shell/ambient.ts)', () => {
+    const room = (over: object = {}) => localStorage.setItem('tsrust.room', JSON.stringify({ theme: 'dark', seed: { c: 0.1, h: 44 }, tokens: { bg: '#431600', edge: 'rgb(255 255 255 / 0.12)' }, ...over }));
+
+    it('is painted before the app loads, with the browser colour', () => {
+      localStorage.setItem('tsrust.theme', 'dark');
+      room();
+      boot();
+      expect(html.style.getPropertyValue('--color-bg')).toBe('#431600');
+      expect(html.style.getPropertyValue('--color-edge')).toBe('rgb(255 255 255 / 0.12)');
+      expect(meta()).toBe('#431600');
+    });
+
+    it('is left out when it was worked out for another theme', () => {
+      localStorage.setItem('tsrust.theme', 'light');
+      room();
+      boot();
+      expect(html.style.getPropertyValue('--color-bg')).toBe('');
+      expect(meta()).toBe(bg(":root[data-theme='light']"));
+    });
+
+    it('writes nothing but colours', () => {
+      localStorage.setItem('tsrust.theme', 'dark');
+      room({ tokens: { bg: 'url(https://example.com/x.png)', 'x; background': '#ffffff', surface: '#123456' } });
+      boot();
+      expect(html.style.getPropertyValue('--color-bg')).toBe('');
+      expect(html.getAttribute('style')).not.toMatch(/url|background/);
+      expect(html.style.getPropertyValue('--color-surface')).toBe('#123456');
+    });
   });
 });

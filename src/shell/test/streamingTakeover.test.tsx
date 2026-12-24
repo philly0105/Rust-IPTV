@@ -1,8 +1,8 @@
 /**
- * A streaming service taking over the window: what the shell draws while it does (no rail, header
- * or phone tab bar; the shell root names the service), the document's colours (dark in the
- * service's look, no OLED, then the user's theme back), the rail sliding away and back, where Exit
- * leads, and the Streaming row in the rail, the palette and Alt+Shift+S.
+ * A streaming service taking over the window: what the shell draws while it does (no top bar, page
+ * head or phone tab bar; the shell root names the service), the document's colours (dark in the
+ * service's look, no OLED, then the user's theme back), where Exit leads, and the Streaming place in
+ * the top bar, the phone's sheet, the palette and under Alt+Shift+S.
  */
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -15,9 +15,9 @@ import { DEFAULT_SETTINGS } from '@/api/types';
 import { installDomStubs, makeSource, Page, renderRoutes, rpcMock, settings } from './harness';
 
 /**
- * The rail row and the palette entries wait on settings and services.list, then on the rail's or
- * the palette's own render. On a busy machine that chain outlasts the library's one-second default,
- * so these waits get room; what they wait for is unchanged.
+ * The place in the bar and the palette entries wait on settings and services.list, then on their own
+ * render. On a busy machine that chain outlasts the library's one-second default, so these waits get
+ * room; what they wait for is unchanged.
  */
 const SLOW = { timeout: 10_000 };
 
@@ -39,7 +39,7 @@ vi.mock('@/features/player', () => ({
   ExternalPlaybackFooter: () => null,
 }));
 
-const { ShellLayout, RAIL_TRANSIT_MS } = await import('../ShellLayout');
+const { ShellLayout } = await import('../ShellLayout');
 const { useShellStore, useTakeover } = await import('../store');
 const { useThemeStore, useAppearanceStore } = await import('../theme');
 const { streamingNavVisible } = await import('../streamingNav');
@@ -92,7 +92,7 @@ function routes() {
 let phone = false;
 function stubMedia() {
   window.matchMedia = ((query: string) => ({
-    matches: phone && /max-width: (639|1099)px/.test(query),
+    matches: phone && query === '(max-width: 639px)',
     media: query,
     onchange: null,
     addEventListener() {},
@@ -116,7 +116,7 @@ beforeEach(() => {
   rpcMock.reset();
   localStorage.clear();
   sessionStorage.clear();
-  useShellStore.setState({ takeover: null, railHidden: false, railPeek: false, railCollapsed: false, header: null, headerOwner: null });
+  useShellStore.setState({ takeover: null, navPeek: false, header: null, headerOwner: null });
   const html = document.documentElement;
   delete html.dataset['service'];
   delete html.dataset['oled'];
@@ -128,28 +128,36 @@ afterEach(() => {
 });
 
 describe('takeover', () => {
-  it('draws no rail, header or tab bar while a service has the window, and brings them back after', async () => {
+  it('draws no top bar or page head while a service has the window, and brings them back after', async () => {
     mockApp();
     const view = renderRoutes(routes(), '/plain');
     await screen.findByTestId('page');
-    expect(screen.getByTestId('shell-rail')).toBeTruthy();
-    expect(screen.getByTestId('shell-header')).toBeTruthy();
+    expect(screen.getByTestId('top-bar')).toBeTruthy();
 
     await act(() => view.router.navigate('/streaming/netflix'));
     await screen.findByTestId('takeover-page');
     const shell = screen.getByTestId('shell');
     expect(shell.dataset['takeover']).toBe('netflix');
-    expect(screen.queryByTestId('shell-header')).toBeNull();
-    expect(screen.getByTestId('shell-header-aside')).toBeTruthy();
-    // Opened at once on the shell's first frames: no slide, the rail is simply gone.
-    await waitFor(() => expect(screen.queryByTestId('shell-rail')).toBeNull());
-    expect(screen.queryByTestId('rail-aside')).toBeNull();
+    expect(screen.queryByTestId('top-bar')).toBeNull();
+    // The service's page starts at the window's top edge: no room is kept for a bar that is not there.
+    expect(shell.style.getPropertyValue('--top-bar')).toContain('safe-area-inset-top');
+    // The service has its own way out, so no Menu button stands over it.
+    expect(screen.queryByTestId('bar-aside')).toBeNull();
 
     await act(() => view.router.navigate('/plain'));
     await screen.findByTestId('page');
     expect(shell.dataset['takeover']).toBeUndefined();
-    await waitFor(() => expect(screen.getByTestId('shell-rail')).toBeTruthy());
-    expect(screen.getByTestId('shell-header')).toBeTruthy();
+    expect(shell.style.getPropertyValue('--top-bar')).toBe('');
+    expect(screen.getByTestId('top-bar')).toBeTruthy();
+  });
+
+  it('the bar a page had opened over itself does not come along', async () => {
+    mockApp();
+    useShellStore.setState({ navPeek: true });
+    renderRoutes(routes(), '/streaming/netflix');
+    await screen.findByTestId('takeover-page');
+    expect(useShellStore.getState().navPeek).toBe(false);
+    expect(screen.queryByTestId('top-bar')).toBeNull();
   });
 
   it('a tab switch hands the window from one service to the next without letting go', async () => {
@@ -167,38 +175,7 @@ describe('takeover', () => {
     expect(seen.at(-1)).toBe('hulu');
   });
 
-  it('the rail slides away and back once the shell has been on screen a while', async () => {
-    mockApp();
-    let now = 1000;
-    vi.spyOn(performance, 'now').mockImplementation(() => now);
-    const view = renderRoutes(routes(), '/plain');
-    await screen.findByTestId('page');
-    now += 5000;
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    await act(() => view.router.navigate('/streaming/netflix'));
-    const rail = screen.getByTestId('shell-rail');
-    expect(rail.dataset['transit']).toBe('out');
-    expect(rail.hasAttribute('inert')).toBe(true);
-    expect(rail.className).toContain('motion-safe:transition-[width,opacity]');
-    act(() => vi.advanceTimersByTime(RAIL_TRANSIT_MS));
-    expect(screen.queryByTestId('shell-rail')).toBeNull();
-    vi.useRealTimers();
-  });
-
-  it('with reduced motion the rail goes at once', async () => {
-    mockApp();
-    let now = 1000;
-    vi.spyOn(performance, 'now').mockImplementation(() => now);
-    const base = window.matchMedia;
-    window.matchMedia = ((q: string) => ({ ...base(q), matches: q.includes('prefers-reduced-motion') })) as typeof window.matchMedia;
-    const view = renderRoutes(routes(), '/plain');
-    await screen.findByTestId('page');
-    now += 5000;
-    await act(() => view.router.navigate('/streaming/netflix'));
-    expect(screen.queryByTestId('shell-rail')).toBeNull();
-  });
-
-  it('on a phone the tab bar gives way, while the bottom inset stays for the mini player', async () => {
+  it("on a phone the tab bar gives way, while the bottom inset stays for the player's strip", async () => {
     phone = true;
     stubMedia();
     mockApp();
@@ -251,7 +228,7 @@ describe('takeover', () => {
   });
 });
 
-describe('the Streaming row', () => {
+describe('the Streaming place', () => {
   const on = DEFAULT_SETTINGS.streaming;
 
   it('shows by the rule: page on and at least one service not hidden', () => {
@@ -264,14 +241,13 @@ describe('the Streaming row', () => {
     expect(streamingNavVisible({ ...on, hidden: ['netflix'] }, [summary('netflix'), summary('hulu')])).toBe(true);
   });
 
-  const railTexts = () => [...within(screen.getByTestId('shell-rail')).getAllByRole('link')].map((a) => a.textContent?.trim());
+  const places = () => within(screen.getByTestId('top-nav')).getAllByRole('link').map((a) => a.textContent);
 
-  it('appears in the rail after Series once known, and is remembered for the next start', async () => {
+  it('appears in the bar after Shows once known, and is remembered for the next start', async () => {
     mockApp();
     renderRoutes(routes(), '/plain');
-    await waitFor(() => expect(railTexts()).toContain('Streaming'), SLOW);
-    const texts = railTexts();
-    expect(texts.indexOf('Streaming')).toBe(texts.indexOf('Series') + 1);
+    await waitFor(() => expect(places()).toContain('Streaming'), SLOW);
+    expect(places().indexOf('Streaming')).toBe(places().indexOf('Shows') + 1);
     expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('1');
   });
 
@@ -279,14 +255,14 @@ describe('the Streaming row', () => {
     mockApp({ streaming: { ...on, hidden: ['netflix', 'hulu'] } });
     renderRoutes(routes(), '/plain');
     await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'), SLOW);
-    expect(railTexts()).not.toContain('Streaming');
+    expect(places()).not.toContain('Streaming');
     cleanup();
     localStorage.clear();
     rpcMock.reset();
     mockApp({ streaming: { ...on, enabled: false } });
     renderRoutes(routes(), '/plain');
     await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'), SLOW);
-    expect(railTexts()).not.toContain('Streaming');
+    expect(places()).not.toContain('Streaming');
     expect(rpcMock.calls.some((c) => c.cmd === 'services.list')).toBe(false);
   });
 
@@ -295,14 +271,14 @@ describe('the Streaming row', () => {
     mockApp({}, null);
     renderRoutes(routes(), '/plain');
     await screen.findByTestId('page', undefined, SLOW);
-    expect(railTexts()).toContain('Streaming');
+    expect(places()).toContain('Streaming');
     cleanup();
     localStorage.clear();
     mockApp({}, null);
     renderRoutes(routes(), '/plain');
     await screen.findByTestId('page', undefined, SLOW);
-    // Never known: hidden, so a first start does not grow a row.
-    expect(railTexts()).not.toContain('Streaming');
+    // Never known: hidden, so a first start does not grow a place.
+    expect(places()).not.toContain('Streaming');
   });
 
   it('is a tile in the phone More sheet', async () => {
@@ -315,15 +291,16 @@ describe('the Streaming row', () => {
     await waitFor(() => expect(within(sheet).getByRole('link', { name: 'Streaming' })).toBeTruthy(), SLOW);
   });
 
-  it('Alt+Shift+S opens Streaming while the row shows', async () => {
+  it('Alt+Shift+S opens Streaming while the place shows', async () => {
     mockApp();
     const view = renderRoutes(routes(), '/plain');
-    await waitFor(() => expect(railTexts()).toContain('Streaming'), SLOW);
+    await waitFor(() => expect(places()).toContain('Streaming'), SLOW);
     fireEvent.keyDown(window, { key: 'S', code: 'KeyS', altKey: true, shiftKey: true });
     await waitFor(() => expect(view.router.state.location.pathname).toBe('/streaming'), SLOW);
+    expect(within(screen.getByTestId('top-nav')).getByRole('link', { name: 'Streaming' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('Alt+Shift+S does nothing while the row is hidden', async () => {
+  it('Alt+Shift+S does nothing while the place is hidden', async () => {
     mockApp({ streaming: { ...on, enabled: false } });
     const view = renderRoutes(routes(), '/plain');
     await waitFor(() => expect(localStorage.getItem('tsrust.streaming.navVisible')).toBe('0'), SLOW);

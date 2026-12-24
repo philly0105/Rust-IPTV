@@ -72,8 +72,8 @@ describe('P2-RAILS-5: Tabs measure after layout', () => {
     act(() => layOut());
     // The selected tab ends 24 px clear of the right edge's fade; both edges now hide tabs.
     expect(left).toBe(460 - (300 - 24));
-    expect(list.style.maskImage).toContain('transparent 0');
-    expect(list.style.maskImage).toContain('transparent 100%');
+    expect(list.style.maskImage).toContain('transparent var(--chip-arrow)');
+    expect(list.style.maskImage).toContain('transparent calc(100% - var(--chip-arrow))');
   });
 
   it("puts the fade on screen in the observer's callback, so the row never shows without it", () => {
@@ -85,6 +85,6 @@ describe('P2-RAILS-5: Tabs measure after layout', () => {
     // in a render a frame after the row first showed.
     actEnvironment(false);
     layOut();
-    expect(list.style.maskImage).toContain('transparent 100%');
+    expect(list.style.maskImage).toContain('transparent calc(100% - var(--chip-arrow))');
   });
 });

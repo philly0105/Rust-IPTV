@@ -56,6 +56,9 @@ interface FakePlayer {
   positionSeconds: number;
   durationSeconds?: number;
   queue: { ref?: ItemRef; episodeId?: string; url: string; resumeSeconds?: number }[];
+  /** The picture has the whole window (Full window). */
+  isWindowFilled: boolean;
+  toggleWindowFill: () => void;
   stop: () => void;
 }
 export const usePlayerStore = create<FakePlayer>((set) => ({
@@ -64,7 +67,9 @@ export const usePlayerStore = create<FakePlayer>((set) => ({
   status: 'idle',
   positionSeconds: 0,
   queue: [],
-  stop: () => set({ source: undefined, status: 'idle', queue: [] }),
+  isWindowFilled: false,
+  toggleWindowFill: () => set((s) => ({ isWindowFilled: !s.isWindowFilled })),
+  stop: () => set({ source: undefined, status: 'idle', queue: [], isWindowFilled: false }),
 }));
 export const played: unknown[] = [];
 export async function playItem(args: { ref: ItemRef; episodeId?: string }): Promise<void> {

@@ -466,6 +466,15 @@ html[data-reduced-motion='true'] .player-osd {
   gap: 1rem;
   margin: 1.125rem 0 0.875rem;
 }
+.cine-to-live {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 1rem;
+}
+.cine-left-clock {
+  display: none;
+}
 .cine-keys {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -559,6 +568,23 @@ html[data-reduced-motion='true'] .player-osd {
     gap: 0.75rem;
     margin: 0.75rem 0 0.5rem;
   }
+  /* Upright, with the way back to live beside it, the line had 20 px left in Arabic. */
+  [data-cinema]:not([data-low]) .cine-to-live-words {
+    min-width: min-content;
+    max-width: 5.5rem;
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+  [data-cinema]:not([data-low]) .cine-left-clock {
+    display: inline;
+  }
+  [data-cinema]:not([data-low]) :is(.cine-start-aside, .cine-left-words) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .cine-middle {
     gap: 0.5rem;
   }
@@ -573,6 +599,12 @@ html[data-reduced-motion='true'] .player-osd {
   }
   :is(.cine-keys-start, .cine-keys-end) {
     gap: 0.5rem;
+  }
+}
+/* The narrowest phones: Back, Guide and Search stay within the margins in the longest languages too. */
+@container cinema (width < 24rem) {
+  .cine-top [data-ctl] {
+    padding-inline: 0.8125rem;
   }
 }
 /* A phone on its side: everything in one line each, the picture above it. */

@@ -72,6 +72,15 @@ describe('the full window', () => {
     expect(Math.min(...values('--cine-play'))).toBeGreaterThan(3);
     expect(Math.max(...values('--cine-play'))).toBe(4.5);
   });
+
+  it('leaves the scrub line its length on an upright phone beside the way back to live, whatever that is called', () => {
+    const phone = css.slice(css.indexOf('@container cinema (width < 48rem) {'), css.indexOf('@container cinema (width < 48rem) and (height < 46rem)'));
+    expect(phone).toMatch(/:not\(\[data-low\]\) \.cine-to-live-words \{[^}]*max-width: 5\.5rem;/);
+    // The label at the line's start and the words of the time left are out of sight there, not gone:
+    // a screen reader still has them. The time left stands there as a clock.
+    expect(phone).toMatch(/:not\(\[data-low\]\) :is\(\.cine-start-aside, \.cine-left-words\) \{[^}]*position: absolute;[^}]*clip-path: inset\(50%\);/);
+    expect(phone).toMatch(/:not\(\[data-low\]\) \.cine-left-clock \{\s*display: inline;/);
+  });
 });
 
 describe('the level sliders (.player-range)', () => {

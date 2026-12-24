@@ -72,26 +72,39 @@ function Scrub({ label, valueText, spans, ...options }: ScrubOptions & { label(a
   );
 }
 
-/** Back to what is on air: white, because behind live it is the one thing to do here. */
-function BackToLive({ id, label, onClick }: { id: string; label: string; onClick(): void }) {
+/**
+ * Back to what is on air, and how far behind it this is: white, because behind live it is the one
+ * thing to do here. On a phone held upright its words may take two lines, the label at the line's
+ * start steps aside and the time left is a clock (player.css), so there is a line left to aim at in
+ * every language.
+ */
+function BackToLive({ id, label, behind, onClick }: { id: string; label: string; behind?: number; onClick(): void }) {
   return (
-    <button
-      type="button"
-      data-ctl={id}
-      onMouseDown={pressKeepsFocus}
-      onClick={(e) => {
-        // It gives way to the live mark: hand keyboard focus to play and pause first, or it would
-        // fall to the page and the player's keys would stop working.
-        if (document.activeElement === e.currentTarget) {
-          e.currentTarget.closest('[data-player-controls]')?.querySelector<HTMLElement>('[data-ctl="play"]')?.focus({ preventScroll: true });
-        }
-        onClick();
-      }}
-      className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm font-semibold on-white hover:halo motion-safe:transition-[box-shadow,scale] motion-safe:active:scale-[0.955] pointer-coarse:h-[calc(44rem/15)]"
-    >
-      <span className="size-2 rounded-full bg-live-dot" aria-hidden />
-      {label}
-    </button>
+    <span className="cine-to-live">
+      {behind !== undefined && (
+        <span data-testid="behind-live" className="text-ui font-medium text-fg-muted tabular max-md:sr-only">
+          -{formatTime(behind)}
+        </span>
+      )}
+      <button
+        type="button"
+        dir="auto"
+        data-ctl={id}
+        onMouseDown={pressKeepsFocus}
+        onClick={(e) => {
+          // It gives way to the live mark: hand keyboard focus to play and pause first, or it would
+          // fall to the page and the player's keys would stop working.
+          if (document.activeElement === e.currentTarget) {
+            e.currentTarget.closest('[data-player-controls]')?.querySelector<HTMLElement>('[data-ctl="play"]')?.focus({ preventScroll: true });
+          }
+          onClick();
+        }}
+        className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm font-semibold on-white hover:halo motion-safe:transition-[box-shadow,scale] motion-safe:active:scale-[0.955] pointer-coarse:h-[calc(44rem/15)]"
+      >
+        <span className="size-2 shrink-0 rounded-full bg-live-dot" aria-hidden />
+        <span className="cine-to-live-words">{label}</span>
+      </button>
+    </span>
   );
 }
 
@@ -127,7 +140,7 @@ function LiveScrub({ shown }: { shown: boolean }) {
   const measured = from < to;
   return (
     <div dir="ltr" data-testid="cine-scrub-row" className="cine-scrub-row">
-      {measured && <span className={TIME}>{clock(from)}</span>}
+      {measured && <span className={cn(TIME, late && 'cine-start-aside')}>{clock(from)}</span>}
       {rewind ? (
         <Scrub
           min={from}
@@ -147,12 +160,7 @@ function LiveScrub({ shown }: { shown: boolean }) {
       )}
       {measured && <span className={cn(TIME, 'text-end')}>{current ? clock(to) : t('zapNow')}</span>}
       {late ? (
-        <>
-          <span data-testid="behind-live" className="shrink-0 text-ui font-medium text-fg-muted tabular max-md:sr-only">
-            -{formatTime(behind)}
-          </span>
-          <BackToLive id="golive" label={t('goLive')} onClick={() => usePlayerStore.getState().seekTo(mpv ? rewind.end - 1 : rewind.end)} />
-        </>
+        <BackToLive id="golive" label={t('goLive')} behind={behind} onClick={() => usePlayerStore.getState().seekTo(mpv ? rewind.end - 1 : rewind.end)} />
       ) : (
         <LiveBadge status={status} pulseKey={pulseKey} />
       )}
@@ -174,7 +182,7 @@ function TitleScrub({ shown }: { shown: boolean }) {
   const leftText = left === undefined ? undefined : left >= 60 ? timeLeftText(Math.round(left / 60), t, i18n.language) : t('common:timeLeft', { time: formatTime(left) });
   return (
     <div dir="ltr" data-testid="cine-scrub-row" className="cine-scrub-row">
-      <span data-testid="time-elapsed" className={TIME}>
+      <span data-testid="time-elapsed" className={cn(TIME, archive && 'cine-start-aside')}>
         {formatTime(position)}
       </span>
       {duration ? (
@@ -193,11 +201,20 @@ function TitleScrub({ shown }: { shown: boolean }) {
         </span>
       )}
       {leftText && (
-        <span data-testid="time-left" title={formatTime(length)} className={cn(TIME, 'text-end')}>
+        <span data-testid="time-left" title={formatTime(length)} className={cn(TIME, 'text-end', archive && 'cine-left-words')}>
           {leftText}
         </span>
       )}
-      {archive && <BackToLive id="watchlive" label={t('watchLive')} onClick={watchLive} />}
+      {archive && (
+        <>
+          {left !== undefined && (
+            <span aria-hidden className={cn(TIME, 'cine-left-clock')}>
+              -{formatTime(left)}
+            </span>
+          )}
+          <BackToLive id="watchlive" label={t('watchLive')} onClick={watchLive} />
+        </>
+      )}
     </div>
   );
 }

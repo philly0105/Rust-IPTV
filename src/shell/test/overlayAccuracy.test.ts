@@ -66,7 +66,7 @@ describe('shortcut overlay accuracy', () => {
     expect(has('space', 'scStreamingPreview')).toBe(true);
   });
 
-  it("documents the guide grid's own keys and Home's rail jumps under their areas (a11y-keyboard-10)", () => {
+  it("documents the guide grid's own keys and the steps between Home's rows under their areas (a11y-keyboard-10)", () => {
     const has = (combo: string, area: string) => DOCUMENTED_SHORTCUTS.some((d) => d.combo === combo && d.area === area);
     for (const c of ['arrowup', 'arrowleft', 'pageup', 'home', 'mod+home', 'end', 'enter', 'shift+f10', 'contextmenu']) expect(has(c, 'Guide'), c).toBe(true);
     for (const c of ['arrowup', 'arrowdown']) expect(has(c, 'Home'), c).toBe(true);
@@ -255,9 +255,9 @@ describe('shortcut overlay accuracy', () => {
   it('merges a feature area registered under its translated name with the documented area', () => {
     const label = (a: string) => (a === 'Live' ? 'Live TV' : a);
     const groups = groupShortcuts(
-      [{ combo: 'mod+b', description: 'Toggle sidebar (live)', area: 'Live TV' }],
+      [{ combo: 'mod+b', description: 'Groups (live)', area: 'Live TV' }],
       [
-        { combo: 'mod+b', description: 'Sidebar (doc)', area: 'Live' },
+        { combo: 'mod+b', description: 'Groups (doc)', area: 'Live' },
         { combo: 'digit', description: 'Digits (doc)', area: 'Live' },
         { combo: 'mod+k', description: 'Palette', area: 'Global' },
       ],
@@ -265,7 +265,7 @@ describe('shortcut overlay accuracy', () => {
     );
     expect(groups.map(([a]) => a)).toEqual(['Global', 'Live TV']);
     const live = groups.find(([a]) => a === 'Live TV')![1];
-    expect(live.map((s) => s.description)).toEqual(['Toggle sidebar (live)', 'Digits (doc)']);
+    expect(live.map((s) => s.description)).toEqual(['Groups (live)', 'Digits (doc)']);
   });
 
   it('the filter matches printed key names, not only the combo syntax', () => {

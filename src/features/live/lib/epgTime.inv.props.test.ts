@@ -107,7 +107,7 @@ describe('floorLocal', () => {
     expect(floorLocal(autumn, 60)).toBe(Date.UTC(2026, 3, 4, 14, 0));
   });
 
-  it('Lord Howe: the ribbon ticks 01:00 then 03:00 in spring and 01:00 then 02:00 in autumn, never 01:30', () => {
+  it('Lord Howe: the ticks are 01:00 then 03:00 in spring and 01:00 then 02:00 in autumn, never 01:30', () => {
     process.env.TZ = 'Australia/Lord_Howe';
     const iso = (ts: number[]) => ts.map((x) => new Date(x).toISOString());
     expect(iso(localHourTicks(Date.UTC(2026, 9, 3, 14), Date.UTC(2026, 9, 3, 16, 1)))).toEqual(['2026-10-03T14:30:00.000Z', '2026-10-03T16:00:00.000Z']);

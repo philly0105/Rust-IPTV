@@ -12,7 +12,7 @@ This guide covers the desktop app for Windows and macOS and the same interface i
 - [Catch-up](#catch-up)
 - [Game Day](#game-day)
 - [Streaming](#streaming)
-- [Movies and series](#movies-and-series)
+- [Movies and shows](#movies-and-shows)
 - [The player](#the-player)
 - [Picture-in-picture](#picture-in-picture)
 - [Multi-view](#multi-view)
@@ -24,7 +24,7 @@ This guide covers the desktop app for Windows and macOS and the same interface i
 - [Phones and touch screens](#phones-and-touch-screens)
 - [Appearance, language and startup](#appearance-language-and-startup)
 - [Keyboard shortcuts](#keyboard-shortcuts)
-- [Movie and series details from TMDB](#movie-and-series-details-from-tmdb)
+- [Movie and show details from TMDB](#movie-and-show-details-from-tmdb)
 - [Backups and migrating from IPTVnator](#backups-and-migrating-from-iptvnator)
 - [Using it in a browser (server mode)](#using-it-in-a-browser-server-mode)
 - [Your data](#your-data)
@@ -60,7 +60,7 @@ The places are in the bar along the top of the window: Home, Live, Guide, Movies
 
 ## Sources
 
-"Sources and settings" at the end of the top bar (on a phone, Sources under More) opens the Sources page; Settings is the tab beside it. A dot on that button means that a source needs a look: its last refresh failed, or its subscription has ended or soon will.
+"Sources and settings" at the end of the top bar (on a phone, under Sources in More) opens the Sources page; Settings is the tab beside it. A dot on that button means that a source needs a look: its last refresh failed, or its subscription has ended or soon will.
 
 - The box at the top adds a source, as on [first start](#getting-started).
 - Each source says how many channels, movies and shows it has and when it was last updated. Press its name to open it.
@@ -126,8 +126,8 @@ The filter applies wherever live channels appear: Live TV and its groups with th
 - The channels are the rows, time runs along the top, and the white line is now. The top of the page shows one programme, with its picture, what it is about and what can be done with it: until you choose one, what plays, or what is on now on the first channel.
 - Press a programme to bring it to the top. Press it again to watch what is on now, to play a finished one from catch-up, or to open the details of a later one. On a phone the first press opens the details.
 - The arrow keys move between programmes and channels, the top follows them, and Enter is the second press.
-- With a mouse, a programme has its own button at its end while the pointer is on it: "Watch", "Record", or "Remind me" where recording is not available.
-- While the channel at the top plays, its moving picture is the picture of the page. Choose another programme and what plays moves to a small picture in the corner; press that to fill the window.
+- With a mouse, a programme has its own button at its end while the pointer is on it: "Watch", "Record", or "Remind me" where recording is not available. A short programme has no room for one until you zoom in.
+- While the programme at the top plays, its moving picture is the picture of the page, and the white button is "Full window" instead of "Watch live" or "Play from catch-up". Choose another programme and what plays moves to a small picture in the corner; press that to fill the window.
 - "Yesterday", "Now", "Tonight", "Tomorrow" and the two days after it are a press away in the row over the channels, and the arrows at its end ("Earlier" and "Later") go one to three hours at a time, as much as the window shows.
 - The time window is part of the URL, so Back and Forward step through it and a link opens the same window. T, or the day beside the arrows, jumps to a date and time. On a phone, "Jump to date and time" is in "More actions" at the top.
 - The search (the magnifier in the row over the channels, / or Ctrl+F; on a phone, the search icon at the top) finds channels by name and searches programme titles for the next 14 days, grouped by day; picking a hit moves the grid to it and marks the channel. The Search page (Ctrl+F on a page without a search box of its own) and the command palette find programmes too, and open the guide at the one you pick.
@@ -136,7 +136,7 @@ The filter applies wherever live channels appear: Live TV and its groups with th
 - "Filter by genre" picks out movies, sports, news, programmes for kids, or series and shows, and fades the rest.
 - "More actions" has "Previous day" and "Next day", "Zoom in" and "Zoom out" (or Ctrl+scroll over the grid), which change the time scale, "Guide settings", and "Go to playing" while the row of the channel that plays is out of sight.
 - A channel's right-click menu has "Match guide channel" and the favorite toggle; "…" at the top opens the same menu for the channel shown there.
-- When an Xtream channel has nothing in the XMLTV guide, the app shows the provider's own now and next, marked "From the provider's guide" in a programme's details. Turn it off in Settings > TV guide.
+- When an Xtream channel has nothing in the XMLTV guide, the app shows the provider's own now and next, marked "From the provider's guide" in a programme's details. Settings > TV guide > "Fill gaps from the provider" turns it off.
 - A guide that runs early or late can be shifted per source (Edit dialog, Guide tab, in minutes) and per channel ("Match guide channel", Time shift for this channel). Both come on top of the global shift in Settings > TV guide; a channel's own shift replaces the playlist's `tvg-shift`.
 
 ## Catch-up
@@ -180,7 +180,7 @@ Things to know:
 Streaming (in the top bar, after Shows; on phones under More) sorts the movies and series of all your sources by streaming service, with a tab for each service, drawn in that service's style. There are twelve possible tabs: Netflix, Disney+, Apple TV+, Prime Video, HBO Max, Hulu, Paramount+, Peacock, Showtime, Discovery+, Crunchyroll and Viaplay.
 
 - A tab appears when a movie or series group in one of your playlists carries the service's name, such as "NETFLIX MOVIES", "DISNEY+ SERIES" or "AMAZON SERIES" (Amazon counts as Prime Video, Apple as Apple TV+, HBO as HBO Max). A live group with the service's name adds a Live row to the tab but does not make one on its own, and a service with no titles has no tab. Names that only look alike stay out: "PARAMOUNT PICTURES" is not Paramount+, "TURKISH ATV SERIES" is not Apple TV+, SkyShowtime is not Showtime, and plain "DISCOVERY" is the TV channel, not Discovery+. Tabs come in order of how many titles they hold, most first, unless you set an order in Settings > Streaming. Until there is a tab, Streaming stays out of the top bar, the More sheet and the command palette.
-- Opening a tab hands the window to that service: the app's top bar (on a phone, the tab bar) steps aside, and the service's top bar, colours, type and cards take over, always in a dark theme. The strip of tabs stays at the top; switching tabs keeps you on Series, Movies or My List when you were there. The first time you open a tab in a session, a short entrance animation plays, and any key or click skips it. Exit at the end of the top bar, or Esc, leaves the tab for the page you came from (Home when you opened it straight away, for example after a restart). Every page of a tab has its own address, so a reload opens the same tab and page (and so does the next start, while Settings > General > On startup returns to the last screen), and Streaming itself opens the tab you used last. Back from a title returns to the same place in the rows.
+- Opening a tab hands the window to that service: the app's top bar (on a phone, the tab bar) steps aside, and the service's top bar, colours, type and cards take over, always in a dark theme. The strip of tabs stays at the top; switching tabs keeps you on Series, Movies or My List when you were there. The first time you open a tab in a session, a short entrance animation plays, and any key or click skips it. Exit at the end of the top bar, or Esc, leaves the tab for the page you came from (Home when you opened it straight away, for example after a restart). Every page of a tab has its own address, so a reload opens the same tab and page (and so does the next start, while Settings > General > "When the app opens" is "Where I left off"), and Streaming itself opens the tab you used last. Back from a title returns to the same place in the rows.
 - Each tab has Home, Series, Movies and My List in its top bar, and a search field that searches only that service (type at least two letters; words can come in any order). Home has a banner of the newest titles over rows:
   - Continue watching (what you started from this service) and My List (what you saved from it).
   - "New on" the service, all its titles newest first, and "Top rated" once at least 10 of its titles have a rating. Some tabs show the first ten of Top rated beside large numbers.
@@ -190,7 +190,7 @@ Streaming (in the top bar, after Shows; on phones under More) sorts the movies a
   - "Live on" the service, the channels of its live groups. A channel plays at once, and Open in Live TV opens the first of those groups.
 - Series and Movies are the same page for one kind, with a smaller banner and no Live row. See all on a row opens its titles in a grid that sorts by Recently added, Top rated, Year or Name.
 - On Disney+, the Marvel, Pixar, Star Wars and National Geographic rows become tiles under Brands; a tile opens all its titles. A group named only after one of those brands, such as "MARVEL MOVIES", counts as Disney+, unless it also names DC.
-- The banner moves on to the next featured title every few seconds. With [TMDB](#movie-and-series-details-from-tmdb) on, the banner shows TMDB's backdrop and plot for the title on show; without it, the provider's backdrop or the poster. Play (Resume when you started it) plays a movie; a series has Episodes, which opens its page.
+- The banner moves on to the next featured title every few seconds. With [TMDB](#movie-and-show-details-from-tmdb) on, the banner shows TMDB's backdrop and plot for the title on show; without it, the provider's backdrop or the poster. Play (Resume when you started it) plays a movie; a series has Episodes, which opens its page.
 - A title you open from a tab opens its usual page (resume, episodes, downloads, My List, trailers) in the tab's look, and its links (similar titles, the same title on your other sources) stay in the tab. Play fills the window. Esc shows the page again, with the title going on in the strip, and the next Esc goes back to where you were in the tab. A press on the strip opens the title's page in the tab you started it from, even after you switch tabs; a title you started outside the tabs opens its usual page.
 - The language button in the top bar picks what the tab shows: English, All languages, or one of the languages its groups carry. It starts by following Settings > General > English only (English while that is on, All languages while it is off), where English means groups in English, multi-subtitle groups and groups with no language. A different choice is remembered for that tab on this device, a dot on the button marks it, and "Follows the English only setting" in the menu goes back. When a language leaves a tab empty, the tab says so and offers Show all languages.
 - "Groups in this tab", beside the language button, lists every playlist group that feeds the tab, under Series, Movies and Live, with its source, title count and language. Turn a group's switch off to leave it out of this tab; Movies, Shows and Live keep it. Groups you hid in Movies, Shows or Live never feed a tab; the sheet lists them as hidden with a link to the page where you unhide them.
@@ -212,47 +212,63 @@ Things to know:
 - Parental controls and hidden groups apply here as they do in Movies and Shows.
 - The looks use open-licensed typefaces that come with the app, and each service's name is set in one of them. They are not the services' own logos or fonts, nothing is loaded from the services, and Tsrust IPTV is not connected with any of them.
 
-## Movies and series
+## Movies and shows
 
 At the top of a source's Movies and Shows pages is one title, over its picture: a good one from what came in last that you have not started. "Play" starts it (a show goes on with the episode that is next), "Details" opens its page, and "…" has the rest of its menu. The rows below are Continue watching, Recently added, Top rated, then one for each of the first categories.
 
 - Movies and episodes remember where you stopped. The title's page then offers "Resume", with how much is left, and "Start over".
 - Press a picture in Continue watching to go on from there. Its menu (a right-click or a long press) has "Go to details", "Mark as watched" and "Remove from continue watching".
 - The names above the rows open all movies or shows, or one category. The list button after them, and "All categories" at the foot of the page, show every category, with a filter to find one by name.
-- "Year" ("Choose years…" at its end takes any two), "Rating" and "Sort by" choose which titles you see and in what order. "Language" is there when the provider files its categories under languages, and "Streaming service" when several are named after one. In a category your choices stay while you go to another, and the address keeps them.
+- "All years" ("Choose years…" at the end of its list takes any two), "Any rating" and the order beside them ("Recently added" until you change it) choose which titles you see and which come first. "All languages" is there when the provider files its categories under languages, and "All services" when several are named after a streaming service. In a category your choices stay while you go to another, and the address keeps them.
 - "Hide watched", in the "…" beside the categories (or Shift+W), leaves out what you have seen. "Manage categories", in the same menu, hides the categories you do not want.
 - Ctrl+F or / searches the source's movies or shows; in a category with a dozen titles or more it searches that category.
 - A poster's menu (a right-click, a long press, Shift+F10 or the context-menu key) has "Play", "Open details", "Add to My List" and "Mark as watched". S adds the title under the cursor to My List or takes it out, and in a category W marks it watched or unwatched. A watched title has a tick.
 - "…" on a title's page has "Add to favorites", "Mark as watched" ("Mark show watched" on a show's) and, for a movie, "Download". When another of your sources has the same movie, "Other sources" is there too: play that copy, or choose the source that Play uses. A downloaded movie plays from this device, and "Stream instead" plays it from the provider.
 - Press an episode of a show to play it. Its "…" has "Details", with the whole of what it is about, "Mark as watched" and "Download". The "…" beside the seasons marks a whole season watched and shows the episodes as pictures or as a list, and a long season has a field to find an episode by its number or name.
 - Near the end of an episode, a card counts down to the next one. Use "Play now" to skip the countdown, or press N to play the next item in the queue. Shift+P goes back one episode, and so does "Previous episode" in the "…" of the show's page while it plays.
-- Movie and series pages can show plots, cast, trailers and more from TMDB when you turn it on; see [Movie and series details from TMDB](#movie-and-series-details-from-tmdb). A person under Cast then opens a page with those of their titles that this source has.
+- Movies and shows can have plots, cast, trailers and more from TMDB when you turn it on; see [Movie and show details from TMDB](#movie-and-show-details-from-tmdb). A person under Cast then opens a page with those of their titles that this source has.
 
 ## The player
 
-- A stream that drops or stalls is reconnected quietly (up to three tries in about 20 s), and a movie picks up where it stopped. Settings > Playback > "Reconnect dropped streams".
-- Picture (player settings menu): aspect ratio (Original, 16:9, 4:3, Stretch), zoom or crop (Crop to fill, 110 %, 125 %, 150 %) and, with the MPV player, deinterlacing. The choice applies to every channel and is kept until you set it back.
-- Sync (settings menu or right-click menu) shifts subtitles and audio in 100 ms steps. Audio delay needs the MPV player; subtitle delay works in every player. Both go back to zero when the stream changes.
-- Stream info (I, or the settings and right-click menus) shows the engine, codecs, resolution, frame rate, bitrates, channels, hardware decoding, dropped frames, buffer, container and server host. It never shows the full URL or credentials.
-- Subtitle files: in the player's options menu (Shift+C), Subtitles > "Load subtitle file…" takes SRT, WebVTT or ASS/SSA files, and Off turns them off. Settings > Playback sets the subtitle size, colour, background and position with a live preview; the player menu changes the same look in place.
-- Sleep timer (player settings menu, or Z to cycle off, 15, 30, 45, 60 and 90 minutes): stop after a number of minutes, at the end of the programme (live TV, from the guide), or at the end of the episode or movie. A minute before the end a notice offers "Keep watching" or "Cancel timer"; then the sound fades out over the last 30 seconds and live TV stops or a video pauses.
-- Screenshots: the camera button in the player controls, "Take screenshot" in the embedded MPV right-click menu, or S while a video plays saves the current frame as a PNG in `Pictures\Tsrust IPTV` on Windows or `~/Pictures/Tsrust IPTV` on macOS (in `screenshots` in the app data folder when there is no Pictures folder), with an Open button in the toast. In the browser the picture goes to your downloads. A stream whose server forbids copying its picture (no CORS) says so. With an external player or radio the button stays but is disabled and says why.
+- The player fills the window. "Back" (or Esc) shows the page again, and what plays goes on in the strip along the foot of the window; "Full window" in the strip, or Shift+F, opens the player again. A radio station plays in the strip.
+- "Guide" and "Search" beside "Back" go to those pages while it plays on.
+- The controls go away after a few seconds. Move the mouse, tap the picture or press Tab to bring them back.
+- "Channels", "Up next", "Episodes" (of a show), "More like this" (for a movie) and "More" open a panel under the picture, which stays in view. The names at the top of the panel lead from one to the other. Esc, "Close" or a press on the picture puts it away.
+- "Up next" has the channel's programmes: the ones before, to watch again on a channel with catch-up, and the ones to come, to record or to be reminded of.
+- "Subtitles" turns them on and off. The arrow beside it (or Shift+C) opens "Subtitles and audio", with the languages of both.
+- On a touch screen, a double tap on the left or right side of the picture goes 10 s back or ahead (live TV only when the stream can seek).
+- A stream that drops or stalls is reconnected quietly (up to three tries in about 20 s), and a movie picks up where it stopped. Settings > Playback > "Reconnect when playback drops".
+- Picture ("More", or the right-click menu): aspect ratio (Original, 16:9, 4:3, Stretch), zoom or crop (Crop to fill, 110 %, 125 %, 150 %) and, with the MPV player, deinterlacing. The choice applies to every channel and is kept until you set it back.
+- Sync ("Subtitles and audio", or the right-click menu) shifts subtitles and audio in 100 ms steps. Audio delay needs the MPV player; subtitle delay works in every player. Both go back to zero when the stream changes.
+- Stream info (I, "More", or the right-click menu) shows the engine, codecs, resolution, frame rate, bitrates, channels, hardware decoding, dropped frames, buffer, container and server host. It never shows the full URL or credentials.
+- Subtitle files: "Load subtitle file…" in "Subtitles and audio" takes SRT, WebVTT or ASS/SSA files, and "Off" turns them off. Settings > Subtitles sets the subtitle size, colour, background and position with a live preview; "Subtitle style" in the player changes the same look in place.
+- Sleep timer ("More", or Z to cycle off, 15, 30, 45, 60 and 90 minutes): stop after a number of minutes, at the end of the programme (live TV, from the guide), or at the end of the episode or movie. A minute before the end a notice offers "Keep watching (+15 min)" or "Cancel timer"; then the sound fades out over the last 30 seconds and live TV stops or a video pauses.
+- Screenshots: "Take screenshot" (under "More" and in the right-click menu), or S while a video plays, saves the current frame as a PNG in `Pictures\Tsrust IPTV` on Windows or `~/Pictures/Tsrust IPTV` on macOS (in `screenshots` in the app data folder when there is no Pictures folder), with an Open button in the toast. In the browser the picture goes to your downloads. A stream whose server forbids copying its picture (no CORS) says so. There is no picture to save from an external player or a radio station.
 
 ### mpv and VLC
 
-The built-in player is the default. To play inside the window with mpv in the desktop app, make mpv available (on Windows, put `mpv.exe` in `vendor/mpv/` beside the app, or install it with WinGet, Scoop or Chocolatey; on macOS, install it with Homebrew: `brew install mpv`), then choose Embedded mpv under Settings > Playback > Player. That setting has a row for each kind of content (Live TV, Catch-up TV, and Movies and series), so each can use its own player; a row you have not set uses the player chosen before. On Windows, if the app can't find mpv, set its path in Settings > External players; on macOS, embedded mpv loads Homebrew's `libmpv` and ignores that setting. The same rows offer mpv and VLC as external players, in their own window. See [mpv not found](#mpv-not-found).
+The built-in player is the default. To play inside the window with mpv in the desktop app, make mpv available (on Windows, put `mpv.exe` in `vendor/mpv/` beside the app, or install it with WinGet, Scoop or Chocolatey; on macOS, install it with Homebrew: `brew install mpv`), then choose Embedded mpv under Settings > Playback > Player. That setting has a row for each kind of content (Live TV, Catch-up TV, and Movies and shows), so each can use its own player; a row you have not set uses the player chosen before. On Windows, if the app can't find mpv, set its path in Settings > External players; on macOS, embedded mpv loads Homebrew's `libmpv` and ignores that setting. The same rows offer mpv and VLC as external players, in their own window. See [mpv not found](#mpv-not-found).
 
 ## Picture-in-picture
 
-The PiP button in the player controls, or "Picture in picture" in the video's right-click menu, works differently in the two in-app players.
+The "Picture in picture" button in the strip and in the player, or "Picture in picture" in the video's right-click menu, works differently in the two in-app players.
 
-With the built-in player, in the desktop app and in the browser, the video moves into the browser engine's own floating PiP window, which stays on top of other windows. Press the PiP button again, or use the floating window's own controls, to bring the video back. The button is missing when the browser does not support picture-in-picture.
+With the built-in player, in the desktop app and in the browser, the video moves into the browser engine's own floating PiP window, which stays on top of other windows. Press the button again, or use the floating window's own controls, to bring the video back. When the browser does not support picture-in-picture, the strip has no such button, and the one in the player is "Small player", which goes back to the page with the video in the strip.
 
-With embedded mpv, the app window itself shrinks to a small always-on-top player. On Windows, resizing keeps the video's aspect ratio; on macOS it does not. Esc, F, or the restore button in the PiP title bar returns to the full window at its previous size and position. If you quit while in PiP, the next launch opens at the normal window size, not the PiP size: the saved window state never records PiP bounds.
+With embedded mpv, the app window itself shrinks to a small always-on-top player. On Windows, resizing keeps the video's aspect ratio; on macOS it does not. Esc, F, or "Exit picture in picture" at its top gives the app window its previous size and position back. If you quit while in PiP, the next launch opens at the normal window size, not the PiP size: the saved window state never records PiP bounds.
 
 ## Multi-view
 
-Multi-view plays two to four live channels at once: right-click a channel and choose "Add to multi-view", or open Multi-view and click one of the recent or favorite channels in the next free frame ("More channels…" opens the full list). Pick side by side, a grid of four, or one large and three small. Only the tile you click has sound. When a source would play on more tiles than its account allows connections, the page warns. The [multi-view keys](#multi-view-page) are listed with the other shortcuts.
+Multi-view plays up to four live channels at once. "Multi-view" at the top of Live opens it. "Add to multi-view", in a channel's right-click menu and under "More" in the player, puts a channel there.
+
+- The next free place offers recent and favorite channels; press one to add it. "Add a channel" opens the full list.
+- One channel has the sound and says "Sound on". Press "Listen" on another, or its picture, to hear that one instead. Press "Sound on" to mute it.
+- "One large" and "Same size" are two ways to lay the channels out. "More actions" has all three by name (Side by side, Grid of four, One large, three small), and "Clear wall".
+- Point at a channel to make it large, to watch it in the player or to close it. Its "…" menu has the same, with "Replace" and "Move to another slot". You can also drag one channel onto another to swap them.
+- Under the channels are the number of connections in use, the volume of the whole wall, and full screen.
+- When a source would play on more tiles than its account allows connections, the page warns.
+
+The [multi-view keys](#multi-view-page) are listed with the other shortcuts.
 
 ## Recording and reminders
 
@@ -260,7 +276,7 @@ In the desktop app, embedded mpv can record the playing stream (`mpv.record`). F
 
 Scheduled recordings and reminders:
 
-- In the TV guide, the programme dialog and the now/next ribbon offer "Remind me" and "Record". The ribbon's record menu can also record the channel for 30 minutes to 3 hours. A bell or a red dot marks those programmes in the grid and list views.
+- A programme's details in the TV guide, and "Up next" in the player, offer "Remind me" and "Record". "Record" in the player's controls records what is on now to its end; press it again to stop. "Record…" in a channel's menu on Live can also record the channel for 30 minutes to 3 hours. A bell or a red dot marks those programmes in the grid and list views.
 - Reminders fire a few minutes before the start (Settings > Recording) while the app runs, including when it is hidden in the tray. They show a system notification and a toast with "Watch now", or switch to the channel with Undo.
 - Recordings run without the player, as a direct copy for plain MPEG-TS streams (and Xtream live channels) or through a headless mpv for HLS and DASH, with 1 minute of padding before and 5 after by default. Files are named `<Channel> - <Programme> - <YYYY-MM-DD HHmm>.ts`. A dropped stream is retried into part files. A recording that was due while the app was closed is marked missed.
 - Library > Scheduled lists what is recording now, what is coming up, and recent results. My videos > Recordings plays, shows and deletes the files. A delete waits eight seconds for Undo; closing the app or the page in that time carries it out. On Windows the file goes to the Recycle Bin; on macOS and on Linux, as in the Docker image, it is deleted for good. Show in folder is in the desktop app only.
@@ -285,7 +301,7 @@ While a download runs, its row shows how many connections and sources it uses, f
 - one sentence on what holds the speed back, such as "More connections no longer add speed", "<source> allows 2 connections at once", or a provider that caps each connection;
 - "Recent changes": what happened in the last minute, such as a copy joining or leaving, a connection test's result, or a fall back to one connection ("The downloads folder's drive can't hold a split file, so it downloads on one connection", or "Extra connections could not be opened, so it downloads on one connection").
 
-Settings > General > Downloads has four related settings:
+Settings > Downloads has four related settings:
 
 - Max connections per file: Auto (the default) or a fixed number from 1 to 8.
 - Use other sources to speed up downloads (on): when another of your sources has the same file, byte for byte, the download reads from both. The app checks the copies match before it uses one and again while it downloads, and drops a copy that stops matching. Turning it off takes effect at once, also for downloads already running.
@@ -340,12 +356,13 @@ Below 640 px the places are in a tab bar at the bottom: Home, Live (the source y
 In a window that is narrow but not a phone, the top bar closes up step by step: first its spacing, then only the place you are in keeps its name and the others show their icons. Point at an icon for its name.
 
 - The strip of what plays sits above the tab bar, with the picture, the name, play and Close. A tap opens the page of what plays, and a swipe down closes the player.
-- In the player, a tap shows or hides the controls instead of pausing; use the play button to pause. A double tap goes fullscreen. Mouse clicks still pause.
+- In the player, a tap shows or hides the controls instead of pausing; use the play button to pause. A double tap in the middle goes fullscreen, and one near the left or right edge goes 10 seconds back or ahead. Mouse clicks still pause.
 - A long press opens the menu that a right-click opens with a mouse.
+- Settings starts with the list of its sections. Press one to open it; Back returns to the list.
 
 ## Appearance, language and startup
 
-- Settings opens on Everyday, the few settings most people change; the other sections have the rest, and "Search settings" finds one by name.
+- Settings opens on Everyday, the few settings most people change (on a phone, on the list of its sections). The other sections have the rest, and "Search settings" finds one by name.
 - Settings > Look: a dark or light theme, or the one your device uses, and "True black" for the dark theme. "Color" is "From the picture", so the app takes the colour of what is on screen, or one of six colours that stay. "Spacing" can be compact, "Text and button size" goes from 90 to 125 %, and you choose the size of posters and what Home shows.
 - The UI ships in 19 languages (Settings > General > Language; English is the fallback). English is bundled with the app; every other locale is loaded when you pick it or on start-up, and the first frame waits for it, so there is no English flash.
 - Settings > General > "English only" hides channels, movies and shows whose name or group marks another language. Anything without a clear language still shows.
@@ -371,7 +388,7 @@ Press `?` in the app for the full list. The main ones:
 | ? | Shortcut help |
 | Ctrl+B | Open or close the groups (live TV) |
 | T | Jump to a date and time (TV guide) |
-| 0-9 | Type a channel number to zap; Enter zaps at once instead of waiting. In the TV guide, go to that channel's row |
+| 0-9 | Type a channel's number to switch to it, in live TV or over any page that live TV covers; Enter switches at once instead of waiting. In the TV guide, go to that channel's row |
 | Page Up / Page Down | Previous / next channel (live TV; from a custom list, the list's order) |
 | Shift+Page Up / Shift+Page Down | Page through the focused channel list (plain Page Up / Page Down change the channel while live TV plays) |
 | Space or K | Play / pause |
@@ -409,7 +426,7 @@ Press `?` in the app for the full list. The main ones:
 | Backspace | Back to My videos from a video's page |
 | Esc | Close the open dialog or overlay; leave fullscreen, then the full window; leave picture-in-picture; in a category, and on the page of a movie, show or actor, go back to where you came from (a grid returns to the title you opened) |
 
-Space, the arrows and Page Up / Page Down control the player while it is expanded on a page, fullscreen, in picture-in-picture, or focused. While only the mini player shows and focus is on the page, they scroll the page and move through its lists and radio buttons as usual. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, Ctrl+Alt+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
+Space, the arrows and Page Up / Page Down control the player while it fills the window, in fullscreen, in picture-in-picture, on a video's page in My videos, or while focus is on the strip. While what plays is in the strip and focus is on the page, they scroll the page and move through its lists and radio buttons as usual; only on Live and on a channel list do Page Up and Page Down still change the channel. Over an open dialog the app's shortcuts are off except Esc, F11, Ctrl+Shift+L, Ctrl+Alt+L, and Ctrl+K inside the command palette (it closes it). Ctrl+F, and Ctrl+R in the desktop app, also do nothing in a text field, so they never throw away what you typed.
 
 ### Multi-view page
 
@@ -420,11 +437,12 @@ Space, the arrows and Page Up / Page Down control the player while it is expande
 | M | Mute or unmute the wall |
 | L | Next layout that holds the tiles |
 | A | Add a channel |
-| Arrow keys | Move focus between tiles and empty slots |
+| Arrow keys | Move focus between the tiles and the free place, and on to the page's buttons |
 | Home / End | Focus the first or last slot |
 | Enter or Space | Give the focused tile the sound |
 | R | Replace the focused tile's channel |
 | S | Move the focused tile: press S, then S or Enter on another tile to swap the two (S again on the same tile, or Esc, cancels) |
+| Z | Make the focused tile the large one, or put it back |
 | Delete or Backspace | Close the focused tile (Undo in the toast) |
 
 ### Streaming page
@@ -441,9 +459,9 @@ Space, the arrows and Page Up / Page Down control the player while it is expande
 | S | Add or remove the focused title in My List (See all, Search and My List grids) |
 | Esc | On Home, Series, Movies and My List: leave the tab for the page you came from. On Search and See all: go back inside the tab. On a title page: go back to where you were in the tab. In the search field, the first Esc leaves the field |
 
-## Movie and series details from TMDB
+## Movie and show details from TMDB
 
-Movie and series pages can show plots, cast, trailers, ratings, artwork, similar titles, and actor pages from TMDB. This is off by default. Turn it on in Settings > Posters and details and enter your own API key there, or put `TMDB_API_KEY=...` in a `.env` file in the app data folder or the working directory (see `.env.example`). A key saved in Settings wins over the `.env` file. Results are cached in SQLite.
+Movies and shows can have plots, cast, trailers, ratings, artwork, similar titles, and actor pages from TMDB. This is off by default. Turn it on in Settings > Posters and details and enter your own API key there, or put `TMDB_API_KEY=...` in a `.env` file in the app data folder or the working directory (see `.env.example`). A key saved in Settings wins over the `.env` file. Results are cached in SQLite.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
@@ -490,7 +508,7 @@ Use "Cancel import" on the source card, or Cancel in the Add source dialog. For 
 
 ### The TV guide is empty after an update
 
-This version clears the saved guide once on its first start (database migration 0007) and the next EPG refresh, which starts within a minute of start-up, downloads every guide again. Settings > Guide > "Refresh all guides" starts it at once.
+This version clears the saved guide once on its first start (database migration 0007) and the next EPG refresh, which starts within a minute of start-up, downloads every guide again. Settings > TV guide > "Refresh all guides" starts it at once.
 
 ### A source fails to load
 

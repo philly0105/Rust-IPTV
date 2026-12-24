@@ -366,6 +366,7 @@
   "errorRequired": "ضروري.",
   "errorUrlInvalid": "دخّل عنوان كامل، بحال http://example.com/guide.xml.",
   "errorUrlScheme": "غير عناوين http و https اللي خدامين هنا.",
+  "errorUrlSpaces": "العنوان ما يمكنش يكون فيه فراغات. عاود نسخ الرابط.",
   "errorEpgDuplicate": "هاد الـURL ديجا كاين فاللائحة.",
   "errorPortNumber": "دخّل رقم صحيح.",
   "errorPortRange": "استعمل بورت بين 1024 و 65535.",

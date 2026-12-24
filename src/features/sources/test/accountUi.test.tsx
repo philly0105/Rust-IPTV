@@ -151,7 +151,7 @@ function renderAlerts(sources = [xtream('a')]) {
   );
 }
 
-describe('dashboard expiry alerts', () => {
+describe("Home's expiry alerts", () => {
   it('lists expired then expiring sources with a link to each', async () => {
     rpcMock.handlers['settings.get'] = () => settings();
     rpcMock.handlers['account.statusAll'] = () => [account('a', { expDate: at(2 * DAY) }), account('b', { status: 'Expired' })];

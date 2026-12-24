@@ -3,7 +3,6 @@
   "sourceCount_one": "{{count, number}} 个播放源",
   "sourceCount_other": "{{count, number}} 个播放源",
   "listLabel": "你的播放源",
-  "add": "添加播放源",
   "addSource": "添加播放源",
   "noSourcesAdd": "添加来源",
   "addSourceSubmit": "添加播放源",
@@ -189,8 +188,6 @@
   "statChannels_one": "频道",
   "statChannels_other": "频道",
 
-  "removeTitle": "移除 {{name}}？",
-  "removeBody": "其频道、收藏、观看记录和我的片单中的影片将一并移除。你之后可以重新添加此播放源。",
   "removedTitle": "已移除 {{name}}",
   "removeFailed": "无法移除 {{name}}",
 

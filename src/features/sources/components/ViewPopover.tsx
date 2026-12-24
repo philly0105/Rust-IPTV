@@ -4,13 +4,13 @@ import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent
 import { Badge, Button } from '@/ui';
 
 /**
- * The Sources toolbar's sort and filters behind one small button on wider windows (a phone opens
- * the same selects in a bottom sheet). Three bordered selects, each as wide as its longest option,
- * were the heaviest chrome on the page, above a list of a few cards.
+ * The sort and filters of the list of sources behind one small button on wider windows (a phone opens
+ * the same selects in a bottom sheet): three selects, each as wide as its longest option, would
+ * outweigh the few sources under them.
  *
  * The button names the current sort and counts the choices that differ from the default; it opens
  * a panel under it with the labelled selects. The panel is not modal and sits right after the
- * button in the DOM, so Tab goes on through it to the toolbar's other buttons. Escape closes it and
+ * button in the DOM, so Tab goes on through it to the buttons after it. Escape closes it and
  * gives focus back to the button; a press outside it, or focus moving elsewhere, closes it too.
  */
 export function ViewPopover({

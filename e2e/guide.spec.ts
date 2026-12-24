@@ -136,9 +136,10 @@ test.describe.serial('guide: window, jump, search, series', () => {
     // Pick a hit that has not started: the grid moves to it.
     await field.fill('news');
     await expect(panel).toHaveAttribute('data-state', 'results');
-    const later = hits.filter({ hasNot: page.getByTestId('guide-search-watch') }).last();
-    const channel = (await later.locator('[data-hit]').getAttribute('aria-label'))!.split(', ').at(-2)!;
-    await later.locator('[data-hit]').click();
+    // One element, read and pressed: the list is drawn in batches, so its last hit is another one a moment later.
+    const later = (await hits.filter({ hasNot: page.getByTestId('guide-search-watch') }).last().locator('[data-hit]').elementHandle())!;
+    const channel = (await later.getAttribute('aria-label'))!.split(', ').at(-2)!;
+    await later.click();
     await expect(panel).toBeHidden();
     await expect.poll(() => atOf(page.url())).toMatch(/^\d+$/);
     const marked = page.locator('[data-highlighted]');

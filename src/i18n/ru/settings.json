@@ -350,6 +350,7 @@
   "errorRequired": "Обязательное поле.",
   "errorUrlInvalid": "Введите полный адрес, например http://example.com/guide.xml.",
   "errorUrlScheme": "Здесь работают только адреса http и https.",
+  "errorUrlSpaces": "В адресе не может быть пробелов. Скопируйте ссылку ещё раз.",
   "errorEpgDuplicate": "Этот URL уже есть в списке.",
   "errorPortNumber": "Введите целое число.",
   "errorPortRange": "Укажите порт от 1024 до 65535.",

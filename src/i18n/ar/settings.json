@@ -366,6 +366,7 @@
   "errorRequired": "مطلوب.",
   "errorUrlInvalid": "أدخل عنوانًا كاملًا، مثل http://example.com/guide.xml.",
   "errorUrlScheme": "لا تعمل هنا إلا عناوين http وhttps.",
+  "errorUrlSpaces": "لا يمكن أن تحتوي العناوين على مسافات. انسخ الرابط مرة أخرى.",
   "errorEpgDuplicate": "هذا الرابط موجود في القائمة بالفعل.",
   "errorPortNumber": "أدخل عددًا صحيحًا.",
   "errorPortRange": "استخدم منفذًا بين 1024 و65535.",

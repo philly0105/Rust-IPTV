@@ -224,16 +224,16 @@ describe('Sources page states', () => {
     for (const id of ['onboard-m3u', 'onboard-xtream', 'onboard-stalker']) expect(screen.getByTestId(id)).toBeTruthy();
   });
 
-  it("opened from a tile, focuses that kind's address field and closes on Escape", async () => {
-    // The page keeps the dialog mounted on Xtream while closed: the M3U and Stalker tiles must
+  it("opened from a kind's row, focuses that kind's address field and closes on Escape", async () => {
+    // The page keeps the dialog mounted on Xtream while closed: the M3U and Stalker rows must
     // not leave focus on an Xtream field that unmounts (it fell to <body>, out of Escape's reach).
-    for (const [tile, field] of [
+    for (const [row, field] of [
       ['onboard-m3u', /^Playlist URL/],
       ['onboard-stalker', /^Portal URL/],
     ] as const) {
       rpcMock.handlers['sources.list'] = () => [];
       renderAt(routes(), '/sources');
-      fireEvent.click(await screen.findByTestId(tile));
+      fireEvent.click(await screen.findByTestId(row));
       const input = within(dialog()).getByLabelText(field, { selector: 'input' });
       expect(document.activeElement).toBe(input);
       fireEvent.keyDown(input, { key: 'Escape' });
@@ -244,10 +244,10 @@ describe('Sources page states', () => {
 
   it('asks for the kind only when the dialog opens without one', async () => {
     // A row is the choice: its dialog goes straight to the form under the tabs.
-    const tile = await openAdd();
-    expect(within(tile).getByRole('tab', { name: 'M3U playlist', selected: true })).toBeTruthy();
-    expect(within(tile).queryByText('Choose the kind of login your provider gave you.')).toBeNull();
-    expect(tile.getAttribute('aria-describedby')).toBeNull();
+    const form = await openAdd();
+    expect(within(form).getByRole('tab', { name: 'M3U playlist', selected: true })).toBeTruthy();
+    expect(within(form).queryByText('Choose the kind of login your provider gave you.')).toBeNull();
+    expect(form.getAttribute('aria-describedby')).toBeNull();
     cleanup();
 
     // An address without a kind says what the tabs are for.

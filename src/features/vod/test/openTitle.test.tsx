@@ -97,6 +97,15 @@ describe('what the card says', () => {
     expect(play().getAttribute('aria-label')).toBe('Play: Fathom');
   });
 
+  it("the provider's own name of it on a tooltip, where that tells two copies apart", () => {
+    const tooltip = () => screen.getByTestId('open-title-link').getAttribute('title');
+    show();
+    expect(tooltip()).toBeNull();
+    cleanup();
+    show({ item: titleOf(film({ title: 'EN | Fathom 4K (2024)' })) });
+    expect(tooltip()).toBe('EN | Fathom 4K (2024)');
+  });
+
   it('one that was left half way: Resume, and how long it still runs', async () => {
     rpcMock.handlers['positions.get'] = () => position(FILM, 3600, 3600 + 26 * 60);
     show();

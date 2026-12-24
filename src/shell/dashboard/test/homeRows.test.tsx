@@ -343,7 +343,7 @@ describe('the rows of titles', () => {
     expect(cardNames(await row('new-shows'))).toEqual(['Harbor Nine, Series, 2021, Backup']);
     // A mixed row says what each of them is.
     expect(cardNames(await row('favorite-vod'))).toEqual(['Heat (1995), Movie', 'Paper Moons, Series']);
-    await waitFor(async () => expect(cardNames(await row('my-list'))).toEqual(['Far Shore (2019), Movie, Watched, In My List', 'Cold Harbor, Series, In My List']));
+    await waitFor(async () => expect(cardNames(await row('my-list'))).toEqual(['Far Shore (2019), Movie, Watched', 'Cold Harbor, Series']));
     expect(within(await row('new-movies')).getAllByRole('link').map((a) => a.getAttribute('href'))).toContain('/s/s1/movie/m1');
     // A poster is its picture: the title is in its name, and written nowhere under it.
     expect(within(await row('new-movies')).queryByText(/Open Water/)).toBeNull();

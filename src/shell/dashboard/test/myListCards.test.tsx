@@ -61,7 +61,8 @@ describe('My List on the posters of Home', () => {
     open();
     const favorites = await row('favorite-vod');
     await waitFor(() => expect(cardNames(favorites)).toEqual(['Saved Film, Movie, In My List', 'Other Film, Movie']));
-    expect(cardNames(await row('my-list'))).toEqual(['Saved Film, Movie, In My List']);
+    // Not in the list's own row, where it would be said of every one.
+    expect(cardNames(await row('my-list'))).toEqual(['Saved Film, Movie']);
     expect(document.querySelectorAll('a button, a [role="button"], button button')).toHaveLength(0);
   });
 

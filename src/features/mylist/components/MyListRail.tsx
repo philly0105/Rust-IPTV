@@ -85,7 +85,7 @@ export function MyListRail({ hideError = false }: MyListRailProps = {}) {
         renderCard={(e, rail) => {
           const { title, year, posterUrl } = titleOfEntry(e);
           const kind = e.ref.contentType === 'series' ? t('typeSeries') : t('typeMovie');
-          return <RailPoster rail={rail} itemRef={e.ref} title={title} year={year} posterUrl={posterUrl} meta={kind} watched={e.watched} />;
+          return <RailPoster rail={rail} itemRef={e.ref} title={title} year={year} posterUrl={posterUrl} meta={kind} watched={e.watched} saysSaved={false} />;
         }}
       />
     </GridMyListProvider>

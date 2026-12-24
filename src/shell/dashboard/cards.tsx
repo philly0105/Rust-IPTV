@@ -147,9 +147,11 @@ export interface RailPosterProps {
   watched?: boolean | undefined;
   /** What the accessible name says besides ("Show", the source's name). */
   meta?: string | undefined;
+  /** The accessible name also says when the title is in My List. Off in the row of My List itself, where all are. */
+  saysSaved?: boolean;
 }
 
-function useRailPoster({ rail, itemRef, title, posterUrl, backdropUrl, year, rating, watched, meta }: RailPosterProps): ComponentProps<typeof PosterCard> {
+function useRailPoster({ rail, itemRef, title, posterUrl, backdropUrl, year, rating, watched, meta, saysSaved = true }: RailPosterProps): ComponentProps<typeof PosterCard> {
   const openPosterMenu = useContext(PosterMenuContext);
   const kinds = useContext(SourceKindContext);
   const openMenu = openPosterMenu
@@ -172,7 +174,7 @@ function useRailPoster({ rail, itemRef, title, posterUrl, backdropUrl, year, rat
     watched,
     meta,
     sourceId: itemRef.sourceId,
-    myList: { itemRef, snapshot },
+    myList: saysSaved ? { itemRef, snapshot } : undefined,
     prefetch: usePrefetchTarget(itemRef, posterUrl, backdropUrl) ?? undefined,
     link: {
       ...rail,

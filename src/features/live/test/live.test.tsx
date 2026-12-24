@@ -73,6 +73,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -138,7 +139,6 @@ describe('LivePage', () => {
   it('radio digit zap asks for the radio station with that number', async () => {
     rpcMock.handlers['catalog.channelByNumber'] = (a) => ({ ...makeChannel(2), name: 'Radio Three', isRadio: true, ref: { sourceId: 'src1', contentType: 'radio', itemId: 'r3' }, number: (a as { number: number }).number });
     renderAt('/s/src1/radio', [{ path: '/s/:sourceId/radio', element: <LivePage mode="radio" /> }]);
-    // The row, and its tile on the idle stage's station shelf.
     await within(await screen.findByTestId('channel-list')).findByText('Channel 0');
     act(() => {
       fireEvent.keyDown(window, { key: '3' });
@@ -162,15 +162,17 @@ describe('LivePage', () => {
     };
     rpcMock.handlers['epg.nowNext'] = () => ({ 'src1|live|c0': { now: program('Breakfast', now - 70 * MINUTE, now + 20 * MINUTE) } });
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    expect(await screen.findByText('BBC One')).toBeTruthy();
+    const list = await screen.findByTestId('channel-list');
+    expect(await within(list).findByText('BBC One')).toBeTruthy();
     expect(screen.queryByText('UK: BBC One')).toBeNull();
-    // +60 min: the programme now ends in 80 minutes; the label is the compact form
-    await screen.findByText('Breakfast');
-    expect(screen.getByText('80m')).toBeTruthy();
-    expect(screen.getByTitle('80 min left')).toBeTruthy();
+    // +60 min: the programme now ends in 80 minutes, on the list as at the top of the page.
+    await within(list).findByText('Breakfast');
+    expect(within(list).getByText('1h 20m left')).toBeTruthy();
+    expect(within(await screen.findByTestId('live-hero')).getByText('1h 20m left')).toBeTruthy();
   });
 
   it('hides the archive icon when an M3U channel cannot play its catch-up', async () => {
+    localStorage.setItem('live.layout', 'list');
     rpcMock.handlers['sources.get'] = () => ({ id: 'src1', kind: 'm3u', name: 'List', epg: { detectedUrls: [], manualUrls: [], disabledUrls: [] } });
     rpcMock.handlers['catalog.channels'] = (a) => {
       const q = (a as { query: PageQuery }).query;
@@ -181,10 +183,10 @@ describe('LivePage', () => {
       return { items, total: 2, offset: q.offset, limit: q.limit };
     };
     renderAt('/s/src1/live', [{ path: '/s/:sourceId/live', element: <LivePage /> }]);
-    await screen.findByText('Broken');
+    const list = await screen.findByTestId('channel-list');
+    await within(list).findByText('Broken');
     await waitFor(() => expect(screen.getAllByLabelText('Catch-up available')).toHaveLength(1));
-    const usableRow = document.querySelector('[data-testid="channel-list"] [aria-posinset="1"]')!;
-    expect(usableRow.querySelector('[aria-label="Catch-up available"]')).toBeTruthy();
+    expect(list.querySelector('[aria-posinset="1"] [aria-label="Catch-up available"]')).toBeTruthy();
   });
 
   it('shows the empty state when the source has no channels', async () => {
@@ -204,11 +206,10 @@ describe('LivePage', () => {
     expect((await screen.findAllByText('Every group is hidden. Show some groups to see their channels.')).length).toBeGreaterThan(0);
   });
 
-  it('renders the radio stage', async () => {
+  it('lists the stations on the radio page, under a station at its top', async () => {
     renderAt('/s/src1/radio', [{ path: '/s/:sourceId/radio', element: <LivePage mode="radio" /> }]);
-    // The row, and its tile on the idle stage's station shelf.
     await within(await screen.findByTestId('channel-list')).findByText('Channel 0');
-    expect(screen.getByTestId('radio-stage')).toBeTruthy();
+    expect(await within(screen.getByTestId('radio-page')).findByTestId('live-hero')).toBeTruthy();
     const call = rpcMock.calls.find((c) => c.cmd === 'catalog.channels');
     expect(call?.args).toMatchObject({ radio: true });
   });
@@ -294,9 +295,9 @@ describe('EpgGridPage', () => {
     const gridCalls = rpcMock.calls.filter((c) => c.cmd === 'epg.grid');
     for (const c of gridCalls) expect((c.args as { refs: unknown[] }).refs.length).toBeLessThanOrEqual(40);
 
-    // program details popover
-    fireEvent.click(screen.getByRole('button', { name: /Show c0/ }));
-    expect(await screen.findByTestId('program-popover')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Watch live' })).toBeTruthy();
+    // A press on a programme brings it to the top of the page, with what can be done about it.
+    fireEvent.click(screen.getByRole('button', { name: /Show c1/ }));
+    await waitFor(() => expect(screen.getByTestId('guide-top-title').textContent).toBe('Show c1'));
+    expect(within(screen.getByTestId('guide-top')).getByRole('button', { name: 'Watch live' })).toBeTruthy();
   });
 });

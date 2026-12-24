@@ -36,8 +36,9 @@ export {
   TEXT_LINK,
 } from '@/ui';
 export type { MenuItem, TabsProps } from '@/ui';
-export { useShell, useShortcut } from '@/shell';
-// From its own module, not the barrel: the shared settings query alone (tests stub the barrel).
+// The shell's hooks come from their own modules: its barrel brings the whole layout.
+export { useShell } from '@/shell/store';
+export { useShortcut } from '@/shell/shortcuts';
 export { useSettings } from '@/shell/useSettings';
 // The rail's rule for which sections a source has, so an empty page links only to one the rail shows.
 export { railLinkIds } from '@/shell/railLinks';

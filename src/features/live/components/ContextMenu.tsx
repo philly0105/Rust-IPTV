@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { cn, TOUCH_TARGET, usePresence } from '@/ui';
+import { MENU_BOX, MENU_DANGER, MENU_ITEM, MENU_ITEM_PLAIN, MENU_SHEET_QUERY, TOUCH_TARGET, cn, usePresence } from '@/ui';
 import { portalContainer } from '@/ui/portal';
 
 import { documentIsRtl } from '../lib/rtl';
@@ -36,15 +36,9 @@ export interface MenuHeader {
   media?: ReactNode;
 }
 
-/**
- * A phone held in the hand: below sm (Tailwind's 40rem, 640 px in a media query) with a finger
- * for a pointer. There the menu is a bottom sheet over a scrim; a narrow window driven by a
- * mouse keeps the popover at the cursor.
- */
-const SHEET_QUERY = '(max-width: 639.98px) and (pointer: coarse)';
-
+/** On a phone, as the kit's menus are, it is a sheet. */
 function opensAsSheet(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia(SHEET_QUERY).matches;
+  return typeof window.matchMedia === 'function' && window.matchMedia(MENU_SHEET_QUERY).matches;
 }
 
 function isSeparator(e: MenuEntry): e is MenuSeparator {
@@ -68,7 +62,7 @@ export function tidyEntries(entries: readonly MenuEntry[]): MenuEntry[] {
  * opens from a trigger button: arrow keys move, Home/End jump, a letter finds the next item that
  * starts with it, Enter selects, Escape and Tab close and give focus back.
  *
- * On a phone (SHEET_QUERY) it is a bottom sheet instead: full width over a scrim, its header as
+ * On a phone (MENU_SHEET_QUERY) it is a bottom sheet instead: full width over a scrim, its header as
  * the sheet's title, items in the same order. A popover pinned under the ⋮ covered the tab bar or
  * the row it belonged to, and a tap beside it went through to the page.
  */
@@ -198,12 +192,12 @@ export function ContextMenu({
         inert={closing || undefined}
         style={sheet ? undefined : { left: place.left, top: place.top, ['--pop-from' as string]: place.above ? '-6px' : '6px' }}
         className={cn(
-          'fixed z-[60] overflow-y-auto overscroll-contain border-edge bg-surface text-fg',
+          'fixed z-[60] overflow-y-auto overscroll-contain bg-deep text-fg',
           // The sheet takes focus as a whole; as on the kit Dialog's panel, a ring around all of it
           // would read as a stray highlight, so the global focus-visible outline is turned off here.
           sheet
-            ? 'inset-x-0 bottom-0 max-h-[calc(100dvh-3rem)] rounded-t-xl border-t px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] text-body shadow-3 outline-none focus-visible:shadow-3 focus-visible:outline-none'
-            : 'max-h-[calc(100dvh-1rem)] min-w-56 max-w-80 rounded-lg border p-1 text-sm shadow-2',
+            ? 'inset-x-0 bottom-0 max-h-[calc(100dvh-3rem)] rounded-t-sheet px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] text-body shadow-3 outline-none focus-visible:shadow-3 focus-visible:outline-none'
+            : cn(MENU_BOX, 'max-h-[calc(100dvh-1rem)]'),
           closing
             ? cn('pointer-events-none', sheet ? 'motion-safe:animate-sheet-out' : 'motion-safe:animate-pop-out')
             : sheet
@@ -213,10 +207,10 @@ export function ContextMenu({
       >
         {view.header ? (
           <>
-            <div className={cn('flex min-w-0 items-center gap-2.5 px-2.5 pb-2', sheet ? 'pt-2' : 'pt-1.5')} data-testid="context-menu-header">
+            <div className={cn('flex min-w-0 items-center gap-3 px-3.5', sheet ? 'pt-2.5 pb-2.5' : 'pt-2 pb-2')} data-testid="context-menu-header">
               {view.header.media ? <span className="shrink-0">{view.header.media}</span> : null}
               <span className="flex min-w-0 flex-col">
-                <span dir="auto" className={cn('truncate font-medium text-fg', sheet ? 'text-body' : 'text-body-sm')}>
+                <span dir="auto" className={cn('truncate font-semibold text-fg', sheet ? 'text-body' : 'text-ui')}>
                   {view.header.title}
                 </span>
                 {view.header.subtitle ? (
@@ -226,18 +220,19 @@ export function ContextMenu({
                 ) : null}
               </span>
             </div>
-            {entries.length > 0 ? <div role="separator" className="my-1 h-px bg-divider" /> : null}
+            {entries.length > 0 ? <div role="separator" className="mx-3 my-1.5 h-px bg-divider" /> : null}
           </>
         ) : null}
         {entries.map((it) =>
           isSeparator(it) ? (
-            <div key={it.id} role="separator" className="my-1 h-px bg-divider" />
+            <div key={it.id} role="separator" className="mx-3 my-1.5 h-px bg-divider" />
           ) : (
             <button
               key={it.id}
               type="button"
               role="menuitem"
               disabled={it.disabled}
+              aria-disabled={it.disabled || undefined}
               data-menu-label={typeof it.label === 'string' ? it.label.trim().toLocaleLowerCase() : undefined}
               onClick={(e) => {
                 // detail 0: Enter or Space, which never come from the long press's lifting finger.
@@ -245,20 +240,15 @@ export function ContextMenu({
                 finish();
                 it.onSelect();
               }}
-              className={cn(
-                'flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-start select-none',
-                TOUCH_TARGET,
-                'outline-none hover:bg-hover active:bg-pressed focus-visible:bg-active focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40',
-                it.danger ? 'text-danger' : 'text-fg',
-              )}
+              className={cn(MENU_ITEM, 'w-full text-start', sheet && 'text-body', TOUCH_TARGET, it.danger ? MENU_DANGER : MENU_ITEM_PLAIN)}
             >
-              <span aria-hidden className={cn('inline-flex w-4 shrink-0 items-center justify-center', it.danger ? 'text-danger' : 'text-fg-muted')}>
+              <span aria-hidden data-menu-icon="" className={cn('inline-flex w-5 shrink-0 items-center justify-center', !it.danger && 'text-fg-muted')}>
                 {it.icon}
               </span>
               <span className="min-w-0 flex-1 truncate">{it.label}</span>
               {/* Out of the accessible name: the item is named by its label alone. A key a finger cannot press is left out on touch. */}
               {it.hint ? (
-                <span className="ms-4 shrink-0 text-xs text-fg-subtle pointer-coarse:hidden" aria-hidden>
+                <span className="ms-4 shrink-0 text-caption font-normal text-fg-subtle pointer-coarse:hidden" aria-hidden>
                   {it.hint}
                 </span>
               ) : null}

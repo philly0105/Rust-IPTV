@@ -77,6 +77,11 @@ describe('P2-HOME-1: a rail’s arrows without a second render', () => {
     expect(renders).toHaveBeenCalledTimes(24);
   });
 
+  it('they darken under a press, as every button does', () => {
+    render(rail(names(24), () => undefined));
+    for (const name of ['Scroll back', 'Scroll forward']) expect(screen.getByRole('button', { name }).className, name).toMatch(/(^| )active:bg-/);
+  });
+
   it('a short row that overflows after all gets them in the same frame', () => {
     render(rail(names(3), () => undefined));
     expect(arrows()).toBeNull();

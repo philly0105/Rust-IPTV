@@ -35,7 +35,6 @@
   "remove": "從我的片單移除{{title}}",
   "dragHandle": "拖曳以重新排序",
   "addedAgo": "{{time}}加入",
-  "filterLabel": "顯示",
   "filterAll": "全部",
   "filterMovies": "電影",
   "filterSeries": "影集",
@@ -77,8 +76,5 @@
   "resumeTitle": "繼續播放{{title}}",
   "playFailed": "無法開始播放",
   "minutesLeft_one": "剩餘 {{count}} 分鐘",
-  "minutesLeft_other": "剩餘 {{count}} 分鐘",
-  "viewLabel": "檢視",
-  "viewGrid": "格狀",
-  "viewList": "清單"
+  "minutesLeft_other": "剩餘 {{count}} 分鐘"
 }

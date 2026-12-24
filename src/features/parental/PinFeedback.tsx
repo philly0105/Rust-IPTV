@@ -121,10 +121,10 @@ export function PinMessage({ id, feedback, hint }: { id: string; feedback: PinFe
   if (lockedOut) {
     body = (
       <div className="flex w-full max-w-64 flex-col items-center gap-2" data-testid="pin-lockout">
-        <p role="alert" className="text-sm font-medium text-danger">
+        <p role="alert" className="text-body-sm font-medium text-danger">
           {t('lockedOut')}
         </p>
-        <p role="timer" aria-live="off" className="font-display text-sm text-fg-muted tabular">
+        <p role="timer" aria-live="off" className="text-body-sm text-fg-muted tabular">
           {t('tryAgainIn', { time: formatCountdown(remaining) })}
         </p>
         <ProgressBar value={remaining} max={Math.max(lockSeconds, remaining)} tone="danger" size="xs" label={t('lockoutProgress')} />
@@ -150,12 +150,12 @@ export function PinMessage({ id, feedback, hint }: { id: string; feedback: PinFe
         break;
     }
     body = (
-      <p role="alert" className="text-sm font-medium text-danger" data-testid="pin-error" data-kind={failure.kind}>
+      <p role="alert" className="text-body-sm font-medium text-danger" data-testid="pin-error" data-kind={failure.kind}>
         {text}
       </p>
     );
   } else {
-    body = hint ? <p className="text-sm text-fg-muted">{hint}</p> : null;
+    body = hint ? <p className="text-body-sm text-fg-muted">{hint}</p> : null;
   }
 
   return (

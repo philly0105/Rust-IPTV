@@ -37,7 +37,6 @@
   "remove": "Retirer {{title}} de Ma liste",
   "dragHandle": "Faites glisser pour réorganiser",
   "addedAgo": "Ajouté {{time}}",
-  "filterLabel": "Afficher",
   "filterAll": "Tout",
   "filterMovies": "Films",
   "filterSeries": "Séries",
@@ -82,8 +81,5 @@
   "playFailed": "Impossible de lancer la lecture",
   "minutesLeft_one": "{{count}} minute restante",
   "minutesLeft_many": "{{count}} minutes restantes",
-  "minutesLeft_other": "{{count}} minutes restantes",
-  "viewLabel": "Affichage",
-  "viewGrid": "Grille",
-  "viewList": "Liste"
+  "minutesLeft_other": "{{count}} minutes restantes"
 }

@@ -179,7 +179,7 @@ export function HiddenChannelsPanel({ sourceId, onClose }: HiddenChannelsPanelPr
     );
   } else {
     body = (
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3">
         <SearchInput
           ref={searchRef}
           value={filter}
@@ -188,7 +188,6 @@ export function HiddenChannelsPanel({ sourceId, onClose }: HiddenChannelsPanelPr
             setActive(0);
           }}
           placeholder={t('filterHidden')}
-          size="sm"
           onKeyDown={(e) => {
             // Down from the search field enters the list, as in the Live search.
             if (e.key === 'ArrowDown' && shown.length > 0) {
@@ -198,11 +197,11 @@ export function HiddenChannelsPanel({ sourceId, onClose }: HiddenChannelsPanelPr
           }}
           data-testid="hidden-channels-filter"
         />
-        <p className="text-xs text-fg-subtle tabular-nums" aria-live="polite" data-testid="hidden-channels-summary">
+        <p className="text-body-sm text-fg-muted tabular" aria-live="polite" data-testid="hidden-channels-summary">
           {summary}
         </p>
         {shown.length === 0 ? (
-          <p className="py-8 text-center text-sm text-fg-muted">{t('noMatch')}</p>
+          <p className="py-8 text-center text-ui text-fg-muted">{t('noMatch')}</p>
         ) : (
           // Sized to its rows up to the cap, so two or three hidden channels leave no empty well.
           <div
@@ -211,7 +210,7 @@ export function HiddenChannelsPanel({ sourceId, onClose }: HiddenChannelsPanelPr
             role="list"
             aria-label={t('hiddenTitle')}
             onKeyDown={onListKey}
-            className="max-h-[min(380px,48vh)] overflow-y-auto overscroll-contain rounded-md border border-edge bg-surface"
+            className="-mx-3 -mt-1 max-h-[min(25rem,48vh)] overflow-y-auto overscroll-contain"
             data-testid="hidden-channels-list"
           >
             <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
@@ -252,7 +251,7 @@ export function HiddenChannelsPanel({ sourceId, onClose }: HiddenChannelsPanelPr
       footer={
         confirmReset ? (
           <>
-            <p className="me-auto text-sm text-fg" role="alert" data-testid="hidden-channels-reset-confirm">
+            <p className="me-auto min-w-0 flex-[1_1_14rem] text-ui text-fg" role="alert" data-testid="hidden-channels-reset-confirm">
               {t('resetEditsConfirm')}
             </p>
             <Button variant="ghost" disabled={resetting} onClick={() => setConfirmReset(false)}>
@@ -338,17 +337,17 @@ function HiddenRow({
       data-index={index}
       data-testid="hidden-channel-row"
       style={{ position: 'absolute', top: 0, insetInline: 0, height, transform: `translateY(${top}px)` }}
-      className="flex items-center gap-3 border-b border-divider px-3 last:border-b-0 has-[:focus-visible]:bg-surface-2"
+      className="flex items-center gap-3.5 rounded-lg px-3 hover:bg-hover has-[:focus-visible]:bg-hover"
     >
       <span className={cn(gone && 'opacity-50 grayscale')}>
-        <ChannelLogo src={logo} name={row.name} size={32} sourceId={row.edit.ref.sourceId} />
+        <ChannelLogo src={logo} name={row.name} size={36} sourceId={row.edit.ref.sourceId} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
-        <span dir="auto" className={cn('truncate text-sm font-medium', gone ? 'text-fg-muted' : 'text-fg')}>
+        <span dir="auto" title={row.name} className={cn('truncate text-ui font-semibold text-match-parent', gone ? 'text-fg-muted' : 'text-fg')}>
           {row.name}
         </span>
         {gone || row.provider !== undefined || (showType && radio) ? (
-          <span id={detailId} className="flex min-w-0 items-center gap-2 text-xs text-fg-subtle">
+          <span id={detailId} className="flex min-w-0 items-center gap-2 text-body-sm text-fg-muted">
             {showType && radio ? <Badge variant="outline">{t('radioBadge')}</Badge> : null}
             {gone ? (
               <span className="truncate text-warning">{t('goneBadge')}</span>

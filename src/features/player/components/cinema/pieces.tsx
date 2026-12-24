@@ -105,11 +105,12 @@ export function CineSplit({ main, more }: { main: ControlProps; more: ControlPro
 }
 
 /** White: the one thing to press. Play and pause, large; smaller, back to what is on air. */
-export function CinePlay({ id, label, icon, onClick, shortcut }: ControlProps) {
+export function CinePlay({ id, label, icon, onClick, shortcut, ref }: ControlProps & { ref?: Ref<HTMLButtonElement> | undefined }) {
   const key = shortcut ? CTL_KEYS[shortcut] : undefined;
   return (
     <Tooltip content={label} shortcut={key?.combo} describe={false}>
       <button
+        ref={ref}
         type="button"
         data-ctl={id}
         aria-label={label}

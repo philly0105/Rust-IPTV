@@ -87,11 +87,13 @@ export interface HomeData {
 export function mockHome(data: HomeData = {}): HomeData {
   rpcMock.reset();
   const h = rpcMock.handlers;
-  h['settings.get'] = () => {
+  const saved = (): Settings => {
     const base = settings(data.settings);
     return { ...base, dashboardRails: { ...base.dashboardRails, ...Object.fromEntries((data.off ?? []).map((k) => [k, false])) } };
   };
-  h['settings.update'] = (a) => settings((a as { patch: object }).patch);
+  h['settings.get'] = saved;
+  // Answers with all settings: the shell saves the last screen a moment after a page has come.
+  h['settings.update'] = (a) => ({ ...saved(), ...(a as { patch: Partial<Settings> }).patch });
   h['sources.list'] = () => data.sources ?? [makeSource('s1', { name: 'Night Portal' })];
   h['parental.status'] = () => ({ ...PARENTAL_OFF, ...data.parental });
   h['parental.check'] = () => [];

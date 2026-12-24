@@ -21,7 +21,7 @@ import { isStreamingPath, parseStreamingPath, readServiceLang } from '@/features
 
 import { queryClient, rpcKey, type RpcCommand } from './query';
 import { rpcRaw, type RpcArgs } from './transport';
-import type { Channel, ContentType, ItemRef, Page, Settings, Source } from './types';
+import type { Category, Channel, ContentType, ItemRef, Page, Settings, Source } from './types';
 
 /** Rows per `catalog.channels` page (usePagedChannels). */
 export const CHANNEL_PAGE_SIZE = 120;
@@ -57,7 +57,13 @@ export function channelPageArgs(list: ChannelListArgs, page: number, size: numbe
  */
 export const LIVE_VIEW_ID = { favorites: '@favorites', recent: '@recent' } as const;
 
-/** Recently watched entries Live's view reads. */
+/** A custom list opened in Live has its id behind this, in the same place (`/s/:id/live/@list:12`). */
+export const LIVE_LIST_PREFIX = '@list:';
+
+/** Channels in one of the rows All channels is made of: a group's first page there. */
+export const SHELF_CHANNELS = 24;
+
+/** Recently watched entries Live reads: for its view of them, and for the channel at its top. */
 export const LIVE_RECENT_LIMIT = 100;
 
 /** `favorites.list` as Live's Favorites view (and the guide's) asks it: the source's favorites. */
@@ -152,21 +158,39 @@ function fetched<K extends RpcCommand>(cmd: K, args: RpcArgs<K>): Promise<unknow
   return queryClient.fetchQuery({ queryKey: rpcKey(cmd, args), queryFn: () => rpcRaw(cmd, args) });
 }
 
-function prefetchChannelList(sourceId: string, categoryId: string | undefined, radio: boolean): void {
-  prefetch('sources.get', { id: sourceId });
-  prefetch('catalog.categories', categoriesArgs(sourceId, radio ? 'radio' : 'live'));
-  // The pinned views list the user's entries, not a page of a group: no group has their ids.
-  if (categoryId === LIVE_VIEW_ID.favorites) return prefetch('favorites.list', liveFavoritesArgs(sourceId));
-  if (categoryId === LIVE_VIEW_ID.recent) return prefetch('recent.list', liveRecentArgs(sourceId));
-  // The rows' now/next and favourite flags follow page 0 here as well, under usePagedChannels'
-  // keys: the page asks for them only once page 0 has rendered, a second round trip after it.
-  void fetched('catalog.channels', channelPageArgs({ sourceId, categoryId, radio }, 0))
+/**
+ * A page of channels, with their now/next and favourite flags after it, under usePagedChannels'
+ * keys: the page asks for those only once the channels have rendered, a second round trip later.
+ */
+function prefetchChannels(args: RpcArgs<'catalog.channels'>): void {
+  void fetched('catalog.channels', args)
     .then(async (page) => {
       const refs = (page as Page<Channel> | undefined)?.items.map((c) => c.ref) ?? [];
       if (refs.length === 0) return;
       const settings = await queryClient.ensureQueryData({ queryKey: rpcKey('settings.get'), queryFn: () => rpcRaw('settings.get') });
       prefetch('epg.nowNext', nowNextArgs(refs, epgOffsetMinutesOf(settings as Settings | undefined)));
       prefetch('favorites.contains', favoritesContainsArgs(refs));
+    })
+    .catch(() => undefined);
+}
+
+function prefetchChannelList(sourceId: string, categoryId: string | undefined, radio: boolean): void {
+  prefetch('sources.get', { id: sourceId });
+  const groups = fetched('catalog.categories', categoriesArgs(sourceId, radio ? 'radio' : 'live'));
+  // The channel at the top is the one watched last, whatever is open under it.
+  prefetch('recent.list', liveRecentArgs(sourceId));
+  // The page's own views and the user's lists are not a page of a group: no group has their ids.
+  if (categoryId === LIVE_VIEW_ID.recent) return void groups.catch(() => undefined);
+  if (categoryId === LIVE_VIEW_ID.favorites || !categoryId) prefetch('favorites.list', liveFavoritesArgs(sourceId));
+  if (categoryId?.startsWith(LIVE_LIST_PREFIX)) prefetch('lists.items', { id: categoryId.slice(LIVE_LIST_PREFIX.length) });
+  else if (categoryId && categoryId !== LIVE_VIEW_ID.favorites) prefetchChannels(channelPageArgs({ sourceId, categoryId, radio }, 0));
+  void groups
+    .then((all) => {
+      if (categoryId) return;
+      // All channels: a row for each group. A source's only group is shown as a whole.
+      const filled = (all as Category[] | undefined)?.filter((c) => !c.hidden && c.itemCount > 0) ?? [];
+      if (filled.length === 1) prefetchChannels(channelPageArgs({ sourceId, radio }, 0));
+      else if (filled[0]) prefetchChannels(channelPageArgs({ sourceId, categoryId: filled[0].id, radio }, 0, SHELF_CHANNELS));
     })
     .catch(() => undefined);
 }
@@ -255,8 +279,9 @@ function prefetchStreaming(pathname: string): void {
 
 /**
  * Starts the first requests of the page at `path` (pathname and query), if it is a channel list
- * (`/s/:id/live[/:categoryId]`, `/s/:id/radio[?category=]`, Favorites and Recently watched
- * included; a group's first page with its now/next and favourite flags), the TV guide (`/epg`),
+ * (`/s/:id/live[/:categoryId]`, `/s/:id/radio[?category=]`, Favorites, Recently watched and the
+ * custom lists included; a group's first page with its now/next and favourite flags, and for All
+ * channels the first group's), the TV guide (`/epg`),
  * a VOD landing page (`/s/:id/movies`, `/s/:id/series`), Home (`/dashboard`) or the Streaming
  * page (`/streaming...`). Any other path asks for nothing.
  */

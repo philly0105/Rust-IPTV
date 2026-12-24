@@ -378,17 +378,17 @@
     flex: none;
   }
 }
-:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary'] {
   border: 1px solid rgb(255 255 255 / 0.4);
   background: rgb(255 255 255 / 0.12);
   color: #ffffff;
 }
-:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:hover {
   border-color: #ffffff;
   background: rgb(255 255 255 / 0.22);
 }
 /* My List in the marquee, and the round buttons on a title page: icon buttons beside the plates, as on the service. */
-:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='paramount-plus'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   width: 3rem;
   min-width: 0;
   padding: 0;

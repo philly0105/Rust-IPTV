@@ -10,6 +10,7 @@ import { Button } from '@/ui';
 import { importErrorCode, nextStepKey, summaryKey } from '../lib/errors';
 import { redactText } from '../lib/redact';
 import { STILL_TRYING_S } from './ImportProgressView';
+import { TechnicalDetails } from './parts';
 
 /** The core's text for a sign-in whose account has run out ("Signed in, but the account has expired."). */
 const EXPIRED = /\bexpired\b/i;
@@ -120,14 +121,14 @@ export function ConnectionTest({
       <Button
         size="sm"
         variant="secondary"
-        icon={<PlugZap aria-hidden className="size-4" />}
+        icon={<PlugZap aria-hidden size={16} />}
         loading={state.status === 'running'}
         disabled={disabled}
         onClick={() => void onClick()}
       >
         {state.status === 'running' ? t('testing') : t('testConnection')}
       </Button>
-      <div aria-live="polite" className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
+      <div aria-live="polite" className="flex min-w-0 flex-1 flex-col gap-0.5 text-body-sm">
         {running && slow ? (
           <p className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2" data-testid="connection-test-still-trying">
             <span className="min-w-0 break-words text-fg-muted">{host ? t('phaseStillTrying', { host }) : t('testing')}</span>
@@ -140,11 +141,11 @@ export function ConnectionTest({
           <>
             <p className="flex min-w-0 items-center gap-1.5">
               {verdict === 'ok' ? (
-                <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
+                <CircleCheck aria-hidden size={18} className="shrink-0 text-success" />
               ) : verdict === 'warn' ? (
-                <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />
+                <TriangleAlert aria-hidden size={18} className="shrink-0 text-warning" />
               ) : (
-                <CircleAlert aria-hidden className="size-4 shrink-0 text-danger" />
+                <CircleAlert aria-hidden size={18} className="shrink-0 text-danger" />
               )}
               {/* Portal messages can echo the request URL, password included. */}
               <span className={`break-words ${tone}`} data-testid="connection-test-result">
@@ -157,12 +158,7 @@ export function ConnectionTest({
               </p>
             ) : null}
             {detail ? (
-              <details className="text-xs text-fg-subtle">
-                <summary className="w-fit cursor-pointer rounded-sm hover:text-fg-muted">{t('technicalDetails')}</summary>
-                <p className="mt-1 break-words font-mono" dir="ltr">
-                  {redactText(detail)}
-                </p>
-              </details>
+              <TechnicalDetails>{redactText(detail)}</TechnicalDetails>
             ) : null}
           </>
         ) : null}

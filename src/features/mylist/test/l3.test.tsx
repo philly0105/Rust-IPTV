@@ -3,7 +3,7 @@
 // every row when the same list came back. It now keeps a long staleTime, goes stale whenever
 // a playback row may have changed a Watched tick, and its memoized rows skip identical refetches.
 // L2-checks-1: toasts named the provider's raw title while the rows showed the base title.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,8 +42,13 @@ const LIST = [
   h.entry(m('m3'), 'Blade Runner', { addedAt: '2026-10-02T10:00:00Z' }),
 ];
 
-const rowTitles = () => screen.getAllByTestId('mylist-title').map((t) => t.textContent);
-const rowOf = (title: string) => screen.getAllByTestId('mylist-row').find((r) => r.querySelector('[data-testid="mylist-title"]')!.textContent === title)!;
+const titleIn = (row: HTMLElement) => row.querySelector('[data-action="open"] [title]')!.textContent;
+const rowTitles = () => screen.getAllByTestId('mylist-row').map(titleIn);
+const rowOf = (title: string) => screen.getAllByTestId('mylist-row').find((r) => titleIn(r) === title)!;
+const choose = async (title: string, item: string) => {
+  fireEvent.contextMenu(rowOf(title));
+  fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: item }));
+};
 
 function openPage() {
   return h.renderAt('/my-list', [{ path: '/my-list', element: <MyListPage /> }]);
@@ -53,7 +58,7 @@ beforeAll(h.installDomStubs);
 beforeEach(() => {
   rpc.reset();
   h.resetShared();
-  // These tests drive the list view; the poster grid (the default) has its own (saas2.test.tsx).
+  // These tests drive the list view; the poster grid (the default) has its own (grid.test.tsx).
   localStorage.setItem('mylist.view', 'list');
   posterRenders.count = 0;
   posterRenders.byTitle.clear();
@@ -89,7 +94,7 @@ describe('My List reads (L3-vod-7)', () => {
 
     openPage();
     await waitFor(() => expect(rpc.callsOf('watchlist.list')).toHaveLength(2));
-    await waitFor(() => expect(rowOf('Heat').dataset['watched']).toBe('true'));
+    await waitFor(() => expect(within(rowOf('Heat')).getByTestId('mylist-watched')).toBeTruthy());
   });
 
   it('a refetch that returns the same list re-renders no row', async () => {
@@ -118,9 +123,9 @@ describe('My List reads (L3-vod-7)', () => {
     await screen.findAllByTestId('mylist-row');
     await act(async () => undefined);
     const before = new Map(posterRenders.byTitle);
-    fireEvent.click(rowOf('Blade Runner').querySelector<HTMLElement>('[data-action="watched"]')!);
-    await waitFor(() => expect(rowOf('Blade Runner').dataset['watched']).toBe('true'));
-    await waitFor(() => expect(rowOf('Blade Runner').className).not.toContain('cursor-progress'));
+    await choose('Blade Runner', 'Mark as watched');
+    await waitFor(() => expect(within(rowOf('Blade Runner')).getByTestId('mylist-watched')).toBeTruthy());
+    await waitFor(() => expect(rowOf('Blade Runner').className).not.toContain('opacity-60'));
     // The row redraws for its tick and its busy state; the others stay as they were.
     expect(posterRenders.byTitle.get('Blade Runner')).toBeGreaterThan(before.get('Blade Runner')!);
     expect(posterRenders.byTitle.get('Arrival')).toBe(before.get('Arrival'));
@@ -133,7 +138,7 @@ describe('My List toasts name the title as the rows do (L2-checks-1)', () => {
     h.installCore(rpc, LIST);
     openPage();
     await screen.findAllByTestId('mylist-row');
-    fireEvent.click(rowOf('Arrival').querySelector<HTMLElement>('[data-action="remove"]')!);
+    await choose('Arrival', 'Remove from My List');
     await waitFor(() => expect(h.lastToast()?.title).toBe('Removed Arrival from My List'));
   });
 
@@ -143,7 +148,7 @@ describe('My List toasts name the title as the rows do (L2-checks-1)', () => {
     rpc.handlers['positions.forSeries'] = () => [];
     openPage();
     await screen.findAllByTestId('mylist-row');
-    fireEvent.click(rowOf('Heat').querySelector<HTMLElement>('[data-action="watched"]')!);
+    await choose('Heat', 'Mark as watched');
     await waitFor(() => expect(h.lastToast()?.title).toMatch(/Heat/));
     expect(h.lastToast()?.title).not.toMatch(/1995/);
   });

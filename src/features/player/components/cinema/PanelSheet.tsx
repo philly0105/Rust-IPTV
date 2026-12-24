@@ -92,7 +92,7 @@ export function PanelSheet({ channelList }: { channelList: boolean }) {
   return (
     <QueryClientProvider client={queryClient}>
       <section ref={root} tabIndex={-1} aria-label={t('panelLabel')} onKeyDown={onKeyDown} className="flex h-full min-h-0 flex-col outline-none">
-        <header className="flex items-center gap-3 px-(--cine-side) pt-2 pb-2.5">
+        <header className="cine-panel-head">
           <Tabs
             variant="pill"
             items={tabs}
@@ -100,9 +100,9 @@ export function PanelSheet({ channelList }: { channelList: boolean }) {
             onChange={(id) => openPanel(id as PlayerPanel)}
             label={t('panelLabel')}
             panelIdPrefix={PANEL_ID}
-            className="min-w-0 [&_[role=tab]]:-outline-offset-1"
+            className="cine-panel-tabs min-w-0 [&_[role=tab]]:-outline-offset-1"
           />
-          <div ref={setSlot} className="flex min-w-0 flex-1 items-center justify-end gap-3" />
+          <div ref={setSlot} className="cine-panel-tools" />
           <CineKey id="close-panel" label={tc('close')} icon={<X size={20} strokeWidth={2.25} aria-hidden />} onClick={closePanel} className="size-11" />
         </header>
         <HeadSlot value={slot}>

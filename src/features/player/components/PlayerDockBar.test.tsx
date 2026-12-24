@@ -124,6 +124,8 @@ describe('the full window', () => {
   });
 
   it('nor do the second click and a held Enter on what opens a panel', async () => {
+    // Loaded before the press, so the panel is up within a double click's time however busy the machine is.
+    await import('./cinema/PanelSheet');
     phone(false);
     playing(live);
     render(<><PlayerStage className="h-40 w-64" /><PlayerDock /></>);

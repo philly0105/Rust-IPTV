@@ -6,7 +6,7 @@
  */
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { scrollerOf, usePageScroll, VirtualGrid, VirtualList, type PageScroll } from '..';
@@ -325,5 +325,31 @@ describe('a list in the page', () => {
     expect(main().scrollTop).toBe(HEAD - STUCK);
     fireEvent.keyDown(list, { key: 'ArrowUp' });
     expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('coming into a page that is scrolled already, draws what shows there and leaves the page where it is', () => {
+    function Later() {
+      const [there, setThere] = useState(false);
+      return there ? (
+        <VirtualList items={TITLES} itemHeight={56} label="Channels" scroll="page" render={(t) => <span>{t}</span>} />
+      ) : (
+        <button type="button" onClick={() => setThere(true)}>
+          open
+        </button>
+      );
+    }
+    render(
+      <Page>
+        <Later />
+      </Page>,
+    );
+    // No scroll event follows: react-virtual would only learn of it from one.
+    main().scrollTop = HEAD + 100 * 56;
+    fireEvent.click(screen.getByRole('button', { name: 'open' }));
+    const names = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(names).toContain('Title 101');
+    expect(names).toContain(`Title ${101 + Math.ceil(VIEW / 56)}`);
+    expect(names).not.toContain('Title 1');
+    expect(main().scrollTop).toBe(HEAD + 100 * 56);
   });
 });

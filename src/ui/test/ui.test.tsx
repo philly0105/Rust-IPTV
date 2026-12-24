@@ -114,6 +114,15 @@ describe('SearchInput', () => {
     fireEvent.click(clear);
     expect(onChange).toHaveBeenCalledWith('');
   });
+
+  it('gives its words the place of the clear button while it is empty', () => {
+    render(<SearchInput value="" onChange={vi.fn()} placeholder="Search channels" />);
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    const field = screen.getByRole('searchbox', { name: 'Search channels' });
+    expect(field.className).toContain('placeholder-shown:pe-4');
+    // Too long for the field all the same, they end in an ellipsis instead of in the middle of a letter.
+    expect(field.className).toContain('text-ellipsis');
+  });
 });
 
 describe('Tabs', () => {
@@ -164,6 +173,17 @@ describe('Menu', () => {
     fireEvent.click(first);
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('on the way to the content of a page, its button leaves up and down to the page', () => {
+    render(<Menu label="Source" trigger="Northwind" passArrows items={[{ id: 'a', label: 'Harbor', onSelect: () => {} }]} />);
+    const trigger = screen.getByRole('button', { name: 'Source' });
+    // Not prevented: the page's own arrow keys take it from here.
+    expect(fireEvent.keyDown(trigger, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(trigger, { key: 'ArrowUp' })).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(trigger);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Harbor' }));
   });
 });
 

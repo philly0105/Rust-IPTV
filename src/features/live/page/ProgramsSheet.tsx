@@ -81,15 +81,18 @@ function Programs({ channel, kind, locked, now, strip, guideHref, from: backTo, 
   const name = displayChannelName(channel.name, strip);
   const playing = usePlayerStore((s) => (s.source?.ref && itemKey(s.source.ref) === itemKey(channel.ref) ? (s.source.isLive ? 'live' : (s.source.catchupProgramStart ?? '')) : null));
 
-  // It opens on what is on, with a little of what was on above it.
+  // It opens on what is on, under the programme before it.
   const list = useRef<HTMLUListElement>(null);
   const placed = useRef(false);
   useLayoutEffect(() => {
-    const row = list.current?.querySelector<HTMLElement>('[data-when="now"], [data-when="future"]');
-    if (placed.current || !row) return;
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-when]') ?? [])];
+    const at = rows.findIndex((row) => row.dataset['when'] !== 'past');
+    const box = list.current?.parentElement;
+    if (placed.current || at < 0 || !box) return;
     placed.current = true;
-    const box = row.closest<HTMLElement>('.overflow-y-auto');
-    if (box) box.scrollTop = Math.max(0, row.offsetTop - row.offsetHeight * 1.5);
+    // By offsets: the sheet is still growing into place, and a rectangle would be of that moment's size.
+    const row = rows[Math.max(0, at - 1)]!;
+    box.scrollTop = row.offsetTop - (row.offsetParent === box ? 0 : box.offsetTop);
   }, [programs.length]);
 
   const watch = (p: EpgProgram) => {
@@ -174,14 +177,16 @@ function Programs({ channel, kind, locked, now, strip, guideHref, from: backTo, 
                 data-when={when}
                 aria-current={plays ? 'true' : undefined}
                 className={cn(
-                  'group/next relative grid grid-cols-[4.25rem_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2 rounded-lg px-3 py-2.5 max-sm:grid-cols-[4.25rem_minmax(0,1fr)]',
+                  'group/next relative grid grid-cols-[4.25rem_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2 rounded-lg px-3 py-2.5',
+                  // On a phone the words of what can be watched get the row, and its buttons a line under them.
+                  when !== 'future' && 'max-sm:grid-cols-[4.25rem_minmax(0,1fr)]',
                   when === 'now' ? 'bg-active' : 'hover:bg-hover',
                 )}
               >
                 <span className={cn('self-start text-body-sm leading-5.5 tabular', when === 'now' ? 'text-fg' : 'text-fg-muted')}>{formatClock(at, i18n.language)}</span>
-                <span className="grid min-w-0 gap-0.5">
+                <span className={cn('grid min-w-0 gap-0.5', when === 'now' && 'sm:col-span-2')}>
                   <span className="flex min-w-0 items-center gap-2">
-                    <span dir="auto" title={p.title} className="truncate text-match-parent text-ui leading-5.5 font-semibold text-fg">
+                    <span dir="auto" title={p.title} className="line-clamp-1 text-match-parent text-ui leading-5.5 font-semibold text-fg max-sm:line-clamp-2">
                       {p.title}
                     </span>
                     {plays && <LivePill size="sm" dot="still" label={t('player:nowPlaying')} className="shrink-0" />}
@@ -201,7 +206,10 @@ function Programs({ channel, kind, locked, now, strip, guideHref, from: backTo, 
                 </span>
                 <span
                   className={cn(
-                    'flex shrink-0 items-center gap-1 max-sm:col-start-2',
+                    'flex shrink-0 flex-wrap items-center gap-1.5',
+                    when === 'past' && 'max-sm:col-start-2',
+                    // What is on has the most to choose from: on a line of its own, under the words.
+                    when === 'now' && 'col-span-2 col-start-2',
                     when === 'future' && '[@media(hover:hover)]:opacity-0 group-focus-within/next:opacity-100 group-hover/next:opacity-100',
                   )}
                 >

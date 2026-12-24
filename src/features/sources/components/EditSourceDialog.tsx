@@ -9,7 +9,7 @@ import { RpcError, isDesktop, rpc } from '@/api/transport';
 import type { EpgLinks, Source } from '@/api/types';
 import { parseGuideShift } from '@/lib/guideShift';
 
-import { Button, Dialog, Input, Tabs, Toggle, useToast } from '@/ui';
+import { Button, Dialog, Input, Tabs, Toggle, cn, useToast } from '@/ui';
 import {
   blurError,
   buildUpdatePatch,
@@ -32,6 +32,7 @@ import { useDiscardGuard } from './DiscardGuard';
 import { EpgLinksEditor, shiftTextOf } from './EpgLinksEditor';
 import { Field } from './Field';
 import { M3uForm } from './M3uForm';
+import { FORM_NOTE, TechnicalDetails } from './parts';
 import { StalkerForm } from './StalkerForm';
 import { SourceErrorText } from './SourceCard';
 import { XtreamForm } from './XtreamForm';
@@ -287,8 +288,8 @@ export function EditSourceDialog({
             <>
               {source.lastError ? (
                 // What the last refresh said, as on the source card, so the fix starts from it.
-                <div className="flex gap-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-sm" data-testid="edit-source-last-error">
-                  <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+                <div className={cn(FORM_NOTE, 'flex gap-3 bg-danger/12')} data-testid="edit-source-last-error">
+                  <CircleAlert aria-hidden size={18} className="mt-0.5 shrink-0 text-danger" />
                   <SourceErrorText source={source} />
                 </div>
               ) : null}
@@ -371,8 +372,8 @@ export function EditSourceDialog({
           )}
 
           {checkError ? (
-            <div role="alert" className="flex gap-3 rounded-md border border-danger/50 bg-danger/10 p-3 text-sm" data-testid="edit-source-check-failed">
-              <PlugZap aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+            <div role="alert" className={cn(FORM_NOTE, 'flex gap-3 bg-danger/12')} data-testid="edit-source-check-failed">
+              <PlugZap aria-hidden size={18} className="mt-0.5 shrink-0 text-danger" />
               <div className="flex min-w-0 flex-col gap-1">
                 <p className="font-medium text-fg">{t('checkFailedTitle')}</p>
                 <p className="text-fg">
@@ -381,14 +382,7 @@ export function EditSourceDialog({
                 </p>
                 <p className="text-fg-muted">{t(nextStepKey(checkError, source.kind))}</p>
                 <p className="text-fg-muted">{t('checkFailedNote')}</p>
-                {checkError.message && checkError.code !== 'internal' ? (
-                  <details className="text-fg-muted">
-                    <summary className="w-fit cursor-pointer select-none rounded-sm text-xs hover:underline">{t('technicalDetails')}</summary>
-                    <p className="mt-1 break-words font-mono text-xs" dir="ltr">
-                      {redactText(checkError.message)}
-                    </p>
-                  </details>
-                ) : null}
+                {checkError.message && checkError.code !== 'internal' ? <TechnicalDetails>{redactText(checkError.message)}</TechnicalDetails> : null}
                 <div className="mt-1 flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" loading={saving} onClick={() => void save()} data-testid="edit-source-check-again">
                     {t('tryAgain')}
@@ -401,8 +395,8 @@ export function EditSourceDialog({
             </div>
           ) : null}
           {saveError ? (
-            <div role="alert" className="flex gap-3 rounded-md border border-danger/50 bg-danger/10 p-3 text-sm" data-testid="edit-source-error">
-              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-danger" />
+            <div role="alert" className={cn(FORM_NOTE, 'flex gap-3 bg-danger/12')} data-testid="edit-source-error">
+              <CircleAlert aria-hidden size={18} className="mt-0.5 shrink-0 text-danger" />
               <div className="flex min-w-0 flex-col gap-1">
                 <p className="font-medium text-fg">{t('saveFailed')}</p>
                 {/* "Something went wrong while importing" does not describe a save; the core's text does. */}
@@ -411,12 +405,7 @@ export function EditSourceDialog({
                 ) : (
                   <>
                     <p className="text-fg">{t(summaryKey(saveError))}</p>
-                    <details className="text-fg-muted">
-                      <summary className="w-fit cursor-pointer select-none rounded-sm text-xs hover:underline">{t('technicalDetails')}</summary>
-                      <p className="mt-1 break-words font-mono text-xs" dir="ltr">
-                        {redactText(saveError.message)}
-                      </p>
-                    </details>
+                    <TechnicalDetails>{redactText(saveError.message)}</TechnicalDetails>
                   </>
                 )}
                 <p className="text-fg-muted">{t(nextStepKey(saveError, source.kind))}</p>

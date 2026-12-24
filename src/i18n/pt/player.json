@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Inicie um vídeo primeiro e depois carregue as legendas dele.",
   "subtitleStyle.menu": "Estilo das legendas…",
   "subtitleStyle.menuTitle": "Estilo das legendas",
-  "subtitleStyle.title": "Legendas",
-  "subtitleStyle.description": "Como as legendas aparecem no reprodutor integrado e no mpv incorporado.",
   "subtitleStyle.loading": "Carregando configurações de legendas…",
   "subtitleStyle.saveFailed": "Não foi possível salvar o estilo das legendas",
   "subtitleStyle.size": "Tamanho",

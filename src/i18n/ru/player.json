@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Сначала запустите видео, затем загрузите к нему субтитры.",
   "subtitleStyle.menu": "Стиль субтитров…",
   "subtitleStyle.menuTitle": "Стиль субтитров",
-  "subtitleStyle.title": "Субтитры",
-  "subtitleStyle.description": "Как выглядят субтитры во встроенном плеере и во встроенном mpv.",
   "subtitleStyle.loading": "Загрузка настроек субтитров…",
   "subtitleStyle.saveFailed": "Не удалось сохранить стиль субтитров",
   "subtitleStyle.size": "Размер",

@@ -298,8 +298,6 @@
   "subtitleNeedsVideo": "Avvia prima un video, poi caricane i sottotitoli.",
   "subtitleStyle.menu": "Stile sottotitoli…",
   "subtitleStyle.menuTitle": "Stile sottotitoli",
-  "subtitleStyle.title": "Sottotitoli",
-  "subtitleStyle.description": "L'aspetto dei sottotitoli nel lettore interno e in mpv integrato.",
   "subtitleStyle.loading": "Caricamento impostazioni sottotitoli…",
   "subtitleStyle.saveFailed": "Impossibile salvare lo stile dei sottotitoli",
   "subtitleStyle.size": "Dimensione",

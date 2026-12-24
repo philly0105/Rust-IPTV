@@ -8,7 +8,7 @@ import { ProgramActionsView, useProgramActionsShared, type RecordDialogs } from 
 import { channelQuality } from '@/lib/channelQuality';
 import { Hero, HeroActions, HeroPlay, HeroText } from '@/shell/Hero';
 import { useIsPlaying } from '@/shell/playing';
-import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, buttonClass, cn } from '@/ui';
+import { Billing, Button, Facts, IconButton, LiveFact, Skeleton, TOUCH_BAND, buttonClass, cn } from '@/ui';
 
 import { useProgramDescription } from '../guide/programDescription';
 import { displayChannelName, plainChannelName } from '../lib/channelName';
@@ -179,7 +179,12 @@ export function LiveHero(p: LiveHeroProps) {
       {!archive && locked && <HeroText>{t('lockedGuide')}</HeroText>}
       <Facts items={facts} />
       {!radio && !on.pending && (next || cur || locked || archive) && (
-        <button type="button" onClick={p.onPrograms} className="-mt-1.5 -mb-1 flex w-fit max-w-full items-baseline gap-1.5 rounded-md text-start text-ui leading-6 text-fg-muted hover:text-fg" data-testid="live-hero-next">
+        <button
+          type="button"
+          onClick={p.onPrograms}
+          className={cn('-mt-1.5 -mb-1 flex w-fit max-w-full items-baseline gap-1.5 rounded-md text-start text-ui leading-6 text-fg-muted hover:text-fg', TOUCH_BAND)}
+          data-testid="live-hero-next"
+        >
           {next ? (
             <NextAt t={t} language={i18n.language} programme={next} titleClassName="font-medium text-fg" />
           ) : (

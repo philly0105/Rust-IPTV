@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { HeroText } from '@/shell/Hero';
-import { cn } from '@/ui';
+import { cn, TOUCH_BAND } from '@/ui';
 
 import { useClamped } from '../../hooks/useClamped';
 
@@ -27,7 +27,7 @@ export function Story({ text, lines, letters = 130 }: StoryProps) {
           type="button"
           aria-expanded={story.open}
           onClick={story.toggle}
-          className="shrink-0 rounded-sm text-[1.0625rem] leading-normal font-semibold text-white underline-offset-4 hover:underline pointer-coarse:py-1.5"
+          className={cn('shrink-0 rounded-sm text-[1.0625rem] leading-normal font-semibold text-white underline-offset-4 hover:underline pointer-coarse:py-1.5', TOUCH_BAND)}
           data-testid="vod-story-more"
         >
           {story.open ? t('showLess') : t('showMore')}

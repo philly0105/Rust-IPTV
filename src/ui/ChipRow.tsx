@@ -73,6 +73,17 @@ export function chipFadePx(list: HTMLElement): number {
   return parseFloat(getComputedStyle(list).scrollPaddingInlineStart) || 24;
 }
 
+/** Scrolls the row just far enough for `chip` to stand whole and clear of the fades. */
+function showWhole(list: HTMLElement, chip: Element): void {
+  if (list.scrollWidth - list.clientWidth <= 1) return;
+  const box = list.getBoundingClientRect();
+  const r = chip.getBoundingClientRect();
+  if (box.width <= 0) return;
+  const fade = chipFadePx(list);
+  if (r.left < box.left + fade) list.scrollLeft -= box.left + fade - r.left;
+  else if (r.right > box.right - fade) list.scrollLeft += r.right - (box.right - fade);
+}
+
 /**
  * Keeps the chosen chip of a row whole and clear of the fades: when a page opens on a later one, when
  * a cut one is pressed, under the arrow keys. `find` gets it from the row; `chosen` changes with it.
@@ -84,13 +95,7 @@ export function useChipInView(list: HTMLElement | null, chosen: string | undefin
     if (!list || chosen === undefined) return;
     const reveal = () => {
       const chip = finder.current(list);
-      if (!chip || list.scrollWidth - list.clientWidth <= 1) return;
-      const box = list.getBoundingClientRect();
-      const r = chip.getBoundingClientRect();
-      if (box.width <= 0) return;
-      const fade = chipFadePx(list);
-      if (r.left < box.left + fade) list.scrollLeft -= box.left + fade - r.left;
-      else if (r.right > box.right - fade) list.scrollLeft += r.right - (box.right - fade);
+      if (chip) showWhole(list, chip);
     };
     // P2-RAILS-5: from a one-shot observer, whose callback comes after the browser's layout and
     // before paint, so the chip is in view in the first frame and the commit reads no layout.
@@ -120,9 +125,9 @@ export interface ChipRowProps extends ComponentPropsWithRef<'div'> {
  * fades out and, for a mouse, carries an arrow, because a wheel does not scroll sideways and a cut
  * label alone does not say "there is more". The arrows are a second way to do what the row's own
  * scrolling does, so they stay out of the Tab order and out of a screen reader's way: the chips
- * themselves are reached with the keyboard, and the browser scrolls to the focused one.
+ * themselves are reached with the keyboard, and the row scrolls to the focused one.
  */
-export function ChipRow({ wrapperClassName, className, gap = 'gap-1.5', children, ref, style, ...rest }: ChipRowProps) {
+export function ChipRow({ wrapperClassName, className, gap = 'gap-1.5', children, ref, style, onFocus, ...rest }: ChipRowProps) {
   const [list, setList] = useState<HTMLDivElement | null>(null);
   const merged = useMergedRef<HTMLDivElement>(ref as Ref<HTMLDivElement> | undefined, setList);
   const edges = useHiddenEdges(list);
@@ -139,6 +144,12 @@ export function ChipRow({ wrapperClassName, className, gap = 'gap-1.5', children
           className,
         )}
         style={{ ...fadeMask(edges), ...style }}
+        onFocus={(e) => {
+          onFocus?.(e);
+          // The browser leaves a chip that is only half in the row where it is, under the arrow. Not for
+          // the focus of a press: a chip that moves away under the pointer would not get the click.
+          if (e.target.matches(':focus-visible')) showWhole(e.currentTarget, e.target);
+        }}
         {...rest}
       >
         {children}

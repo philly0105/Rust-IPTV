@@ -170,6 +170,17 @@ describe('SegmentedControl', () => {
     expect(outer).not.toHaveBeenCalled();
   });
 
+  it('draws an icon beside the words, which stay the name and need no tooltip', () => {
+    render(<SegmentedControl label="Layout" value="a" onChange={() => {}} options={[{ value: 'a', label: 'One large', icon: <svg data-testid="icon" /> }, { value: 'b', label: 'Same size' }]} />);
+    const segment = screen.getByRole('radio', { name: 'One large' });
+    expect(segment.firstElementChild).toBe(screen.getByTestId('icon'));
+    expect(segment.lastElementChild!.textContent).toBe('One large');
+    expect(segment.hasAttribute('aria-label')).toBe(false);
+    fireEvent.mouseEnter(segment);
+    fireEvent.focus(segment);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
   it('names a segment that shows a sample through its label, and pill Tabs share the thumb', () => {
     render(
       <>

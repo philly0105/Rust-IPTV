@@ -9,13 +9,13 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { itemKey, type WatchlistEntry } from '@/api/types';
+import { itemKey, type Settings, type WatchlistEntry } from '@/api/types';
 import { GridMyListProvider } from '@/features/vod/components/PosterCard';
 import { useRailCardBase } from '@/features/vod/hooks/useRailCardWidth';
 import { snapshotTitle } from '@/lib/title';
 import { RailPoster, useOpenPosters } from '@/shell/dashboard/cards';
 
-import { DashboardRail, usePendingRemovals, useSettings } from '../deps';
+import { DashboardRail, usePendingRemovals, useSettingsValue } from '../deps';
 import { useMyList } from '../hooks/useMyList';
 import { MY_LIST_PATH } from '../paths';
 
@@ -30,6 +30,9 @@ export interface MyListRailProps {
   hideError?: boolean;
 }
 
+// Read alone: the write of another setting (the last screen, saved after each move) draws no poster again.
+const onHome = (settings: Settings) => settings.dashboardRails.myList;
+
 /** What is known of a saved title, for its poster and the card that opens from it. */
 function titleOfEntry({ ref, snapshot }: WatchlistEntry) {
   // Older snapshots hold the provider's raw name ("EN - Heat (1995)"); show what the VOD cards show.
@@ -40,7 +43,7 @@ function titleOfEntry({ ref, snapshot }: WatchlistEntry) {
 
 export function MyListRail({ hideError = false }: MyListRailProps = {}) {
   const { t } = useTranslation('mylist');
-  const settings = useSettings();
+  const on = useSettingsValue(onHome).data;
   // The command's default staleTime: every write that changes a Watched tag invalidates the key
   // (watchlist.changed, the player's finishing save and the mark-watched actions through
   // invalidateWatched), so a dashboard visit need not re-read it.
@@ -54,7 +57,7 @@ export function MyListRail({ hideError = false }: MyListRailProps = {}) {
   const open = useOpenPosters(titleOfEntry);
   const width = useRailCardBase();
 
-  if (settings.data?.dashboardRails.myList === false) return null;
+  if (on === false) return null;
   const total = query.data ? query.data.filter((e) => !hidden.has(e.ref.sourceId)).length : 0;
 
   return (

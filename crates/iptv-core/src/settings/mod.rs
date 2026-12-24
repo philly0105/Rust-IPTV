@@ -1186,7 +1186,10 @@ mod tests {
                 // only approximate; such a value fails `validate` anyway.
                 if v.abs() < 1e10 {
                     proptest::prop_assert_eq!(round_ui_scale(r).to_bits(), r.to_bits());
-                    proptest::prop_assert!((r - v).abs() <= 0.5e-4 + 1e-12);
+                    // Half a step, and what the multiplication and the division
+                    // lose: up to half the spacing of doubles this large each.
+                    let lost = 2.0 * f64::EPSILON * v.abs();
+                    proptest::prop_assert!((r - v).abs() <= 0.5e-4 + 1e-12 + lost);
                 }
                 if (0.9..=1.25).contains(&v) {
                     proptest::prop_assert!(UI_SCALE_RANGE.contains(&r));

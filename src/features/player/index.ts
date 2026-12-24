@@ -4,7 +4,9 @@ export {
   playItem,
   playSource,
   playOnceResolved,
+  keepInStrip,
   restorePlayback,
+  isBroughtBack,
   type PlayerMode,
   type PlayerState,
   type PlayerActions,
@@ -20,3 +22,4 @@ export { PlayerDock } from './components/lazyParts';
 export { PlayerStage, type PlayerStageProps } from './components/PlayerStage';
 export { ExternalPlaybackFooter } from './components/ExternalPlaybackFooter';
 export { stopExternalPlayback } from './external';
+export { leaveFullWindow } from './windowHistory';

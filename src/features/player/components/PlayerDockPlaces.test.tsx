@@ -26,8 +26,11 @@ vi.mock('./InlinePlayer', () => ({ InlinePlayer: () => null }));
 vi.mock('../reconnect', async (orig) => ({ ...(await orig<typeof import('../reconnect')>()), bindRecovery: () => () => undefined }));
 
 const { usePlayerStore, __resetPlayerForTests } = await import('../store');
-const { resetMedia } = await import('../media');
-const { PlayerDock } = await import('./PlayerDock');
+const { useMediaStore, resetMedia } = await import('../media');
+const { __resetHistoryForTests, useHistoryStore } = await import('../history');
+const { useStreamInfoStore } = await import('../streamInfo');
+const { usePipStore } = await import('../pip');
+const { PlayerDock, LANDSCAPE_PHONE_QUERY } = await import('./PlayerDock');
 const { default: HeroStage } = await import('./HeroStage');
 
 const channel = (itemId: string): PlayerSource => ({
@@ -150,6 +153,133 @@ describe('full screen, begun from a page', () => {
     await settle();
     expect(usePlayerStore.getState().isFullscreen).toBe(false);
     expect(place()).toBe('hero');
+  });
+});
+
+describe('a phone turned sideways', () => {
+  let sideways = false;
+  const listeners = new Set<() => void>();
+  const before = window.matchMedia;
+  const turn = (on: boolean): void => {
+    sideways = on;
+    act(() => listeners.forEach((l) => l()));
+  };
+  beforeEach(() => {
+    sideways = false;
+    listeners.clear();
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return query === LANDSCAPE_PHONE_QUERY && sideways;
+      },
+      media: query,
+      addEventListener: (_: string, l: () => void) => listeners.add(l),
+      removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = before;
+  });
+  /** A page about the item that plays, or one that is not. */
+  const page = (about: boolean) => (
+    <>
+      <main id="main">{about && <HeroStage melt="tv" />}</main>
+      <PlayerDock />
+    </>
+  );
+  const toggle = () => act(() => usePlayerStore.getState().toggleWindowFill());
+
+  it("gives the window to the picture in a page's hero, and turned upright the page is back", () => {
+    play(channel('1'));
+    render(page(true));
+    expect(place()).toBe('hero');
+    turn(true);
+    expect(place()).toBe('window');
+    turn(false);
+    expect(place()).toBe('hero');
+  });
+
+  it('leaves the page to a user who left the full window, until the next turn', () => {
+    play(channel('1'));
+    render(page(true));
+    turn(true);
+    toggle();
+    expect(place()).toBe('hero');
+    act(() => usePlayerStore.setState({ status: 'paused' }));
+    act(() => usePlayerStore.setState({ status: 'playing' }));
+    expect(place()).toBe('hero');
+    turn(false);
+    turn(true);
+    expect(place()).toBe('window');
+  });
+
+  it('takes back only what a turn gave: a full window of their own stays, and its end is an end', () => {
+    play(channel('1'));
+    render(page(true));
+    toggle();
+    turn(true);
+    turn(false);
+    expect(place()).toBe('window');
+    turn(true);
+    toggle();
+    expect(place()).toBe('hero');
+  });
+
+  it('does nothing to a picture in the strip, nor to one a page brings up later', () => {
+    play(channel('1'));
+    const { rerender } = render(page(false));
+    turn(true);
+    expect(place()).toBe('strip');
+    rerender(page(true));
+    expect(place()).toBe('hero');
+  });
+});
+
+describe('a key that asks for a panel, pressed while the strip has the player', () => {
+  const press = (key: string, shiftKey = false) => fireEvent.keyDown(window, { key, code: `Key${key.toUpperCase()}`, shiftKey });
+  const shown = () => useMediaStore.getState().panel ?? null;
+  afterEach(() => {
+    __resetHistoryForTests();
+    usePipStore.setState({ active: false });
+    useStreamInfoStore.setState({ open: false });
+  });
+
+  it('opens the full window with it: the channels watched before, the subtitles, the stream info', () => {
+    play(channel('1'));
+    render(<PlayerDock />);
+    expect(place()).toBe('strip');
+    press('b', true);
+    expect([place(), shown(), useHistoryStore.getState().open]).toEqual(['window', 'channels', true]);
+    // The same key puts it away again, and the window stays.
+    press('b', true);
+    expect([place(), shown(), useHistoryStore.getState().open]).toEqual(['window', null, false]);
+
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    press('c', true);
+    expect([place(), shown()]).toEqual(['window', 'sound']);
+
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    press('i');
+    expect([place(), useStreamInfoStore.getState().open]).toEqual(['window', true]);
+    press('i');
+    expect([place(), useStreamInfoStore.getState().open]).toEqual(['window', false]);
+  });
+
+  it('asks for nothing that would come up later', () => {
+    play(channel('1'));
+    render(<PlayerDock />);
+    press('b', true);
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    expect([place(), useHistoryStore.getState().open]).toEqual(['strip', false]);
+    act(() => usePlayerStore.getState().toggleWindowFill());
+    expect([place(), shown()]).toEqual(['window', null]);
+  });
+
+  it('shows the stream info where the picture is while that is a window of its own', () => {
+    act(() => usePipStore.setState({ active: true }));
+    play(channel('1'));
+    render(<PlayerDock />);
+    press('i');
+    expect([usePlayerStore.getState().isWindowFilled, useStreamInfoStore.getState().open]).toEqual([false, true]);
   });
 });
 

@@ -3,11 +3,10 @@ import { BUTTON_VARIANTS, type ButtonVariant } from '@/ui/Button';
 import { cn } from '../cn';
 
 /**
- * Buttons laid over the picture (the error overlay and the mpv error strip, Up next, the external
- * player's stage, the sleep prompt): the kit Button's pills, with the full window's dark pill
- * (`cine-ctl`, player.css) for the second choice, which reads over any frame. `primary` is white,
- * one per surface; `ghost` is text only. Under a coarse pointer every size grows to the 44 px
- * touch floor.
+ * Buttons laid over the picture (the error overlay and the mpv error strip, Up next, the sleep
+ * prompt): the kit Button's pills, with the full window's dark pill (`cine-ctl`, player.css) for the
+ * second choice, which reads over any frame. `primary` is white, one per surface; `ghost` is text
+ * only. Under a coarse pointer every size grows to the 44 px touch floor.
  */
 export type GlassButtonVariant = Exclude<ButtonVariant, 'danger'>;
 /** `xs` for the small window and the strips, `sm` for a short player, `md` everywhere else. */

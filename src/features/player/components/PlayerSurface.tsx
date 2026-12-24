@@ -42,6 +42,7 @@ import { MpvSurface } from './MpvSurface';
 import { ReconnectNotice, useReconnectLabel } from './ReconnectNotice';
 import { useUnmutePromptShown, useUpNextCountdown } from './stripState';
 import { SHORT_PLAYER_PX, STACKED_QUERY, useLowWindow, useNarrow, useSmallPlayer } from './useNarrow';
+import { useReadout } from './useReadout';
 import { useZapBannerShown, useZapHover } from './zapHooks';
 
 const HIDE_AFTER_MS = 2600;
@@ -136,7 +137,7 @@ function useTopClearOfZapBanner(ref: RefObject<HTMLElement | null>): number | un
  * middle of the picture instead, a size smaller.
  */
 function Osd({ short = false, cinema = false }: { short?: boolean; cinema?: boolean }) {
-  const osd = useMediaStore((s) => s.osd);
+  const osd = useReadout();
   // The full window's own foot names the channel a zap lands on.
   if (!osd || (cinema && osd.zap)) return null;
   return <OsdReadout key={osd.key} primary={osd.primary} secondary={osd.secondary} locked={!!osd.locked} zap={!!osd.zap} short={short} cinema={cinema} />;

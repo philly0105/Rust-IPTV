@@ -151,7 +151,7 @@ describe('the camera button', () => {
 
   it("points an external player's viewer at that player's own key", async () => {
     act(() => usePlayerStore.setState({ source: vod, mode: 'external', status: 'playing' }));
-    render(<ScreenshotButton stage />);
+    render(<ScreenshotButton />);
     const btn = screen.getByTestId('screenshot-button');
     expect(btn.getAttribute('aria-disabled')).toBe('true');
     expect(await tooltipOf(btn)).toEqual({ text: 'Take screenshot: This plays in an external player. Use its own screenshot key.', keys: [] });

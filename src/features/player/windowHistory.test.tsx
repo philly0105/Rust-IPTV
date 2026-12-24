@@ -26,6 +26,7 @@ vi.mock('./reconnect', async (orig) => ({ ...(await orig<typeof import('./reconn
 const { usePlayerStore, __resetPlayerForTests } = await import('./store');
 const { resetMedia, useMediaStore } = await import('./media');
 const { PlayerDock } = await import('./components/PlayerDock');
+const { leaveFullWindow } = await import('./windowHistory');
 
 const film: PlayerSource = { url: 'http://h/m.mp4', kind: 'direct', title: 'Film', isLive: false, isRadio: false, ref: { sourceId: 'A', contentType: 'movie', itemId: '1' } };
 const settle = (ms = 40) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
@@ -147,6 +148,52 @@ describe('Back in the full window', () => {
     await settle();
     await back();
     expect(page()).toBe('start');
+  });
+});
+
+describe('a browser that takes its time to step back', () => {
+  /** Every step back is `ms` late, as on a slow phone whose page is busy drawing. Where to is settled as it is asked for. */
+  const slow = (ms: number) =>
+    vi.spyOn(window.history, 'back').mockImplementation(() => {
+      const { length } = window.history;
+      setTimeout(() => window.history.go(length - window.history.length - 1), ms);
+    });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is not taken for a Back of the user, who only closed the full window', async () => {
+    await app();
+    await fill();
+    const steps = slow(500);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await settle(700);
+    expect(steps).toHaveBeenCalledOnce();
+    expect(page()).toBe('a');
+    // Nothing is left behind either: the next Back is the user's.
+    vi.restoreAllMocks();
+    await back();
+    expect(page()).toBe('start');
+  });
+
+  it('is asked for one step, however often the way out is pressed', async () => {
+    await app();
+    await fill();
+    const steps = slow(100);
+    await act(async () => void (await Promise.all([leaveFullWindow(), leaveFullWindow()])));
+    await settle(250);
+    expect(steps).toHaveBeenCalledOnce();
+    expect(page()).toBe('a');
+  });
+
+  it('keeps nobody waiting for ever, and the page shown is still the one the address names', async () => {
+    await app();
+    await fill();
+    const steps = slow(1300);
+    fireEvent.click(screen.getByRole('button', { name: 'Guide' }));
+    await settle(1150);
+    expect(page()).toBe('epg');
+    await settle(300);
+    expect(steps).toHaveBeenCalledOnce();
+    expect(window.location.pathname).toBe(`/${page()}`);
   });
 });
 

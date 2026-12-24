@@ -8,7 +8,7 @@ import { Button, IconButton } from '@/ui/Button';
 import { Poster } from '@/ui/Poster';
 
 import { cn } from '../cn';
-import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV } from '../format';
+import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pressReturnsFocus } from '../format';
 import { useMediaStore } from '../media';
 import { cancelUpNext, isLockedZap, playUpNextNow, replay, selectEnded, usePlayerStore, zap, type PlayerState } from '../store';
 import { liveWindowOf, PositionSeekBar, retryPlayback } from './Controls';
@@ -16,6 +16,7 @@ import { PlayerChannelName } from './lazyParts';
 import { useOnAir } from './onAir';
 import { useReconnectLabel } from './ReconnectNotice';
 import { useUnmutePromptShown, useUpNextCountdown } from './stripState';
+import { useReadout } from './useReadout';
 
 /*
  * What the bottom strip holds beside the picture (PlayerDock): the name, what is on, and the few
@@ -193,8 +194,7 @@ export function StripVolume() {
         aria-label={t('volume')}
         aria-valuetext={t('volumePercent', { percent })}
         onChange={(e) => usePlayerStore.getState().setVolume(Number(e.target.value) / 100)}
-        // The arrows are the slider's own here, not the player's 10 s steps.
-        onKeyDown={(e) => e.stopPropagation()}
+        onPointerDown={pressReturnsFocus}
         className="player-range me-2 hidden w-24 xl:block"
         style={{ ['--fill' as string]: `${percent}%` }}
       />
@@ -268,7 +268,7 @@ function StripProgressLine() {
 
 /** What a key just did (a channel number being typed, the volume, a 10 s step), in the strip's free middle. */
 export function StripReadout() {
-  const osd = useMediaStore((s) => s.osd);
+  const osd = useReadout();
   if (!osd || osd.zap) return null;
   const digits = /^\d+$/.test(osd.primary);
   return (

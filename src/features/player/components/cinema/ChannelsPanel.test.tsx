@@ -323,6 +323,14 @@ describe('the channels panel: what a pick does', () => {
     expect(useHistoryStore.getState().open).toBe(false);
     expect(chosen()).toBe('All channels');
   });
+
+  it('asked for with only the playing channel in it, that list still has its name over it', async () => {
+    act(() => useHistoryStore.setState({ entries: [{ key: itemKey(channel(5).ref), ref: channel(5).ref, title: 'Channel 5', isRadio: false }], open: true }));
+    play(5);
+    mount();
+    await waitFor(() => expect(options()).toEqual([expect.stringMatching(/^Channel 5/)]));
+    expect(chosen()).toBe('Recently watched');
+  });
 });
 
 describe('the channels panel: search', () => {

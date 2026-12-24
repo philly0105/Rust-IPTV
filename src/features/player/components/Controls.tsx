@@ -53,7 +53,7 @@ import { useToast } from '@/ui/Toast';
 import { Tooltip } from '@/ui/Tooltip';
 import { errorDescription } from '@/ui/States';
 import { cn } from '../cn';
-import { focusFromPointer, formatTime, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pressKeepsFocus, SEEK_STEP_JL } from '../format';
+import { focusFromPointer, formatTime, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pressKeepsFocus, pressReturnsFocus, SEEK_STEP_JL } from '../format';
 import { setHistoryOpen, useHistoryStore, watchLive } from '../history';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { useMediaStore, type TimeRange } from '../media';
@@ -66,6 +66,7 @@ import { canEnterFullscreen } from '../fullscreen';
 import { InlineSpinner } from './InlineSpinner';
 import { MENU_BACK, MENU_CLOSE, MENU_HEADER, menuFrameClass, menuFrameStyle, playerMenuLayer, SHEET_BELOW_PX, type MenuFit } from './menuFrame';
 import { useNarrow } from './useNarrow';
+import { useReadout } from './useReadout';
 // failover: AlternatesMenu, AlternatesRow
 import {
   AlternatesMenu,
@@ -285,10 +286,10 @@ const VolumeControl = memo(function VolumeControl({ compact, onDragChange }: { c
         aria-label={t('volume')}
         aria-valuetext={t('volumePercent', { percent })}
         onChange={(e) => usePlayerStore.getState().setVolume(Number(e.target.value) / 100)}
-        onKeyDown={(e) => e.stopPropagation()}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           drag(true);
+          pressReturnsFocus(e);
         }}
         onPointerUp={() => drag(false)}
         onPointerCancel={() => drag(false)}
@@ -409,20 +410,7 @@ export function BarReadout({
   dragRegion?: boolean;
 } = {}) {
   const { t } = useTranslation('player');
-  const osd = useMediaStore((s) => s.osd);
-  const [shown, setShown] = useState<typeof osd>(undefined);
-  useEffect(() => {
-    // Recent readouts only: the key press that raised it may also be what mounted this bar
-    // (fullscreen chrome comes back on any key), but an old one must not reappear.
-    const left = osd?.at !== undefined ? BAR_READOUT_MS - (Date.now() - osd.at) : 0;
-    if (!osd || left <= 0) {
-      setShown(undefined);
-      return;
-    }
-    setShown(osd);
-    const id = setTimeout(() => setShown(undefined), left);
-    return () => clearTimeout(id);
-  }, [osd]);
+  const shown = useReadout(BAR_READOUT_MS);
   return (
     <span
       role="status"

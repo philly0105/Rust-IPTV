@@ -220,6 +220,8 @@ describe('CategoryGridPage: keyboard', () => {
     expect(isBackEscape(ev({ key: 'Escape' }))).toBe(true);
     expect(isBackEscape(ev({ key: 'Enter' }))).toBe(false);
     expect(isBackEscape(ev({ key: 'Escape', ctrlKey: true }))).toBe(false);
+    // The rest of a press that closed something else.
+    expect(isBackEscape(ev({ key: 'Escape', repeat: true }))).toBe(false);
     expect(isBackEscape(ev({ key: 'Escape' }, document.createElement('input')))).toBe(false);
     const menu = document.createElement('div');
     menu.setAttribute('role', 'menu');

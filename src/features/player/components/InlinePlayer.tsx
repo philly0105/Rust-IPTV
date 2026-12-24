@@ -565,7 +565,8 @@ export const InlinePlayer = memo(function InlinePlayer({ as = 'video', className
         preload="auto"
         className={cn('relative h-full w-full object-contain', as === 'audio' && 'hidden')}
         style={pictureCss}
-        poster={art.url}
+        // A past programme brings its channel's logo, which is no poster: it would be as large as the window.
+        poster={source?.ref?.contentType === 'live' ? undefined : art.url}
         // Found by the screenshot code (C6), which draws this frame on a canvas.
         data-player-video={as === 'video' ? '' : undefined}
       />

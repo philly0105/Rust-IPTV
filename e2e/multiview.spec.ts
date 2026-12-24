@@ -4,6 +4,8 @@ import type { Channel, Page as RpcPage } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { MOCK, XTREAM } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
+import { expectPlaying } from './helpers/media';
+import { expectWatching, fullWindow, playerStrip } from './helpers/ui';
 
 // Multi-view (contract C4, check 4): a wall of up to four live tiles. Every tile
 // plays at once, exactly one has sound, and a tile whose stream fails shows its
@@ -330,6 +332,40 @@ test.describe.serial('multi-view', () => {
       const s = { left: strip.x, top: strip.y, right: strip.x + strip.width, bottom: strip.y + strip.height };
       expect(intersects(r, s), `${await button.textContent()} over the channel's name: ${JSON.stringify([r, s])}`).toBe(false);
     }
+  });
+
+  test('what is started over the wall plays in the strip; Watch in the player keeps the window it opens', async ({ page }) => {
+    const tiles = GOOD.slice(0, 2).map((name, i) => ({ key: `watch-${i + 1}`, channel: byName(name) }));
+    await openWall(page, tiles, '1x2');
+    await expectTilesPlaying(page, ['watch-1', 'watch-2']);
+
+    // A channel from the command palette: the wall stays in sight, with the line that offers to end one of the two.
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(palette).toBeVisible();
+    await page.keyboard.type(GOOD[2]);
+    await palette.getByRole('option', { name: new RegExp(`^${GOOD[2]}`) }).click();
+    await expect(playerStrip(page)).toContainText(GOOD[2]);
+    await expect(fullWindow(page)).toBeHidden();
+    await expect(page.getByTestId('multiview-main-playing')).toBeVisible();
+    await expectTilesPlaying(page, ['watch-1', 'watch-2']);
+
+    // A tile's own way into the player leaves for Live, and the window it opens stays.
+    const second = tile(page, 'watch-2');
+    await second.hover();
+    await second.getByTestId('multiview-tile-watch').click();
+    await expect(page).toHaveURL(/\/live(\/|$)/);
+    await expectWatching(page, GOOD[1]);
+    await expectPlaying(page, { advance: 1, selector: '[data-player-window-layer] video' });
+    await expect(page.getByTestId('multiview-wall')).toHaveCount(0);
+
+    // Back shows the page underneath, and once more the wall.
+    await page.goBack();
+    await expect(fullWindow(page)).toBeHidden();
+    await expect(page.getByTestId('live-page')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/multiview$/);
+    await expect(page.getByTestId('multiview-tile')).toHaveCount(2);
   });
 
   test('channels go on the wall from the picker, and keys drive the wall', async ({ page }) => {

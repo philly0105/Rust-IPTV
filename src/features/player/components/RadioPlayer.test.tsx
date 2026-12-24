@@ -51,6 +51,13 @@ describe('RadioPlayer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^mute$/i }));
     expect(usePlayerStore.getState().muted).toBe(true);
+
+    // The volume keeps no key from the player: Escape still leaves full screen, M mutes.
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Escape' });
+    window.removeEventListener('keydown', heard);
+    expect(heard).toHaveBeenCalledOnce();
   });
 
   it('in full screen has a way out on the screen itself, for a hand without a keyboard', () => {

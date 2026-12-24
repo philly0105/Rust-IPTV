@@ -34,6 +34,19 @@ export interface ExternalRun {
   startedAt: number;
 }
 
+/** What a key just did, in words over the picture or in a bar ({@link showOsd}). */
+export interface Readout {
+  primary: string;
+  secondary?: string;
+  key: number;
+  /** When it was raised (ms epoch): it shows for its time from then, wherever it is drawn (`useReadout`). */
+  at: number;
+  /** A zap passing a locked channel (parental Ask mode); drawn with a lock glyph. */
+  locked?: boolean;
+  /** A tune's number and name, which ZapAnnouncer says, so the readout is seen only. */
+  zap?: boolean;
+}
+
 export interface MediaState {
   tracks: EngineTracks;
   buffered: TimeRange[];
@@ -50,11 +63,7 @@ export interface MediaState {
   /** Embedded mpv: when the current `mpv.record` began (ms epoch), for the REC timer. */
   recordStartedAt?: number;
   upNext?: { source: PlayerSource; deadline: number };
-  /**
-   * `at`: when it was raised (ms epoch), so chrome that mounts a moment later still shows it.
-   * `locked`: a zap passing a locked channel (parental Ask mode); drawn with a lock glyph.
-   */
-  osd?: { primary: string; secondary?: string; key: number; at?: number; locked?: boolean; zap?: boolean };
+  osd?: Readout;
   /** The full window's open panel (panel.ts). */
   panel: PlayerPanel | null;
   externalRuns: ExternalRun[];
@@ -111,10 +120,9 @@ export function resetMedia(): void {
 }
 
 let osdKey = 0;
-/** `zap`: a tune's number and name, which ZapAnnouncer says, so the readout is seen only. */
 export function showOsd(primary: string, secondary?: string, opts?: { locked?: boolean; zap?: boolean }): void {
   const at = Date.now();
-  const osd: NonNullable<MediaState['osd']> = secondary ? { primary, secondary, key: ++osdKey, at } : { primary, key: ++osdKey, at };
+  const osd: Readout = secondary ? { primary, secondary, key: ++osdKey, at } : { primary, key: ++osdKey, at };
   if (opts?.locked) osd.locked = true;
   if (opts?.zap) osd.zap = true;
   useMediaStore.setState({ osd });

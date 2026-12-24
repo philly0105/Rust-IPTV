@@ -56,18 +56,20 @@ vi.mock('@/api/events', () => ({
   onAnyAppEvent: () => () => undefined,
   onConnectionState: () => () => undefined,
 }));
-/** What the mocked player store reports to F11 (L2-desktop-8). */
-const playerState = vi.hoisted(() => ({ source: null as unknown, mode: 'web', toggleFullscreen: () => {} }));
+/** What the mocked player store reports to F11 (L2-desktop-8), and its way out of the full window. */
+const playerState = vi.hoisted(() => ({ source: null as unknown, mode: 'web', toggleFullscreen: () => {}, leaveFullWindow: async () => {} }));
 vi.mock('@/features/player', () => ({
   usePlayerStore: { getState: () => playerState },
   playItem: (...a: unknown[]) => (playerMock.playItem as (...x: unknown[]) => Promise<void>)(...a),
   restorePlayback: async () => false,
+  leaveFullWindow: () => playerState.leaveFullWindow(),
   PlayerDock: () => <div data-testid="player-dock" />,
   ExternalPlaybackFooter: () => null,
 }));
 
 const { ROUTE_ANNOUNCE_DELAY_MS, ShellLayout } = await import('../ShellLayout');
 const { shellRoutes } = await import('../routes');
+const { useShortcut } = await import('../shortcuts');
 const { useShell, useShellHeader, useShellStore } = await import('../store');
 const { useEffect, useState } = await import('react');
 
@@ -1030,6 +1032,63 @@ describe("the page's own search field", () => {
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(keys).toEqual(['ArrowDown', 'Escape']);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('under the full window of the player', () => {
+  /** The page and the bar out of reach, as PlayerDock leaves them, with a page that has keys and a search field. */
+  async function covered(onKey: () => void) {
+    function KeysPage() {
+      useShortcut('digit', onKey, { description: 'number', area: 'Test', priority: 1 });
+      useShortcut('t', onKey, { description: 'jump', area: 'Test' });
+      return <input data-page-search="" aria-label="page search" />;
+    }
+    const shellRoute = routes()[0]!;
+    const view = renderRoutes([{ ...shellRoute, children: [...shellRoutes, { path: 'keys', element: <KeysPage /> }] }], '/keys');
+    const field = await screen.findByLabelText('page search');
+    const row = document.getElementById('main')!.parentElement!;
+    row.setAttribute('inert', '');
+    return { ...view, field, row };
+  }
+
+  it("the page's keys rest and the app's work; both are there again once it closes", async () => {
+    const onKey = vi.fn();
+    const { row } = await covered(onKey);
+    key('3', { code: 'Digit3' });
+    key('t', { code: 'KeyT' });
+    expect(onKey).not.toHaveBeenCalled();
+    key('?', { code: 'Slash', shiftKey: true });
+    expect(useShellStore.getState().helpOpen).toBe(true);
+    act(() => useShellStore.setState({ helpOpen: false }));
+    await waitFor(() => expect(document.querySelector('[aria-modal="true"]')).toBeNull());
+    row.removeAttribute('inert');
+    key('3', { code: 'Digit3' });
+    key('t', { code: 'KeyT' });
+    expect(onKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("Ctrl+F brings the page back before it goes to the page's field, which nobody could type in", async () => {
+    const { row, field, router } = await covered(() => {});
+    let close = (): void => {};
+    playerState.leaveFullWindow = vi.fn(
+      () =>
+        new Promise<void>((done) => {
+          close = () => {
+            row.removeAttribute('inert');
+            done();
+          };
+        }),
+    );
+    try {
+      key('f', { code: 'KeyF', ctrlKey: true });
+      await waitFor(() => expect(playerState.leaveFullWindow).toHaveBeenCalledOnce());
+      expect(document.activeElement).not.toBe(field);
+      close();
+      await waitFor(() => expect(document.activeElement).toBe(field));
+      expect(router.state.location.pathname).toBe('/keys');
+    } finally {
+      playerState.leaveFullWindow = async () => {};
+    }
   });
 });
 

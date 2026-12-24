@@ -31,7 +31,7 @@ const media = await import('./media');
 const nowNext = await import('./nowNext');
 const { queryClient, rpcKey } = await import('@/api/query');
 const { itemKey } = await import('@/api/types');
-const { usePlayerStore, playItem, playChannel, playOnceResolved, playSource, restorePlayback, zap, zapToNumber, handleEnded, registerStage, RESUME_KEY, SAVE_INTERVAL_MS } =
+const { usePlayerStore, playItem, playChannel, playOnceResolved, playSource, restorePlayback, isBroughtBack, zap, zapToNumber, handleEnded, registerStage, RESUME_KEY, SAVE_INTERVAL_MS } =
   store;
 
 const liveRef: ItemRef = { sourceId: 's1', contentType: 'live', itemId: '101' };
@@ -563,6 +563,10 @@ describe('resume persistence', () => {
     expect(s.source?.ref?.itemId).toBe('7');
     expect(s.source?.resumeSeconds).toBe(321);
     expect(s.positionSeconds).toBe(321);
+    // Multi-view tells it from what somebody starts there.
+    expect(isBroughtBack(s.source)).toBe(true);
+    await playSource(vod('201'));
+    expect(isBroughtBack(usePlayerStore.getState().source)).toBe(false);
   });
 
   it('restorePlayback ignores missing, corrupt and external records', async () => {
@@ -699,6 +703,24 @@ describe('a start that takes the window (fill)', () => {
     usePlayerStore.getState().toggleFullscreen();
     usePlayerStore.getState().toggleWindowFill();
     expect(usePlayerStore.getState()).toMatchObject({ isFullscreen: false, isWindowFilled: false });
+  });
+
+  it('is in the strip over a page with streams of its own (Multi-view), until that has gone', async () => {
+    const release = store.keepInStrip();
+    await playItem(news);
+    expect(usePlayerStore.getState()).toMatchObject({ isWindowFilled: false, dock: 'mini' });
+    // Asked for again while it plays, it stays there too.
+    await playItem(news);
+    await playSource(vod('7'), { fill: true });
+    expect(filled()).toBe(false);
+    // The strip's own button is another matter: whoever presses it wants the picture large.
+    usePlayerStore.getState().toggleWindowFill();
+    expect(filled()).toBe(true);
+    usePlayerStore.getState().toggleWindowFill();
+    release();
+    release();
+    await playItem(news);
+    expect(filled()).toBe(true);
   });
 
   it('Retry after a failed one keeps the size the player has by then', async () => {

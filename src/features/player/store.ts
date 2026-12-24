@@ -86,6 +86,8 @@ export interface PlayerState {
   pendingSeek?: number;
   queue: PlayerSource[];
   zapContext?: ZapContext;
+  /** With `mode: 'external'`, the app the item was handed to. */
+  externalPlayer?: 'mpv' | 'vlc';
   /**
    * Counts the plays `play` committed. The surfaces load their media again when it changes, even
    * for the same URL (a Start over of the item playing, a recovery that resolved the same link).
@@ -99,7 +101,7 @@ export interface PlayerActions {
   /**
    * `externalPlayer`: with `mode: 'external'`, the player to open it in (a menu's Play in MPV or
    * VLC) instead of the one in the settings. A later play of the same item in external mode
-   * without one (the stage's Reopen) opens it in the same player again.
+   * without one (the footer's Reopen) opens it in the same player again.
    */
   play(source: PlayerSource, opts?: { queue?: PlayerSource[]; mode?: PlayerMode; externalPlayer?: 'mpv' | 'vlc' }): Promise<void>;
   stop(): void;
@@ -702,6 +704,7 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
       const chosen = opts?.externalPlayer ?? (externalChoice && sameSource(externalChoice.source, source) ? externalChoice.player : undefined);
       externalChoice = chosen ? { source, player: chosen } : null;
       const player = chosen ?? (selectedPlayer === 'vlc' ? 'vlc' : 'mpv');
+      set({ externalPlayer: player });
       // downloads: the player connects to the provider itself, so a download holding the
       // connection it needs lets go first.
       const room = reportAnswered(source);
@@ -1319,9 +1322,26 @@ export interface PlayItemArgs {
   fill?: boolean;
 }
 
+let stripPages = 0;
+
+/**
+ * For a page with streams of its own (Multi-view), while it is up: what is started over it, from the
+ * command palette say, plays in the strip. Over the whole window it would hide them while they stream
+ * on, and the page's offer to stop one of the two. Returns the release.
+ */
+export function keepInStrip(): () => void {
+  stripPages++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    stripPages--;
+  };
+}
+
 /** Whether a start asked for with `fill` can have the whole window. Fullscreen is more than that already. */
 function fillsWindow(fill: boolean | undefined, source: Pick<PlayerSource, 'isLive' | 'isRadio' | 'catchupProgramStart' | 'drm'>): boolean {
-  if (!fill || source.isRadio || usePlayerStore.getState().isFullscreen) return false;
+  if (!fill || source.isRadio || stripPages > 0 || usePlayerStore.getState().isFullscreen) return false;
   return modeForSettings(playerForSource(peekSettings(), source), source) !== 'external';
 }
 
@@ -1780,6 +1800,14 @@ export function playOnceResolved(item: UnresolvedSource, resolve: () => Promise<
   return started;
 }
 
+/** What the last {@link restorePlayback} started. */
+let broughtBack: PlayerSource | null = null;
+
+/** Whether `source` plays because a reload or a restart brought it back: nobody asked for it now. */
+export function isBroughtBack(source: PlayerSource | null | undefined): boolean {
+  return !!source && source === broughtBack;
+}
+
 /** Boot hook: replay `sessionStorage['player.resume']` (SC12). */
 export async function restorePlayback(): Promise<boolean> {
   const rec = readResume();
@@ -1789,6 +1817,7 @@ export async function restorePlayback(): Promise<boolean> {
   const source: PlayerSource = { ...rec.source };
   if (!source.isLive && rec.positionSeconds > 0) source.resumeSeconds = rec.positionSeconds;
   else delete source.resumeSeconds;
+  broughtBack = source;
   await usePlayerStore.getState().play(source, { mode: rec.mode });
   return true;
 }

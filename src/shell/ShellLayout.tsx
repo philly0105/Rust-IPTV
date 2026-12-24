@@ -24,7 +24,7 @@ import { DocumentTitle, PageHead } from './PageHead';
 import { SecureContextNotice } from './SecureContextNotice';
 import { useOutletScrollMemory } from './scrollMemory';
 import { bufferPaletteKeys } from './paletteKeys';
-import { modalOpen, useShortcut, type ShortcutOptions } from './shortcuts';
+import { modalOpen, pageCovered, PageKeys, useShortcut, type ShortcutOptions } from './shortcuts';
 import { PLAYER_PREFETCH_DELAY_MS, scheduleIdleLoad, schedulePlayerLoad } from './idleLoad';
 import { ShellSkeleton } from './ShellSkeleton';
 import { useShellStore, type ShellStore } from './store';
@@ -208,9 +208,7 @@ function GlobalShortcuts() {
   );
   // Ctrl+F and "/" mean one thing everywhere: this page's search field (its head's, or one the
   // page marks with data-page-search, as Live TV and a category grid do), else the Search page.
-  const searchThisPage = (e: KeyboardEvent) => {
-    e.preventDefault();
-    useShellStore.getState().setPaletteOpen(false);
+  const search = () => {
     const field = document.querySelector<HTMLInputElement>(SEARCH_FIELD);
     if (field) {
       field.focus();
@@ -219,6 +217,14 @@ function GlobalShortcuts() {
     }
     navigate('/search');
     focusSearchWhenReady();
+  };
+  const searchThisPage = (e: KeyboardEvent) => {
+    e.preventDefault();
+    useShellStore.getState().setPaletteOpen(false);
+    // Under the player's full window the field is out of reach: the page comes back first, as with
+    // the Search over the picture.
+    if (pageCovered()) void loadPlayerModule().then((m) => m.leaveFullWindow()).then(search);
+    else search();
   };
   useShortcut(
     'mod+f',
@@ -582,8 +588,10 @@ export function ShellLayout() {
             data-shell-outlet=""
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto scroll-pt-[calc(var(--top-bar)+0.75rem)] pt-(--top-bar) focus:outline-none"
           >
-            {!barAway && <PageHead phone={phone} />}
-            <Outlet />
+            <PageKeys value>
+              {!barAway && <PageHead phone={phone} />}
+              <Outlet />
+            </PageKeys>
           </main>
           <ShellNavigationEffects />
           <RouteAnnouncer />

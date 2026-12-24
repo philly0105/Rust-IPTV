@@ -51,6 +51,11 @@ const h = vi.hoisted(() => {
     played: [] as unknown[],
     /** How many of the wall's streams were open as the main player asked for its own. */
     openThen: [] as number[],
+    /** Whether the main player is held to the strip, now and as it was asked to start. */
+    inStrip: 0,
+    inStripThen: [] as number[],
+    /** What the main player plays because a reload brought it back. */
+    broughtBack: null as unknown,
     header: null as HeaderState | null,
   };
 });
@@ -81,9 +86,15 @@ vi.mock('@/features/player', async () => {
   }));
   const playItem = async (args: unknown) => {
     h.openThen.push(h.engines.filter((e) => e.destroy.mock.calls.length === 0).length);
+    h.inStripThen.push(h.inStrip);
     h.played.push(args);
   };
-  return { usePlayerStore, playItem };
+  const keepInStrip = () => {
+    h.inStrip++;
+    return () => void h.inStrip--;
+  };
+  const isBroughtBack = (source: unknown) => !!source && source === h.broughtBack;
+  return { usePlayerStore, playItem, keepInStrip, isBroughtBack };
 });
 
 vi.mock('../parentalGate', () => ({
@@ -183,6 +194,8 @@ beforeEach(() => {
   h.requestPin = vi.fn(async () => true);
   h.played.length = 0;
   h.openThen.length = 0;
+  h.inStripThen.length = 0;
+  h.broughtBack = null;
 });
 
 afterEach(() => {
@@ -497,6 +510,8 @@ describe('keyboard', () => {
     expect(screen.queryByTestId('multiview-tile-watch')).toBeNull();
     await waitFor(() => expect(h.played).toHaveLength(1));
     expect(h.openThen).toEqual([0]);
+    // The wall is gone, so nothing holds the player to the strip.
+    expect(h.inStripThen).toEqual([0]);
   });
 
   it('R opens the picker to replace the focused tile', async () => {
@@ -1294,6 +1309,36 @@ describe('main player', () => {
     renderPage();
     await screen.findByTestId('multiview-wall');
     expect(player.getState().source).toBeNull();
+  });
+
+  it('stops what a reload brings back a moment later, and nothing that is asked for here', async () => {
+    const { usePlayerStore } = await import('@/features/player');
+    const player = usePlayerStore as unknown as { setState(s: { source: unknown; mode: string }): void; getState(): { source: unknown } };
+    seed([1, 2]);
+    renderPage();
+    await screen.findByTestId('multiview-wall');
+    h.broughtBack = { url: 'http://main' };
+    act(() => player.setState({ source: h.broughtBack, mode: 'inline' }));
+    expect(player.getState().source).toBeNull();
+    // From the command palette or the remote control, however soon after the page opened.
+    const asked = { url: 'http://asked' };
+    act(() => player.setState({ source: asked, mode: 'inline' }));
+    expect(player.getState().source).toBe(asked);
+    expect(screen.getByTestId('multiview-main-playing')).toBeTruthy();
+    act(() => player.setState({ source: null, mode: 'inline' }));
+  });
+
+  it('is held to the strip while the wall has pictures of its own, which it would hide', async () => {
+    seed([1, 2]);
+    const { unmount } = renderPage();
+    await screen.findByTestId('multiview-wall');
+    expect(h.inStrip).toBe(1);
+    act(() => useMultiviewStore.getState().clear());
+    expect(h.inStrip).toBe(0);
+    act(() => seed([1]));
+    expect(h.inStrip).toBe(1);
+    unmount();
+    expect(h.inStrip).toBe(0);
   });
 
   it('leaves an external player alone', async () => {

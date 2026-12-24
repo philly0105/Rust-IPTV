@@ -25,14 +25,26 @@ interface EntryState {
 const stateOf = (value: unknown): EntryState => (typeof value === 'object' && value !== null ? (value as EntryState) : {});
 const covers = (s: Pick<ReturnType<typeof usePlayerStore.getState>, 'isFullscreen' | 'isWindowFilled'>): boolean => s.isFullscreen || s.isWindowFilled;
 
+/** A step back of this module's own, which takes the marked entry away. */
+interface Step {
+  /** The browser has taken it, or nobody waits for it any more. */
+  over: Promise<void>;
+  end(): void;
+  /** Whoever waited went on without it, and may have opened a page since. */
+  late: boolean;
+}
+
 /** The entry the page is on, as this module last saw it. */
 let here: EntryState = {};
-/** The marked entry is on its way out: the step back is this module's own. */
-let removing: (() => void) | null = null;
+/**
+ * The step under way. The next `popstate` answers it, however long the browser takes: a slow one taken
+ * for the user's Back would leave the page. One at a time, or the second would leave it as well.
+ */
+let step: Step | null = null;
 let bound = 0;
 
-/** How long a step back may take before a caller waiting for it goes on without. */
-const STEP_MS = 300;
+/** How long a caller waits for a step before it goes on without. */
+const STEP_MS = 1000;
 
 function mark(): void {
   const state = stateOf(window.history.state);
@@ -46,17 +58,25 @@ function mark(): void {
 
 /** Takes the marked entry back, when the page is on it. Resolves once the browser has stepped. */
 function unmark(): Promise<void> {
+  if (step) return step.over;
   if (!stateOf(window.history.state)[MARK]) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = (): void => {
-      clearTimeout(late);
-      if (removing === done) removing = null;
+  let resolve: () => void = () => undefined;
+  const over = new Promise<void>((done) => (resolve = done));
+  const timer = setTimeout(() => {
+    own.late = true;
+    resolve();
+  }, STEP_MS);
+  const own: Step = {
+    over,
+    end: () => {
+      clearTimeout(timer);
       resolve();
-    };
-    const late = setTimeout(done, STEP_MS);
-    removing = done;
-    window.history.back();
-  });
+    },
+    late: false,
+  };
+  step = own;
+  window.history.back();
+  return over;
 }
 
 function close(): void {
@@ -67,16 +87,19 @@ function onPopState(e: PopStateEvent): void {
   const to = stateOf(e.state);
   const from = here;
   here = to;
+  const own = step;
+  step = null;
+  own?.end();
   // Another page's entry: the router's business. The player steps aside for it.
   if (to.key !== from.key) {
     close();
     return;
   }
   if (!to[MARK] === !from[MARK]) return;
-  // Between the page's two entries: for the router nothing has moved.
-  e.stopImmediatePropagation();
-  if (removing) {
-    removing();
+  // Between the page's two entries: for the router nothing has moved, unless a page was opened by
+  // whoever did not wait for this.
+  if (!own?.late) e.stopImmediatePropagation();
+  if (own) {
     // Filled again while the step was under way: the page needs its second entry back.
     if (covers(usePlayerStore.getState())) mark();
     return;
@@ -119,7 +142,7 @@ export function bindWindowHistory(): () => void {
     setTimeout(() => {
       if (covers(usePlayerStore.getState()) !== now) return;
       if (now) mark();
-      else if (!removing) void unmark();
+      else void unmark();
     }, 0);
   });
   // Before the router's own listener, which must not see a step between the page's two entries.

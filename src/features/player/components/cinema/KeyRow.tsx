@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { Slider } from '@/ui/Field';
 
-import { focusIfPlayerOwnsFocus, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, SEEK_STEP_JL } from '../../format';
+import { focusIfPlayerOwnsFocus, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pressReturnsFocus, SEEK_STEP_JL } from '../../format';
 import { canEnterFullscreen } from '../../fullscreen';
 import { currentLiveKey, playPreviousChannel, previousEntry, useHistoryStore } from '../../history';
 import { useMediaStore } from '../../media';
@@ -235,10 +235,9 @@ function Volume({ onDragChange }: { onDragChange?: ((dragging: boolean) => void)
           aria-label={t('volume')}
           aria-valuetext={t('volumePercent', { percent })}
           onValueChange={(v) => usePlayerStore.getState().setVolume(v / 100)}
-          // The arrows are the slider's own here, not the player's 10 s steps.
-          onKeyDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => {
             if (e.button === 0) drag(true);
+            pressReturnsFocus(e);
           }}
           className="w-26"
         />

@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 
 import { cn, ProgressBar, useScaledPx } from '@/ui';
 
@@ -7,8 +7,8 @@ import { Shot } from './Ident';
 export interface NowTileProps extends Omit<ComponentPropsWithRef<'button'>, 'title' | 'children' | 'name'> {
   /** The programme on air; without a guide, the channel. */
   title: string;
-  /** Under it: the channel, or what stands in for the guide. */
-  line?: string | undefined;
+  /** Under it: the channel (a `ChannelName`, which cuts itself), or what stands in for the guide. */
+  line?: ReactNode;
   /** "19 min left". */
   left?: string | undefined;
   /** 0..1 of the programme gone by. */
@@ -44,13 +44,17 @@ export function NowTile({ title, line, left, progress, current, still, name, log
     >
       <Shot still={still} name={name} logo={logo} number={number} sourceId={sourceId} width={width} className="rounded-[0.6875rem]" />
       <span className="grid min-w-0 gap-0.5 pe-2 leading-5">
-        <span dir="auto" className="truncate text-match-parent text-ui font-semibold text-fg">
+        <span dir="auto" title={title} className="truncate text-match-parent text-ui font-semibold text-fg">
           {title}
         </span>
         <span className="flex min-w-0 justify-between gap-3 text-caption text-fg-muted">
-          <span dir="auto" className="min-w-0 truncate text-match-parent">
-            {line}
-          </span>
+          {typeof line === 'string' ? (
+            <span dir="auto" title={line} className="min-w-0 truncate text-match-parent">
+              {line}
+            </span>
+          ) : (
+            line
+          )}
           {left && <span className="shrink-0 tabular">{left}</span>}
         </span>
         {progress !== undefined && <ProgressBar decorative value={progress} max={1} size="xs" className="mt-1.25" />}

@@ -1,8 +1,10 @@
+import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 
 import type { ChannelEdit, GuideSearchHit, RecordingCapabilities, RecordingRule, Source } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
 import { expect, test } from './helpers/fixtures';
+import { settle } from './helpers/layout';
 import { expectPlaying, resumeRecord } from './helpers/media';
 import { blurFocus, fullWindow, playerStrip } from './helpers/ui';
 
@@ -13,6 +15,13 @@ import { blurFocus, fullWindow, playerStrip } from './helpers/ui';
 const NAME = 'Guide M3U';
 
 let source: Source;
+
+async function seriousViolations(page: Page): Promise<string[]> {
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+  return result.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.impact} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')} (${v.nodes[0]?.any[0]?.message ?? v.nodes[0]?.all[0]?.message ?? ''})`);
+}
 
 test.describe.serial('guide: window, jump, search, series', () => {
   test.beforeAll(async ({ request }) => {
@@ -350,5 +359,65 @@ test.describe.serial('guide: window, jump, search, series', () => {
         )
         .toBeGreaterThanOrEqual(3);
     }
+  });
+
+  // What the app-wide sweeps do not open: they have the page and its search panel (a11y.spec.ts, a11y-rtl.spec.ts).
+  test('the pickers, the menus, the details and the cells under the pointer pass the accessibility checker', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await gotoGuide(page);
+    const cell = (row: number, when: 'past' | 'now' | 'future') => page.locator(`button[data-cell-row="${row}"][data-when="${when}"]`).first();
+    const failures: string[] = [];
+    const check = async (state: string) => {
+      // Fills and panels fade in: a colour on its way there is not the one a person reads.
+      await settle(page);
+      for (const v of await seriousViolations(page)) failures.push(`${state}: ${v}`);
+    };
+    const checkAndClose = async (state: string, box: Locator) => {
+      await expect(box).toBeVisible();
+      await check(state);
+      await page.keyboard.press('Escape');
+      await expect(box).toBeHidden();
+    };
+
+    await cell(1, 'now').hover();
+    await check('the pointer on what is on now');
+    await page.getByTestId('guide-scope').click();
+    await checkAndClose('the channel picker', page.getByTestId('guide-scope-popover'));
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await checkAndClose('the tools menu', page.getByRole('menu'));
+    await cell(1, 'now').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Details', exact: true }).click();
+    await checkAndClose('the details', page.getByTestId('program-details'));
+    await blurFocus(page);
+    await page.keyboard.press('t');
+    await checkAndClose('Jump to date and time', page.getByTestId('guide-jump'));
+
+    // With a genre chosen the cells of the others step back, and come forward under the pointer.
+    const genre = page.getByRole('combobox', { name: 'Filter by genre' });
+    await genre.click();
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await check('the genre picker');
+    await page.getByRole('option', { name: 'Movies', exact: true }).click();
+    const chip = page.getByTestId('guide-genre-active');
+    await expect(chip).toBeVisible();
+    await cell(1, 'now').hover();
+    await check('the pointer on a programme of another genre');
+    await chip.click();
+    await expect(chip).toBeHidden();
+
+    await page.getByRole('button', { name: 'Earlier', exact: true }).click();
+    await cell(1, 'past').hover();
+    await check('the pointer on what is over');
+
+    // On a phone the first press opens the details, as a sheet.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoGuide(page);
+    await cell(1, 'now').click();
+    await checkAndClose('the details on a phone', page.getByTestId('program-details'));
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await checkAndClose('the header menu on a phone', page.getByRole('menu'));
+
+    expect(failures, 'axe serious/critical violations').toEqual([]);
   });
 });

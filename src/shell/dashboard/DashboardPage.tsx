@@ -41,7 +41,7 @@ import { StableNavigateProvider, useStableNavigate } from './stableNavigate';
 import { favoriteItems, halfItems, takingTurns } from './upNext';
 import { useHomePicks } from './useHomePicks';
 
-// First run only: the welcome brings the Sources onboarding tiles and the add flow with it, in
+// First run only: the welcome brings the Sources page's box and the add flow with it, in
 // a chunk of its own, so a returning user's Home never downloads them.
 const Welcome = lazy(() => import('./Welcome').then((m) => ({ default: m.Welcome })));
 
@@ -257,6 +257,8 @@ function DashboardBody() {
     return () => clearInterval(id);
   }, [nowNextOn, refetchNowNext]);
   const onNowPending = liveOn && (favorites.isPending || !recentSettled || !fillSettled || (nowRefs.length > 0 && nowNext.isPending));
+  // Every question behind it was answered, so nothing on means that nothing is on (railEmpty.ts).
+  const onNowLoaded = favorites.isSuccess && recent.isSuccess && (!fillWanted || fill.isSuccess) && (nowRefs.length === 0 || nowNext.isSuccess);
   // What each channel airs, at the times the app shows. `minute` is in the lists below, so what has
   // ended goes and the shares and minutes left are worked out again on each tick.
   const airing = useMemo(
@@ -348,7 +350,8 @@ function DashboardBody() {
   const firstScreenDone = useFirstScreenSettled(false);
   const drawnSections = useRef(new Set<string>());
   const retryAllRails = () => {
-    for (const q of railQueries) if (q.isError) void q.refetch();
+    // What On now is made of fails with the rest, and no row says so.
+    for (const q of [...railQueries, fill, nowNext]) if (q.isError) void q.refetch();
     // Its rail hides its own error behind the shared one, so the shared retry covers it too.
     if (myListOn && myList.isError) void myList.refetch();
   };
@@ -387,16 +390,17 @@ function DashboardBody() {
   // placeholder, so nothing tall shows and collapses on every start (SH-hero-skeleton-flash).
   const [heroWasEmpty] = useState(() => readRailEmpty('hero'));
   const heroLoading = sources.isPending || settings.isPending || hero.loading;
+  const heroLoaded = !anyRailError && (!liveOn || onNowLoaded) && addedMovies.isSuccess && addedSeries.isSuccess;
   useEffect(() => {
     if (hero.picks.length > 0) writeRailEmpty('hero', false);
-    else if (heroOn && hasSources && !heroLoading && !anyRailError) writeRailEmpty('hero', true);
-  }, [hero.picks.length, heroOn, hasSources, heroLoading, anyRailError]);
+    else if (heroOn && hasSources && !heroLoading && heroLoaded) writeRailEmpty('hero', true);
+  }, [hero.picks.length, heroOn, hasSources, heroLoading, heroLoaded]);
   const heroShown = heroOn && !showSharedError && !sources.isError && (hero.picks.length > 0 || (heroLoading && !heroWasEmpty));
 
   const welcome = (sources.isSuccess && !hasSources) || welcomeAdding;
   useLayoutEffect(() => {
-    // The picture stands in for the page's head, under the bar.
-    shell.setHeader({ title: t('navDashboard'), bare: !welcome && heroShown });
+    // The picture stands in for the page's head, under the bar, and so does the first start's.
+    shell.setHeader({ title: t('navDashboard'), bare: welcome || heroShown });
   }, [shell, t, welcome, heroShown]);
 
   // First run: nothing to show yet.
@@ -478,6 +482,8 @@ function DashboardBody() {
     const at = sections.findIndex(([x]) => x === k);
     return sections[at]![1] && (firstPending < 0 || at <= firstPending);
   };
+  // Under the shared error no placeholder: what it waits for is about to fail too, and it would only go again.
+  const onNowShown = visible('onNow') && !(showSharedError && (onNowPending || upNextPending));
 
   // Until Home has painted once, the rows below the window's foot draw their skeletons
   // (firstScreen.ts). Their tops are worked out from the least height of each section above them
@@ -495,7 +501,7 @@ function DashboardBody() {
     const lines = Math.ceil((onNowPending ? onNowSize.limit : onNow.length) / onNowSize.columns);
     const folds: FoldSection[] = [
       { key: 'upNext', height: wide(visible('upNext') && (upNextPending ? skeleton('up-next') : upNext.length > 0)) },
-      { key: 'onNow', height: visible('onNow') && (onNowPending ? skeleton('on-now') : lines > 0) ? Math.floor(lines * 4 * rem) + 40 : 0 },
+      { key: 'onNow', height: onNowShown && (onNowPending ? skeleton('on-now') : lines > 0) ? Math.floor(lines * 4 * rem) + 40 : 0 },
       // Unknown here (their own queries): counted as drawing nothing, a lower bound.
       { key: 'customLists', height: 0 },
       { key: 'newMovies', height: poster(visible('recentlyAdded') && newMovies.length > 0) },
@@ -577,7 +583,7 @@ function DashboardBody() {
           />
         )}
 
-        {visible('onNow') && <OnNow items={onNowPending || upNextPending ? undefined : onNow} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
+        {onNowShown && <OnNow items={onNowPending || upNextPending ? undefined : onNow} loaded={onNowLoaded} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
         {visible('onNow') && showChannels && topLiveSource && <SourceChannelsRow source={topLiveSource} items={fillChannels} play={play} />}
         {visible('gameDay') && <GameDayRow />}
 

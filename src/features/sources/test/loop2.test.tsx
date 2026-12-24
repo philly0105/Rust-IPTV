@@ -133,7 +133,8 @@ describe('return after a first add (L2-sources-home-12)', () => {
   it('says which section needs the source when a rail row led to the empty page', async () => {
     rpcMock.handlers['sources.list'] = () => [];
     renderAt(routes(), '/sources?for=live');
-    expect(await screen.findByText('Live TV needs a source. Pick the kind of login your provider gave you.')).toBeTruthy();
+    await screen.findByTestId('sources-onboarding');
+    expect(screen.getByRole('form', { name: 'Add your first source' }).textContent).toContain('Live TV needs a source. Paste what your provider sent you');
   });
 
   it('goes back to the page that opened Add when sources already existed', async () => {

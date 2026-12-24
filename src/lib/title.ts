@@ -6,7 +6,7 @@
  * "EN - The Matrix (1999) [4K]" becomes "The Matrix", and the year comes back separately.
  */
 
-import type { ItemRef } from '@/api/types';
+import type { ItemRef, ItemSnapshot } from '@/api/types';
 
 /** Two/three-letter codes accepted before a colon (`EN: Title`); arbitrary capitals are too risky (`CSI: Miami`). */
 const COLON_PREFIX_CODES = new Set(
@@ -115,4 +115,14 @@ export function baseTitle(title: string): { title: string; year?: number } {
  */
 export function snapshotTitle(ref: Pick<ItemRef, 'contentType'>, title: string): { title: string; year?: number } {
   return ref.contentType === 'movie' || ref.contentType === 'series' ? baseTitle(title) : { title };
+}
+
+/**
+ * What is known of a saved movie or series (My List, a favorite, the history), for its poster and the
+ * card that opens from it. Older snapshots hold the provider's raw name ("EN - Heat (1995)").
+ */
+export function titleOfEntry({ ref, snapshot }: { ref: ItemRef; snapshot: ItemSnapshot }): { ref: ItemRef; title: string; year?: number; posterUrl?: string } {
+  const base = snapshotTitle(ref, snapshot.title);
+  const year = Number(snapshot.subtitle) || base.year;
+  return { ref, title: base.title, ...(year ? { year } : {}), ...(snapshot.posterUrl ? { posterUrl: snapshot.posterUrl } : {}) };
 }

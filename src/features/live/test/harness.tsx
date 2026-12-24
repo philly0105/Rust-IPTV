@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import i18next from 'i18next';
 import type { ReactNode } from 'react';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
@@ -7,19 +7,21 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import type { Channel, EpgProgram, Settings } from '@/api/types';
 import { DEFAULT_SETTINGS } from '@/api/types';
-import live from '@/i18n/en/live.json';
-// The shared no-source state (sources feature) draws its actions in its own namespace.
-import sources from '@/i18n/en/sources.json';
 
 import { resetStalkerPreviewSources } from '../lib/stalkerPreviewQueue';
+
+/** Every English word, as the app has them: a page takes some from other features. */
+const en = Object.fromEntries(
+  Object.entries(import.meta.glob<Record<string, string>>('@/i18n/en/*.json', { eager: true, import: 'default' })).map(([path, words]) => [path.replace(/^.*\/|\.json$/g, ''), words]),
+);
 
 export const i18n = i18next.createInstance();
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['live', 'sources'],
+  ns: Object.keys(en),
   defaultNS: 'live',
-  resources: { en: { live, sources } },
+  resources: { en },
   interpolation: { escapeValue: false },
 });
 
@@ -51,6 +53,12 @@ export function installDomStubs(): void {
   Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 }
 
+/** jsdom scrolls nothing: puts `el` where a browser would have scrolled it, and says so as one does. */
+export function scrollTo(el: HTMLElement, top: number): void {
+  Object.defineProperty(el, 'scrollTop', { configurable: true, writable: true, value: top });
+  act(() => void el.dispatchEvent(new Event('scroll')));
+}
+
 export function renderAt(path: string, routes: { path: string; element: ReactNode }[]) {
   // Portal backoff and answers are per source and outlive a render; each test starts clean.
   resetStalkerPreviewSources();
@@ -59,11 +67,14 @@ export function renderAt(path: string, routes: { path: string; element: ReactNod
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            {routes.map((r) => (
-              <Route key={r.path} path={r.path} element={r.element} />
-            ))}
-          </Routes>
+          {/* The shell's outlet: it scrolls the page, and a page's lists are drawn for what of it shows. */}
+          <main id="main" data-shell-outlet="">
+            <Routes>
+              {routes.map((r) => (
+                <Route key={r.path} path={r.path} element={r.element} />
+              ))}
+            </Routes>
+          </main>
         </MemoryRouter>
       </I18nextProvider>
     </QueryClientProvider>,

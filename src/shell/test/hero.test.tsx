@@ -6,6 +6,7 @@
  */
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetImageFailures } from '@/api/images';
@@ -13,7 +14,7 @@ import { forgetImageFailures } from '@/api/images';
 const asked = vi.hoisted(() => ({ rooms: [] as unknown[], opened: 0, seeds: new Map<string, { c: number; h: number } | null>() }));
 vi.mock('../ambient', async (orig) => ({ ...(await orig<typeof import('../ambient')>()), useRoom: (art: unknown) => void asked.rooms.push(art) }));
 vi.mock('../playFromShell', () => ({ openPlayer: async () => void asked.opened++, playFromShell: async () => undefined }));
-vi.mock('@/features/player/components/HeroStage', () => ({ default: ({ live }: { live: boolean }) => <div data-testid="moving" data-live={live} /> }));
+vi.mock('@/features/player/components/HeroStage', () => ({ default: ({ melt }: { melt: string }) => <div data-testid="moving" data-melt={melt} /> }));
 vi.mock('@/ui/artSeed', async (orig) => ({ ...(await orig<typeof import('@/ui/artSeed')>()), useArtSeed: (src?: string | null) => (src ? asked.seeds.get(src) : null) }));
 vi.mock('react-i18next', async (orig) => ({ ...(await orig<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
@@ -147,6 +148,24 @@ describe('the picture', () => {
     expect(visible()).toHaveLength(1);
   });
 
+  it('the second poster when the first does not load, also when it becomes known only later', () => {
+    const SECOND = 'http://img.test/second.jpg';
+    const page = (art: Art) => (
+      <Hero size="title" art={art}>
+        <h1>Fathom</h1>
+      </Hero>
+    );
+    const view = render(page(film({ wide: null })));
+    load(pictures()[0]!, 500, 750);
+    // It is the same picture still: nothing dissolves because there is now another one behind it.
+    view.rerender(page(film({ wide: null, posterFallback: SECOND })));
+    expect(layers()).toHaveLength(1);
+    expect(new Set(pictures().map(of))).toEqual(new Set([POSTER]));
+    failAll(POSTER);
+    expect(new Set(pictures().map(of))).toEqual(new Set([SECOND]));
+    expect(layers()).toHaveLength(1);
+  });
+
   it("the channel's own card when there is no picture at all: never an empty top", () => {
     render(
       <Hero size="live" art={{ id: 'ch', name: 'Harbor News', number: 7, live: true }}>
@@ -164,6 +183,24 @@ describe('the picture', () => {
     );
     expect(document.querySelector('[data-ident]')).toBeNull();
   });
+
+  it('a drawing of the page itself in place of that card, with the colour it lends the room', () => {
+    const tint = { c: 0.1, h: 250 };
+    const page = (art: Partial<Art>) => (
+      <Hero size="sports" art={{ id: 'game', name: 'Gales at Harbors', live: true, backdrop: <i data-testid="drawn" />, tint, ...art }}>
+        <h1>a</h1>
+      </Hero>
+    );
+    const view = render(page({}));
+    expect(document.querySelector('[data-hero-art]')!.contains(screen.getByTestId('drawn'))).toBe(true);
+    expect(document.querySelector('[data-ident]')).toBeNull();
+    expect(asked.rooms.at(-1)).toMatchObject({ name: 'Gales at Harbors', fallback: tint });
+    // A still of it has the picture, and the drawing is only there when none loads.
+    view.rerender(page({ id: 'still', wide: WIDE }));
+    load(pictures()[0]!);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByTestId('drawn')).toBeNull();
+  });
 });
 
 describe('what plays', () => {
@@ -177,7 +214,7 @@ describe('what plays', () => {
     vi.useRealTimers();
     usePlaying.setState({ movable: true });
     const view = render(page(true));
-    expect((await screen.findByTestId('moving')).dataset['live']).toBe('true');
+    expect((await screen.findByTestId('moving')).dataset['melt']).toBe('tv');
     const still = () => document.querySelector('[data-hero-art] > div')!.className;
     expect(still()).not.toContain('opacity-0');
     act(() => usePlaying.setState({ inHero: true }));
@@ -236,6 +273,21 @@ describe("a channel's own card", () => {
     };
     expect(fill(card())).toContain(hex(light));
     expect(fill(card())).toContain(hex(dark));
+  });
+
+  it('stands higher at the top of a page that has buttons at the same end', () => {
+    const top = (aside?: ReactNode) => (
+      <Hero size="live" art={{ id: 'c1', name: 'Low Tide Jazz', logo: LOGO, live: true }} aside={aside}>
+        <h1>Low Tide Jazz</h1>
+      </Hero>
+    );
+    const view = render(top());
+    expect(document.querySelector('[data-hero-art]')!.className).not.toContain('--ident-at');
+    view.rerender(top(<button type="button">Multi-view</button>));
+    expect(document.querySelector('[data-hero-art]')!.className).toContain('--ident-at');
+    expect(document.querySelector('[data-ident] > span')!.className).toContain('--ident-at');
+    // On a phone, where several do not fit beside each other, they wrap instead of running out of the window.
+    expect(screen.getByRole('button', { name: 'Multi-view' }).parentElement!.className).toMatch(/max-w-full.*flex-wrap/);
   });
 
   it('without a logo in the colour of its name, with its number large and faint', () => {

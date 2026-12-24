@@ -6,7 +6,7 @@
  * Combo syntax: `+`-joined, lowercase. Modifiers `mod` (Ctrl, or Cmd on macOS),
  * `ctrl`, `meta`, `alt`, `shift`. Keys are `KeyboardEvent.key` lowercased
  * (`k`, `?`, `/`, `arrowleft`, `escape`, `enter`, `f1`), plus `space` and
- * `digit` (any 0-9 without modifiers; read the digit from `e.key`).
+ * `digit` (any 0-9 without modifiers; read the digit from `e.key`) or a range of digits (`1-4`).
  */
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -121,17 +121,21 @@ function eventKeys(e: KeyboardEvent): string[] {
 
 const isPrintableSymbol = (key: string) => key.length === 1 && !/[a-z0-9]/.test(key);
 
+/** The first and last digit a combo takes: `digit` takes them all, `1-4` those four. */
+const digitsOf = (key: string): readonly [string, string] | null => (key === 'digit' ? ['0', '9'] : /^\d-\d$/.test(key) ? [key[0]!, key[2]!] : null);
+
 /** True when the keyboard event matches the parsed combo. */
 export function matches(p: ParsedCombo, e: KeyboardEvent): boolean {
   const wantCtrl = p.ctrl || (p.mod && !IS_MAC);
   const wantMeta = p.meta || (p.mod && IS_MAC);
   if (e.ctrlKey !== wantCtrl || e.metaKey !== wantMeta || e.altKey !== p.alt) return false;
 
-  if (p.key === 'digit') {
+  const digits = digitsOf(p.key);
+  if (digits) {
     // Shift is not checked: AZERTY (French, Belgian) types digits on the top
     // row only with Shift held. Shift+digit on QWERTY yields "!", "@"... and
     // fails the test on e.key anyway.
-    return /^\d$/.test(e.key);
+    return /^\d$/.test(e.key) && e.key >= digits[0] && e.key <= digits[1];
   }
   const keys = eventKeys(e);
   if (!keys.includes(p.key)) return false;

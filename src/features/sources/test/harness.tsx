@@ -97,9 +97,14 @@ export async function eagerRoutes(routes: RouteObject[]): Promise<RouteObject[]>
   );
 }
 
+/** Presses Remove on a source's card, the first one when none is given. */
+export function removeCard(card: HTMLElement = screen.getAllByTestId('source-card')[0]!): void {
+  fireEvent.click(within(card).getByTestId('source-remove'));
+}
+
 /**
- * Picks an action from a source card's More menu ("Remove", "Subscription details",
- * "Hidden and renamed channels"). The card's first card when none is given.
+ * Picks an action from a source card's More menu ("Subscription details", "Hidden and renamed
+ * channels"), of the first card when none is given.
  */
 export function chooseCardAction(name: string | RegExp, card: HTMLElement = screen.getAllByTestId('source-card')[0]!): void {
   fireEvent.click(within(card).getByRole('button', { name: /^More actions for/ }));

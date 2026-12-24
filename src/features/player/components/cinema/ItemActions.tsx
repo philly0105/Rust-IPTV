@@ -235,5 +235,5 @@ export function StartOverLive() {
       .catch((err: unknown) => toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }))
       .finally(() => setBusy(false));
   };
-  return <CinePill id="start-over" label={t('startOver')} busy={busy} icon={<RotateCcw size={18} strokeWidth={2.25} aria-hidden />} onClick={press} />;
+  return <CinePill id="start-over" label={t('startOver')} tooltip={t('startOver')} busy={busy} icon={<RotateCcw size={18} strokeWidth={2.25} aria-hidden />} onClick={press} />;
 }

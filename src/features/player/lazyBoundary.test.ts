@@ -75,6 +75,9 @@ const PANELS = `${COMPONENTS}/cinema/PanelSheet`;
 const MORE_PANEL = `${COMPONENTS}/cinema/MorePanel`;
 const SOUND_PANEL = `${COMPONENTS}/cinema/SoundPanel`;
 
+/** What the shell mounts: the surfaces, the strip and every control come with the dock. */
+const DOCK = [`${COMPONENTS}/PlayerDock`, `${COMPONENTS}/PlayerSurface`, `${COMPONENTS}/Controls`];
+
 const SHORTCUT_PATH = [`${PLAYER}/usePlaybackShortcuts`, `${PLAYER}/sleepReadout`, `${PLAYER}/sleepTimer`, `${PLAYER}/zapBanner`];
 const SHORTCUT_FORBIDDEN = [SLEEP_TIMER, ZAP_BANNER];
 
@@ -177,5 +180,13 @@ describe('player parts that load on demand', () => {
 
   it.each(BOUNDARIES)('$name: only lazy parts import it statically', (boundary) => {
     expect(boundaryProblems(repoGraph(), boundary)).toEqual([]);
+  });
+
+  // A page imports the barrel for the store and the stage; the dock behind it is the shell's to mount.
+  it("the feature's barrel reaches neither the dock nor the controls", () => {
+    const barrel = graphOf({ 'src/features/player/index.ts': "export { PlayerDock } from './components/PlayerDock';" });
+    expect(staticChains(barrel, [PLAYER], DOCK)).toEqual([`${PLAYER} -> ${COMPONENTS}/PlayerDock`]);
+    expect(staticChains(repoGraph(), [PLAYER, `${PLAYER}/menuDismiss`], DOCK)).toEqual([]);
+    expect(repoGraph().get(`${COMPONENTS}/lazyParts`)).toContainEqual({ target: `${COMPONENTS}/PlayerDock`, dynamic: true });
   });
 });

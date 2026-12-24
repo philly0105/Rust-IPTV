@@ -2,12 +2,12 @@ import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
-import { invalidate, queryClient } from '@/api/query';
+import { invalidate } from '@/api/query';
 import type { DownloadStartArgs } from '@/api/rpc';
 import { RpcError, rpc } from '@/api/transport';
-import { sameRef, type Download, type ItemRef, type PlaybackPosition, type RequestHeaders } from '@/api/types';
+import { sameRef, type Download, type ItemRef, type RequestHeaders } from '@/api/types';
 import { downloadToastId } from '@/features/library/lib/queue';
-import { playItem, usePlayerStore } from '@/features/player';
+import { playItem } from '@/features/player';
 
 import { downloadFileName } from '../lib/format';
 import { useToast, errorDescription } from '@/ui';
@@ -68,7 +68,7 @@ async function downloadArgs(target: PlayTarget, opts: DownloadOptions, notFileMe
   return args;
 }
 
-/** Play, start over, stop, and download for one movie or series (the detail pages, which show the player). */
+/** Play, start over and download for one movie or series, on its own page. */
 export function usePlayback(target: PlayTarget | undefined) {
   const { t } = useTranslation('vod');
   const { toast } = useToast();
@@ -87,20 +87,6 @@ export function usePlayback(target: PlayTarget | undefined) {
     },
     [target, t, toast],
   );
-
-  const stop = useCallback(() => {
-    const final = finalPosition();
-    usePlayerStore.getState().stop();
-    if (!final) {
-      void invalidate('positions.');
-      return;
-    }
-    // The stop's own `positions.set` is still in flight: a refetch now raced it and brought back
-    // the previous save (or none), so the page offered Play instead of Resume (L4-hf-vod-1).
-    // Show the position being saved, and only mark the rest stale for their next mount.
-    writeFinalPosition(final);
-    void queryClient.invalidateQueries({ predicate: (q) => isPositionsKey(q.queryKey), refetchType: 'none' });
-  }, []);
 
   // Every source kind: Xtream and Stalker rows re-resolve their URL in the core, M3U rows keep the playlist's.
   const canDownload = !!target;
@@ -171,40 +157,7 @@ export function usePlayback(target: PlayTarget | undefined) {
     [target, canDownload, t, toast, navigate],
   );
 
-  return { play, stop, download, downloadSeason, canDownload, pendingDownload, pendingSeason };
-}
-
-const isPositionsKey = (key: readonly unknown[]) => typeof key[0] === 'string' && key[0].startsWith('positions.');
-
-/** The VOD position the player's stop is about to save, as the core will store it. */
-function finalPosition(): PlaybackPosition | undefined {
-  const { source, positionSeconds, durationSeconds } = usePlayerStore.getState();
-  const ref = source?.ref;
-  if (!ref || source?.isLive || (ref.contentType !== 'movie' && ref.contentType !== 'series')) return undefined;
-  const pos = Math.floor(positionSeconds);
-  if (!(pos > 0)) return undefined;
-  const row: PlaybackPosition = { ref, positionSeconds: pos, updatedAt: new Date().toISOString(), watched: false };
-  if (source.episodeId) row.episodeId = source.episodeId;
-  if (durationSeconds && Number.isFinite(durationSeconds)) row.durationSeconds = Math.floor(durationSeconds);
-  return row;
-}
-
-/** Writes `final` into the cached `positions.get` / `positions.forSeries` answers for its title. */
-function writeFinalPosition(final: PlaybackPosition): void {
-  const merge = (old: PlaybackPosition | null | undefined): PlaybackPosition => ({ ...final, watched: old?.watched ?? false });
-  for (const q of queryClient.getQueryCache().findAll({ predicate: (q) => isPositionsKey(q.queryKey) })) {
-    const [cmd, args] = q.queryKey as [string, { ref?: ItemRef; episodeId?: string } | null];
-    if (!args?.ref || !sameRef(args.ref, final.ref)) continue;
-    if (cmd === 'positions.get' && (args.episodeId ?? undefined) === final.episodeId) {
-      queryClient.setQueryData<PlaybackPosition | null>(q.queryKey, (old) => merge(old));
-    } else if (cmd === 'positions.forSeries' && final.episodeId) {
-      queryClient.setQueryData<PlaybackPosition[]>(q.queryKey, (old) => {
-        const list = old ?? [];
-        const at = list.findIndex((p) => p.episodeId === final.episodeId);
-        return at < 0 ? [...list, merge(undefined)] : list.map((p, i) => (i === at ? merge(p) : p));
-      });
-    }
-  }
+  return { play, download, downloadSeason, canDownload, pendingDownload, pendingSeason };
 }
 
 /**

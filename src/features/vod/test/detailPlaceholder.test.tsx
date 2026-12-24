@@ -22,7 +22,7 @@ import { forgetSpots } from '../hooks/useScrollMemory';
 import { buildPageRequest } from '../lib/paging';
 import { MovieDetailPage } from '../pages/MovieDetailPage';
 import { SeriesDetailPage } from '../pages/SeriesDetailPage';
-import { i18n, installDomStubs, makeSource, played, settings, usePlayerStore } from './harness';
+import { i18n, installDomStubs, makeSource, openHeroMenu, played, settings, usePlayerStore } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -198,8 +198,9 @@ describe('VOD-DETAIL-PLACEHOLDER: series', () => {
 
     const ep = { id: 'e11', seriesRef, season: 1, episode: 1, title: 'Good News About Hell' };
     await act(async () => detail.resolve({ item: seriesRow, seasons: [{ number: 1, episodes: [ep] }], cast: [], backdrops: [], providerDetailsUnavailable: false }));
-    const play = await screen.findByRole('button', { name: i18n.t('vod:playEpisodeNumber', { episode: 1 }) });
-    expect((play as HTMLButtonElement).disabled).toBe(false);
+    const play = await screen.findByRole('button', { name: i18n.t('vod:play') });
+    await waitFor(() => expect((play as HTMLButtonElement).disabled).toBe(false));
+    expect(document.getElementById('vod-detail-line')!.textContent).toBe('S01E01 · Good News About Hell');
     expect(within(episodes).queryByRole('status')).toBeNull();
     await waitFor(() => expect(callsOf('tmdb.tv')).toHaveLength(1));
   });
@@ -211,16 +212,18 @@ describe('VOD-DETAIL-PLACEHOLDER: series', () => {
     open('/s/src1/series/s1');
     await screen.findByRole('heading', { level: 1, name: 'Severance' });
     // With no episodes yet, a press would write the series row alone (L1-vod-1).
-    const watched = () => screen.getByTestId('vod-watched-button') as HTMLButtonElement;
-    expect(watched().disabled).toBe(true);
+    const watched = () => within(screen.getByRole('menu')).getByRole('menuitem', { name: i18n.t('vod:markSeriesWatched') });
+    await openHeroMenu();
+    expect(watched().getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(watched());
     await act(async () => new Promise((r) => setTimeout(r, 50)));
     expect(callsOf('userstate.setWatched')).toEqual([]);
 
     const ep = { id: 'e11', seriesRef, season: 1, episode: 1, title: 'Good News About Hell' };
     await act(async () => detail.resolve({ item: seriesRow, seasons: [{ number: 1, episodes: [ep] }], cast: [], backdrops: [], providerDetailsUnavailable: false }));
-    await screen.findByRole('button', { name: i18n.t('vod:playEpisodeNumber', { episode: 1 }) });
-    expect(watched().disabled).toBe(false);
+    await waitFor(() => expect(document.getElementById('vod-detail-line')?.textContent).toMatch(/^S01E01/));
+    if (!screen.queryByRole('menu')) await openHeroMenu();
+    expect(watched().getAttribute('aria-disabled')).not.toBe('true');
   });
 });
 

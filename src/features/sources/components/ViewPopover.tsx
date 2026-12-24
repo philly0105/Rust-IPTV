@@ -73,8 +73,8 @@ export function ViewPopover({
         ref={triggerRef}
         variant="secondary"
         size="sm"
-        icon={<ListFilter aria-hidden className="size-4" />}
-        iconRight={<ChevronDown aria-hidden className="size-3.5 text-fg-muted" />}
+        icon={<ListFilter aria-hidden size={16} />}
+        iconRight={<ChevronDown aria-hidden size={16} className="text-fg-muted" />}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -92,7 +92,7 @@ export function ViewPopover({
           role="dialog"
           aria-label={label}
           tabIndex={-1}
-          className="absolute top-full start-0 z-30 mt-1.5 flex w-72 flex-col gap-4 rounded-lg border border-edge bg-surface p-4 shadow-2 outline-none motion-safe:animate-pop-in"
+          className="absolute end-0 top-full z-30 mt-1.5 flex w-72 flex-col gap-4 rounded-xl bg-deep p-5 shadow-2 outline-none motion-safe:animate-pop-in"
           data-testid="sources-view-panel"
         >
           {children}

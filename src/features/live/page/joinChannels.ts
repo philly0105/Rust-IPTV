@@ -17,6 +17,7 @@ export function joinChannels(first: PagedChannels, rest: PagedChannels): PagedCh
     },
     loaded: [...first.loaded, ...rest.loaded.map((l) => ({ ...l, index: l.index + n }))],
     guidePending: !!first.guidePending || !!rest.guidePending,
+    guidePendingAt: at((l, i) => l.guidePendingAt?.(i) ?? false),
     ...(rest.locate ? { locate: async (ref, number) => rest.locate!(ref, number).then((i) => (i === undefined ? undefined : i + n)) } : {}),
   };
 }

@@ -16,8 +16,8 @@ import { batchedItemQuery, rpcKey, useRpcQuery } from '@/api/query';
 import { rpcRaw, type RpcArgs, type RpcResult } from '@/api/transport';
 import { itemKey, type Channel, type EpgNowNext, type FavoriteEntry, type ItemKey, type ItemRef, type RecentEntry } from '@/api/types';
 
-import { foldForFilter } from '../components/CategorySidebar';
 import type { PickerSection } from '../components/ScopePicker';
+import { foldForFilter } from '../lib/groupFilter';
 import { useDisplayPrefs } from './useDisplayPrefs';
 
 /** `''` all channels, `@favorites`, `@recent`, `@list:<id>`, else a group id. */

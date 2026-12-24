@@ -384,7 +384,7 @@ export function SeriesDetailPage() {
           retry={detail.data?.providerDetailsUnavailable ? { busy: detail.isFetching, run: () => void detail.refetch() } : undefined}
           positions={positions}
           downloads={downloads}
-          playingEpisodeId={watch.current ? watch.episodeId : undefined}
+          playingEpisodeId={watch.episodeId}
           nextEpisodeId={start?.episode.id}
           onPlay={playEpisode}
           canDownload={playback.canDownload}

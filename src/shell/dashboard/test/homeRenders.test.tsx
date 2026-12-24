@@ -4,8 +4,8 @@
  * - SH-4: each row is memoized with stable props, so one answer re-renders the row it belongs to, and
  *   another still under the picture re-renders the picture alone.
  * - SH-1: the shell's router and settings readers live in leaf components, so a navigation (a typed
- *   `?q=` included) and a settings write (the `lastRoute` save) leave ShellLayout, and the player dock
- *   under it, alone.
+ *   `?q=` included) and a settings write (the `lastRoute` save) leave ShellLayout, the player dock
+ *   under it, and Home's cards alone.
  * - Everything on the page is asked for once.
  */
 import { configure, act, cleanup, fireEvent, screen } from '@testing-library/react';
@@ -87,7 +87,7 @@ async function openHome() {
   });
   const view = renderRoutes(homeRoutes(<ShellLayout />, shellRoutes), '/dashboard');
   for (const id of ['up-next', 'on-now', 'recent-live', 'new-movies', 'new-shows', 'my-list', 'favorite-vod']) await row(id);
-  await flush();
+  await still();
   return view;
 }
 
@@ -95,6 +95,15 @@ const flush = () =>
   act(async () => {
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
   });
+/** Until no question is open and no card has rendered for a few rounds: on a busy machine the last answers come late. */
+async function still() {
+  const now = () => `${queryClient.isFetching()} ${rpcMock.calls.length} ${[...counts.cards.values()].join()}`;
+  let last = '';
+  while (queryClient.isFetching() > 0 || last !== now()) {
+    last = now();
+    await flush();
+  }
+}
 /** The cards that rendered again since `before`, by name. */
 const again = (before: ReadonlyMap<string, number>) => [...counts.cards].filter(([name, n]) => n !== before.get(name)).map(([name]) => name).sort();
 
@@ -148,6 +157,22 @@ describe('Home rows (SH-4)', () => {
 });
 
 describe('the shell (SH-1)', () => {
+  it('the last screen, saved a moment after they come, renders no card again', async () => {
+    await openHome();
+    const before = new Map(counts.cards);
+    await act(async () => {
+      queryClient.setQueryData(rpcKey('settings.get'), settings({ lastRoute: '/dashboard' }));
+    });
+    await flush();
+    expect(again(before)).toEqual([]);
+    // A setting they do draw from.
+    await act(async () => {
+      queryClient.setQueryData(rpcKey('settings.get'), settings({ lastRoute: '/dashboard', coverSize: 'large' }));
+    });
+    await flush();
+    expect(again(before)).toEqual(['Fresh Arrival', 'Loved Film', 'Saved Film']);
+  });
+
   it('a navigation and a settings write leave the shell and the player dock alone', async () => {
     const { router } = await openHome();
     // The first press loads the player module (schedulePlayerLoad).

@@ -197,6 +197,7 @@ export const ChannelTiles = memo(function ChannelTiles({ hits, showSource, strip
     estimateSize: () => height + gap,
     overscan: 4,
     scrollMargin: page.margin,
+    inPage: true,
     initialRect: { width: 960, height: 720 },
   });
   useEffect(() => {

@@ -1,13 +1,15 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 /**
- * Header search text mirrored into `?q=`, so a reload or Back keeps what the
- * user typed. The URL entry is replaced, not pushed, on every keystroke.
+ * A page's search text mirrored into `?q=`, so a reload or Back keeps what the user typed. It is held
+ * here too, so typing never waits on the router. Every keystroke replaces the URL's entry.
  */
 export function useUrlSearch(): [string, (value: string) => void] {
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState(() => params.get('q') ?? '');
+  const inUrl = params.get('q') ?? '';
+  const [search, setSearch] = useState(inUrl);
+  useEffect(() => setSearch(inUrl), [inUrl]);
   const update = useCallback(
     (value: string) => {
       setSearch(value);

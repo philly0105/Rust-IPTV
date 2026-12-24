@@ -162,6 +162,9 @@ describe('recognize: the playlist itself', () => {
     expect(isPlaylistText('Here is your link: http://a.example.com/list.m3u')).toBe(false);
     expect(recognize(playlist)).toMatchObject({ kind: 'm3u', channels: 2, address: '' });
     expect(countEntries(playlist)).toBe(2);
+    // Some are nothing but addresses.
+    const bare = ['1', '2', '3', '4', '5'].map((n) => `http://a.example.com/${n}.ts`).join('\n');
+    expect(recognize(bare)).toMatchObject({ kind: 'm3u', channels: 5 });
   });
 
   it('is added as it was pasted', () => {

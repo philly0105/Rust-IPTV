@@ -3,6 +3,7 @@ import { memo, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
+import { LIVE_LIST_PREFIX } from '@/api/bootPrefetch';
 import type { Category, CustomList, Source } from '@/api/types';
 import { useRouteIntent } from '@/shell/routeIntent';
 import { KEEP_SCROLL } from '@/shell/scrollMemory';
@@ -120,10 +121,9 @@ function Chips({ radio, groups, lists, activeId, searching, hrefFor, onChoose, o
   );
 }
 
-const LIST_PREFIX = '@list:';
 /** A custom list's id in the page's address, beside the groups' own. */
-export const listViewId = (listId: string): string => LIST_PREFIX + listId;
-export const listIdOf = (id: string | undefined): string | undefined => (id?.startsWith(LIST_PREFIX) ? id.slice(LIST_PREFIX.length) : undefined);
+const listViewId = (listId: string): string => LIVE_LIST_PREFIX + listId;
+export const listIdOf = (id: string | undefined): string | undefined => (id?.startsWith(LIVE_LIST_PREFIX) ? id.slice(LIVE_LIST_PREFIX.length) : undefined);
 
 /** The provider whose channels are on show, where there are several. */
 function SourcePicker({ sources, sourceId, radio }: { sources: readonly Source[]; sourceId: string; radio: boolean }) {
@@ -141,6 +141,7 @@ function SourcePicker({ sources, sourceId, radio }: { sources: readonly Source[]
     <Menu
       items={items}
       align="start"
+      passArrows
       label={current ? t('sourceNamed', { name: current.name }) : t('guideSource')}
       triggerClassName={buttonClass('secondary', 'md', 'max-w-52 min-w-0 shrink-0')}
       trigger={
@@ -157,7 +158,7 @@ function SourcePicker({ sources, sourceId, radio }: { sources: readonly Source[]
 
 /**
  * Live's tools: whose channels, which group, all the groups, a field to find one, and how they are
- * laid out. One line under the bar; two where the window is too narrow for it.
+ * laid out. One line under the bar; two where the window is too narrow for it, three on a phone.
  */
 export function LiveTools(p: LiveToolsProps) {
   const { t } = useTranslation('live');
@@ -197,7 +198,7 @@ export function LiveTools(p: LiveToolsProps) {
         <Chips radio={radio} groups={p.groups} lists={p.lists} activeId={p.activeId} searching={p.searching} hrefFor={p.hrefFor} onChoose={p.onChoose} onMore={panel.onToggle} />
       </div>
       {several && (
-        <div className="order-1 flex min-w-0 max-sm:flex-1 max-sm:[&>*]:flex-1" data-testid="live-source">
+        <div className="order-1 flex min-w-0 max-sm:flex-[1_1_40%] max-sm:[&>*]:flex-1" data-testid="live-source">
           <SourcePicker sources={p.sources} sourceId={sourceId} radio={radio} />
         </div>
       )}
@@ -228,7 +229,11 @@ export function LiveTools(p: LiveToolsProps) {
         {t('groups')}
       </button>
       <SearchInput
-        className={cn('order-4 w-56 max-[60rem]:w-auto max-[60rem]:min-w-40 max-[60rem]:flex-1 max-sm:flex-[1_1_40%]', crowded && 'max-[88rem]:w-auto max-[88rem]:min-w-40 max-[88rem]:flex-1')}
+        // On a phone it leaves room beside it for the two buttons that follow, and for no more.
+        className={cn(
+          'order-4 w-56 max-[60rem]:w-auto max-[60rem]:min-w-40 max-[60rem]:flex-1 max-sm:min-w-24 max-sm:flex-[1_1_calc(100%-11.5rem)]',
+          crowded && 'max-[88rem]:w-auto max-[88rem]:min-w-40 max-[88rem]:flex-1',
+        )}
         value={find.value}
         onChange={find.onChange}
         onKeyDown={onFindKey}
@@ -253,7 +258,7 @@ export function LiveTools(p: LiveToolsProps) {
           content: (
             <span className="inline-flex items-center gap-2">
               {icon}
-              <span className="max-[75rem]:sr-only max-[60rem]:not-sr-only">{label}</span>
+              <span className={cn('max-[75rem]:sr-only', !crowded && 'max-[60rem]:not-sr-only')}>{label}</span>
             </span>
           ),
           testId: `live-layout-${value}`,

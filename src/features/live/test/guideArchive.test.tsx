@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CatchupInfo, CatchupOverride, Channel, ItemRef } from '@/api/types';
@@ -18,7 +18,6 @@ import {
   canBrowseArchive,
   dayRange,
   dayStart,
-  initialProgramIndex,
   MAX_ARCHIVE_DAYS,
   programsInDay,
 } from '../lib/archive';
@@ -208,14 +207,6 @@ describe('archive programme states', () => {
   it('an airing programme the archive cannot replay is watched live', () => {
     expect(archiveProgramState(program('now', now - 10 * MINUTE, now + 20 * MINUTE), ch({ archive: undefined }), 'xtream', now)).toBe('live');
   });
-
-  it('focuses the airing programme, else the latest playable one', () => {
-    expect(initialProgramIndex(['playable', 'airing', 'future'])).toBe(1);
-    expect(initialProgramIndex(['expired', 'live', 'future'])).toBe(1);
-    expect(initialProgramIndex(['expired', 'playable', 'playable'])).toBe(2);
-    expect(initialProgramIndex(['future'])).toBe(0);
-    expect(initialProgramIndex([])).toBe(-1);
-  });
 });
 
 describe('short EPG helpers', () => {
@@ -314,7 +305,10 @@ describe('ArchivePage', () => {
   const NOW = new Date(2026, 9, 12, 15, 30).getTime();
   const today = dayStart(NOW);
   const yesterday = archiveDays(NOW, 1)[1]!;
-  const ROUTE = [{ path: '/live/archive/:sourceId/:channelId', element: <ArchivePage /> }];
+  const ROUTE = [
+    { path: '/live/archive/:sourceId/:channelId', element: <ArchivePage /> },
+    { path: '/s/:sourceId/live', element: <p>Live TV itself</p> },
+  ];
 
   beforeAll(() => installDomStubs());
   beforeEach(() => {
@@ -331,9 +325,9 @@ describe('ArchivePage', () => {
       const from = new Date((a as { from: string }).from).getTime();
       if (from !== today) return [];
       return [
-        program('Morning show', NOW - 3 * HOUR, NOW - 2 * HOUR),
-        program('Matinee', NOW - 30 * MINUTE, NOW + 30 * MINUTE),
-        program('Late film', NOW + 2 * HOUR, NOW + 4 * HOUR),
+        { ...program('Morning show', NOW - 3 * HOUR, NOW - 2 * HOUR), description: 'An expedition to the most remote corners of the planet.' },
+        { ...program('Matinee', NOW - 30 * MINUTE, NOW + 30 * MINUTE), description: 'A film in the afternoon.' },
+        { ...program('Late film', NOW + 2 * HOUR, NOW + 4 * HOUR), description: 'Later tonight.' },
       ];
     };
     rpcMock.handlers['catchup.programs'] = () => [program('Old match', yesterday + 20 * HOUR, yesterday + 22 * HOUR)];
@@ -350,62 +344,46 @@ describe('ArchivePage', () => {
     within(await screen.findByTestId('archive-programs'))
       .getAllByRole('button')
       .filter((b) => b.hasAttribute('data-state'));
+  const rowOf = async (title: string) => (await rows()).find((r) => r.textContent.includes(title))!;
+  const tabs = async () => within(await screen.findByTestId('archive-days')).getAllByRole('tab');
+  const playing = (title: string, start: number, seconds = 3600) =>
+    usePlayerStore.setState({
+      source: {
+        url: 'http://arc/x.ts', kind: 'direct', title: 'Channel 0', subtitle: title, ref: REF,
+        catchupProgramStart: new Date(start).toISOString(), durationSeconds: seconds, isLive: false, isRadio: false,
+      },
+    });
 
-  it('lists the days and today’s programmes with their states', async () => {
+  it('lists the days, and of today what is on, then what was on with the latest first, then what is still to come', async () => {
     renderAt('/live/archive/src1/c0', ROUTE);
-    const tabs = within(await screen.findByTestId('archive-days')).getAllByRole('tab');
     // 30 h of archive: today plus two days back.
-    expect(tabs.map((t) => t.textContent)).toEqual(['Today', 'Yesterday', expect.any(String)]);
-    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect((await tabs()).map((t) => t.textContent)).toEqual(['Today', 'Yesterday', expect.any(String)]);
+    expect((await tabs())[0]?.getAttribute('aria-selected')).toBe('true');
     const list = await rows();
-    expect(list.map((r) => r.getAttribute('data-state'))).toEqual(['playable', 'airing', 'future']);
+    expect(list.map((r) => r.getAttribute('data-state'))).toEqual(['airing', 'playable', 'future']);
+    expect(within(list[0]!).getByText('Start over')).toBeTruthy();
+    expect(within(list[1]!).getByText('Watch')).toBeTruthy();
     expect(list[2]?.getAttribute('aria-disabled')).toBe('true');
-    expect(within(list[1]!).getByText('Play from start')).toBeTruthy();
-    // The airing programme holds the roving tab stop.
-    expect(list[1]?.getAttribute('tabindex')).toBe('0');
+    expect(within(screen.getByRole('list', { name: 'Up next' })).getByText('Late film')).toBeTruthy();
+    // What is on holds the list's one Tab stop.
+    expect(list.map((r) => r.tabIndex)).toEqual([0, -1, -1]);
   });
 
-  it('opens on the airing programme by scrolling only its list (L1-live-11, L1-visual-5)', async () => {
-    const rect = (top: number, height: number) =>
-      ({ top, height, bottom: top + height, left: 0, right: 800, width: 800, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
-    const tops = new Map<Element, number>();
-    Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
-      configurable: true,
-      get(this: Element) {
-        return tops.get(this) ?? 0;
-      },
-      set(this: Element, v: number) {
-        tops.set(this, v);
-      },
-    });
+  it('opens at its top: what is on needs no scrolling to (L1-live-11, L1-visual-5)', async () => {
     const intoView = vi.spyOn(Element.prototype, 'scrollIntoView');
-    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.dataset.testid === 'archive-panel') return rect(100, 300);
-      if (this.dataset.state === 'airing') return rect(700, 40);
-      return rect(0, 0);
-    });
     try {
       renderAt('/live/archive/src1/c0', ROUTE);
-      await rows();
-      const panel = screen.getByTestId('archive-panel');
-      // The airing row lands in the middle of the list's own scroller: 700 - 100 - (300 - 40) / 2.
-      await waitFor(() => expect(panel.scrollTop).toBe(470));
-      // Nothing scrolls the page, so the channel header and day tabs stay in view.
+      expect((await rows())[0]!.textContent).toContain('Matinee');
       expect(intoView).not.toHaveBeenCalled();
-      expect(panel.className).toContain('overflow-y-auto');
-      expect(panel.contains(screen.getByTestId('archive-days'))).toBe(false);
     } finally {
-      box.mockRestore();
       intoView.mockRestore();
-      delete (HTMLElement.prototype as { scrollTop?: number }).scrollTop;
     }
   });
 
   it('plays a past programme from the archive and ignores future ones', async () => {
     renderAt('/live/archive/src1/c0', ROUTE);
-    const list = await rows();
-    fireEvent.click(list[2]!);
-    fireEvent.click(list[0]!);
+    fireEvent.click(await rowOf('Late film'));
+    fireEvent.click(await rowOf('Morning show'));
     await waitFor(() => expect(recorded.playSource).toHaveLength(1));
     expect(recorded.playSource[0]).toMatchObject({ url: 'http://arc/x.ts', subtitle: 'Morning show', catchupProgramStart: new Date(NOW - 3 * HOUR).toISOString(), isLive: false });
     const call = rpcMock.calls.find((c) => c.cmd === 'xtream.catchupUrl');
@@ -436,17 +414,20 @@ describe('ArchivePage', () => {
   it('moves through programmes with the arrows and days with the tab keys', async () => {
     renderAt('/live/archive/src1/c0', ROUTE);
     const list = await rows();
-    list[1]!.focus();
-    fireEvent.keyDown(list[1]!, { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(list[0]);
-    fireEvent.keyDown(list[0]!, { key: 'End' });
+    list[0]!.focus();
+    fireEvent.keyDown(list[0]!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(list[1]);
+    fireEvent.keyDown(list[1]!, { key: 'End' });
+    expect(document.activeElement).toBe(list[2]);
+    // Past the last one the key is the page's.
+    expect(fireEvent.keyDown(list[2]!, { key: 'ArrowDown' })).toBe(true);
     expect(document.activeElement).toBe(list[2]);
 
-    const tabs = within(screen.getByTestId('archive-days')).getAllByRole('tab');
-    tabs[0]!.focus();
-    fireEvent.keyDown(tabs[0]!, { key: 'ArrowRight' });
-    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(tabs[1]);
+    const days = await tabs();
+    days[0]!.focus();
+    fireEvent.keyDown(days[0]!, { key: 'ArrowRight' });
+    expect(days[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(days[1]);
     // Yesterday has no XMLTV: the panel's archive table fills it, marked as the provider's.
     await waitFor(() => expect(within(screen.getByTestId('archive-programs')).getByText('Old match')).toBeTruthy());
     expect(screen.getByText("These programmes come from the provider's own guide.")).toBeTruthy();
@@ -456,13 +437,13 @@ describe('ArchivePage', () => {
     rpcMock.handlers['catchup.programs'] = () => [];
     renderAt('/live/archive/src1/c0', ROUTE);
     await rows();
-    fireEvent.click(within(screen.getByTestId('archive-days')).getAllByRole('tab')[1]!);
+    fireEvent.click((await tabs())[1]!);
     expect(await screen.findByTestId('archive-slots-note')).toBeTruthy();
     const list = await rows();
-    // 30 h of archive from 15:30: yesterday from 10:00 (09:00 starts before the window) to 23:00.
+    // 30 h of archive from 15:30: yesterday from 23:00 back to 10:00 (09:00 starts before the window).
     expect(list).toHaveLength(14);
     expect(list.every((r) => r.getAttribute('data-state') === 'playable')).toBe(true);
-    fireEvent.click(list[0]!);
+    fireEvent.click(list.at(-1)!);
     await waitFor(() => expect(rpcMock.calls.some((c) => c.cmd === 'xtream.catchupUrl')).toBe(true));
     expect(rpcMock.calls.find((c) => c.cmd === 'xtream.catchupUrl')!.args).toEqual({
       ref: REF,
@@ -476,45 +457,39 @@ describe('ArchivePage', () => {
     renderAt('/live/archive/src1/c0', ROUTE);
     await rows();
     // Two days back is past the 30 h window: no slot can play there.
-    fireEvent.click(within(screen.getByTestId('archive-days')).getAllByRole('tab')[2]!);
+    fireEvent.click((await tabs())[2]!);
     expect(await screen.findByText('Nothing listed for this day')).toBeTruthy();
   });
 
-  it('plays catch-up in its own full player and marks the programme it plays (LG-09)', async () => {
+  it('marks the programme it plays, and offers the way back to the live channel (LG-09)', async () => {
     renderAt('/live/archive/src1/c0', ROUTE);
-    expect(within(await screen.findByTestId('archive-stage')).getByTestId('player-stage')).toBeTruthy();
-    const list = await rows();
-    fireEvent.click(list[0]!);
+    expect((await screen.findByTestId('archive-live')).textContent).toBe('Watch live');
+    fireEvent.click(await rowOf('Morning show'));
     await waitFor(() => expect(recorded.playSource).toHaveLength(1));
     // The fake player now holds the catch-up: its row says so.
-    await waitFor(async () => expect((await rows())[0]!.getAttribute('aria-current')).toBe('true'));
-    expect(within((await rows())[0]!).getByTestId('archive-playing')).toBeTruthy();
-    // Navigation back is "Live TV", not "Back to live" (the stream), LG-08.
-    expect(screen.getByRole('link', { name: 'Live TV' }).getAttribute('href')).toBe('/s/src1/live');
+    await waitFor(async () => expect((await rowOf('Morning show')).getAttribute('aria-current')).toBe('true'));
+    expect(within(await rowOf('Morning show')).getByTestId('archive-playing')).toBeTruthy();
+    expect(screen.getByTestId('archive-airing').textContent).toBe('Watching: Morning show');
+    expect(screen.getByTestId('archive-live').textContent).toBe('Back to live');
+    fireEvent.click(screen.getByTestId('archive-live'));
+    await waitFor(() => expect(recorded.playItem).toEqual([expect.objectContaining({ ref: REF, isLive: true })]));
   });
 
   it('marks a catch-up programme started from another guide view', async () => {
-    usePlayerStore.setState({ source: {
-      url: 'http://arc/x.ts', kind: 'direct', title: 'Channel 0', ref: REF,
-      catchupProgramStart: new Date(NOW - 3 * HOUR).toISOString(), isLive: false, isRadio: false,
-    } });
+    playing('Morning show', NOW - 3 * HOUR);
     renderAt('/live/archive/src1/c0', ROUTE);
-    const list = await rows();
-    expect(list[0]!.getAttribute('aria-current')).toBe('true');
-    expect(list[1]!.hasAttribute('data-playing')).toBe(false);
-    // The player's bar offers Watch live while the catch-up plays: the page leaves its own out (v-player-11).
+    expect((await rowOf('Morning show')).getAttribute('aria-current')).toBe('true');
+    expect((await rowOf('Matinee')).hasAttribute('data-playing')).toBe(false);
+    // It holds the list's Tab stop, so the keyboard starts from it.
+    expect((await rowOf('Morning show')).tabIndex).toBe(0);
     expect(screen.queryByRole('button', { name: 'Watch live' })).toBeNull();
   });
 
   it('opens on the playing catch-up day and programme instead of the live day', async () => {
-    const start = new Date(yesterday + 20 * HOUR).toISOString();
-    usePlayerStore.setState({ source: {
-      url: 'http://arc/x.ts', kind: 'direct', title: 'Channel 0', subtitle: 'Old match', ref: REF,
-      catchupProgramStart: start, durationSeconds: 2 * 3600, isLive: false, isRadio: false,
-    } });
+    playing('Old match', yesterday + 20 * HOUR, 2 * 3600);
     renderAt('/live/archive/src1/c0', ROUTE);
-    const tabs = within(await screen.findByTestId('archive-days')).getAllByRole('tab');
-    await waitFor(() => expect(tabs[1]?.getAttribute('aria-selected')).toBe('true'));
+    const days = await tabs();
+    await waitFor(() => expect(days[1]?.getAttribute('aria-selected')).toBe('true'));
     const list = await rows();
     expect(list[0]?.getAttribute('aria-current')).toBe('true');
     expect(list[0]?.textContent).toContain('Old match');
@@ -522,16 +497,12 @@ describe('ArchivePage', () => {
   });
 
   it('adds the playing date beyond the listed archive days and shows its programme without guide data', async () => {
-    const start = new Date(NOW - 5 * 24 * HOUR).toISOString();
     rpcMock.handlers['catchup.programs'] = () => [];
-    usePlayerStore.setState({ source: {
-      url: 'http://arc/old.ts', kind: 'direct', title: 'Channel 0', subtitle: 'Five days ago', ref: REF,
-      catchupProgramStart: start, durationSeconds: 3600, isLive: false, isRadio: false,
-    } });
+    playing('Five days ago', NOW - 5 * 24 * HOUR);
     renderAt('/live/archive/src1/c0', ROUTE);
-    const tabs = within(await screen.findByTestId('archive-days')).getAllByRole('tab');
-    expect(tabs).toHaveLength(4);
-    expect(tabs[3]?.getAttribute('aria-selected')).toBe('true');
+    const days = await tabs();
+    expect(days).toHaveLength(4);
+    expect(days[3]?.getAttribute('aria-selected')).toBe('true');
     const list = await rows();
     expect(list).toHaveLength(1);
     expect(list[0]?.textContent).toContain('Five days ago');
@@ -540,8 +511,8 @@ describe('ArchivePage', () => {
     expect(list[0]?.textContent).not.toContain('No longer in catch-up');
     expect(screen.getByTestId('archive-airing').textContent).toBe('Watching: Five days ago');
     // Browsing Today remains possible without changing the programme playing in the player.
-    fireEvent.click(tabs[0]!);
-    await waitFor(() => expect(tabs[0]?.getAttribute('aria-selected')).toBe('true'));
+    fireEvent.click(days[0]!);
+    await waitFor(() => expect(days[0]?.getAttribute('aria-selected')).toBe('true'));
     expect(screen.getByTestId('archive-airing').textContent).toBe('Watching: Five days ago');
   });
 
@@ -550,15 +521,16 @@ describe('ArchivePage', () => {
     // No catch-up type: the `shift` form, ?utc=<start>&lutc=<now>, which has no end.
     rpcMock.handlers['catalog.item'] = () => ch({ url: 'http://host/live/c0.ts', archive: { enabled: true, durationHours: 30 } });
     renderAt('/live/archive/src1/c0', ROUTE);
-    const list = await rows();
-    expect(list[0]!.getAttribute('data-state')).toBe('playable');
+    expect((await rowOf('Morning show')).getAttribute('data-state')).toBe('playable');
     expect(screen.queryByTestId('archive-download')).toBeNull();
   });
 
-  it('explains a channel without an archive and a missing channel', async () => {
+  it('explains a channel without an archive and a missing channel, with the way back', async () => {
     rpcMock.handlers['catalog.item'] = () => ch({ archive: undefined });
     renderAt('/live/archive/src1/c0', ROUTE);
     expect(await screen.findByText('No catch-up for this channel')).toBeTruthy();
+    // No channel on top, so the page's title is the bar's to show.
+    expect(lastHeader()).toMatchObject({ title: 'Channel 0', bare: false, back: { label: 'Live TV' } });
     cleanup();
 
     rpcMock.handlers['catalog.item'] = () => {
@@ -566,105 +538,53 @@ describe('ArchivePage', () => {
     };
     renderAt('/live/archive/src1/c0', ROUTE);
     expect(await screen.findByText('Channel not found')).toBeTruthy();
-  });
-});
-
-describe('ArchivePage, review round 2', () => {
-  const NOW = new Date(2026, 9, 12, 15, 30).getTime();
-  const today = dayStart(NOW);
-  const ROUTE = [{ path: '/live/archive/:sourceId/:channelId', element: <ArchivePage /> }];
-
-  beforeAll(() => installDomStubs());
-  beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
-    for (const k of Object.keys(rpcMock.handlers)) delete rpcMock.handlers[k];
-    rpcMock.calls.length = 0;
-    recorded.playSource.length = 0;
-    usePlayerStore.setState({ source: undefined });
-    rpcMock.handlers['settings.get'] = () => settings();
-    rpcMock.handlers['sources.get'] = () => ({ id: 'src1', kind: 'xtream', name: 'Panel' });
-    rpcMock.handlers['catalog.item'] = () => ch({ archive: { enabled: true, durationHours: 30 } });
-    rpcMock.handlers['epg.programs'] = (a) => {
-      const from = new Date((a as { from: string }).from).getTime();
-      if (from !== today) return [];
-      return [
-        { ...program('Morning show', NOW - 3 * HOUR, NOW - 2 * HOUR), description: 'An expedition to the most remote corners of the planet.' },
-        { ...program('Matinee', NOW - 30 * MINUTE, NOW + 30 * MINUTE), description: 'A film in the afternoon.' },
-        { ...program('Late film', NOW + 2 * HOUR, NOW + 4 * HOUR), description: 'Later tonight.' },
-      ];
-    };
-    rpcMock.handlers['catchup.programs'] = () => [];
-    rpcMock.handlers['epg.shortEpg'] = () => [];
-    rpcMock.handlers['xtream.catchupUrl'] = () => ({ url: 'http://arc/x.ts', kind: 'mpegts', title: 'x', isLive: false, isRadio: false });
-  });
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
+    expect(lastHeader()).toMatchObject({ bare: false, back: { label: 'Live TV' } });
   });
 
-  it("a past row's revealed action and Download float over its end, so its description keeps the row's width", async () => {
+  it("a row says what the programme is about and what a press does; its Download is a button of its own", async () => {
     renderAt('/live/archive/src1/c0', ROUTE);
-    const list = await screen.findByTestId('archive-programs');
-    const past = within(list).getAllByRole('listitem')[0]!;
-    const floating = within(past).getByTestId('archive-row-actions');
-    // Out of the row button's flow, laid over its end (in the flow only on touch).
-    expect(floating.className.split(/\s+/)).toEqual(expect.arrayContaining(['absolute', 'end-2', 'opacity-0', 'pointer-coarse:static']));
-    expect(within(floating).getByText('Play from catch-up')).toBeTruthy();
-    expect(within(floating).getByTestId('archive-download')).toBeTruthy();
-    const row = past.querySelector<HTMLButtonElement>('button[data-state="playable"]')!;
-    expect(row.contains(floating)).toBe(false);
-    expect(within(row).getByTestId('archive-description').className).toContain('line-clamp-2');
-    // A press on the floating label plays the row, as the row itself does.
-    fireEvent.click(within(floating).getByText('Play from catch-up'));
+    const past = await rowOf('Morning show');
+    const about = within(past).getByTestId('archive-description');
+    expect(about.textContent).toBe('An expedition to the most remote corners of the planet.');
+    expect(about.className).toContain('line-clamp-2');
+    const download = within(past.closest('li')!).getByTestId('archive-download');
+    expect(past.contains(download)).toBe(false);
+    // They are one stop for Tab, with the row.
+    expect([past.tabIndex, download.tabIndex]).toEqual([-1, -1]);
+    fireEvent.click(within(past).getByText('Watch'));
     await waitFor(() => expect(recorded.playSource).toHaveLength(1));
   });
 
-  it("a programme that cannot play steps back as a whole: its description is no brighter than its title", async () => {
+  it('a programme that cannot play steps back as a whole: its description is no brighter than its title', async () => {
     renderAt('/live/archive/src1/c0', ROUTE);
-    const list = await screen.findByTestId('archive-programs');
-    const future = within(list).getAllByRole('button').find((b) => b.getAttribute('data-state') === 'future')!;
+    const future = await rowOf('Late film');
     expect(future.className).toContain('text-fg-subtle');
-    const desc = within(future).getByTestId('archive-description');
-    expect(desc.className).toContain('text-fg-subtle');
-    expect(desc.className).not.toContain('text-fg-muted');
+    const about = within(future).getByTestId('archive-description');
+    expect(about.className).toContain('text-fg-subtle');
+    expect(about.className).not.toContain('text-fg-muted');
     // A playable row keeps the muted tone under its brighter title.
-    const past = within(list).getAllByRole('button').find((b) => b.getAttribute('data-state') === 'playable')!;
-    expect(within(past).getByTestId('archive-description').className).toContain('text-fg-muted');
+    expect(within(await rowOf('Morning show')).getByTestId('archive-description').className).toContain('text-fg-muted');
   });
 
-  it('shows the programme the cursor is on under the player, with what a press does, and follows the cursor', async () => {
-    rpcMock.handlers['downloads.start'] = () => ({ id: 1 });
-    renderAt('/live/archive/src1/c0', ROUTE);
-    const details = await screen.findByTestId('archive-details');
-    // It opens on the airing programme, like the list; the "Now:" line beside the logo then
-    // steps aside from lg, where the details say the same.
-    expect(within(details).getByRole('heading', { name: 'Matinee' })).toBeTruthy();
-    expect(screen.getByTestId('archive-airing').className).toContain('lg:invisible');
-    expect(within(details).getByTestId('archive-details-play').textContent).toBe('Play from start');
-    expect(within(details).queryByTestId('archive-details-download')).toBeNull();
-    const rows = within(screen.getByTestId('archive-programs'))
-      .getAllByRole('button')
-      .filter((b) => b.hasAttribute('data-state'));
-    rows[0]!.focus();
-    await waitFor(() => expect(within(details).getByRole('heading', { name: 'Morning show' })).toBeTruthy());
-    expect(screen.getByTestId('archive-airing').className).not.toContain('lg:invisible');
-    expect(within(details).getByText('An expedition to the most remote corners of the planet.').className).toContain('line-clamp-3');
-    expect(within(details).getByTestId('archive-details-play').textContent).toBe('Play from catch-up');
-    fireEvent.click(within(details).getByTestId('archive-details-download'));
-    await waitFor(() => expect(rpcMock.calls.some((c) => c.cmd === 'downloads.start')).toBe(true));
-    fireEvent.click(within(details).getByTestId('archive-details-play'));
-    await waitFor(() => expect(recorded.playSource).toHaveLength(1));
-    expect(recorded.playSource[0]).toMatchObject({ subtitle: 'Morning show', isLive: false });
-  });
-
-  it('names the channel once: the header title, with the archive reach and the source as its subtitle', async () => {
+  it('names the channel once, on top, with how far back it goes, its source, what is on and Start over', async () => {
     renderAt('/live/archive/src1/c0', ROUTE);
     await screen.findByTestId('archive-programs');
-    expect(lastHeader()).toMatchObject({ title: 'Channel 0', subtitle: 'Catch-up: 2 days · Panel' });
-    // Nothing plays: the page's own Watch live.
+    // The bar has the way back; the name is the page's own.
+    expect(lastHeader()).toMatchObject({ title: 'Channel 0', subtitle: 'Catch-up: 2 days · Panel', bare: true });
+    expect(screen.getAllByText('Channel 0', { selector: 'p' })).toHaveLength(1);
+    expect(screen.getByText('Catch-up: 2 days')).toBeTruthy();
+    expect(screen.getByText('Panel')).toBeTruthy();
+    expect(screen.getByTestId('archive-airing').textContent).toBe('Now: Matinee · 30m left');
     expect(screen.getByRole('button', { name: 'Watch live' })).toBeTruthy();
-    // The content keeps the logo, what airs now and Watch live, not the name again.
-    expect(screen.getByTestId('archive-airing').textContent).toBe('Now: Matinee · 30 min left');
-    expect(screen.queryByText('Channel 0', { selector: 'p' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    await waitFor(() => expect(recorded.playSource).toEqual([expect.objectContaining({ subtitle: 'Matinee', isLive: false })]));
+  });
+
+  it('leads back to Live TV when it was opened by its address', async () => {
+    renderAt('/live/archive/src1/c0', ROUTE);
+    await screen.findByTestId('archive-programs');
+    expect(lastHeader()?.back?.label).toBe('Live TV');
+    act(() => lastHeader()!.back!.onClick());
+    expect(await screen.findByText('Live TV itself')).toBeTruthy();
   });
 });

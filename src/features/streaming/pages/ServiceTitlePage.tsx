@@ -112,14 +112,15 @@ function TitleFrame({ contentType, children }: { contentType: 'movie' | 'series'
   if (appPath) return <Navigate to={appPath + search + hash} state={state as unknown} replace />;
   return (
     <TitleLinksContext.Provider value={links}>
-      {/* The banner art runs under an overlay top bar; the player stage, whose title line sits at its top, starts below it.
-          The detail page's scroller keeps its scrollbar's room even when the page fits, so its content
-          ends on the line of the bar's Exit (see chrome.css). */}
+      {/* The tab's own scroller. Its padding keeps the page clear of an overlay top bar, which the
+          page's picture goes up behind, as it does behind the app's. It keeps its scrollbar's room
+          even when the page fits, so the content ends on the line of the bar's Exit (see chrome.css). */}
       <div
         ref={frame}
         data-own-scroll-memory=""
+        data-page-scroller=""
         data-svc-page="title"
-        className="absolute inset-0 flex flex-col *:[scrollbar-gutter:stable] has-[[data-player-stage]]:pt-(--svc-top-bar-offset)"
+        className="absolute inset-0 flex flex-col overflow-x-hidden overflow-y-auto pt-(--top-bar) [--top-bar:var(--svc-top-bar-offset)] [scrollbar-gutter:stable]"
       >
         {held === undefined ? <TitleSkeleton /> : <Suspense fallback={<TitleSkeleton />}>{children}</Suspense>}
       </div>
@@ -127,10 +128,10 @@ function TitleFrame({ contentType, children }: { contentType: 'movie' | 'series'
   );
 }
 
-/** The title page while its chunk loads, in the hero's places: poster column and copy on the look's gutter. */
+/** The title page while its chunk loads: its words' places on the look's gutter. */
 function TitleSkeleton() {
   return (
-    <div aria-busy="true" className="flex flex-col gap-4 px-(--svc-gutter)" style={{ paddingTop: 'calc(var(--svc-top-bar-offset) + 6rem)' }}>
+    <div aria-busy="true" className="flex flex-col gap-4 px-(--svc-gutter)" style={{ paddingTop: '6rem' }}>
       <Skeleton className="h-10 w-80 max-w-full" />
       <Skeleton className="h-4 w-full max-w-xl" />
       <Skeleton className="h-4 w-2/3 max-w-lg" />

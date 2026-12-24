@@ -96,6 +96,7 @@ export function VirtualList<T>({
     count: items.length,
     getScrollElement: () => (paged ? pageScroll.scroller() : parentRef.current),
     scrollMargin: paged ? pageScroll.margin : 0,
+    inPage: paged,
     estimateSize: () => itemHeight,
     overscan,
     initialRect,

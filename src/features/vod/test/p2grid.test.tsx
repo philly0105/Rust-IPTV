@@ -116,7 +116,7 @@ const sizeOf = (img: HTMLImageElement) => /[?&]w=(\d+)/.exec(img.getAttribute('s
 describe('P2-GRID-1: the movie grid', () => {
   it("loads its posters at the column width, rounded, and never reads a poster's box", async () => {
     renderAt('/s/src1/movies/c/c1', [{ path: '/s/:sourceId/movies/c/:categoryId', element: <CategoryGridPage kind="movie" /> }]);
-    await screen.findByText('Film 0');
+    await screen.findByRole('group', { name: 'Film 0' });
     const grid = screen.getByTestId('vod-grid');
     await waitFor(() => expect(grid.querySelectorAll('img').length).toBeGreaterThan(0));
     const imgs = [...grid.querySelectorAll('img')];
@@ -128,7 +128,7 @@ describe('P2-GRID-1: the movie grid', () => {
 
   it("P2-GRID-6: builds a page's request once, not on every cell's render", async () => {
     renderAt('/s/src1/movies/c/c1', [{ path: '/s/:sourceId/movies/c/:categoryId', element: <CategoryGridPage kind="movie" /> }]);
-    await screen.findByText('Film 0');
+    await screen.findByRole('group', { name: 'Film 0' });
     const cells = screen.getByTestId('vod-grid').querySelectorAll('[role="option"]').length;
     expect(cells).toBeGreaterThan(10);
     // One page per grid input (a source arriving late can make a second input): every cell and the

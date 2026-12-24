@@ -9,7 +9,7 @@ export interface PickProps {
   options: SelectOption[];
   /** It narrows what is on show: pale, as everything that is on. */
   on?: boolean | undefined;
-  /** Before the words, for the one that narrows nothing (the order). */
+  /** Before the words, for the one that narrows nothing (the order); a phone's half row keeps the room for the words. */
   icon?: ReactNode;
   disabled?: boolean | undefined;
   onPick(value: string): void;
@@ -30,14 +30,14 @@ export function Pick({ label, value, options, on = false, icon, disabled, onPick
         data-on={on || undefined}
         data-testid={testId}
         className={cn(
-          'w-fit max-w-56 field-sizing-content truncate font-semibold tabular max-sm:w-full max-sm:max-w-none',
+          'w-fit max-w-56 field-sizing-content truncate font-semibold tabular max-sm:w-full max-sm:max-w-none max-sm:ps-3.5 max-sm:pe-8.5',
           'data-on:on-pale data-on:shadow-none data-on:hover:halo',
-          icon && 'ps-10.5',
+          icon && 'max-w-64 sm:ps-10.5',
         )}
         wrapperClassName={cn('max-sm:w-full', on && '[&>svg]:text-ink')}
       />
       {icon && (
-        <span aria-hidden className="pointer-events-none absolute inset-y-0 start-4.5 inline-flex items-center text-fg">
+        <span aria-hidden className="pointer-events-none absolute inset-y-0 start-4.5 inline-flex items-center text-fg max-sm:hidden">
           {icon}
         </span>
       )}

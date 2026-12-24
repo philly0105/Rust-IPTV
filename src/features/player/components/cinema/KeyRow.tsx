@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
-import { LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, SEEK_STEP_JL } from '../../format';
+import { focusIfPlayerOwnsFocus, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, SEEK_STEP_JL } from '../../format';
 import { canEnterFullscreen } from '../../fullscreen';
 import { currentLiveKey, playPreviousChannel, previousEntry, useHistoryStore } from '../../history';
 import { useMediaStore } from '../../media';
@@ -84,6 +84,12 @@ function MiddleKeys({ failed }: { failed: boolean }) {
   const playing = status === 'playing' || status === 'loading';
   const store = usePlayerStore.getState();
   const canStep = keys.isLive ? canRewind : keys.hasLength && !ended;
+  // At the end, with nothing coming by itself, Enter plays it again: the key takes the focus the player had.
+  const again = useRef<HTMLButtonElement>(null);
+  const over = useMediaStore((s) => !s.upNext) && ended;
+  useEffect(() => {
+    if (over) focusIfPlayerOwnsFocus(again.current);
+  }, [over]);
 
   return (
     <div dir="ltr" data-transport="" className="cine-middle">
@@ -107,7 +113,7 @@ function MiddleKeys({ failed }: { failed: boolean }) {
       ) : null}
       {!failed && <SkipKey dir={-1} disabled={!canStep} />}
       {ended ? (
-        <CinePlay id="play" label={t('replay')} icon={<RotateCcw size={30} strokeWidth={2.25} aria-hidden />} onClick={replay} />
+        <CinePlay ref={again} id="play" label={t('replay')} icon={<RotateCcw size={30} strokeWidth={2.25} aria-hidden />} onClick={replay} />
       ) : failed ? (
         <CinePlay id="play" label={t('retry')} icon={<RotateCcw size={30} strokeWidth={2.25} aria-hidden />} onClick={retryPlayback} />
       ) : (
@@ -154,6 +160,8 @@ function StartOver() {
     <CinePill
       id="start-over"
       label={t('startOver')}
+      // Its word goes where the window is short, so the tooltip has it too.
+      tooltip={t('startOver')}
       icon={<RotateCcw size={18} strokeWidth={2.25} aria-hidden />}
       onClick={() => {
         usePlayerStore.getState().seekTo(0);

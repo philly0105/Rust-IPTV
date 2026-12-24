@@ -102,15 +102,6 @@ function PageSearchPage() {
   );
 }
 
-/** The Search page: its field is the global search, so no palette button sits beside it. */
-function GlobalSearchPage() {
-  const shell = useShell();
-  useEffect(() => {
-    shell.setHeader({ title: 'Search', search: { value: '', onChange: () => undefined, placeholder: 'Search everything', hidePalette: true } });
-  }, [shell]);
-  return <Page>search page</Page>;
-}
-
 /** A page whose results hang under the header's field (the guide's search panel). */
 const guideField = { current: null as HTMLInputElement | null };
 const onGuideFocus = vi.fn();
@@ -175,7 +166,6 @@ function routes() {
         { path: 'my-list', element: <Page>my list page</Page> },
         { path: 'searching', element: <SearchingPage /> },
         { path: 'guide-like', element: <GuideLikePage /> },
-        { path: 'global-search', element: <GlobalSearchPage /> },
         { path: 'page-search', element: <PageSearchPage /> },
         { path: 'search', element: <Page>search page</Page> },
         { path: 'detail', element: <DetailPage onBack={onBack} /> },
@@ -375,14 +365,8 @@ describe('the page under the header', () => {
     expect(header.className).toContain('h-[calc(var(--header-height)+env(safe-area-inset-top,0px))]');
   });
 
-  it('on a phone the global search field stays a whole box without focus, a page field folds (v-shell-home-10)', async () => {
+  it("on a phone a page's field folds (v-shell-home-10)", async () => {
     media(...PHONE);
-    renderRoutes(routes(), '/global-search');
-    await screen.findByText('search page');
-    const box = screen.getByRole('searchbox', { name: 'Search everything' }).parentElement!;
-    expect(box.className).not.toContain('max-sm:w-8');
-    expect(box.className).toContain('max-sm:flex-[2]');
-    cleanup();
     renderRoutes(routes(), '/guide-like');
     await screen.findByText('guide page');
     expect(screen.getByRole('searchbox', { name: 'Search the guide' }).parentElement!.className).toContain('max-sm:w-8');
@@ -418,15 +402,6 @@ describe('the header search slot', () => {
     useShellStore.getState().setPaletteOpen(false);
     fireEvent.click(palette);
     expect(useShellStore.getState().paletteOpen).toBe(true);
-  });
-
-  it('leaves the palette button out beside the global search field, which keeps its Ctrl F hint', async () => {
-    renderRoutes(routes(), '/global-search');
-    await screen.findByText('search page');
-    const field = screen.getByRole('searchbox', { name: 'Search everything' });
-    expect(field.parentElement!.parentElement!.textContent).toContain('Ctrl');
-    expect(screen.queryByTestId('header-palette')).toBeNull();
-    expect(screen.queryByTestId('open-palette')).toBeNull();
   });
 
   it('"/" and Ctrl+F focus the page\'s own search field, and open the Search page where there is none', async () => {

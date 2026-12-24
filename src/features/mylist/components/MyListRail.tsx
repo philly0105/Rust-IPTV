@@ -12,11 +12,11 @@ import { useTranslation } from 'react-i18next';
 import { itemKey, type WatchlistEntry } from '@/api/types';
 import { GridMyListProvider } from '@/features/vod/components/PosterCard';
 import { useRailCardBase } from '@/features/vod/hooks/useRailCardWidth';
-import { snapshotTitle } from '@/lib/title';
 import { RailPoster, useOpenPosters } from '@/shell/dashboard/cards';
 
 import { DashboardRail, usePendingRemovals, useSettings } from '../deps';
 import { useMyList } from '../hooks/useMyList';
+import { titleOfEntry } from '../lib/entry';
 import { MY_LIST_PATH } from '../paths';
 
 /** Same cap as the dashboard's other rails; the page shows everything. */
@@ -28,14 +28,6 @@ export interface MyListRailProps {
    * unreachable): this rail then stays quiet instead of repeating it.
    */
   hideError?: boolean;
-}
-
-/** What is known of a saved title, for its poster and the card that opens from it. */
-function titleOfEntry({ ref, snapshot }: WatchlistEntry) {
-  // Older snapshots hold the provider's raw name ("EN - Heat (1995)"); show what the VOD cards show.
-  const base = snapshotTitle(ref, snapshot.title);
-  const year = Number(snapshot.subtitle) || base.year;
-  return { ref, title: base.title, ...(year ? { year } : {}), ...(snapshot.posterUrl ? { posterUrl: snapshot.posterUrl } : {}) };
 }
 
 export function MyListRail({ hideError = false }: MyListRailProps = {}) {

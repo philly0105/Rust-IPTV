@@ -290,31 +290,32 @@ export const PlayerDock = memo(function PlayerDock() {
     if (!now || !host.contains(now)) host.querySelector<HTMLElement>('[data-player-focus]')?.focus({ preventScroll: true });
   }, [isFullscreen, host]);
 
-  // A phone turned sideways asks for a bigger picture: a video playing in the page's stage fills
-  // the window (Fill window), and turning it back gives the page back. Leaving Fill window by hand
-  // keeps the page until the phone turns again. Nothing playing, nothing changes.
+  // A phone turned sideways asks for a bigger picture: a video playing on the page, in its hero or a
+  // stage, takes the window, and turning it back gives the page back. That is the turn's doing alone:
+  // the page is the user's again as soon as they leave the full window, however the picture came to
+  // fill it, and one they open with the phone sideways already stays. Nothing playing, nothing changes.
   const landscapePhone = useMediaQuery(LANDSCAPE_PHONE_QUERY);
   const playingVideo = usePlayerStore((s) => s.status === 'playing' && (s.mode === 'inline' || s.mode === 'embedded-mpv'));
-  const autoFilled = useRef(false);
-  const declined = useRef(false);
+  const onPage = inStage || inHero;
+  /** It was on the page when the phone turned, and waits to play there. */
+  const turned = useRef(false);
+  /** It has the window from a turn. */
+  const byTurn = useRef(false);
   useEffect(() => {
-    if (isWindowFilled || !autoFilled.current) return;
-    autoFilled.current = false;
-    declined.current = landscapePhone;
-  }, [isWindowFilled, landscapePhone]);
+    turned.current = landscapePhone && onPage;
+    if (landscapePhone) return;
+    const { isWindowFilled: filled, toggleWindowFill } = usePlayerStore.getState();
+    if (byTurn.current && filled) toggleWindowFill();
+    byTurn.current = false;
+  }, [landscapePhone]);
   useEffect(() => {
-    const st = usePlayerStore.getState();
-    if (!landscapePhone) {
-      declined.current = false;
-      if (autoFilled.current && st.isWindowFilled) st.toggleWindowFill();
-      autoFilled.current = false;
-      return;
-    }
-    if (playingVideo && inStage && !pip && !st.isWindowFilled && !st.isFullscreen && !declined.current) {
-      autoFilled.current = true;
-      st.toggleWindowFill();
-    }
-  }, [landscapePhone, playingVideo, inStage, pip]);
+    if (inWindow || inPip || !onPage) turned.current = false;
+    if (!inWindow) byTurn.current = false;
+    if (!turned.current || !playingVideo) return;
+    turned.current = false;
+    byTurn.current = true;
+    usePlayerStore.getState().toggleWindowFill();
+  }, [landscapePhone, playingVideo, onPage, inWindow, inPip]);
 
   // The page showing this stream in its stage: Expand comes back to it for a stream with no page of its own.
   // Followed from the store, so a new stream (each zap) does not re-render the dock.

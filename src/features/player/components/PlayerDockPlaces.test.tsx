@@ -30,7 +30,7 @@ const { useMediaStore, resetMedia } = await import('../media');
 const { __resetHistoryForTests, useHistoryStore } = await import('../history');
 const { useStreamInfoStore } = await import('../streamInfo');
 const { usePipStore } = await import('../pip');
-const { PlayerDock } = await import('./PlayerDock');
+const { PlayerDock, LANDSCAPE_PHONE_QUERY } = await import('./PlayerDock');
 const { default: HeroStage } = await import('./HeroStage');
 
 const channel = (itemId: string): PlayerSource => ({
@@ -152,6 +152,84 @@ describe('full screen, begun from a page', () => {
     act(() => usePlayerStore.getState().toggleFullscreen());
     await settle();
     expect(usePlayerStore.getState().isFullscreen).toBe(false);
+    expect(place()).toBe('hero');
+  });
+});
+
+describe('a phone turned sideways', () => {
+  let sideways = false;
+  const listeners = new Set<() => void>();
+  const before = window.matchMedia;
+  const turn = (on: boolean): void => {
+    sideways = on;
+    act(() => listeners.forEach((l) => l()));
+  };
+  beforeEach(() => {
+    sideways = false;
+    listeners.clear();
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return query === LANDSCAPE_PHONE_QUERY && sideways;
+      },
+      media: query,
+      addEventListener: (_: string, l: () => void) => listeners.add(l),
+      removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = before;
+  });
+  /** A page about the item that plays, or one that is not. */
+  const page = (about: boolean) => (
+    <>
+      <main id="main">{about && <HeroStage melt="tv" />}</main>
+      <PlayerDock />
+    </>
+  );
+  const toggle = () => act(() => usePlayerStore.getState().toggleWindowFill());
+
+  it("gives the window to the picture in a page's hero, and turned upright the page is back", () => {
+    play(channel('1'));
+    render(page(true));
+    expect(place()).toBe('hero');
+    turn(true);
+    expect(place()).toBe('window');
+    turn(false);
+    expect(place()).toBe('hero');
+  });
+
+  it('leaves the page to a user who left the full window, until the next turn', () => {
+    play(channel('1'));
+    render(page(true));
+    turn(true);
+    toggle();
+    expect(place()).toBe('hero');
+    act(() => usePlayerStore.setState({ status: 'paused' }));
+    act(() => usePlayerStore.setState({ status: 'playing' }));
+    expect(place()).toBe('hero');
+    turn(false);
+    turn(true);
+    expect(place()).toBe('window');
+  });
+
+  it('takes back only what a turn gave: a full window of their own stays, and its end is an end', () => {
+    play(channel('1'));
+    render(page(true));
+    toggle();
+    turn(true);
+    turn(false);
+    expect(place()).toBe('window');
+    turn(true);
+    toggle();
+    expect(place()).toBe('hero');
+  });
+
+  it('does nothing to a picture in the strip, nor to one a page brings up later', () => {
+    play(channel('1'));
+    const { rerender } = render(page(false));
+    turn(true);
+    expect(place()).toBe('strip');
+    rerender(page(true));
     expect(place()).toBe('hero');
   });
 });

@@ -237,6 +237,7 @@ At the top of a source's Movies and Shows pages is one title, over its picture: 
 - "Up next" has the channel's programmes: the ones before, to watch again on a channel with catch-up, and the ones to come, to record or to be reminded of.
 - "Subtitles" turns them on and off. The arrow beside it (or Shift+C) opens "Subtitles and audio", with the languages of both.
 - On a touch screen, a double tap on the left or right side of the picture goes 10 s back or ahead (live TV only when the stream can seek).
+- Turn a phone sideways while a video plays at the top of a page, and it fills the window; turn the phone back for the page.
 - A stream that drops or stalls is reconnected quietly (up to three tries in about 20 s), and a movie picks up where it stopped. Settings > Playback > "Reconnect when playback drops".
 - Picture ("More", or the right-click menu): aspect ratio (Original, 16:9, 4:3, Stretch), zoom or crop (Crop to fill, 110 %, 125 %, 150 %) and, with the MPV player, deinterlacing. The choice applies to every channel and is kept until you set it back.
 - Sync ("Subtitles and audio", or the right-click menu) shifts subtitles and audio in 100 ms steps. Audio delay needs the MPV player; subtitle delay works in every player. Both go back to zero when the stream changes.

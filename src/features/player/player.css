@@ -466,6 +466,12 @@ html[data-reduced-motion='true'] .player-osd {
   gap: 1rem;
   margin: 1.125rem 0 0.875rem;
 }
+.cine-to-live {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 1rem;
+}
 .cine-keys {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -558,6 +564,20 @@ html[data-reduced-motion='true'] .player-osd {
   .cine-scrub-row {
     gap: 0.75rem;
     margin: 0.75rem 0 0.5rem;
+  }
+  /* Upright, with the way back to live beside it, the line had 20 px left in Arabic. */
+  [data-cinema]:not([data-low]) .cine-to-live-words {
+    min-width: min-content;
+    max-width: 5.5rem;
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+  [data-cinema]:not([data-low]) .cine-start-aside {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .cine-middle {
     gap: 0.5rem;

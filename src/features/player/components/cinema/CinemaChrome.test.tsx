@@ -355,12 +355,16 @@ describe('the line', () => {
     act(() => useMediaStore.setState({ seekable: { start: 0, end: 600 } }));
     expect(text('behind-live')).toBe('-2:00');
     const back = button('Jump to live');
+    // The label at the line's start makes room for it on an upright phone (playerCss.test.ts).
+    const aside = (): Element | null => screen.getByTestId('cine-scrub-row').querySelector('.cine-start-aside');
+    expect(aside()).not.toBeNull();
     act(() => back.focus());
     fireEvent.click(back);
     expect(ctl.seekTo).toHaveBeenLastCalledWith(600);
     expect(document.activeElement).toBe(button('Pause'));
     act(() => usePlayerStore.setState({ positionSeconds: 598 }));
     noButton('Jump to live');
+    expect(aside()).toBeNull();
   });
 
   it('the live line is a slider over what the stream goes back to, never past now', () => {
@@ -389,6 +393,7 @@ describe('the line', () => {
     mount();
     expect(text('time-left')).toBe('50m left');
     expect(within(screen.getByTestId('cine-scrub-row')).queryByRole('slider')).toBeNull();
+    expect(screen.getByTestId('time-elapsed').classList.contains('cine-start-aside')).toBe(true);
     rpcMock.handlers['catalog.item'] = () => ({ ref: ref('1'), name: 'Meridian News HD', url: 'http://h/live.m3u8', isRadio: false });
     fireEvent.click(button('Watch live'));
     await waitFor(() => expect(usePlayerStore.getState().source).toMatchObject({ isLive: true, ref: ref('1') }));

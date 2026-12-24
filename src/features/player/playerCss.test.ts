@@ -72,6 +72,13 @@ describe('the full window', () => {
     expect(Math.min(...values('--cine-play'))).toBeGreaterThan(3);
     expect(Math.max(...values('--cine-play'))).toBe(4.5);
   });
+
+  it('leaves the scrub line its length on an upright phone beside the way back to live, whatever that is called', () => {
+    const phone = css.slice(css.indexOf('@container cinema (width < 48rem) {'), css.indexOf('@container cinema (width < 48rem) and (height < 46rem)'));
+    expect(phone).toMatch(/:not\(\[data-low\]\) \.cine-to-live-words \{[^}]*max-width: 5\.5rem;/);
+    // The label at the line's start is out of sight there, not gone: a screen reader still has it.
+    expect(phone).toMatch(/:not\(\[data-low\]\) \.cine-start-aside \{[^}]*position: absolute;[^}]*clip-path: inset\(50%\);/);
+  });
 });
 
 describe('the level sliders (.player-range)', () => {

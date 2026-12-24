@@ -186,7 +186,7 @@ export function roomColors(seed: RoomSeed, theme: RoomTheme): RoomColors {
     'accent-fg': ink,
     glass: glass(deep, 0.74),
     'glass-strong': glass(deep, 0.9),
-    'on-glass-muted': whiteOver(deep, 0.82),
+    'on-glass-muted': whiteOver(deep, 0.84),
   };
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, out);

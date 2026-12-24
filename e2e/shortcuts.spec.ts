@@ -3,7 +3,7 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying, mediaState } from './helpers/media';
 import { openMovieFromGrid, playMovieOnDetail } from './helpers/portal';
-import { blurFocus, gotoLive, playerRegion } from './helpers/ui';
+import { blurFocus, expectWatching, fullWindow, gotoLive, playerStrip } from './helpers/ui';
 
 // Check 12 (SC10), shortcut half: every C16 shortcut is listed in the `?`
 // overlay and does what it says.
@@ -88,20 +88,16 @@ test.describe.serial('keyboard shortcuts', () => {
     await expect(focused).toHaveValue('harbor');
   });
 
-  test('mod+b toggles the live groups sidebar', async ({ page }) => {
+  test("mod+b opens and closes Live's Groups panel", async ({ page }) => {
     await gotoLive(page, sourceId);
-    // At the suite's 1280 px the groups are a drawer, not a column (GROUPS_COLUMN_MIN_REM, d42bfe22):
-    // mod+b opens it, and closes it again from inside, where focus lands on its filter field.
-    const groups = page.getByRole('navigation', { name: 'Groups' });
-    const drawer = page.getByTestId('groups-drawer');
-    await expect(drawer).toHaveCount(0);
+    const panel = page.getByTestId('live-groups-panel');
+    await expect(panel).toBeHidden();
     await blurFocus(page);
     await page.keyboard.press(`${MOD}+b`);
-    await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole('navigation', { name: 'Groups' })).toBeVisible();
+    await expect(panel).toBeVisible();
+    // Pressed again it closes, also from inside, where the focus is by then.
     await page.keyboard.press(`${MOD}+b`);
-    await expect(drawer).toHaveCount(0);
-    await expect(groups).toBeHidden();
+    await expect(panel).toBeHidden();
   });
 
   test('digits zap to a channel number', async ({ page }) => {
@@ -110,7 +106,7 @@ test.describe.serial('keyboard shortcuts', () => {
     await page.keyboard.press('3');
     await expect(page.getByTestId('digit-osd')).toContainText('3');
     // Channel 3 on the mock Xtream portal.
-    await expect(playerRegion(page).getByRole('heading', { level: 2, name: 'CNN International', exact: true })).toBeVisible({ timeout: 8_000 });
+    await expectWatching(page, 'CNN International');
     await expectPlaying(page, { advance: 1 });
   });
 
@@ -122,7 +118,7 @@ test.describe.serial('keyboard shortcuts', () => {
     // Space and k toggle by the player's play state, which follows the media's events and so trails
     // `paused` by an event. The play control's label shows that state: a key pressed before it
     // changes would toggle the same way again.
-    const playControl = page.getByRole('region', { name: 'Now playing' }).locator('[data-ctl="play"]');
+    const playControl = fullWindow(page).locator('[data-ctl="play"]');
 
     // space and k toggle play/pause.
     await page.keyboard.press('Space');
@@ -166,11 +162,21 @@ test.describe.serial('keyboard shortcuts', () => {
     await page.keyboard.press('Space');
     await expect.poll(async () => (await media()).paused).toBe(false);
 
-    // f enters and leaves fullscreen.
+    // f enters and leaves fullscreen, for the full window it was in.
     await page.keyboard.press('f');
     await expect(page.getByRole('button', { name: 'Exit fullscreen' }).first()).toBeAttached();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
     await page.keyboard.press('f');
     await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(false);
+    await expect(fullWindow(page).locator('video')).toBeVisible();
+
+    // Escape goes back to the page underneath, and the film goes on in the strip; Shift+f fills the window again.
+    await page.keyboard.press('Escape');
+    await expect(fullWindow(page).locator('video')).toHaveCount(0);
+    await expect(page.getByTestId('vod-movie-detail')).toBeVisible();
+    await expect(playerStrip(page)).toContainText(MOCK_FACTS.firstMovie.title);
+    await expectPlaying(page, { advance: 0.5 });
+    await page.keyboard.press('Shift+F');
+    await expect(fullWindow(page).locator('video')).toBeVisible();
   });
 });

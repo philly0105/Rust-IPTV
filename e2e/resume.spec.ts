@@ -3,7 +3,7 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying, mediaState, resumeRecord } from './helpers/media';
 import { openMovieFromGrid, playFirstLiveChannel, playMovieOnDetail } from './helpers/portal';
-import { blurFocus, playerRegion } from './helpers/ui';
+import { blurFocus, fullWindow, playerStrip } from './helpers/ui';
 
 // Check 14 (SC12): a movie seeked to 30 s resumes at >= 28 s after a reload;
 // a live channel is restored after a reload.
@@ -31,6 +31,7 @@ test.describe.serial('resume after reload', () => {
       const v = document.querySelector('video');
       if (v) v.currentTime = 0;
     });
+    await expect(fullWindow(page).getByRole('slider', { name: 'Seek' })).toHaveAttribute('aria-valuenow', '0');
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
     await expect.poll(async () => Math.round((await mediaState(page))?.currentTime ?? 0)).toBe(30);
     await page.keyboard.press('k');
@@ -50,7 +51,8 @@ test.describe.serial('resume after reload', () => {
   test('live channel is restored after reload', async ({ page }) => {
     await playFirstLiveChannel(page, sourceId, 'BBC News');
     await page.reload();
-    await expect(playerRegion(page).getByRole('heading', { level: 2, name: 'BBC News', exact: true })).toBeVisible({ timeout: 20_000 });
+    // The page is in view after a reload, and what played goes on in the strip.
+    await expect(playerStrip(page)).toContainText('BBC News', { timeout: 20_000 });
     await expectPlaying(page, { advance: 1 });
     const rec = await resumeRecord(page);
     expect(rec?.source.isLive).toBe(true);

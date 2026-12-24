@@ -49,7 +49,7 @@ The places are in the bar along the top of the window: Home, Live, Guide, Movies
 - Home has one thing to watch at the top, over its picture: what plays now, a title you left half-watched, a favorite channel, something you saved or something new. The small pictures beside it are more to watch now: press one, or go to it with Left and Right, to bring it up. The top never changes by itself, except to what you start to play.
   - Up next, right under it, has your half-watched titles and your favorite channels, taking turns.
   - On now has what your channels are showing this minute, each a press away: your own channels first, then others of the source you use most. The channels in Up next are not repeated there.
-  - After them come the channel lists you put on Home, New movies, New shows, My List, the channels you watched last, and your favorite movies and series.
+  - After them come the channel lists you put on Home, New movies, New shows, My List, the channels you watched last, and your favorite movies and shows.
   - Settings > Look chooses which of these Home shows. With Up next off, the top of the page offers no half-watched titles either.
   - "Show today's games on Home", at the foot of [Game Day](#game-day), adds a row of the day's games, those of the teams you follow first. While the switch is on, Home asks ESPN for the scores as Game Day does. It is off until you turn it on, and Home then asks ESPN for nothing.
 - Library keeps what is yours, as tabs: My List, Favorites, Channel lists, Recently watched, Downloads, My videos, Scheduled and Watch stats.
@@ -285,16 +285,16 @@ Scheduled recordings and reminders:
 
 ## Downloads
 
-- Movies and episodes download from every kind of source, and "Download season" on a series page queues every episode of the season not downloaded yet. An M3U movie that streams as an HLS playlist cannot be saved as a file and says so.
+- Movies and episodes download from every kind of source, and "Download season" on a show's page queues every episode of the season not downloaded yet. An M3U movie that streams as an HLS playlist cannot be saved as a file and says so.
 - Finished catch-up programmes download from the archive page (see [Catch-up](#catch-up)).
 - Downloads go to `downloads/` in the app data folder unless you choose another downloads folder. In the browser they always go to `<data dir>/downloads` on the server.
-- My videos plays what you downloaded, also offline. The Downloads page and My videos have their own keys; see [Keyboard shortcuts](#keyboard-shortcuts).
+- My videos plays what you downloaded, also offline. Downloads and My videos have their own keys; see [Keyboard shortcuts](#keyboard-shortcuts).
 
 ### Download speed
 
 A movie or episode downloads over several connections at once when the server allows it, up to 8 per file. The app starts with 2, adds more while each one makes the file faster, and replaces a slow connection with a fresh one. Playback and recordings always come first: a download gives back connections when you start watching.
 
-While a download runs, its row shows how many connections and sources it uses, for example "4 connections · 3 sources", and "From <source>" when the bytes come from another source's copy. While anything downloads, the page header shows a small graph of the total download speed. The Speed details button on a running row (on a phone, Speed details in the row's menu) opens a breakdown:
+While a download runs, its row shows how many connections and sources it uses, for example "4 connections · 3 sources", and "From <source>" when the bytes come from another source's copy. While anything downloads, the top of the page shows a small graph of the total download speed. "Speed details" in a running row's menu opens a breakdown:
 
 - which sources are serving the file ("Main source", "Identical copy") and how fast each is;
 - the source's connection limit ("Account allows N", "Test found N allowed", or "Limit unknown");
@@ -312,32 +312,37 @@ What a learned connection limit means: many providers report how many connection
 
 ## My List, favorites, channel lists and watch stats
 
-Four places in the side rail's Library keep things for you. Which one?
+Library, in the top bar (on a phone, under More), has a tab for each of the places that keep something for you. Which one?
 
-- My List: movies and series to watch later, in the order you choose.
-- Favorites: channels, movies and series you come back to (the heart).
+- My List: movies and shows to watch later, in the order you choose.
+- Favorites: channels, movies and shows you come back to (the heart).
 - Channel lists: your own groups of live channels, such as Sports or Kids.
 - Recently watched: everything you played, newest first, kept for you.
+- Watch stats: how long you watched, day by day.
+
+[Downloads](#downloads), My videos and [Scheduled](#recording-and-reminders) are tabs of Library too.
+
+My List, Favorites and channel lists open as pictures. The Grid and List buttons at the end of the page's tools turn them into one line each, with a handle to drag it by; each page remembers what you chose. Every entry has a menu: right-click it, hold it on a touch screen, or press Shift+F10 on it.
 
 ### My List
 
-My List keeps movies and series to watch later. Save a title with the bookmark on its poster or the My List button on its page; the list is in the side rail and on the dashboard. It opens as posters; the View switch turns it into a ranked list, and the app remembers the choice. Reorder it by dragging or with the arrow buttons in the list, or with Alt+Up/Down in either view, mark movies watched with W, and remove the focused title with Delete.
+My List keeps movies and shows to watch later. Point at a poster and press its bookmark, or press My List on the title's page. The list also has a row on Home, and at its top is what you started and did not finish. Move a title with "Move up" and "Move down" in its menu, with Alt+Up/Down, or by dragging its line; that works while the list is sorted by "My order". W marks the movie you are on watched, and Delete removes the title you are on, with Undo.
 
 ### Favorites
 
-Favorites (`/favorites`) hold the channels, movies and series you mark with the heart: on a channel's row or menu, on a title's page, or with S on a channel in Live TV. They are grouped into live and radio, movies and series; reorder each group by dragging, with the arrows on a row, or with Alt+Up/Down, and remove one with Delete or its menu (Undo brings it back). A channel's menu here is the one Live TV has, so you can add a favourite to a channel list or to multi-view from here. A source's own favorites are at `/s/<source>/favorites`.
+Favorites (`/favorites`) hold the channels, movies and shows you mark with the heart: beside "Watch" or in the menu of a channel, in the menu (⋯) of a title's page, or with S on a channel on Live. Channels, movies and shows each have a part of their own and an order of their own: move an entry with its menu, with Alt+Up/Down, or by dragging its line. Delete or the menu removes one (Undo brings it back). A channel's menu here is the one Live has, so you can add a favorite to a channel list or to multi-view from here. A source's own favorites are at `/s/<source>/favorites`.
 
 ### Recently watched
 
-Recently watched (`/recent`) lists every channel, movie and episode you played, newest first, grouped by day. A movie or series you stopped part way shows where it stopped and how much is left, and pressing it resumes; its menu opens the title's page or clears the progress. Remove one entry with Delete or its menu, or empty the whole history with Clear history (it asks first, and Undo brings it back).
+Recently watched (`/recent`) lists every channel, movie and episode you played, newest first, grouped by day. A movie or show you stopped part way says where it stopped and how much is left, and pressing it goes on from there; its menu opens the title's page or clears the progress. Remove one entry with Delete or its menu, or empty the whole history with Clear history (it asks first, and Undo brings it back).
 
 ### Channel lists
 
-Channel lists hold live channels from any of your sources. Press L on a channel or choose "Add to list…" in its right-click menu. Lists are in the side rail (`/lists`) and at the top of the live group sidebar, and a channel played from a list zaps through the list in its order (Page Up / Page Down). Manage lists renames, reorders (also with Alt+Up/Down) and deletes them with Undo, and a list can show as a rail on the dashboard. A channel the provider drops stays in the list, marked unavailable. Channels the [quality filter](#filtering-by-quality) hides leave the list until you change the filter; a list that shows nothing while the filter is on says the filter may be hiding channels and offers "Show all qualities".
+Channel lists hold live channels from any of your sources. Press L on a channel or choose "Add to list…" in its menu. The lists are in Library (`/lists`) and among the groups on Live. "Watch this list" goes on with the channel you watched last, or starts at the first. A channel played from a list zaps through the list in its order (Page Up / Page Down). "Manage lists" renames, reorders (also with Alt+Up/Down) and deletes them with Undo, and puts a list on Home as a row. A channel the provider drops stays in the list, marked unavailable. Channels the [quality filter](#filtering-by-quality) hides leave the list until you change the filter; a list that shows nothing while the filter is on says the filter may be hiding channels and offers "Show all qualities".
 
 ### Watch stats
 
-Watch stats (`/stats`, under More in the side rail's Library) show time watched per day over the last 7 or 30 days (7 and 3 switch), split into live TV and movies and series, with the most watched channels and titles. The log stays on this device, keeps 90 days, and Clear stats empties it.
+Watch stats (`/stats`) show the time watched per day over the last 7 or 30 days (7 and 3 switch), split into live TV and movies and shows, with the most watched channels and titles. The log stays on this device, keeps 90 days, and Clear stats empties it.
 
 ## Parental controls
 

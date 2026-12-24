@@ -59,8 +59,8 @@ export interface GroupsPanelProps {
   onRegion(tag: string | null): void;
   /** Takes the words over to the search of the channels: they matched no group. */
   onSearchChannels(words: string): void;
-  /** Brings the tools up to where they hold, for a panel with too little room under them. */
-  onMakeRoom(): void;
+  /** Brings the tools up to where they hold, for a panel with too little room under them. True while they are on their way. */
+  onMakeRoom(): boolean;
 }
 
 /** Every group of the source: to open, and to show or hide. */

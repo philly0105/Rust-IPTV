@@ -176,11 +176,11 @@ export function appScreens({ sourceId: id, listId, groupId, channels, archived }
     { name: 'my list as a list', path: '/my-list', stored: { 'mylist.view': 'list' }, ready: shown('mylist-row') },
     { name: 'favorites', path: '/favorites', ready: shown('favorites-page') },
     { name: 'favorites of one source', path: `/s/${id}/favorites`, ready: shown('favorites-page') },
-    { name: 'a channel list', path: `/lists/${listId}`, ready: (p) => expect(p.getByTestId('list-page').locator('[data-row-index]').first()).toBeVisible() },
+    { name: 'a channel list', path: `/lists/${listId}`, ready: shown('list-channels') },
     { name: 'recently watched', path: '/recent', ready: shown('recent-page') },
     { name: 'recently watched of one source', path: `/s/${id}/recent`, ready: shown('recent-page') },
     { name: 'downloads', path: '/downloads', ready: shown('downloads-list') },
-    { name: 'my videos', path: '/my-videos', ready: shown('my-videos-grid') },
+    { name: 'my videos', path: '/my-videos', ready: shown('my-videos-list') },
     { name: 'a video that is gone', path: '/my-videos/999999', ready: (p) => expect(p.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible() },
     { name: 'scheduled', path: '/scheduled', ready: shown('upcoming-row') },
     { name: 'watch stats', path: '/stats', ready: shown('stats-chart') },
@@ -225,12 +225,13 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
   const live = `/s/${id}/live`;
   const movies = `/s/${id}/movies`;
   const guide = `/epg?source=${encodeURIComponent(id)}`;
-  const inPlayer = (panel: string): Screen => ({
-    name: `the player's panel: ${panel}`,
+  /** `key`: the control that opens it. */
+  const inPlayer = (key: string): Screen => ({
+    name: `the player's panel: ${key}`,
     path: live,
     ready: async (p) => {
       await watchLive(p);
-      await fullWindow(p).locator(`[data-ctl="${panel}"]`).click();
+      await fullWindow(p).locator(`[data-ctl="${key}"]`).click();
       await shown('player-panel')(p);
     },
     leave: async (p) => {
@@ -299,10 +300,11 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
       name: 'a programme in the guide',
       path: guide,
       ready: async (p) => {
-        const top = p.getByTestId('guide-top-title');
-        const before = (await top.textContent()) ?? '';
-        await p.locator('[data-cell-row="2"]').last().click();
-        await expect(top).not.toHaveText(before);
+        // The top is about the first channel until another programme is pressed.
+        const cell = p.locator('button[data-cell-row="1"][data-when="now"]').first();
+        const title = (await cell.getAttribute('title')) ?? '';
+        await cell.click();
+        await expect(p.getByTestId('guide-top-title')).toHaveText(title);
       },
     },
     { name: 'every category of movies', path: movies, ready: opens('vod-category-picker', 'vod-category-list') },
@@ -314,6 +316,8 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
       path: '/dashboard',
       desktop: true,
       ready: async (p) => {
+        // The page is there, and with it who listens for the keys.
+        await shown('home-hero')(p);
         await p.keyboard.press('Control+k');
         await expect(p.getByTestId('command-palette').getByRole('option').first()).toBeVisible();
       },
@@ -324,7 +328,7 @@ export function panelScreens({ sourceId: id }: Filled): Screen[] {
     { name: 'the tour, step 2', path: '/settings/about', ready: opens('about-tour', 'tour-next', 'tour-progress') },
     { name: 'the tour, step 3', path: '/settings/about', ready: opens('about-tour', 'tour-next', 'tour-next', 'tour-progress') },
     { name: "what's new", path: '/settings/about', ready: opens('about-whats-new', 'whats-new-item') },
-    ...['channels', 'next', 'sound', 'more'].map(inPlayer),
+    ...['channels', 'next', 'sound', 'options'].map(inPlayer),
   ];
 }
 
@@ -399,6 +403,8 @@ export async function atRest(page: Page): Promise<void> {
 function trackImages(page: Page): { settled(): Promise<void> } {
   const inFlight = new Set<Request>();
   page.on('request', (r) => {
+    // What the last page still had under way ends with it, and not every one of those says so.
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) inFlight.clear();
     if (r.resourceType() === 'image') inFlight.add(r);
   });
   const done = (r: Request) => inFlight.delete(r);

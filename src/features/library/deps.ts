@@ -37,7 +37,7 @@ export { useMediaQuery } from '@/features/live/hooks/useMediaQuery';
 export { ChannelLogo } from '@/features/live/components/ChannelLogo';
 // live: the quality filter leaves out the live favorites and history entries it hides.
 export { QualityFilterNote, useLiveQuality } from '@/features/live/components/QualityFilterButton';
-export { PlayerStage, playItem, playSource, usePlayerStore } from '@/features/player';
+export { playItem, playSource, usePlayerStore } from '@/features/player';
 // parental: when Hide mode's filter last changed, so the download watcher does not announce the rows it let back in.
 export { hideFilterChangedAt } from '@/features/parental/status';
 // recording:
@@ -68,12 +68,15 @@ export {
   StopRecordingDialog,
   type UpcomingEntry,
 } from '@/features/recording';
-// vod: the catalogue's detail hero and facts sheet, so an offline title looks like the same title
-// in Movies or Series (My Videos detail).
-export { DetailHero, DetailHeroSkeleton, HeroActionGroup, HeroIcon } from '@/features/vod/components/detail/DetailHero';
-// vod: the catalogue's detail header (Back, the section until the title scrolls away), for My videos' detail page.
-export { usePageHeader as useDetailPageHeader } from '@/features/vod/hooks/usePageHeader';
+// vod: a title's page, so a downloaded one looks and behaves like the same title in Movies or Shows.
+export { TitleHero, TitleHeroSkeleton } from '@/features/vod/components/detail/TitleHero';
 export { AboutSection } from '@/features/vod/components/detail/AboutSection';
+export { useFocusOnOpen } from '@/features/vod/components/detail/useFocusOnOpen';
+export { useEscapeBack } from '@/features/vod/hooks/useBackKey';
+export { useFormatRuntime } from '@/features/vod/hooks/useFormatRuntime';
+export { usePageHeader as useDetailPageHeader } from '@/features/vod/hooks/usePageHeader';
+export { usePageScroller, usePageScrollMemory } from '@/features/vod/hooks/usePageScroller';
+export { useWatchState } from '@/features/vod/hooks/useWatchState';
 export type { DetailModel } from '@/features/vod/lib/merge';
 // vod: the search page's recent searches, which Clear history clears with the watch history.
 export { clearSearches, recentSearchList, rememberSearch } from '@/features/vod/lib/recentSearches';

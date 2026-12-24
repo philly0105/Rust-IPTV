@@ -60,7 +60,7 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 2. Add a source: paste what your provider sent you (a playlist link, an Xtream login, a Stalker portal with its MAC address, or the whole message) and the app finds the address and login in it. Or choose an M3U file, or type the details yourself.
 3. Open Live and pick a channel, or open the Guide. A card points out search and the command palette; Show me around on it shows you the places in the bar, the button that plays, and Search.
 
-![The Sources page with an Xtream account, an M3U playlist and a Stalker portal, each with its counts, subscription and connections](docs/screenshots/sources.png)
+![The Sources page with an Xtream account, an M3U playlist and a Stalker portal: what each has, and the subscription and connections of the two accounts](docs/screenshots/sources.png)
 
 ## What you can do
 

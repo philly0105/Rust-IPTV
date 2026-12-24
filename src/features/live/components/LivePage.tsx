@@ -409,7 +409,11 @@ export function LivePage({ mode = 'live' }: { mode?: 'live' | 'radio' }) {
     if (navigationType !== 'POP' && list?.parentElement?.querySelector(':scope > [data-page-tools][data-stuck]')) list.scrollIntoView({ block: 'start' });
   }, [showing, navigationType]);
 
-  const makeRoom = useCallback(() => listArea.current?.scrollIntoView({ block: 'start', behavior: motionOff() ? 'auto' : 'smooth' }), []);
+  const makeRoom = useCallback(() => {
+    const smooth = !motionOff();
+    listArea.current?.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+    return smooth;
+  }, []);
 
   // ---- the page -------------------------------------------------------------------
   const title = radio ? t('radio') : t('liveTv');

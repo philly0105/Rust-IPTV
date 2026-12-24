@@ -238,3 +238,9 @@ export async function closeGroupsDrawer(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
 }
+
+/** Presses a button in a card that opened under the pointer, once the card has come to rest: it slides open from under its picture. */
+export async function pressInOpenCard(button: Locator): Promise<void> {
+  await expect.poll(() => button.evaluate((el) => el.closest('[data-open-cell]')?.getAnimations({ subtree: true }).length)).toBe(0);
+  await button.click();
+}

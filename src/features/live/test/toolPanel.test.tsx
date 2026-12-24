@@ -1,5 +1,5 @@
 /** A panel under one of Live's tools: the room it asks the page for, and which way it opens. */
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ vi.mock('@/api/events', async () => (await import('./core')).events);
 let top = 0;
 const makeRoom = vi.fn(() => {
   top = 60;
+  return false;
 });
 function Tools() {
   const button = useRef<HTMLButtonElement>(null);
@@ -64,8 +65,36 @@ describe('the panel under a tool', () => {
 
   it('opens upward where the page has none to give', () => {
     top = 600;
-    makeRoom.mockImplementationOnce(() => undefined);
+    makeRoom.mockImplementationOnce(() => false);
     render(<Tools />);
     expect(place()).toEqual({ from: '', bottom: `${768 - 600 + 8}px`, maxHeight: `${600 - 16}px` });
+  });
+
+  it('hangs under its button all the way while the page brings it up, instead of opening over the page first', () => {
+    top = 500;
+    makeRoom.mockImplementationOnce(() => true);
+    render(<Tools />);
+    expect(place()).toMatchObject({ from: '548px', bottom: '' });
+    top = 300;
+    fireEvent.scroll(document.body);
+    expect(place()).toMatchObject({ from: '348px', bottom: '' });
+    top = 60;
+    fireEvent.scroll(document.body);
+    fireEvent(document.body, new Event('scrollend'));
+    expect(place()).toEqual({ from: '108px', bottom: '', maxHeight: `${768 - 100 - 16}px` });
+  });
+
+  it('opens upward after all when the button never got there', () => {
+    vi.useFakeTimers();
+    try {
+      top = 600;
+      makeRoom.mockImplementationOnce(() => true);
+      render(<Tools />);
+      expect(place()).toMatchObject({ from: '648px', bottom: '' });
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(place()).toEqual({ from: '', bottom: `${768 - 600 + 8}px`, maxHeight: `${600 - 16}px` });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

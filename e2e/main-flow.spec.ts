@@ -15,7 +15,7 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
 import { openMovieFromGrid, playFirstLiveChannel, playMovieOnDetail } from './helpers/portal';
-import { addXtream, blurFocus, channelButton, expectWatching, fullWindow, gotoLive, openPlayerPanel, playerStrip } from './helpers/ui';
+import { addXtream, blurFocus, channelButton, expectWatching, fullWindow, gotoLive, openPlayerPanel, playerStrip, pressInOpenCard } from './helpers/ui';
 
 // Check 12, the round's main flow in one go: add the mock Xtream portal, play a channel and zap to
 // another, save a movie to My List from its poster, then open multi-view with two
@@ -70,9 +70,7 @@ test('main flow: a channel and a zap, a movie in My List, multi-view with two ch
   await poster.hover();
   const toggle = landing.locator('[data-open-card][data-open]').getByTestId('mylist-button');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  // The card slides open from under the poster: the press waits until it has come to rest.
-  await expect.poll(() => toggle.evaluate((el) => el.closest('[data-open-cell]')?.getAnimations({ subtree: true }).length)).toBe(0);
-  await toggle.click();
+  await pressInOpenCard(toggle);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(`Added ${title} to My List`).first()).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/s/${source.id}/movies$`));

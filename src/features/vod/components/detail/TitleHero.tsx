@@ -48,8 +48,8 @@ export interface TitleHeroProps {
   line?: string | undefined;
   /** Where Play takes it from, when that is not the provider's own copy of this page. */
   note?: string | undefined;
-  /** Something about the page that the user should know (the provider sent no details). */
-  notice?: string | undefined;
+  /** Something about the page that the user should know (the provider sent no details, the file is gone). */
+  notice?: ReactNode;
   /** A row of the list stands in until the provider answers. */
   pending?: boolean;
   /** At the end of the picture, level with the buttons. */

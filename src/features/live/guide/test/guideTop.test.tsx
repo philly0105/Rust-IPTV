@@ -178,6 +178,26 @@ describe('the programme the page is about', () => {
     expect(screen.queryByTestId('guide-corner')).toBeNull();
   });
 
+  it('at the end of a programme the picture stays where it is while the words change', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    plays(CHANNELS[2]!);
+    renderGuide({ path: '/epg?source=src1', routes: GRID });
+    await waitFor(() => expect(title()).toBe('c2 P0'));
+    await top().findByTestId('moving-picture');
+    // Every state of the page counts: the picture was in the corner for a tenth of a second.
+    const state = () => [title(), screen.queryByTestId('guide-corner') ? 'corner' : 'top', top().queryByTestId('guide-watch')?.textContent].join(', ');
+    const before = state();
+    const seen = new Set([before]);
+    const watch = new MutationObserver(() => void seen.add(state()));
+    watch.observe(screen.getByTestId('guide-top'), { childList: true, subtree: true, attributes: true, characterData: true });
+    vi.setSystemTime(Date.now() + HOUR);
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    await waitFor(() => expect(title()).toBe('c2 P1'));
+    await act(() => vi.advanceTimersByTimeAsync(SETTLE_MS));
+    watch.disconnect();
+    expect([...seen]).toEqual([before, before.replace('c2 P0', 'c2 P1')]);
+  });
+
   it('a press chooses: the top names it, and nothing plays or opens', async () => {
     renderGuide({ path: '/epg?source=src1', routes: GRID });
     press(await cell('c3 P1'));

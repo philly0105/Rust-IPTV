@@ -6,14 +6,13 @@
 export { cn } from './cn';
 export { Button, IconButton, TOUCH_BAND, TOUCH_TARGET, TOUCH_TARGET_SQUARE, buttonClass, useBusyButtons } from './Button';
 export type { ButtonProps, ButtonSize, ButtonVariant, IconButtonProps } from './Button';
-export { Checkbox, Input, Radio, RadioGroup, SearchInput, Select, Slider, Switch, Textarea, Toggle, fieldClass } from './Field';
+export { Checkbox, Input, Radio, RadioGroup, Select, Slider, Switch, Textarea, Toggle, fieldClass } from './Field';
 export type {
   CheckboxProps,
   InputProps,
   RadioGroupOption,
   RadioGroupProps,
   RadioProps,
-  SearchInputProps,
   SelectOption,
   SelectProps,
   SliderProps,
@@ -21,6 +20,8 @@ export type {
   TextareaProps,
   ToggleProps,
 } from './Field';
+export { SearchInput } from './SearchInput';
+export type { SearchInputProps } from './SearchInput';
 export { SEGMENT_TRACK, SegmentedControl, segmentClass } from './Segmented';
 export type { SegmentedControlProps, SegmentedOption, SegmentedSize, SegmentedTone } from './Segmented';
 export { BackButton, PAGE_COLUMN, Page, PageHeader, SEE_ALL_LINK, SectionHeader } from './Page';

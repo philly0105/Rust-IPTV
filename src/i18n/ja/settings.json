@@ -333,6 +333,7 @@
   "errorRequired": "必須項目です。",
   "errorUrlInvalid": "http://example.com/guide.xml のような完全なアドレスを入力してください。",
   "errorUrlScheme": "使用できるのは http と https のアドレスのみです。",
+  "errorUrlSpaces": "アドレスに空白は使えません。リンクをもう一度コピーしてください。",
   "errorEpgDuplicate": "そのURLはすでに一覧にあります。",
   "errorPortNumber": "整数を入力してください。",
   "errorPortRange": "1024～65535のポートを指定してください。",

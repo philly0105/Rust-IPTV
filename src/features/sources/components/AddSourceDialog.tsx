@@ -71,9 +71,9 @@ export interface AddSourceInitial {
 const startsWithPaste = (initial: AddSourceInitial | undefined): boolean => !initial?.kind && !initial?.url && !initial?.draft;
 
 /**
- * Draft for an initial request (deep link / onboarding tile). With no kind, an address opens as
- * the playlist it most likely is, and a bare form opens on Xtream, the most common kind (the one
- * the empty Sources page puts first).
+ * Draft for an initial request (a deep link, or a kind picked on the page). With no kind, an address
+ * opens as the playlist it most likely is, and a bare form opens on Xtream, the most common kind (the
+ * one the empty Sources page puts first).
  */
 export function initialDraft(initial: AddSourceInitial | undefined): SourceDraft {
   if (initial?.draft) return initial.draft;
@@ -637,8 +637,7 @@ export function AddSourceDialog({
         // A click on the backdrop never throws typed details away (SS-1); Escape and Cancel ask first.
         dismissible={!dirty}
         title={t('addSource')}
-        // Opened from a tile, the user just chose the kind, and from the page's box the app did;
-        // asking again above its tab only pushed the form down a line.
+        // With a kind picked on the page, or found by its box, there is nothing to choose any more.
         description={pasting ? `${t('addBoxLead')} ${t('addBoxDrop')}` : initial?.kind || initial?.draft ? undefined : t('addSourceLead')}
         size="lg"
         // As tall as the window allows on a phone, whatever the kind: a sheet as tall as its form

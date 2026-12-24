@@ -1,6 +1,6 @@
 /**
- * Review round 2 (library): a recording card draws its channel's logo and says "Recorded" once the
- * file is done, a file with no programme reads without its extension and date stamp, a failed
+ * Review round 2 (library): a recording's line draws its channel's logo and says so while the file
+ * is being written, a file with no programme reads without its extension and date stamp, a failed
  * download keeps Retry and Remove on screen in a fixed actions column, Clear history takes the
  * recent searches with it, and an offline title's page says its facts once, with the way back to
  * the catalogue in About and the resume bar under Resume.
@@ -14,8 +14,8 @@ import { queryClient } from '@/api/query';
 import type { Channel, Download, Recording, RecordingFile } from '@/api/types';
 
 import { DownloadRow } from '../components/DownloadRow';
-import { RecordingCard } from '../components/RecordingCard';
-import { fileTitle, recordingEntry } from '../lib/myvideos';
+import { RecordingLine } from '../components/RecordingLine';
+import { fileTitle, recordingName } from '../lib/myvideos';
 import { FavoritesPage } from '../pages/FavoritesPage';
 import { MyVideoDetailPage } from '../pages/MyVideoDetailPage';
 import { RecentPage } from '../pages/RecentPage';
@@ -62,11 +62,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderCard(file: RecordingFile) {
+function renderLine(f: RecordingFile) {
   return render(
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <RecordingCard entry={recordingEntry(file)} />
+        <RecordingLine file={f} tabbable={false} onPlay={() => undefined} onRemove={() => undefined} onMenu={() => undefined} />
       </I18nextProvider>
     </QueryClientProvider>,
   );
@@ -86,30 +86,23 @@ const file = (over: Partial<RecordingFile> = {}): RecordingFile => ({
   ...over,
 });
 
-describe('recording cards', () => {
-  it("draw the channel's logo, found through the recording that wrote the file, and say Recorded", async () => {
+describe('recording lines', () => {
+  it("draw the channel's logo, found through the recording that wrote the file", async () => {
     const ref = { sourceId: 'src1', contentType: 'live' as const, itemId: 'ch9' };
     rpc.handlers['recordings.list'] = () => [{ id: 'rec1', ref, channelName: 'Juniper One' } as Recording];
     rpc.handlers['catalog.item'] = () => ({ ref, name: 'Juniper One', categoryId: 'g', isRadio: false, logoUrl: 'http://logos/juniper.png' }) as Channel;
-    const { container } = renderCard(file());
+    const { container } = renderLine(file());
     await waitFor(() => expect(rpc.callsOf('catalog.item')).toEqual([{ ref }]));
-    await waitFor(() => expect(container.querySelector('[data-poster-fallback]')).toBeNull());
-    // The logo is fitted small on black, like a frame of the stream, not stretched over the card.
-    expect(container.querySelector('img')).not.toBeNull();
-    expect(container.querySelector('.bg-black')).not.toBeNull();
-    // A finished file is "Recorded"; the red dot and REC are for a file still being written.
-    expect(screen.getByText('Recorded')).toBeTruthy();
-    expect(screen.queryByText('REC')).toBeNull();
-    expect(screen.queryByTestId('recording-live-dot')).toBeNull();
+    await waitFor(() => expect(container.querySelector('img')).not.toBeNull());
+    // "Recording now" is for a file still being written.
+    expect(screen.queryByText('Recording now')).toBeNull();
   });
 
-  it('say REC with a red dot while the file is still being written, and fall back to initials with no channel', () => {
+  it('say so with a red dot while the file is still being written, and ask the catalog nothing with no channel', async () => {
     rpc.handlers['recordings.list'] = () => [];
-    const { container } = renderCard(file({ status: 'recording', recordingId: undefined }));
-    expect(screen.getByText('REC')).toBeTruthy();
-    expect(screen.getByTestId('recording-live-dot').className).toContain('bg-live');
-    expect(container.querySelector('[data-poster-fallback]')).not.toBeNull();
-    // No recording to follow: nothing is asked of the catalog.
+    renderLine(file({ status: 'recording', recordingId: undefined }));
+    expect(screen.getByText('Recording now').closest('[data-live-pill]')).not.toBeNull();
+    await waitFor(() => expect(rpc.callsOf('recordings.list')).toHaveLength(1));
     expect(rpc.callsOf('catalog.item')).toHaveLength(0);
   });
 
@@ -120,8 +113,7 @@ describe('recording cards', () => {
     expect(fileTitle('Deep Atlas - The Abyss.ts')).toBe('Deep Atlas - The Abyss');
     // A name that is only a stamp keeps it, without the extension.
     expect(fileTitle('2026-09-28.ts')).toBe('2026-09-28');
-    const entry = recordingEntry(file({ title: undefined, channelName: undefined, fileName: 'Matchday Live 2026-09-28.ts' }));
-    expect(entry.title).toBe('Matchday Live');
+    expect(recordingName(file({ title: undefined, channelName: undefined, fileName: 'Matchday Live 2026-09-28.ts' }))).toBe('Matchday Live');
   });
 });
 

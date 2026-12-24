@@ -148,8 +148,8 @@ export function SourcesPage() {
   // With one or two sources there is nothing to sort or filter: the controls and the hint stay
   // away, and a sort or filter saved from a longer list does not hide a card the user cannot get back.
   const compact = sources.length <= COMPACT_MAX;
-  // On a phone the page's actions are header buttons and Refresh all waits in their More menu; it
-  // comes onto the page as a button while it runs, to show its progress and Stop.
+  // On a phone Refresh all waits in the More menu; it comes onto the page as a button while it runs,
+  // to show its progress and Stop.
   const phone = useMediaQuery('(max-width: 639.98px)');
   const [viewSheetOpen, setViewSheetOpen] = useState(false);
   // The dialog opened from the page itself: with what its box holds, or on one kind's form. In
@@ -187,7 +187,7 @@ export function SourcesPage() {
     setParams(next, { replace: true });
   }, [toBox, params, setParams]);
   const addInitial = adding ?? linked;
-  // account: `?account=<id>` (the dashboard's expiry alert) opens that source's subscription details.
+  // account: `?account=<id>` (Home's expiry alert) opens that source's subscription details.
   const accountParam = params.get('account');
   useEffect(() => {
     if (accountParam === null || !query.data) return;
@@ -216,8 +216,8 @@ export function SourcesPage() {
     addWasOpen.current = addOpen;
     if (!was || addOpen) return;
     // Opened by a link from another page or the palette, the dialog has no opener here to give
-    // focus back to, so focus stays in the closing panel and then drops to <body>: the page's Add
-    // (or the first kind tile) takes it instead. This runs after the Dialog's own restore.
+    // focus back to, so focus stays in the closing panel and then drops to <body>: the page's own way
+    // in takes it instead. This runs after the Dialog's own restore.
     const active = document.activeElement;
     if (active && active !== document.body && active.id !== 'main' && !active.closest('[role="dialog"]')) return;
     document.querySelector<HTMLElement>('[data-testid="sources-add"]')?.focus({ preventScroll: true });
@@ -623,7 +623,7 @@ export function SourcesPage() {
     setHeader({ title: t('title'), column: true, back: { onClick: () => back.current() } });
   }, [setHeader, t]);
 
-  // The same three labelled selects in the toolbar's View panel and in the phone sheet.
+  // The same three labelled selects in the View panel and in the phone's sheet.
   const viewSelects = (className: string, labelled = false) => (
     <>
       <Select
@@ -704,7 +704,7 @@ export function SourcesPage() {
           </h2>
           {/* One source has its own Refresh and Remove right under this row. */}
           {sources.length > 1 || refreshingAll ? (
-            <div className="flex flex-wrap items-center gap-2" data-testid="sources-toolbar-actions">
+            <div className="flex flex-wrap items-center gap-2" data-testid="sources-list-actions">
               {compact ? null : phone ? (
                 // The sort and filters, behind one button with the number of active choices, in a bottom sheet.
                 <Tooltip content={t('viewControls')} describe={false}>

@@ -334,6 +334,7 @@
   "errorRequired": "Υποχρεωτικό.",
   "errorUrlInvalid": "Εισαγάγετε πλήρη διεύθυνση, π.χ. http://example.com/guide.xml.",
   "errorUrlScheme": "Εδώ λειτουργούν μόνο διευθύνσεις http και https.",
+  "errorUrlSpaces": "Οι διευθύνσεις δεν μπορούν να περιέχουν κενά. Αντιγράψτε ξανά τον σύνδεσμο.",
   "errorEpgDuplicate": "Αυτό το URL υπάρχει ήδη στη λίστα.",
   "errorPortNumber": "Εισαγάγετε ακέραιο αριθμό.",
   "errorPortRange": "Χρησιμοποιήστε θύρα από 1024 έως 65535.",

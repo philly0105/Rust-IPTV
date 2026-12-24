@@ -1,10 +1,11 @@
 /**
  * Pure model for the offline library (/my-videos). Completed downloads become
- * movie cards; episodes of the same series (same `ref`) collapse into one
- * series card with a season/episode list.
+ * movies; episodes of the same series (same `ref`) collapse into one series
+ * with a season/episode list. Beside them stand the files of the recordings folder.
  */
 
 import { itemKey, type Download, type RecordingFile } from '@/api/types';
+import { plainChannelName } from '@/lib/channelName';
 
 export interface EpisodeEntry {
   download: Download;
@@ -40,20 +41,17 @@ export interface SeriesEntry {
 
 export type LibraryEntry = MovieEntry | SeriesEntry;
 
-/** A file in the recordings folder, shown in the All grid beside downloads. */
-export interface RecordingEntry {
-  kind: 'recording';
-  key: string;
-  title: string;
-  file: RecordingFile;
-  missing: boolean;
-  completedAt: string;
-}
+/** What My videos shows: all of it, one kind, or what has a file that is gone. */
+export const LIBRARY_FILTERS = ['all', 'movies', 'series', 'recordings', 'missing'] as const;
+export type LibraryFilter = (typeof LIBRARY_FILTERS)[number];
 
-/** What the My Videos grid shows: downloads, and in All and Missing, recordings too. */
-export type GridEntry = LibraryEntry | RecordingEntry;
+/** What stands under a heading: `titles` has both movies and shows. */
+export type VideoSection = 'recordings' | 'movies' | 'series' | 'titles';
 
-export type LibraryFilter = 'all' | 'movies' | 'series' | 'missing';
+export type VideoRow =
+  | { kind: 'header'; key: string; section: VideoSection; /** What its files take on disk. */ bytes: number; /** Not all of its rows are here. */ more: boolean }
+  | { kind: 'recording'; key: string; file: RecordingFile }
+  | { kind: 'title'; key: string; entry: LibraryEntry };
 
 const CODE_PATTERNS: readonly RegExp[] = [
   /\bS(\d{1,3})\s*[.\-_ ]?\s*E(\d{1,4})\b/i,
@@ -72,6 +70,12 @@ export function parseEpisodeCode(text: string | undefined): { season: number; ep
     }
   }
   return undefined;
+}
+
+/** "S01E03", or nothing for an episode whose numbers could not be read. */
+export function episodeCode(ep: EpisodeEntry): string {
+  if (ep.season === undefined || ep.episode === undefined) return '';
+  return `S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`;
 }
 
 export function isEpisode(d: Download): boolean {
@@ -175,10 +179,9 @@ export function buildLibrary(downloads: readonly Download[]): LibraryEntry[] {
   return entries;
 }
 
-/** A recording file as a grid entry: the programme title leads, as in the Recordings list. */
 /**
  * A readable name from a recording's file name, for a file the core knows no programme or channel
- * for: no extension and no trailing date or time stamp (the card's caption shows the date), so
+ * for: no extension and no trailing date or time stamp (its line says the date), so
  * "Matchday Live 2026-09-28.ts" reads "Matchday Live". A name that is only a stamp keeps it.
  */
 export function fileTitle(fileName: string): string {
@@ -188,39 +191,71 @@ export function fileTitle(fileName: string): string {
   return name || base || fileName;
 }
 
-export function recordingEntry(f: RecordingFile): RecordingEntry {
-  return { kind: 'recording', key: `r-${f.id}`, title: f.title ?? f.channelName ?? fileTitle(f.fileName), file: f, missing: !f.fileAvailable, completedAt: f.date };
-}
-
-function timeOf(iso: string): number {
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? t : 0;
-}
-
-/** Downloads and recordings in one list, newest first. Both inputs are already newest first. */
-export function withRecordings(library: readonly LibraryEntry[], files: readonly RecordingFile[]): GridEntry[] {
-  if (files.length === 0) return [...library];
-  const all: GridEntry[] = [...library, ...files.map(recordingEntry)];
-  return all.sort((a, b) => timeOf(b.completedAt) - timeOf(a.completedAt) || a.key.localeCompare(b.key));
+/** What a recording's file is called: its programme, else its channel, else its file name. `strip`: without the provider's tag on the channel. */
+export function recordingName(f: RecordingFile, strip = false): string {
+  return f.title ?? (f.channelName ? plainChannelName(f.channelName, strip) : fileTitle(f.fileName));
 }
 
 /** Whether an entry has a file that is gone from disk (a series counts when any episode is). */
-export function hasMissing(e: GridEntry): boolean {
+export function hasMissing(e: LibraryEntry): boolean {
   return e.kind === 'series' ? e.missingCount > 0 : e.missing;
 }
 
-/** Applies the type chip and the search term. Recordings only pass All and Missing. */
-export function filterLibrary<E extends GridEntry>(entries: readonly E[], filter: LibraryFilter, search: string): E[] {
+/** How many there are of each kind, and in all. */
+export function libraryCounts(library: readonly LibraryEntry[], files: readonly RecordingFile[]): Record<LibraryFilter, number> {
+  const movies = library.filter((e) => e.kind === 'movie').length;
+  return {
+    all: library.length + files.length,
+    movies,
+    series: library.length - movies,
+    recordings: files.length,
+    missing: library.filter(hasMissing).length + files.filter((f) => !f.fileAvailable).length,
+  };
+}
+
+/** The movies and shows a chip and the search leave. */
+export function filterLibrary(entries: readonly LibraryEntry[], filter: LibraryFilter, search: string): LibraryEntry[] {
   const q = search.trim().toLocaleLowerCase();
   return entries.filter((e) => {
+    if (filter === 'recordings') return false;
     if (filter === 'movies' && e.kind !== 'movie') return false;
     if (filter === 'series' && e.kind !== 'series') return false;
     if (filter === 'missing' && !hasMissing(e)) return false;
-    if (!q) return true;
-    if (e.title.toLocaleLowerCase().includes(q)) return true;
-    if (e.kind === 'recording') return [e.file.channelName, e.file.fileName].some((s) => s?.toLocaleLowerCase().includes(q));
+    if (!q || e.title.toLocaleLowerCase().includes(q)) return true;
     return e.kind === 'series' && e.episodes.some((ep) => ep.name.toLocaleLowerCase().includes(q));
   });
+}
+
+/** The recordings a chip and the search leave: found by programme, channel or file name. */
+export function filterRecordings(files: readonly RecordingFile[], filter: LibraryFilter, search: string): RecordingFile[] {
+  const q = search.trim().toLocaleLowerCase();
+  return files.filter((f) => {
+    if (filter === 'movies' || filter === 'series') return false;
+    if (filter === 'missing' && f.fileAvailable) return false;
+    return !q || [f.fileName, f.channelName, f.title].some((s) => s?.toLocaleLowerCase().includes(q));
+  });
+}
+
+/** How many recordings stand above the movies and shows before "See all". */
+const FIRST_RECORDINGS = 4;
+
+/** The page as rows: the recordings, then the movies and shows, each under its heading. Both inputs are newest first. */
+export function buildVideoRows(library: readonly LibraryEntry[], files: readonly RecordingFile[], filter: LibraryFilter, search: string): VideoRow[] {
+  const titles = filterLibrary(library, filter, search);
+  const recordings = filterRecordings(files, filter, search);
+  const more = filter === 'all' && !search.trim() && titles.length > 0 && recordings.length > FIRST_RECORDINGS;
+  const rows: VideoRow[] = [];
+  if (recordings.length > 0) {
+    rows.push({ kind: 'header', key: 'h-recordings', section: 'recordings', bytes: recordings.reduce((n, f) => n + (f.fileAvailable ? f.sizeBytes : 0), 0), more });
+    for (const file of more ? recordings.slice(0, FIRST_RECORDINGS) : recordings) rows.push({ kind: 'recording', key: `r-${file.id}`, file });
+  }
+  if (titles.length > 0) {
+    const movies = titles.filter((e) => e.kind === 'movie').length;
+    const section = movies === titles.length ? 'movies' : movies === 0 ? 'series' : 'titles';
+    rows.push({ kind: 'header', key: 'h-titles', section, bytes: titles.reduce((n, e) => n + entrySize(e), 0), more: false });
+    for (const entry of titles) rows.push({ kind: 'title', key: entry.key, entry });
+  }
+  return rows;
 }
 
 /** The download id a library entry's detail page is opened with. */
@@ -254,11 +289,24 @@ export function groupBySeason(episodes: readonly EpisodeEntry[]): SeasonGroup[] 
   return out;
 }
 
-/** Total bytes on disk for available files. */
-export function librarySize(downloads: readonly Download[]): number {
-  let n = 0;
-  for (const d of downloads) if (d.status === 'completed' && !isMissing(d)) n += d.totalBytes ?? d.bytesDownloaded;
-  return n;
+/** The downloads an entry stands for. */
+export function entryDownloads(e: LibraryEntry): Download[] {
+  return e.kind === 'movie' ? [e.download] : e.episodes.map((ep) => ep.download);
+}
+
+/** What an entry's files take on disk, in bytes. One that is gone takes nothing. */
+export function entrySize(e: LibraryEntry): number {
+  return entryDownloads(e).reduce((n, d) => n + (isMissing(d) ? 0 : (d.totalBytes ?? d.bytesDownloaded)), 0);
+}
+
+/**
+ * What Play starts: the movie; of a show the episode that was begun last, else the one the page was
+ * opened with (`id`), else the first. Nothing when every file is gone.
+ */
+export function playTarget(e: LibraryEntry, id?: number): Download | undefined {
+  const there = entryDownloads(e).filter((d) => !isMissing(d));
+  const [begun] = there.filter((d) => resumePoint(d, d.durationSeconds) !== undefined).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return begun ?? there.find((d) => d.id === id) ?? there[0];
 }
 
 /** Resume point unless the item is effectively finished (>= 95 %). */

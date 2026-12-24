@@ -5,7 +5,6 @@
   "sourceCount_many": "{{count, number}} крыніц",
   "sourceCount_other": "{{count, number}} крыніцы",
   "listLabel": "Вашы крыніцы",
-  "add": "Дадаць крыніцу",
   "addSource": "Дадаць крыніцу",
   "noSourcesAdd": "Дадаць крыніцу",
   "addSourceSubmit": "Дадаць крыніцу",
@@ -205,8 +204,6 @@
   "statChannels_many": "каналаў",
   "statChannels_other": "каналаў",
 
-  "removeTitle": "Выдаліць {{name}}?",
-  "removeBody": "Разам з ёй будуць выдалены яе каналы, выбранае, гісторыя прагляду і назвы з майго спіса. Крыніцу можна будзе дадаць зноў пазней.",
   "removedTitle": "Выдалена: {{name}}",
   "removeFailed": "Не ўдалося выдаліць {{name}}",
 

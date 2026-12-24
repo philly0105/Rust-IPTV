@@ -4,7 +4,6 @@
   "sourceCount_many": "{{count, number}} sorgenti",
   "sourceCount_other": "{{count, number}} sorgenti",
   "listLabel": "Le tue sorgenti",
-  "add": "Aggiungi sorgente",
   "addSource": "Aggiungi una sorgente",
   "noSourcesAdd": "Aggiungi una sorgente",
   "addSourceSubmit": "Aggiungi sorgente",
@@ -197,8 +196,6 @@
   "statChannels_many": "canali",
   "statChannels_other": "canali",
 
-  "removeTitle": "Rimuovere {{name}}?",
-  "removeBody": "Verranno eliminati anche i relativi canali, preferiti, cronologia di visione e titoli nella mia lista. Potrai aggiungere di nuovo la sorgente in seguito.",
   "removedTitle": "{{name}} rimossa",
   "removeFailed": "Impossibile rimuovere {{name}}",
 

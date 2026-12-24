@@ -97,5 +97,16 @@ export function useDownloadActions() {
     [run, t, toast],
   );
 
-  return { pending, perform };
+  /** Fetches finished downloads again whose files are gone. Several of one show are told about once; what fails still says so by itself. */
+  const redownload = useCallback(
+    async (downloads: readonly Download[], title: string): Promise<void> => {
+      if (downloads.length === 1) return void (await perform('redownload', downloads[0]!));
+      const queued = await Promise.all(downloads.map((d) => perform('redownload', d, { quiet: true })));
+      const count = queued.filter(Boolean).length;
+      if (count > 0) toast({ title: t('redownloadQueuedMany', { count, title }), variant: 'success' });
+    },
+    [perform, t, toast],
+  );
+
+  return { pending, perform, redownload };
 }

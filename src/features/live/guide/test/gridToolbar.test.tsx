@@ -191,7 +191,7 @@ describe('the row of tools', () => {
       const original = window.matchMedia;
       vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...original(q), matches: false }));
     });
-    const header = () => within(screen.getByTestId('shell-header'));
+    const header = () => within(screen.getByTestId('page-head'));
 
     it('is the scope and the days; the search, the genres and the menu are in the header', async () => {
       await openGuide();

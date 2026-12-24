@@ -121,7 +121,7 @@ interface PaletteItem {
 /** Most favourites and recent items the palette lists for one query. */
 const CONTENT_LIMIT = 8;
 
-/** The dashboard's `recent.list` arguments: the palette reads the same cache entry. */
+/** Home's `recent.list` arguments: the palette reads the same cache entry. */
 const RECENT_ARGS = { limit: 60 } as const;
 
 const CONTENT_ICONS: Record<ContentType, LucideIcon> = { live: Tv, radio: Radio, movie: Clapperboard, series: Layers };
@@ -154,11 +154,10 @@ export function matchContent<E extends ContentEntry>(entries: readonly E[], quer
 
 /**
  * Favourites and recently watched items that match the query, so "bbc" finds a "BBC News"
- * favourite. They read the dashboard's own queries (same keys, so Home has them cached) and
- * only while the palette is open: no request per keystroke. A channel plays in the dock, as
- * from a dashboard card; a movie or series opens its detail page (the paths of the
- * dashboard's `itemPath`, which the palette does not import: its module pulls in the VOD
- * routes, and this chunk loads with the shell).
+ * favourite. They read Home's own queries (same keys, so Home has them cached) and only while the
+ * palette is open: no request per keystroke. A channel plays in the full window, as from a card of
+ * Home; a movie or series opens its page (the paths of Home's `itemPath`, which the palette does
+ * not import: its module pulls in the VOD routes, and this chunk loads with the shell).
  */
 function useContentItems(query: string, open: boolean): PaletteItem[] {
   const { t } = useTranslation('shell');
@@ -206,14 +205,14 @@ const CATALOG_LIMIT = 4;
 const CATALOG_DEBOUNCE_MS = 120;
 
 /**
- * Channels, movies and series from the whole library (`catalog.search`), so the palette that the
- * header calls "Search everything" finds a channel nobody has favourited or watched yet. It asks
- * with the Search page's own first-page arguments, so "See all results" opens on an answer already in
- * the cache, after a pause in typing and only while the palette is open. The core caps every type
+ * Channels, movies and series from the whole library (`catalog.search`), so the palette finds a
+ * channel nobody has favourited or watched yet. It asks with the Search page's own first-page
+ * arguments, so "See all results" opens on an answer already in the cache, after a pause in typing
+ * and only while the palette is open. The core caps every type
  * at that limit (57k channels or not); the palette shows the first few that still match what is
  * typed, skipping items the favourites and recent group already lists (`skip`, by `itemKey`).
- * A channel plays in the dock, a movie or series opens its detail page, where a parental lock
- * still asks for the PIN.
+ * A channel plays in the full window, a movie or series opens its page, where a parental lock still
+ * asks for the PIN.
  */
 function useCatalogItems(query: string, open: boolean, skip: ReadonlySet<string>): { items: PaletteItem[]; pending: boolean } {
   const { t } = useTranslation(['shell', 'vod', 'player']);

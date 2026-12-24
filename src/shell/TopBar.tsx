@@ -316,7 +316,7 @@ export const PhoneBar = memo(function PhoneBar() {
         )}
       >
         {shown ? (
-          <p key={shown} dir="auto" title={shown} className="truncate text-title motion-safe:animate-fade-in" data-testid="page-title">
+          <p key={shown} dir="auto" title={shown} className="-my-[0.2em] truncate py-[0.2em] text-title motion-safe:animate-fade-in" data-testid="page-title">
             {shown}
           </p>
         ) : null}

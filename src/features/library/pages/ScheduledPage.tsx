@@ -57,7 +57,7 @@ import {
   errorDescription,
 } from '../deps';
 import { PageTitle } from '../components/bits';
-import { usePlayRecording } from '../components/RecordingsPanel';
+import { usePlayRecording } from '../hooks/useRecordingFiles';
 import { useSourcesById } from '../hooks/useLibraryData';
 import { usePageHeader } from '../hooks/usePageHeader';
 import { k } from '../lib/keys';

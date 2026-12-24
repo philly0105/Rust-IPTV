@@ -334,6 +334,7 @@
   "errorRequired": "Verplicht.",
   "errorUrlInvalid": "Voer een volledig adres in, zoals http://example.com/guide.xml.",
   "errorUrlScheme": "Alleen http- en https-adressen werken hier.",
+  "errorUrlSpaces": "Een adres mag geen spaties bevatten. Kopieer de link opnieuw.",
   "errorEpgDuplicate": "Die URL staat al in de lijst.",
   "errorPortNumber": "Voer een geheel getal in.",
   "errorPortRange": "Gebruik een poort tussen 1024 en 65535.",

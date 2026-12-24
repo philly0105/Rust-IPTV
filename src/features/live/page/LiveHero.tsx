@@ -221,8 +221,16 @@ export function LiveHero(p: LiveHeroProps) {
             </Button>
           )
         )}
-        <Button size="lg" icon={<Heart aria-hidden size={18} className={cn(favorite && 'fill-current')} />} aria-pressed={favorite} onClick={p.onFavorite} data-testid="live-hero-favorite">
-          {w.favorite}
+        <Button
+          size="lg"
+          icon={<Heart aria-hidden size={18} className={cn(favorite && 'fill-current')} />}
+          aria-pressed={favorite}
+          onClick={p.onFavorite}
+          // Next to the first button, it leaves its word out on a phone, where "…" would else get a line of its own.
+          className="max-sm:nth-2:aspect-square max-sm:nth-2:px-0"
+          data-testid="live-hero-favorite"
+        >
+          <span className="max-sm:in-[button:nth-child(2)]:sr-only">{w.favorite}</span>
         </Button>
         <IconButton
           variant="secondary"

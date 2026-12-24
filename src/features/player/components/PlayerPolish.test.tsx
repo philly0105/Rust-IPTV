@@ -125,6 +125,27 @@ describe('page keys while the player is only the mini dock', () => {
     expect(usePlayerStore.getState().muted).toBe(true);
   });
 
+  it('on Live and on a channel list, whose lists leave them to it, Page Up and Down change the channel', () => {
+    const channel = { ...live, ref: { sourceId: 's1', contentType: 'live' as const, itemId: 'c1' } };
+    act(() => usePlayerStore.setState({ source: channel, mode: 'inline', status: 'playing', dock: 'mini' }));
+    render(<Shortcuts />);
+    const taken = (path: string, k: string): boolean => {
+      window.history.replaceState(null, '', path);
+      return press(document.body, k).defaultPrevented;
+    };
+    try {
+      for (const path of ['/s/s1/live', '/s/s1/live/7', '/s/s1/radio', '/lists/L1']) {
+        expect(['PageDown', 'PageUp', ' ', 'ArrowDown'].map((k) => taken(path, k)), path).toEqual([true, true, false, false]);
+      }
+      for (const path of ['/', '/lists', '/s/s1/movies', '/epg', '/live/archive/s1/c1']) expect(taken(path, 'PageDown'), path).toBe(false);
+      // A film has no channel after it: the keys page the list.
+      act(() => usePlayerStore.setState({ source: vod }));
+      expect(taken('/s/s1/live', 'PageDown')).toBe(false);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('keeps them with focus inside the mini player, and when the player is expanded or fullscreen', () => {
     act(() => usePlayerStore.setState({ source: vod, mode: 'inline', status: 'playing', dock: 'mini', positionSeconds: 100, durationSeconds: 600 }));
     render(<Shortcuts />);

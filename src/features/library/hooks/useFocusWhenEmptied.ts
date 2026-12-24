@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
-/** The button of an empty state that leads on to something to watch (BrowseAction). */
-const BROWSE = '[data-testid="library-empty-browse"], [data-testid="library-empty-add-source"]';
+/** The button of an empty state that leads on to something to watch (BrowseAction, BrowseMoviesAction). */
+const BROWSE = '[data-testid^="library-empty-"]';
 
 /**
  * Removing the last line of a page (Delete, a button on it) swaps the list for its empty state, and

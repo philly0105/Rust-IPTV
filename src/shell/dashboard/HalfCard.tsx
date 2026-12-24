@@ -17,6 +17,7 @@ import { useNearView } from './nearView';
 import type { PlayFn } from './play';
 import { minutesLeft, watchedFraction } from './progress';
 import { useStableNavigate } from './stableNavigate';
+import { useInCatalog } from './useInCatalog';
 
 /**
  * The card menu's actions load on the click: their watched-state module shares a chunk with the
@@ -47,7 +48,8 @@ export function continueMenu(p: PlaybackPosition, title: string, navigate: Navig
  */
 function useBackdrop(ref: ItemRef, near: boolean): string | undefined {
   const vod = ref.contentType === 'movie' || ref.contentType === 'series';
-  const item = useRpcQuery('catalog.item', { ref }, { enabled: vod && near, staleTime: 10 * 60_000 });
+  const kept = useInCatalog(ref);
+  const item = useRpcQuery('catalog.item', { ref }, { enabled: vod && near && kept, staleTime: 10 * 60_000 });
   const d = item.data as { backdropUrl?: string } | undefined;
   return d && 'backdropUrl' in d ? d.backdropUrl : undefined;
 }

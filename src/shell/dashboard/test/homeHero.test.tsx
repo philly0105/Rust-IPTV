@@ -289,6 +289,18 @@ describe('a film or a show', () => {
     expect(heroTitle()).toBe('The Long Signal');
     expect(words()).toContain('2024');
   });
+
+  it("a portal's title is not looked up, on the picture or among the stills: the catalog has no row of one", async () => {
+    const portal = makeSource('s1', { kind: 'stalker', name: 'Night Portal' });
+    mockHome({ sources: [portal], items: { 'c 1': channel(live('c 1'), 'News 24') } });
+    renderHero([title(m1, 'The Long Signal', { year: 2024 }), onChannel(live('c 1'), 'News 24'), title(movie('m2'), 'Second Wind')], { sourceById: new Map([['s1', portal]]) });
+    // The portal's channels are in the catalog.
+    await waitFor(() => expect(asked('catalog.item')).toEqual([{ ref: live('c 1') }]));
+    fireEvent.click(tab('Second Wind'));
+    await act(() => Promise.resolve());
+    expect(heroTitle()).toBe('Second Wind');
+    expect(asked('catalog.item')).toEqual([{ ref: live('c 1') }]);
+  });
 });
 
 describe('the stills under it', () => {

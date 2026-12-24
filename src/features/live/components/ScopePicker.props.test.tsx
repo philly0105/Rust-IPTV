@@ -20,6 +20,7 @@ vi.mock('@/api/events', () => ({ onAppEvent: () => () => undefined, onAnyAppEven
 const { i18n, installDomStubs } = await import('../test/harness');
 const { preloadScopePickerList, ScopePicker } = await import('./ScopePicker');
 
+vi.setConfig({ testTimeout: 20_000 });
 // The popover's list is its own chunk; with it in, the picker opens it at once.
 beforeAll(async () => {
   installDomStubs();

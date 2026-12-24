@@ -8,16 +8,15 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
 import { openMovieFromGrid, playMovieOnDetail } from './helpers/portal';
-import { blurFocus, channelButton, gotoLive } from './helpers/ui';
+import { blurFocus, channelButton, fullWindow, gotoLive, openPlayerPanel, type PlayerPanel, wakeControls } from './helpers/ui';
 
 // C6: subtitle files in the built-in player (load, pick, Off, a bad file), the subtitle look on
-// the Playback settings page (live preview, saved settings) and in the player's menu, and Shift+C.
+// the Subtitles settings page (live preview, saved settings) and in the player's own panel, and Shift+C.
 
 const NAME = 'Subtitles Xtream';
 const FIXTURES = join(import.meta.dirname, 'fixtures', 'subtitles');
 
 const toast = (page: Page, text: string): Locator => page.locator('[data-toast-id]').filter({ hasText: text });
-const nowPlaying = (page: Page): Locator => page.getByRole('region', { name: 'Now playing' });
 
 interface TrackInfo {
   label: string;
@@ -78,26 +77,17 @@ async function overlayCue(page: Page, scale: number): Promise<OverlayCue | null>
   }, scale);
 }
 
-/** Opens the player's options menu at its Subtitles submenu. */
-async function openSubtitleMenu(page: Page): Promise<Locator> {
-  const stage = nowPlaying(page);
-  const box = await stage.locator('video').first().boundingBox();
-  if (!box) throw new Error('no video to hover');
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.move(box.x + box.width / 2 + 8, box.y + box.height / 2 + 8);
-  await stage.getByRole('button', { name: 'Playback options' }).click();
-  const menu = page.getByRole('menu', { name: 'Playback options' });
-  await expect(menu).toBeVisible();
-  await menu.getByRole('menuitem', { name: /^Subtitles/ }).click();
-  await expect(menu.getByTestId('subtitle-menu')).toBeVisible();
-  return menu;
-}
+/** The subtitle tracks to choose from, in the full window's Subtitles and audio panel. */
+const choices = (panel: Locator): Locator => panel.getByRole('group', { name: 'Subtitles', exact: true });
+const choice = (panel: Locator, name: string): Locator => choices(panel).getByRole('button', { name, exact: true });
 
 /** Clicks "Load subtitle file…" and answers the browser's file chooser with `file`. */
-async function loadFile(page: Page, menu: Locator, file: string): Promise<void> {
+async function loadFile(page: Page, file: string): Promise<Locator> {
+  const panel = await openPlayerPanel(page, 'Subtitles and audio');
   const chooser = page.waitForEvent('filechooser');
-  await menu.getByTestId('subtitle-load').click();
+  await panel.getByTestId('subtitle-load').click();
   await (await chooser).setFiles(join(FIXTURES, file));
+  return panel;
 }
 
 test.describe.serial('subtitles', () => {
@@ -154,11 +144,13 @@ test.describe.serial('subtitles', () => {
     await expect.poll(() => hostVar(page, '--sub-scale')).toBe('1.5');
     await expect.poll(() => hostVar(page, '--sub-bg')).toBe('rgb(0 0 0)');
 
-    let menu = await openSubtitleMenu(page);
-    await expect(menu.getByTestId('subtitle-menu-empty')).toBeVisible();
-    await loadFile(page, menu, 'sample.srt');
+    await expect(await openPlayerPanel(page, 'Subtitles and audio')).toContainText('This stream has no subtitles of its own.');
+    const panel = await loadFile(page, 'sample.srt');
     await expect(toast(page, 'Showing subtitles from sample.srt')).toBeVisible();
-    await expect(menu).toBeHidden();
+    // The panel stays open for the next pick, with the file chosen; put away, it leaves the picture its size.
+    await expect(choice(panel, 'sample.srt')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
     // The browser keeps the cues on a hidden track; the player draws them in the saved look.
     await expect
       .poll(() => textTracks(page))
@@ -172,20 +164,30 @@ test.describe.serial('subtitles', () => {
     // Raised 5%: the line's bottom edge sits at 100 - cueLine(5) = 15% of the picture.
     expect(drawn.bottom).toBe('15%');
 
-    menu = await openSubtitleMenu(page);
-    await expect(menu.getByRole('menuitemradio', { name: 'sample.srt' })).toHaveAttribute('aria-checked', 'true');
-    await menu.getByRole('menuitemradio', { name: 'Off' }).click();
+    await openPlayerPanel(page, 'Subtitles and audio');
+    await choice(panel, 'Off').click();
     await expect.poll(async () => (await textTracks(page)).map((t) => t.mode)).toEqual(['disabled']);
     await expect.poll(() => overlayCue(page, 1.5)).toBeNull();
 
-    // Shift+C opens the same submenu from the keyboard.
+    // Shift+C opens the same panel from the keyboard.
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
     await blurFocus(page);
     await page.keyboard.press('Shift+C');
-    menu = page.getByRole('menu', { name: 'Playback options' });
-    await expect(menu.getByTestId('subtitle-menu')).toBeVisible();
-    await expect(menu.getByRole('menuitemradio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
-    await menu.getByRole('menuitemradio', { name: 'sample.srt' }).click();
+    await expect(choice(panel, 'Off')).toHaveAttribute('aria-pressed', 'true');
+    await choice(panel, 'sample.srt').click();
     await expect.poll(async () => (await textTracks(page)).map((t) => t.mode)).toEqual(['hidden']);
+    await expect.poll(async () => (await overlayCue(page, 1.5))?.color).toBe('rgb(255, 230, 0)');
+
+    // The Subtitles pill turns them off and on again with one press.
+    await page.keyboard.press('Escape');
+    await wakeControls(page);
+    const pill = fullWindow(page).getByTestId('cine-actions').getByRole('button', { name: 'Subtitles', exact: true });
+    await expect(pill).toHaveAttribute('aria-pressed', 'true');
+    await pill.click();
+    await expect.poll(() => overlayCue(page, 1.5)).toBeNull();
+    await expect(pill).toHaveAttribute('aria-pressed', 'false');
+    await pill.click();
     await expect.poll(async () => (await overlayCue(page, 1.5))?.color).toBe('rgb(255, 230, 0)');
   });
 
@@ -193,12 +195,10 @@ test.describe.serial('subtitles', () => {
     await openMovieFromGrid(page, sourceId, MOCK_FACTS.firstMovie.title);
     await playMovieOnDetail(page);
 
-    let menu = await openSubtitleMenu(page);
-    await loadFile(page, menu, 'sample.vtt');
+    await loadFile(page, 'sample.vtt');
     await expect(toast(page, 'Showing subtitles from sample.vtt')).toBeVisible();
 
-    menu = await openSubtitleMenu(page);
-    await loadFile(page, menu, 'sample.ass');
+    await loadFile(page, 'sample.ass');
     await expect(toast(page, 'Showing subtitles from sample.ass')).toBeVisible();
     await expect
       .poll(async () => (await textTracks(page)).map((t) => [t.label, t.mode, t.cues]))
@@ -209,91 +209,64 @@ test.describe.serial('subtitles', () => {
     // ASS override tags are gone; \N is a line break.
     expect((await textTracks(page))[1]?.firstText).toBe('Styled line\nsecond row');
 
-    menu = await openSubtitleMenu(page);
-    await loadFile(page, menu, 'broken.srt');
+    await loadFile(page, 'broken.srt');
     const failed = toast(page, "Couldn't load broken.srt");
     await expect(failed).toBeVisible();
     await expect(failed).toContainText('The file has no subtitle lines that can be read.');
     await expect.poll(async () => (await textTracks(page)).length).toBe(2);
   });
 
-  test('the player menu changes the subtitle look in place', async ({ page, request }) => {
+  test("the player's panel changes the subtitle look in place", async ({ page, request }) => {
     await openMovieFromGrid(page, sourceId, MOCK_FACTS.firstMovie.title);
     await playMovieOnDetail(page);
-    const menu = await openSubtitleMenu(page);
-    await menu.getByRole('menuitem', { name: 'Subtitle style…' }).click();
-    // Form fields cannot sit in a menu: the style view is a dialog in the same frame.
-    const style = page.getByRole('dialog', { name: 'Subtitle style' }).getByTestId('subtitle-style-menu');
+    const style = (await openPlayerPanel(page, 'Subtitles and audio')).getByTestId('subtitle-style-menu');
     await expect(style).toBeVisible();
     await style.getByRole('radio', { name: 'Cyan' }).click();
     await expect.poll(() => hostVar(page, '--sub-color')).toBe('#00E5FF');
     await expect.poll(async () => (await rpc<Settings>(request, 'settings.get')).subtitleColor).toBe('cyan');
-
-    // Escape steps back to the track list.
-    await page.keyboard.press('Escape');
-    await expect(menu.getByTestId('subtitle-menu')).toBeVisible();
   });
 
   for (const vp of [
     { width: 390, height: 844 },
     { width: 1280, height: 800 },
+    { width: 1100, height: 720 },
   ]) {
-    test(`at ${vp.width} px every view of the inline player's menu stays below the header`, async ({ page }) => {
+    test(`at ${vp.width} px every tab of the player's panel is within the window, down to its last control`, async ({ page }) => {
       await page.setViewportSize(vp);
       await gotoLive(page, sourceId);
       await channelButton(page, 'BBC One').click();
       await expectPlaying(page, { advance: 1 });
-      const host = page.locator('[data-player-host]').first();
-      const box = await host.boundingBox();
-      if (!box) throw new Error('no player to hover');
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.move(box.x + box.width / 2 + 6, box.y + box.height / 2 + 6);
-      // The move over the picture shows the bar and takes down the zap chip a small player shows
-      // after a tune; resting on the bar's pane keeps the bar up.
-      await host.getByTestId('controls-pane').hover();
-      await host.getByRole('button', { name: 'Playback options' }).click();
-
-      // The style view is a dialog, the others are menus: one frame, found by its test id.
-      const frame = page.getByTestId('player-options-menu');
-      // On a phone, Live TV's header steps aside while a channel plays, for one more row of
-      // channels (49d3e037): what is left at the top is the strip that keeps the safe area (0 px
-      // in a browser tab), and the menu stays below that. At 1280 the header is there.
-      const phone = vp.width < 640;
-      await expect(page.getByTestId('shell-header')).toHaveCount(phone ? 0 : 1);
-      const top = page.getByTestId(phone ? 'shell-header-aside' : 'shell-header');
-      // Read as the app does (Controls' roomAbove/placeMenu): the strip has no height, so it has no
-      // bounding box for Playwright.
-      const headerBottom = await top.evaluate((el) => el.getBoundingClientRect().bottom);
-      const expectBelowHeader = async (view: string): Promise<void> => {
-        await expect(frame).toHaveAttribute('data-view', view);
-        // On a phone the menu is a sheet that slides up into place (animate-sheet-in): measure it
-        // where it comes to rest.
-        await frame.evaluate(async (m) => {
-          await Promise.allSettled(m.getAnimations().map((a) => a.finished));
-        });
-        const r = (await frame.boundingBox())!;
-        expect(r.y, `${view} view top`).toBeGreaterThanOrEqual(headerBottom - 0.5);
-        expect(r.y + r.height, `${view} view bottom`).toBeLessThanOrEqual(vp.height);
-        // Taller content scrolls inside the frame instead of running off the screen.
-        expect(await frame.evaluate((m) => getComputedStyle(m).overflowY)).toBe('auto');
+      const inWindow = async (what: Locator, name: string): Promise<void> => {
+        const r = (await what.boundingBox())!;
+        expect(r.x, `${name}: start`).toBeGreaterThanOrEqual(-0.5);
+        expect(r.y, `${name}: top`).toBeGreaterThanOrEqual(-0.5);
+        expect(r.x + r.width, `${name}: end`).toBeLessThanOrEqual(vp.width + 0.5);
+        expect(r.y + r.height, `${name}: foot`).toBeLessThanOrEqual(vp.height + 0.5);
       };
-
-      await expectBelowHeader('root');
-      await frame.getByRole('menuitem', { name: /^Subtitles/ }).click();
-      await expectBelowHeader('text');
-      await frame.getByRole('menuitem', { name: 'Subtitle style…' }).click();
-      await expect(page.getByRole('dialog', { name: 'Subtitle style' })).toBeVisible();
-      await expectBelowHeader('subStyle');
-      // The last field can be scrolled to and used.
-      const slider = frame.getByTestId('subtitle-position');
-      await slider.scrollIntoViewIfNeeded();
-      await expect(slider).toBeInViewport();
-
-      await page.keyboard.press('Escape');
-      await expectBelowHeader('text');
-      // Off is on screen and takes a click (it sat under the header before).
-      await frame.getByRole('menuitemradio', { name: 'Off' }).click();
-      await expect(frame).toBeHidden();
+      const tabs: PlayerPanel[] = ['Channels', 'Up next', 'Subtitles and audio', 'More'];
+      for (const tab of tabs) {
+        const panel = await openPlayerPanel(page, tab);
+        // The sheet rises into place: measure it at rest.
+        await panel.evaluate(async (m) => {
+          await Promise.allSettled(m.getAnimations({ subtree: true }).map((a) => a.finished));
+        });
+        await inWindow(panel, tab);
+        // A phone's row of tabs scrolls sideways: each comes into view whole.
+        for (const name of tabs) {
+          const other = panel.getByRole('tab', { name, exact: true });
+          await other.scrollIntoViewIfNeeded();
+          await inWindow(other, `${tab}, its tab ${name}`);
+        }
+        // Taller content scrolls inside the sheet: its last control can be reached and pressed.
+        const last = panel.getByRole('button').or(panel.getByRole('slider')).last();
+        await last.scrollIntoViewIfNeeded();
+        await inWindow(last, `${tab}, its last control`);
+      }
+      // Off is on screen and takes a click.
+      const panel = await openPlayerPanel(page, 'More');
+      await panel.getByRole('group', { name: 'Sleep timer' }).getByRole('button', { name: '15 min' }).click();
+      await panel.getByRole('group', { name: 'Sleep timer' }).getByRole('button', { name: 'Off' }).click();
+      await expect(panel.getByRole('group', { name: 'Sleep timer' }).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
     });
   }
 });

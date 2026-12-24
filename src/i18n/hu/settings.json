@@ -334,6 +334,7 @@
   "errorRequired": "Kötelező mező.",
   "errorUrlInvalid": "Adjon meg egy teljes címet, például http://example.com/guide.xml.",
   "errorUrlScheme": "Itt csak http és https címek használhatók.",
+  "errorUrlSpaces": "A cím nem tartalmazhat szóközt. Másolja ki újra a linket.",
   "errorEpgDuplicate": "Ez az URL-cím már szerepel a listában.",
   "errorPortNumber": "Adjon meg egy egész számot.",
   "errorPortRange": "1024 és 65535 közötti portot adjon meg.",

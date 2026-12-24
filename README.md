@@ -58,7 +58,7 @@ Then open http://127.0.0.1:7180 on the same machine. To use it from phones, tabl
 
 1. Install the app, or start the container and open it in your browser.
 2. Add a source: paste what your provider sent you (a playlist link, an Xtream login, a Stalker portal with its MAC address, or the whole message) and the app finds the address and login in it. Or choose an M3U file, or type the details yourself.
-3. Open Live and pick a channel, or open the Guide. A card points out search and the command palette; Show me around on it tours your sources, My List and search.
+3. Open Live and pick a channel, or open the Guide. A card points out search and the command palette; Show me around on it shows you the places in the bar, the button that plays, and Search.
 
 ![The Sources page with an Xtream account, an M3U playlist and a Stalker portal, each with its counts, subscription and connections](docs/screenshots/sources.png)
 
@@ -126,7 +126,7 @@ Record a programme or a whole series from the guide, or the next 30 minutes to 3
 
 - A web remote in another browser tab, or on your phone after scanning a QR code in the desktop app: change channels, type a number, play, pause, seek and set the volume.
 - On phones, a tab bar at the bottom (Home, Live, Guide, Search and More; a Streaming tab brings its own), a strip above it with what plays, and tap-to-show controls.
-- The arrow keys and Enter alone reach everything, so a remote control that sends them works too.
+- The arrow keys and Enter are enough to get around and to play, so a remote control that sends them works too.
 
 ![Home on a phone, with the places at the bottom](docs/screenshots/phone.png)
 

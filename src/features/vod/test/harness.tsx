@@ -221,10 +221,13 @@ export function scrollPageTo(top: number): void {
 /**
  * Renders `routes` at `path`, as the shell shows a page. `gcTime` 0 drops a query once no page reads
  * it, so Back fetches again; a test about what the app's cache keeps across a round trip passes a
- * longer one.
+ * longer one. A test about what an action asks for anew passes the app's own `client`.
  */
-export function renderAt(path: string, routes: { path: string; element: ReactNode }[], { gcTime = 0 }: { gcTime?: number } = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime } } });
+export function renderAt(
+  path: string,
+  routes: { path: string; element: ReactNode }[],
+  { gcTime = 0, client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime } } }) }: { gcTime?: number; client?: QueryClient } = {},
+) {
   return render(
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>

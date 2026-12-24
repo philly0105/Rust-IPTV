@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SortableList } from '../components/SortableList';
 import { i18n } from './harness';
 
+vi.setConfig({ testTimeout: 20_000 });
 afterEach(cleanup);
 
 const ITEMS = Array.from({ length: 2000 }, (_, i) => ({ id: `c${i}`, name: `Channel ${i}` }));

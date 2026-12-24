@@ -580,6 +580,14 @@ export const THUMB_ROWS = 3.6;
 /** Letters with an edge in the colour of what they stand on (`--cell`), which hides the now line behind them. */
 const LINE_BREAK =
   '[text-shadow:.125rem_0_.0625rem_var(--cell),-.125rem_0_.0625rem_var(--cell),0_.125rem_.125rem_var(--cell),0_-.125rem_.125rem_var(--cell),0_0_.25rem_var(--cell)]';
+/**
+ * A cell with the pointer on it, or on its quick action (`data-over`): lighter, and its quieter words
+ * as bright as its title, or they would not read there. The edges of the letters follow their ground.
+ */
+const LIT = cn(
+  'hover:bg-fg/26 hover:[--color-fg-muted:var(--color-fg)] hover:[--color-fg-subtle:var(--color-fg)] hover:[--cell:color-mix(in_srgb,var(--color-fg)_29%,var(--color-deep))]',
+  'data-over:bg-fg/26 data-over:[--color-fg-muted:var(--color-fg)] data-over:[--color-fg-subtle:var(--color-fg)] data-over:[--cell:color-mix(in_srgb,var(--color-fg)_29%,var(--color-deep))]',
+);
 /** Under this width, in px, no text fits: a clean narrow block rather than a lone ellipsis. */
 const TINY_PX = 40;
 
@@ -760,13 +768,19 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
               'motion-safe:transition-[background-color,scale] motion-safe:duration-(--duration-fast) motion-safe:active:scale-[0.985]',
               // What is on now is the lightest and what is over the faintest; the one the page's top
               // is about is the pale one. There the ring is as dark as the words, with a pale rim
-              // around it: at the very edge it would pass for the sheet. `data-over`: the pointer is
-              // on its quick action.
+              // around it: at the very edge it would pass for the sheet. `--cell` is what the words
+              // of a programme on now stand on (LINE_BREAK).
               chosen
                 ? 'on-pale [--color-focus:var(--color-fg)] focus-visible:-outline-offset-6'
                 : cn(
-                    'hover:bg-fg/26 data-over:bg-fg/26',
-                    muted ? 'bg-fg/4 text-fg-subtle' : airing ? 'bg-fg/17' : past ? 'bg-fg/5 text-fg-muted' : 'bg-fg/9',
+                    LIT,
+                    muted
+                      ? 'bg-fg/4 text-fg-subtle [--cell:color-mix(in_srgb,var(--color-fg)_4%,var(--color-deep))]'
+                      : airing
+                        ? 'bg-fg/17 [--cell:color-mix(in_srgb,var(--color-fg)_23%,var(--color-deep))]'
+                        : past
+                          ? 'bg-fg/5 text-fg-muted'
+                          : 'bg-fg/9',
                   ),
             )}
             style={{ ...inlineStart(b.left - chunk.left, rtl), width: Math.max(2, b.width - CELL_GAP_PX) }}
@@ -789,10 +803,7 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
               <span
                 data-testid="cell-words"
                 data-guide-clock=""
-                className={cn(
-                  'absolute inset-0 z-[3] flex flex-wrap content-center',
-                  !chosen && cn(LINE_BREAK, muted ? '[--cell:color-mix(in_srgb,var(--color-fg)_4%,var(--color-deep))]' : '[--cell:color-mix(in_srgb,var(--color-fg)_23%,var(--color-deep))]'),
-                )}
+                className={cn('absolute inset-0 z-[3] flex flex-wrap content-center', !chosen && LINE_BREAK)}
               >
                 <span aria-hidden className="h-0 shrink-0" style={{ width: `calc(var(${GRID_NOW_VAR}, 0px) - ${start}px)` }} />
                 {words}

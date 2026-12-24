@@ -15,16 +15,16 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
 import { openMovieFromGrid, playFirstLiveChannel, playMovieOnDetail } from './helpers/portal';
-import { addXtream, blurFocus, channelButton, gotoLive, playerRegion } from './helpers/ui';
+import { addXtream, blurFocus, channelButton, expectWatching, fullWindow, gotoLive, openPlayerPanel } from './helpers/ui';
 
-// Check 12, the round's main flow in one go: add the mock Xtream portal, play a channel and see
-// the zap banner, save a movie to My List from its poster, then open multi-view with two
+// Check 12, the round's main flow in one go: add the mock Xtream portal, play a channel and zap to
+// another, save a movie to My List from its poster, then open multi-view with two
 // channels from the channel list's context menu.
 //
 // Check 15 (Run 2), the second test: add the mock Xtream portal, rename a channel and hide
 // another, build a list from two sources and zap through it, search the guide and add a series
-// rule, load an .srt into a movie, filter movies by decade with Hide watched on, and see the
-// time watched on the stats page.
+// rule, load an .srt into a movie, filter movies by year with Hide watched on, and see the time
+// watched on the stats page.
 
 const NAME = 'Main Flow Xtream';
 const NAME2 = 'Main Flow 2 Xtream';
@@ -45,7 +45,7 @@ test.afterAll(async ({ request }) => {
   await rpc(request, 'settings.update', { patch: { vodHideWatched: false } });
 });
 
-test('main flow: channel with zap banner, a movie in My List, multi-view with two channels', async ({ page, request }) => {
+test('main flow: a channel and a zap, a movie in My List, multi-view with two channels', async ({ page, request }) => {
   test.setTimeout(180_000);
   await resetApp(request);
 
@@ -53,23 +53,22 @@ test('main flow: channel with zap banner, a movie in My List, multi-view with tw
   const source: Source = await addXtream(page, NAME);
   expect(source.channelCount).toBe(MOCK_FACTS.xtreamLive);
 
-  // Live: play a channel, then zap by number; the banner names the new channel.
+  // Live: play a channel, then zap by number; the full window names the new channel.
   await playFirstLiveChannel(page, source.id);
-  const stage = playerRegion(page);
   await blurFocus(page);
   await page.keyboard.press('3');
-  const banner = stage.getByTestId('zap-banner');
-  await expect(banner).toBeVisible({ timeout: 8_000 });
-  await expect(banner.getByTestId('zap-title')).toHaveText('CNN International');
-  await expect(banner.getByTestId('zap-number')).toHaveText('3');
+  await expectWatching(page, 'CNN International');
+  await expect(fullWindow(page).getByTestId('now-playing')).toContainText('Channel 3');
 
-  // Movies: the poster's My List toggle saves the title without opening it.
+  // Movies: a poster opens in place under the pointer, and My List in it saves the title without opening its page.
   const { title } = MOCK_FACTS.firstMovie;
   await page.goto(`/s/${source.id}/movies`);
-  await expect(page.getByTestId('vod-landing-movie')).toBeVisible();
-  const toggle = page.getByTestId('vod-landing-movie').getByRole('button', { name: `Save ${title} to My List` }).first();
-  await toggle.scrollIntoViewIfNeeded();
-  await toggle.hover();
+  const landing = page.getByTestId('vod-landing-movie');
+  await expect(landing).toBeVisible();
+  const poster = landing.getByRole('listitem').getByRole('link', { name: new RegExp(`^${title}`) }).first();
+  await poster.scrollIntoViewIfNeeded();
+  await poster.hover();
+  const toggle = landing.locator('[data-open-card][data-open]').getByTestId('mylist-button');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -110,7 +109,7 @@ test('main flow: channel with zap banner, a movie in My List, multi-view with tw
   await expect.poll(async () => (await clocks()).every((t, i) => t - (t0[i] ?? 0) >= 1), { timeout: 30_000 }).toBe(true);
 });
 
-test('main flow (Run 2): rename and hide, a two-source list, guide search and a series rule, subtitles, decades, stats', async ({
+test('main flow (Run 2): rename and hide, a two-source list, guide search and a series rule, subtitles, years, stats', async ({
   page,
   request,
 }) => {
@@ -177,12 +176,10 @@ test('main flow (Run 2): rename and hide, a two-source list, guide search and a 
   await expectPlaying(page, { advance: 1 });
   await blurFocus(page);
   await page.keyboard.press('PageDown');
-  const banner = page.getByTestId('zap-banner');
-  await expect(banner).toBeVisible({ timeout: 8_000 });
-  await expect(banner.getByTestId('zap-title')).toContainText(second.snapshot.title);
+  await expectWatching(page, second.snapshot.title);
   await blurFocus(page);
   await page.keyboard.press('PageUp');
-  await expect(banner.getByTestId('zap-title')).toHaveText('Morning Desk');
+  await expectWatching(page, 'Morning Desk');
 
   // 4. Guide search, and a series rule from a hit (where this machine can record).
   await expect
@@ -209,33 +206,33 @@ test('main flow (Run 2): rename and hide, a two-source list, guide search and a 
     await expect.poll(async () => (await rpc<RecordingRule[]>(request, 'recordings.rules')).map((r) => r.title)).toEqual([title]);
   }
 
-  // 5. An .srt file in a movie, from the player's subtitle menu (Shift+C).
+  // 5. An .srt file in a movie, from the player's subtitles (Shift+C).
   await openMovieFromGrid(page, xtream.id, MOCK_FACTS.firstMovie.title);
   await playMovieOnDetail(page);
   await blurFocus(page);
   await page.keyboard.press('Shift+C');
-  const menu = page.getByRole('menu', { name: 'Playback options' });
-  await expect(menu.getByTestId('subtitle-menu')).toBeVisible();
+  const subtitles = await openPlayerPanel(page, 'Subtitles and audio');
   const chooser = page.waitForEvent('filechooser');
-  await menu.getByTestId('subtitle-load').click();
+  await subtitles.getByTestId('subtitle-load').click();
   await (await chooser).setFiles(join(import.meta.dirname, 'fixtures', 'subtitles', 'sample.srt'));
   await expect(toast('Showing subtitles from sample.srt')).toBeVisible();
 
-  // 6. Movies by decade with Hide watched on: the watched film drops out of the 2020s.
+  // 6. Movies of one year with Hide watched on: the watched film, of that year, is not among them.
   const film = { sourceId: xtream.id, contentType: 'movie' as const, itemId: MOCK_FACTS.firstMovie.id };
   await rpc(request, 'userstate.setWatched', { ref: film, watched: true });
   await page.goto(`/s/${xtream.id}/movies/c/all?sort=name`);
   const options = page.getByTestId('vod-grid-movie').getByRole('listbox').getByRole('option');
+  const watched = page.getByTestId('vod-grid-movie').getByRole('option', { name: new RegExp(MOCK_FACTS.firstMovie.title) });
+  const tools = page.getByTestId('vod-tools');
+  // The mock's movies are all from this decade, so the Year pick lists its years, the last one first.
+  await tools.getByRole('combobox', { name: 'Year', exact: true }).selectOption({ index: 1 });
+  await expect(page).toHaveURL(/[?&]yf=2026&yt=2026/);
+  await expect(watched.first()).toBeVisible();
+  await tools.getByRole('button', { name: /^More actions/ }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: /^Hide watched/ }).click();
+  await expect(tools.getByRole('button', { name: 'More actions, Hide watched' })).toBeVisible();
+  await expect(watched).toHaveCount(0);
   await expect(options.first()).toBeVisible();
-  // Hide watched sits in the Filters panel; the decade chips stay in the toolbar.
-  await page.getByTestId('vod-filters-toggle').click();
-  const hide = page.getByRole('switch', { name: 'Hide watched' });
-  await hide.click();
-  await expect(hide).toHaveAttribute('aria-checked', 'true');
-  await page.getByTestId('vod-grid-toolbar').getByRole('group', { name: 'Year', exact: true }).getByRole('button', { name: /^2020s, \d+ titles$/ }).click();
-  await expect(page).toHaveURL(/[?&]yf=2020&yt=2029/);
-  await expect(options.first()).toBeVisible();
-  await expect(options.filter({ hasText: MOCK_FACTS.firstMovie.title })).toHaveCount(0);
 
   // 7. The stats page counts what played above: the list's channels and the film.
   await expect

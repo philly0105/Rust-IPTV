@@ -19,7 +19,7 @@ import { buttonMenuAnchor, CardMenuButton, hoverName, joinList, menuHandlers, us
 import { useKeepFocus } from './keepFocus';
 import { ON_NOW_LIMIT, ON_NOW_LINES, onNowColumns, type OnNowItem } from './onAir';
 import type { PlayFn } from './play';
-import { readRailEmpty, writeRailEmpty } from './railEmpty';
+import { readRailCount, readRailEmpty, writeRailCount, writeRailEmpty } from './railEmpty';
 
 /** Under each other on a phone. */
 const ON_NOW_PHONE = 6;
@@ -39,6 +39,11 @@ export function useOnNowSize(phone: boolean): { columns: number; limit: number }
   const rem = ROOT_PX * useUiScale();
   const columns = useSyncExternalStore(onResize, () => (phone ? 1 : onNowColumns(window.innerWidth, gutterPx(window.innerWidth, rem), rem)));
   return { columns, limit: phone ? ON_NOW_PHONE : Math.min(ON_NOW_LIMIT, columns * ON_NOW_LINES) };
+}
+
+/** How many tiles hold their place while they load: last time's number when that was fewer than fit, so nothing under them moves up. */
+export function onNowPlaceholders(limit: number): number {
+  return Math.min(limit, readRailCount('on-now') ?? limit);
 }
 
 /** The pictures line up with the page's edge: a tile's own padding stands outside it. */
@@ -131,7 +136,9 @@ export const OnNow = memo(function OnNow({ items, loaded, columns, limit, source
   useEffect(() => {
     if (count > 0) writeRailEmpty('on-now', false);
     else if (items && loaded) writeRailEmpty('on-now', true);
-  }, [items, loaded, count]);
+    // As many as fit: there may be more, and a larger window shows them.
+    if (items && loaded) writeRailCount('on-now', count < limit ? count : undefined);
+  }, [items, loaded, count, limit]);
   if (count === 0 && (items || wasEmpty)) return null;
   const quiet = cn(buttonClass('ghost', 'sm'), 'text-fg-muted hover:text-fg');
   const style = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
@@ -177,7 +184,7 @@ export const OnNow = memo(function OnNow({ items, loaded, columns, limit, source
         </ul>
       ) : (
         <div className={GRID} style={style} aria-busy="true" aria-label={t('loadingRail', { title: t('railOnNow') })}>
-          {Array.from({ length: limit }, (_, i) => (
+          {Array.from({ length: onNowPlaceholders(limit) }, (_, i) => (
             <TileSkeleton key={i} />
           ))}
         </div>

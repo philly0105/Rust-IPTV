@@ -92,7 +92,7 @@ export interface HomePicks {
 
 /** The picks at the top of Home (none while it is off). Something that starts to play takes the top, unless they choose another after. */
 export function useHomePicks(from: Omit<PickSources, 'locked'>, on: boolean): HomePicks {
-  const { playing, half, favorites, saved, recent, arrivals, channels, airing, sources } = from;
+  const { playing, half, offerHalf, favorites, saved, recent, arrivals, channels, airing, sources } = from;
   const [start] = useState(remembered);
   const [chosen, setChosen] = useState(start.chosen);
   const [heard, setHeard] = useState(start.playing);
@@ -112,8 +112,8 @@ export function useHomePicks(from: Omit<PickSources, 'locked'>, on: boolean): Ho
   }, [on, playing, half, favorites, saved, recent, arrivals, channels]);
   const locked = useLocked(refs);
   const all = useMemo<PickSources>(
-    () => ({ playing, half, favorites, saved, recent, arrivals, channels, airing, sources, locked }),
-    [playing, half, favorites, saved, recent, arrivals, channels, airing, sources, locked],
+    () => ({ playing, half, offerHalf, favorites, saved, recent, arrivals, channels, airing, sources, locked }),
+    [playing, half, offerHalf, favorites, saved, recent, arrivals, channels, airing, sources, locked],
   );
   const built = useMemo(() => (on ? buildPicks(all, onShow.current) : NOTHING), [on, all]);
   const gone = useTakenAway(built.held);

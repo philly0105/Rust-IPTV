@@ -1,6 +1,6 @@
 /**
  * What Game Day shows of a day: the games of the picked league that match the team search,
- * split into Live now, Upcoming and Final. Pure, so the page and its tests share one reading.
+ * split into what is on, what is to come and what is over. Pure, so the page and its tests share one reading.
  */
 
 import type { Game, League } from './types';

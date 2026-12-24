@@ -1,10 +1,10 @@
 /**
  * ESPN scoreboards through React Query: one query per league and Eastern day, keyed
- * ['sports.espn', league, etDate], so the day view and "Live now" share their requests. How often a
- * day refetches follows what it holds (`dayPolicy`). Nothing is asked while the document is hidden
- * or the player covers the page, and nothing once the page is gone; a failed refetch is retried twice
- * with backoff and the last good games stay on screen. Offline, fetches fail rather than pause, and
- * reconnecting refetches at once.
+ * ['sports.espn', league, etDate], so the day view, what is on now and Home's row share their requests.
+ * How often a day refetches follows what it holds (`dayPolicy`). Nothing is asked while the document is
+ * hidden or the player covers the page, and nothing once the page is gone; a failed refetch is retried
+ * twice with backoff and the last good games stay on screen. Offline, fetches fail rather than pause,
+ * and reconnecting refetches at once.
  */
 
 import { queryOptions, useQueries, type UseQueryResult } from '@tanstack/react-query';

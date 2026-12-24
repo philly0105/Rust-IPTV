@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { useLocation } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { FavoriteEntry } from '@/api/types';
+import type { FavoriteEntry, ItemRef } from '@/api/types';
 import { useListsDialogs } from '@/features/lists/store';
 import { useToastStore } from '@/ui';
 
@@ -192,6 +192,56 @@ describe("Favorites' two views", () => {
     await waitFor(() => expect(rpc.callsOf('favorites.reorder')).toHaveLength(1));
     const { refs } = rpc.callsOf('favorites.reorder')[0] as { refs: { itemId: string }[] };
     expect(refs.map((r) => r.itemId)).toEqual(['c2', 'c3', 'c1', 'c4', 'm1', 'm2', 's1']);
+  });
+});
+
+describe('what asks for the PIN (Ask mode)', () => {
+  const airing = (title: string) => ({ now: { channelId: title, title, start: new Date(Date.now() - 600_000).toISOString(), end: new Date(Date.now() + 1_200_000).toISOString() } });
+  beforeEach(() => {
+    rpc.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    rpc.handlers['parental.check'] = (a) => (a as { items: { ref: ItemRef }[] }).items.map((i) => i.ref).filter((ref) => ['c1', 'm1'].includes(ref.itemId));
+    rpc.handlers['epg.nowNext'] = () => ({ 'src1|live|c1': airing('Behind the PIN'), 'src1|live|c2': airing('Morning Bulletin') });
+  });
+  const marked = (els: readonly HTMLElement[]) => els.map((el) => within(el).queryByTestId('row-locked') !== null);
+
+  it('a channel says so in place of what is on, and a poster has the lock on it and does not open in place', async () => {
+    page('/favorites');
+    await waitFor(() => expect(marked(screen.getAllByTestId('channel-tile'))).toEqual([true, false, false, false]));
+    const [first, second] = screen.getAllByTestId('channel-tile');
+    expect(first!.textContent).toMatch(/Locked$/);
+    expect(first!.querySelector('[data-action="open"]')!.getAttribute('aria-label')).toMatch(/Locked/);
+    expect(second!.textContent).toContain('Morning Bulletin');
+    const posters = within(screen.getByTestId('favorites-movies')).getAllByRole('group');
+    expect(posters.map((p) => p.getAttribute('aria-label')!.includes('Locked'))).toEqual([true, false]);
+    expect(posters.map((p) => p.querySelector('[data-open-art]') !== null)).toEqual([false, true]);
+    expect(document.body.textContent).not.toContain('Behind the PIN');
+  });
+
+  it('so do lines, and those of Recently watched', async () => {
+    favoritesAsLines();
+    page('/favorites');
+    await waitFor(() => expect(marked(screen.getAllByTestId('entry-row'))).toEqual([true, false, false, false, true, false, false]));
+    expect(screen.getAllByTestId('entry-row')[4]!.textContent).toMatch(/Locked.*Movie/);
+    expect(document.body.textContent).not.toContain('Behind the PIN');
+    cleanup();
+    page('/recent');
+    await waitFor(() => expect(marked(screen.getAllByTestId('entry-row'))).toEqual([true, true, false]));
+    expect(document.body.textContent).not.toContain('Behind the PIN');
+  });
+
+  it('while that is being asked nothing is said, and no poster opens', async () => {
+    let answer: () => void = () => undefined;
+    rpc.handlers['parental.check'] = () => new Promise((r) => (answer = () => r([])));
+    page('/favorites');
+    const tiles = await screen.findAllByTestId('channel-tile');
+    await waitFor(() => expect(rpc.callsOf('epg.nowNext')).toHaveLength(1));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(document.body.textContent).not.toMatch(/Behind the PIN|Morning Bulletin|Locked/);
+    const movies = screen.getByTestId('favorites-movies');
+    expect(movies.querySelectorAll('[data-open-art]')).toHaveLength(0);
+    await act(async () => answer());
+    await waitFor(() => expect(tiles[0]!.textContent).toContain('Behind the PIN'));
+    expect(movies.querySelectorAll('[data-open-art]')).toHaveLength(2);
   });
 });
 

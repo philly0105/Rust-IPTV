@@ -14,7 +14,7 @@ import { ROW_PICTURE } from '@/ui/rows';
 
 import type { DragHandlers, DropSide } from '../hooks/useRowDrag';
 import type { NowOn } from '../hooks/useNowOn';
-import { MarkedName, type ChannelMark } from './ChannelMarks';
+import { Marked, MarkedName, type ChannelMark } from './ChannelMarks';
 import { LINE_POSTER, PlayMark, SavedLine } from './SavedLine';
 
 /** Where a title was left, when it was. */
@@ -36,7 +36,7 @@ export interface EntryLineProps {
   now?: NowOn | null | undefined;
   /** Said in place of the programme ("Locked"). */
   note?: string | undefined;
-  /** The signs beside a channel's name. */
+  /** The signs beside the name. */
   marks?: readonly ChannelMark[] | undefined;
   /** A channel's number at its provider. */
   number?: number | undefined;
@@ -96,6 +96,12 @@ export function EntryLine({ entryKey, entryRef: ref, snapshot, now, note, marks,
   } else {
     const known = titleOfEntry({ ref, snapshot });
     name = known.title;
+    if (marks)
+      title = (
+        <Marked marks={marks}>
+          <span className="max-w-full min-w-0 truncate">{name}</span>
+        </Marked>
+      );
     picture = stills ? (
       <span className={ROW_PICTURE}>
         <WideArt title={name} poster={known.posterUrl} sourceId={ref.sourceId} width={still} posterAt="fill">
@@ -108,7 +114,7 @@ export function EntryLine({ entryKey, entryRef: ref, snapshot, now, note, marks,
         {resume && <PlayMark />}
       </span>
     );
-    about = [t(ref.contentType === 'movie' ? 'typeMovie' : 'typeSeries'), known.year ?? (resume?.episode ? undefined : snapshot.subtitle), resume?.episode, resume && resume.minutesLeft === undefined && t('stoppedAt', { time: resume.at })];
+    about = [note, t(ref.contentType === 'movie' ? 'typeMovie' : 'typeSeries'), known.year ?? (resume?.episode ? undefined : snapshot.subtitle), resume?.episode, resume && resume.minutesLeft === undefined && t('stoppedAt', { time: resume.at })];
   }
 
   const signs = channel && marks ? marks.map((m) => m.label) : [];

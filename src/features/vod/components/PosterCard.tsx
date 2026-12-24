@@ -1,4 +1,3 @@
-import { Lock } from 'lucide-react';
 import { createContext, memo, useContext, useMemo, type ComponentPropsWithRef, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +6,7 @@ import { Link } from 'react-router';
 import { itemKey, type ItemRef, type ItemSnapshot, type SeriesItem, type VodItem } from '@/api/types';
 import { useMyListState, type MyListStatus } from '@/features/mylist/hooks/useMyList';
 import { listSeparator } from '@/lib/intl';
-import { CARD_ART, CARD_ART_CURSOR, CARD_ROOT, NameTile, Poster, ProgressBar, Skeleton, WatchedChip, cn } from '@/ui';
+import { CARD_ART, CARD_ART_CURSOR, CARD_ROOT, LockedChip, NameTile, Poster, ProgressBar, Skeleton, WatchedChip, cn } from '@/ui';
 
 import { usePrefetchIntent, type PrefetchIntent, type PrefetchTarget } from '../hooks/prefetch';
 import { formatRating } from '../lib/format';
@@ -231,11 +230,7 @@ function PosterCardBody({
         <Poster src={posterUrl} sourceId={artSourceId} alt="" label={title} aspect="poster" className="after:hidden" fallback={<NameTile title={title} />} />
         {(badge || locked) && (
           <div aria-hidden className="pointer-events-none absolute start-2 top-2 flex min-w-0 max-w-[calc(100%-1rem)] gap-1">
-            {locked && (
-              <span data-testid="poster-locked" className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-glass-strong text-on-glass">
-                <Lock aria-hidden size={12} strokeWidth={2.75} />
-              </span>
-            )}
+            {locked && <LockedChip testId="poster-locked" />}
             {badge}
           </div>
         )}

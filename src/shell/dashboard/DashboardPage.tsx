@@ -9,6 +9,7 @@ import { useLists } from '@/features/lists/hooks/useLists';
 import { CustomListRails } from '@/features/lists/rails';
 import { MyListRail } from '@/features/mylist/components/MyListRail';
 import { useMyList } from '@/features/mylist/hooks/useMyList';
+import { useLocked } from '@/features/parental/useLocked';
 import { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';
 import { GameDayRow } from '@/features/sports/home/GameDayRow';
 import { isDesktop, RpcError } from '@/api/transport';
@@ -24,7 +25,7 @@ import { useSettings } from '../useSettings';
 import { useMediaQuery } from '../useMediaQuery';
 // account:
 import { AccountAlerts } from './AccountAlerts';
-import { SourceKindContext } from './cards';
+import { CardFacts } from './cards';
 import { WIDE_CARD, WIDE_CARD_PHONE } from './cardWidths';
 import { ChannelMenuHost } from './ChannelCardMenu';
 import { RailDeferContext, railLeastHeight, sectionsBelowFold, useFirstScreenSettled, type FoldSection } from './firstScreen';
@@ -256,15 +257,28 @@ function DashboardBody() {
     }, 60_000);
     return () => clearInterval(id);
   }, [nowNextOn, refetchNowNext]);
-  const onNowPending = liveOn && (favorites.isPending || !recentSettled || !fillSettled || (nowRefs.length > 0 && nowNext.isPending));
+  // What asks for the PIN keeps its card, and what is on it, to itself (cards.tsx).
+  const rowRefs = useMemo(
+    () => [continueRows, liveFavorites, vodFavorites, recentLive, movieRows, seriesRows, savedRows.slice(0, RAIL_LIMIT), fillChannels].flatMap((rows) => rows.map((e: { ref: ItemRef }) => e.ref)),
+    [continueRows, liveFavorites, vodFavorites, recentLive, movieRows, seriesRows, savedRows, fillChannels],
+  );
+  const locked = useLocked(rowRefs);
+  const openChannels = useMemo(() => fillChannels.filter((c) => locked(itemKey(c.ref)) === false), [fillChannels, locked]);
+  // The rows of channels wait for that answer. Later, one more channel in the lists leaves them as they
+  // are, and comes in once it is known to be open.
+  const unknown = nowRefs.filter((ref) => locked(itemKey(ref)) === undefined).length;
+  const allAsked = useRef(false);
+  if (unknown === 0) allAsked.current = true;
+  else if (unknown === nowRefs.length) allAsked.current = false;
+  const onNowPending = liveOn && (favorites.isPending || !recentSettled || !fillSettled || (nowRefs.length > 0 && nowNext.isPending) || (unknown > 0 && !allAsked.current));
   // Every question behind it was answered, so nothing on means that nothing is on (railEmpty.ts).
   const onNowLoaded = favorites.isSuccess && recent.isSuccess && (!fillWanted || fill.isSuccess) && (nowRefs.length === 0 || nowNext.isSuccess);
   // What each channel airs, at the times the app shows. `minute` is in the lists below, so what has
   // ended goes and the shares and minutes left are worked out again on each tick.
   const airing = useMemo(
-    () => (!liveOn ? NO_AIRING : onNowPending ? undefined : airingNow(nowNext.data, epgOffset)),
+    () => (!liveOn ? NO_AIRING : onNowPending ? undefined : airingNow(nowNext.data, epgOffset, Date.now(), locked)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liveOn, onNowPending, nowNext.data, epgOffset, minute],
+    [liveOn, onNowPending, nowNext.data, epgOffset, locked, minute],
   );
 
   // The top of the page: what they most likely want, and a few others (picks.ts). What asks for the
@@ -319,9 +333,9 @@ function DashboardBody() {
   const nextKeys = [...liveNext.map((n) => n.key), ...(lead ? [lead] : [])].join('\u0000');
   const onNow = useMemo(() => {
     const drop = new Set(nextKeys.split('\u0000'));
-    return onNowItems(candidates.filter((c) => !drop.has(itemKey(c.ref))), nowNext.data, epgOffset, Date.now(), onNowSize.limit);
+    return onNowItems(candidates.filter((c) => !drop.has(itemKey(c.ref)) && locked(itemKey(c.ref)) === false), nowNext.data, epgOffset, Date.now(), onNowSize.limit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidates, nextKeys, nowNext.data, epgOffset, onNowSize.limit, minute]);
+  }, [candidates, nextKeys, nowNext.data, epgOffset, onNowSize.limit, locked, minute]);
   const shownKeys = liveOn ? [nextKeys, ...onNow.map((c) => itemKey(c.ref))].join('\u0000') : '';
   const recentShown = useMemo(() => {
     // Undefined while On now still waits, so no card shows here and then moves up.
@@ -339,7 +353,7 @@ function DashboardBody() {
     for (const r of recentShown ?? []) inRows.current.add(itemKey(r.ref));
   }, [upNextPending, onNowPending, halfNext, liveNext, onNow, recentShown]);
   // No guide data and nothing personal yet: the most used source's channels themselves.
-  const showChannels = liveOn && !onNowPending && onNow.length === 0 && liveFavorites.length === 0 && recentLive.length === 0 && fillChannels.length > 0;
+  const showChannels = liveOn && !onNowPending && onNow.length === 0 && liveFavorites.length === 0 && recentLive.length === 0 && openChannels.length > 0;
 
   // My List stays out of the shared error: an empty list draws no rail, so its answer must not
   // split one shared error back into five; it still counts as a rail for the quiet state.
@@ -526,7 +540,7 @@ function DashboardBody() {
   const deferred = (k: string) => !!fold?.below.has(k) && !drawnSections.current.has(k);
 
   return (
-    <SourceKindContext.Provider value={sourceKinds}>
+    <CardFacts kinds={sourceKinds} locked={locked}>
       {/* gap-10 follows density through --spacing. The picture runs under the bar; the head keeps the space without one. */}
       <div className="relative isolate flex flex-col gap-10 pb-16" data-testid="dashboard">
         {/*
@@ -585,7 +599,7 @@ function DashboardBody() {
         )}
 
         {onNowShown && <OnNow items={onNowPending || upNextPending ? undefined : onNow} loaded={onNowLoaded} columns={onNowSize.columns} limit={onNowSize.limit} sourceName={sourceName} play={play} />}
-        {visible('onNow') && showChannels && topLiveSource && <SourceChannelsRow source={topLiveSource} items={fillChannels} play={play} />}
+        {visible('onNow') && showChannels && topLiveSource && <SourceChannelsRow source={topLiveSource} items={openChannels} play={play} />}
         {visible('gameDay') && <GameDayRow />}
 
         {/* Run 2 C3: one rail per custom list with "Show on Home" on, in list order. */}
@@ -669,6 +683,6 @@ function DashboardBody() {
 
         {hasSources && !anyRailVisible && !anyRailError && !anyRailPending && <GetStarted source={rankedSources[0]} hasLive={rankedSources.some((s) => s.channelCount > 0)} />}
       </div>
-    </SourceKindContext.Provider>
+    </CardFacts>
   );
 }

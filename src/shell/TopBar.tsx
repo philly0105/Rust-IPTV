@@ -233,7 +233,9 @@ export const TopBar = memo(function TopBar({ intoPage }: { intoPage: IntoPage })
   const gone = !!own && !!sources && !sources.some((s) => s.id === own);
   const current = gone ? null : barCurrent(pathname, forSearch, state);
   const setup = SETUP_LINKS.some((l) => pathname === l.to || pathname.startsWith(`${l.to}/`)) && !sourcesFor(pathname, forSearch);
-  const fit = useBarFit(ref, `${i18n.language}|${links.map((l) => l.id).join()}|${t('appName')}`);
+  // Back takes the place of the app's name, and is as long as its word is.
+  const back = useShellStore((s) => (s.header?.back ? `back ${s.header.back.label ?? ''}` : ''));
+  const fit = useBarFit(ref, `${i18n.language}|${links.map((l) => l.id).join()}|${back || t('appName')}`);
   useSolidOnScroll(ref);
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {

@@ -1,7 +1,7 @@
 /** What each card of Home draws, and what of it is there in full: for the pointer in a title, for a screen reader in the name. */
 
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,8 +24,15 @@ vi.mock('@/api/events', () => ({
   onConnectionState: () => () => undefined,
 }));
 
+/** What the room was told of the cards: the picture, or null for its own colour again. */
+const lent = vi.hoisted(() => [] as (string | null)[]);
+vi.mock('@/shell/ambient', async (orig) => ({
+  ...(await orig<typeof import('@/shell/ambient')>()),
+  focusRoom: (art: { url?: string | null } | null) => void lent.push(art && (art.url ?? '')),
+}));
+
 const { queryClient } = await import('@/api/query');
-const { ChannelCard, ContinueCard, SourceCard, joinList } = await import('../cards');
+const { ChannelCard, ContinueCard, NameCard, SourceCard, joinList } = await import('../cards');
 const { OnNow } = await import('../OnNow');
 const { useImportProgressStore } = await import('@/features/sources/lib/progress');
 
@@ -248,5 +255,32 @@ describe('a source (L2-sources-home-4, L2-sources-home-9)', () => {
     act(() => useImportProgressStore.getState().apply({ sourceId: 'big', phase: 'done', done: 0 }));
     expect(caption()).toBe('Nothing imported yet');
     expect(screen.queryByTestId('source-card-progress')).toBeNull();
+  });
+});
+
+describe('a show by its name', () => {
+  const show = { ref: { sourceId: 's1', contentType: 'series' as const, itemId: 'v1' }, title: 'Harbor Nine', categoryId: '1', backdropUrl: 'http://p/harbor.jpg' };
+  const card = () => screen.getByRole('link', { name: /Harbor Nine/ });
+  beforeEach(() => void (lent.length = 0));
+
+  it('lends the room its colour while it is pointed at', () => {
+    wrap(<NameCard rail={rail} show={show} />);
+    fireEvent.pointerEnter(card(), { pointerType: 'mouse' });
+    expect(lent).toEqual(['http://p/harbor.jpg']);
+    fireEvent.pointerLeave(card());
+    expect(lent).toEqual(['http://p/harbor.jpg', null]);
+  });
+
+  it('opened, it goes with its row, and the room has its own colour again', () => {
+    const { unmount } = wrap(<NameCard rail={rail} show={show} />);
+    fireEvent.pointerEnter(card(), { pointerType: 'mouse' });
+    unmount();
+    expect(lent).toEqual(['http://p/harbor.jpg', null]);
+  });
+
+  it('a card nobody points at takes no colour from one that somebody does', () => {
+    const { unmount } = wrap(<NameCard rail={rail} show={show} />);
+    unmount();
+    expect(lent).toEqual([]);
   });
 });

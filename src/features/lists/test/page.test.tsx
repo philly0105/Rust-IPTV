@@ -842,6 +842,19 @@ describe('Home rails', () => {
     expect(usePlayerStore.getState().zapContext).toEqual({ sourceId: 'src2', listId: 'L1' });
   });
 
+  it('a channel that asks for the PIN says so in place of what is on it', async () => {
+    h.installCore(rpc, [h.coreList('L1', 'Sports', [BBC, ARTE], { onDashboard: true })]);
+    rpc.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    rpc.handlers['parental.check'] = () => [BBC.ref];
+    onAir(BBC, ARTE);
+    h.renderAt('/dashboard', [{ path: '/dashboard', element: <CustomListRails /> }]);
+    const sports = await screen.findByTestId('dashboard-rail-list-L1');
+    const card = await within(sports).findByRole('button', { name: named(/^Play BBC One.*Locked/) });
+    expect(card.textContent).toMatch(/Locked$/);
+    expect(sports.textContent).not.toMatch(/BBC One (now|on air)/i);
+    expect((await within(sports).findByRole('button', { name: named(/^Play Arte/) })).textContent).not.toContain('Locked');
+  });
+
   // v-shell-home-08: with one source, its name under a card with nothing on air read like a programme.
   it('names the source under a card with nothing on only when there are two or more sources', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [CNN], { onDashboard: true })]);

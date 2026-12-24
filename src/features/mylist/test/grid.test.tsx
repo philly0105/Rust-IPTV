@@ -174,6 +174,28 @@ describe('My List as posters', () => {
   });
 });
 
+describe('what asks for the PIN (Ask mode)', () => {
+  beforeEach(() => {
+    rpc.handlers['parental.status'] = () => ({ enabled: true, mode: 'ask', autoAdult: true, unlockMinutes: 15, unlocked: false, failedAttempts: 0 });
+    rpc.handlers['parental.check'] = (a) => (a as { items: { ref: ItemRef }[] }).items.map((i) => i.ref).filter((ref) => ref.itemId === 'm1');
+    rpc.handlers['positions.continueWatching'] = () => [HALF];
+  });
+
+  it('has the lock on its poster, which does not open in place, and on its card above the list', async () => {
+    await open();
+    await waitFor(() => expect(names()).toEqual(['Arrival, Movie, 25% watched, Locked', 'Dark, Show', 'Heat, Movie, Watched']));
+    expect(cells().map((c) => c.querySelector('[data-open-art]') !== null)).toEqual([false, true, true]);
+    expect(within(screen.getByTestId('dashboard-rail-continue-watching')).getByTestId('card-locked')).toBeTruthy();
+  });
+
+  it('and on its line', async () => {
+    localStorage.setItem('mylist.view', 'list');
+    await open();
+    await waitFor(() => expect(screen.getAllByTestId('mylist-row').map((r) => within(r).queryByTestId('row-locked') !== null)).toEqual([true, false, false]));
+    expect(screen.getAllByTestId('mylist-row')[0]!.textContent).toMatch(/Locked.*Movie/);
+  });
+});
+
 describe('what was left half-watched, above My List', () => {
   const shelf = () => screen.queryByTestId('dashboard-rail-continue-watching');
 

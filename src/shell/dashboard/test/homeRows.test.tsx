@@ -3,6 +3,8 @@
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { itemKey, type ItemRef } from '@/api/types';
+
 import { installDomStubs, makeSource, playerMock, renderRoutes, rpcMock, settings } from '../../test/harness';
 import { asked, cardNames, channel, favorite, film, half, hero, heroTitle, homeRoutes, live, mockHome, movie, onAir, radio, row, saved, says, seen, series, show, spoken, type HomeData } from './fixtures';
 
@@ -361,6 +363,83 @@ describe('the rows of titles', () => {
     expect(cardNames(await row('up-next'))).toEqual(['Resume Night Train, 1h left', 'Play Harbor News (US)']);
     expect((await row('up-next')).textContent).not.toMatch(/MULTI-SUB|\|EN\|/);
     expect(cardNames(await row('favorite-vod'))).toEqual(['Quiet Coast (2021), Show']);
+  });
+});
+
+describe('what asks for the PIN (Ask mode)', () => {
+  const ask = { enabled: true, mode: 'ask' as const };
+  const lock = (...refs: ItemRef[]) => {
+    const keys = new Set(refs.map(itemKey));
+    rpcMock.handlers['parental.check'] = (a) => (a as { items: { ref: ItemRef }[] }).items.map((i) => i.ref).filter((ref) => keys.has(itemKey(ref)));
+  };
+  const nameOf = (row: HTMLElement, name: RegExp) => within(row).findByRole('button', { name: says(name) });
+
+  it('a channel keeps what is on to itself, in every row of channels', async () => {
+    mockHome({
+      parental: ask,
+      off: ['hero'],
+      favorites: [favorite(live('c1'), 'Late Club'), favorite(live('c2'), 'News 24')],
+      recent: [seen(live('c3'), 'Night Cinema'), seen(live('c4'), 'Weather Now')],
+      channels: [channel(live('c5'), 'Private One'), channel(live('c6'), 'Sport 1')],
+      nowNext: Object.fromEntries(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((id) => [`s1|live|${id}`, onAir(`On ${id}`, `https://img.test/${id}.jpg`)])),
+    });
+    lock(live('c1'), live('c3'), live('c5'));
+    open();
+    const next = await row('up-next');
+    await waitFor(() => expect(cardNames(next)).toEqual(['Play Late Club, Locked', 'Play News 24, On c2']));
+    expect((await nameOf(next, /^Play Late Club/)).textContent).toContain('Locked');
+    // The channels of the row that says what is on, and those of the source it fills up with.
+    expect(cardNames(await row('on-now'))).toEqual(['Play Weather Now, On c4, 30m left', 'Play Sport 1, On c6, 30m left']);
+    expect(cardNames(await row('recent-live'))).toEqual(['Play Night Cinema, Locked']);
+    const page = screen.getByTestId('dashboard').innerHTML;
+    for (const id of ['c1', 'c3', 'c5']) expect(page).not.toMatch(new RegExp(`On ${id}|${id}\\.jpg`));
+  });
+
+  it('while that is being asked, no row says what is on', async () => {
+    mockHome({ parental: ask, off: ['hero'], favorites: [favorite(live('c1'), 'Late Club')], channels: [channel(live('c5'), 'Private One')], nowNext: { 's1|live|c1': onAir('Behind it'), 's1|live|c5': onAir('Behind that') } });
+    let answer: () => void = () => undefined;
+    rpcMock.handlers['parental.check'] = () => new Promise((r) => (answer = () => r([live('c1'), live('c5')])));
+    open();
+    await nameOf(await row('up-next'), /^Play Late Club/);
+    await waitFor(() => expect(asked('epg.nowNext')).toHaveLength(1));
+    await settle();
+    const rows = screen.getByTestId('dashboard');
+    expect(rows.textContent).not.toMatch(/Behind|Private One/);
+    await act(async () => answer());
+    await waitFor(() => expect(cardNames(rows)).toContain('Play Late Club, Locked'));
+    expect(rows.textContent).not.toMatch(/Behind|Private One/);
+  });
+
+  it('without a guide, the channels of the source themselves are only those that are open', async () => {
+    mockHome({ parental: ask, channels: [channel(live('c1'), 'Late Club'), channel(live('c2'), 'News 24')] });
+    lock(live('c1'));
+    open();
+    expect(cardNames(await row('source-channels'))).toEqual([expect.stringMatching(/^Play News 24/)]);
+  });
+
+  it('a title has the lock on it and does not open in place', async () => {
+    mockHome({ parental: ask, off: ['hero'], half: [signal, half(movie('m9'), 'After Dark')], movies: [film(movie('m3'), 'Late Film'), film(movie('m2'), 'Open Water')], shows: [show(series('v1'), 'Late Show'), show(series('v2'), 'Harbor Nine')] });
+    lock(movie('m3'), movie('m9'), series('v1'));
+    open();
+    const movies = await row('new-movies');
+    const late = await within(movies).findByRole('link', { name: says(/^Late Film.*Locked$/) });
+    expect(within(late).getByTestId('poster-locked')).toBeTruthy();
+    const water = within(movies).getByRole('link', { name: says(/^Open Water/) });
+    expect(water.getAttribute('aria-label')).not.toContain('Locked');
+    // Only a poster with this opens in place (VirtualGrid, OpenCards).
+    expect([late, water].map((poster) => poster.querySelector('[data-open-art]') !== null)).toEqual([false, true]);
+    expect(await within(await row('new-shows')).findByRole('link', { name: says(/^Late Show.*Locked$/) })).toBeTruthy();
+    expect(await nameOf(await row('up-next'), /^Resume After Dark.*Locked$/)).toBeTruthy();
+    expect(screen.getAllByTestId('card-locked')).toHaveLength(2);
+  });
+
+  it('a trending title that a source has asks for itself', async () => {
+    mockHome({ parental: ask, settings: { tmdb: { ...settings().tmdb, enabled: true } } });
+    rpcMock.handlers['tmdb.trending'] = () => [{ tmdbId: 1, mediaType: 'movie', title: 'Far Shore', year: 2026, rating: 8 }];
+    rpcMock.handlers['catalog.search'] = () => ({ live: [], movies: [film(movie('fs'), 'Far Shore (2026)', { titleBase: 'Far Shore', year: 2026 })], series: [] });
+    lock(movie('fs'));
+    open();
+    expect(await within(await row('tmdb-trending')).findByRole('link', { name: says(/^Far Shore \(2026\).*Locked$/) })).toBeTruthy();
   });
 });
 

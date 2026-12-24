@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useLocation, useNavigationType } from 'react-router';
 
-import type { SourceKind } from '@/api/types';
+import { itemKey, type SourceKind } from '@/api/types';
 import { useLongPress } from '@/features/live/hooks/useLongPress';
+import type { LockedLookup } from '@/features/parental/useLocked';
 import { useOpenTitles, type OpenTitleItem } from '@/features/vod/components/OpenTitle';
 import { GridMyListProvider, PosterCard } from '@/features/vod/components/PosterCard';
 import { useCoverWidth } from '@/features/vod/hooks/useCoverWidth';
@@ -34,6 +35,8 @@ export interface TitleGridProps<T> {
   /** The kind of its source, for Play; undefined for one that is gone. */
   kindOf: (item: T) => SourceKind | undefined;
   lookOf: (item: T) => TitleLook;
+  /** What asks for the PIN: marked, and it does not open in place. Nor does what may (undefined). */
+  locked: LockedLookup;
   label: string;
   testId: string;
   onOpen: (item: T) => void;
@@ -49,7 +52,7 @@ const MAX_OPENED = 50;
  * Saved titles as posters that scroll with the page. Each opens in place under the pointer or the
  * keyboard's cursor, which the arrow keys move; a press opens the title's page.
  */
-export function TitleGrid<T>({ items, keyOf, titleOf, kindOf, lookOf, label, testId, onOpen, onMenu }: TitleGridProps<T>) {
+export function TitleGrid<T>({ items, keyOf, titleOf, kindOf, lookOf, locked, label, testId, onOpen, onMenu }: TitleGridProps<T>) {
   const box = useRef<HTMLDivElement>(null);
   const width = useCoverWidth(useSettings().data?.coverSize);
   const [focused, setFocused] = useState(false);
@@ -83,6 +86,7 @@ export function TitleGrid<T>({ items, keyOf, titleOf, kindOf, lookOf, label, tes
   const render = (item: T, index: number, { active }: { active: boolean }): ReactNode => {
     const { ref, title, year, posterUrl } = titleOf(item);
     const { watched, progress, tag, meta, busy } = lookOf(item);
+    const shut = locked(itemKey(ref));
     return (
       <div data-entry-key={keyOf(item)} data-content-type={ref.contentType} className={cn('motion-safe:transition-opacity', busy && 'opacity-50')}>
         <PosterCard
@@ -94,6 +98,8 @@ export function TitleGrid<T>({ items, keyOf, titleOf, kindOf, lookOf, label, tes
           meta={meta}
           sourceId={ref.sourceId}
           watched={watched}
+          locked={shut}
+          opens={shut !== undefined}
           {...(progress === undefined ? {} : { progress })}
           {...(tag
             ? {

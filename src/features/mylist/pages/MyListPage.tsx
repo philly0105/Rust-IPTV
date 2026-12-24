@@ -36,6 +36,7 @@ import {
   LINE_SPACING,
   LibraryPage,
   LinesSkeleton,
+  LocksContext,
   SectionHeader,
   Select,
   SkeletonGrid,
@@ -48,6 +49,7 @@ import {
   landingIndex,
   menuAtFocus,
   useCoverWidth,
+  useLocked,
   usePendingRemovals,
   useRowDrag,
   useRowHeight,
@@ -138,6 +140,7 @@ export function MyListPage() {
   // What was started and not finished, newest first: the shelf at the top, and how far a saved title got.
   const continueQ = useRpcQuery('positions.continueWatching', RESUME_LOOKUP, { staleTime: 30_000 });
   const started = useMemo(() => (continueQ.data ?? []).filter((p) => !hiddenSources.has(p.ref.sourceId)), [continueQ.data, hiddenSources]);
+  const locked = useLocked(useMemo(() => [...view.base, ...started].map((e) => e.ref), [view.base, started]));
   const startedByKey = useMemo(() => {
     const out = new Map<string, PlaybackPosition>();
     for (const p of started) {
@@ -281,6 +284,7 @@ export function MyListPage() {
         added={ago ? t('addedAgo', { time: ago }) : ''}
         addedTitle={Number.isFinite(at) ? dateFormat.format(at) : ''}
         busy={pending.has(key)}
+        locked={locked(key) === true}
         {...(canReorder ? { drag: drag.handlers, held: drag.held === key, drop: drag.over?.key === key && drag.held !== key ? drag.over.side : null } : {})}
         {...progressOf(key)}
         onOpen={open}
@@ -361,6 +365,7 @@ export function MyListPage() {
         titleOf={titleOfEntry}
         kindOf={(e) => sourcesById.get(e.ref.sourceId)?.kind}
         lookOf={lookOf}
+        locked={locked}
         label={title}
         testId="mylist-list"
         onOpen={open}
@@ -429,7 +434,13 @@ export function MyListPage() {
           </>
         )
       }
-      shelf={shelf && <ContinueRow positions={started} sources={sourcesById} />}
+      shelf={
+        shelf && (
+          <LocksContext.Provider value={locked}>
+            <ContinueRow positions={started} sources={sourcesById} />
+          </LocksContext.Provider>
+        )
+      }
     >
       {shelf && view.base.length > 0 && <SectionHeader title={title} className="mt-6 mb-1.5" />}
       {body}

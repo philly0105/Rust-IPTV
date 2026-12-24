@@ -13,7 +13,7 @@ import { itemKey, type Channel, type CustomList } from '@/api/types';
 import { intlLocale } from '@/lib/intl';
 import { timeLeftText } from '@/lib/timeLeft';
 
-import { ChannelCard, DashboardRail, WIDE_CARD, WIDE_CARD_PHONE, airingNow, displayChannelName, errorDescription, plainChannelName, programmeMinutesLeft, programmeProgress, swallowDoubleClick, toast, useDisplayPrefs, useNow, usePendingRemovals, useVisibleSources } from '../deps';
+import { ChannelCard, DashboardRail, WIDE_CARD, WIDE_CARD_PHONE, airingNow, displayChannelName, errorDescription, plainChannelName, programmeMinutesLeft, programmeProgress, swallowDoubleClick, toast, useDisplayPrefs, useLocked, useNow, usePendingRemovals, useVisibleSources } from '../deps';
 import { useListActions } from '../hooks/useListActions';
 import { useListItems } from '../hooks/useLists';
 import { playFromList } from '../lib/play';
@@ -49,7 +49,8 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
     { enabled: refs.length > 0, staleTime: 60_000 },
   );
   const now = useNow(60_000);
-  const airing = useMemo(() => airingNow(nowNext.data, offset, now), [nowNext.data, offset, now]);
+  const locked = useLocked(refs);
+  const airing = useMemo(() => airingNow(nowNext.data, offset, now, locked), [nowNext.data, offset, now, locked]);
   const fmt = new Intl.NumberFormat(intlLocale(i18n.language));
 
   return (
@@ -87,6 +88,7 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
             left={minutes === undefined ? undefined : timeLeftText(minutes, t, i18n.language)}
             sourceName={sourceName.get(c.ref.sourceId)}
             isRadio={c.ref.contentType === 'radio'}
+            locked={locked(itemKey(c.ref))}
             ariaLabel={ts('playTitle', { title: plain })}
             // Right click, the context-menu key and Shift+F10: Home's channel menu (its Play plays from the list too).
             channel={c}

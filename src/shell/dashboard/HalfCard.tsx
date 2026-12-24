@@ -1,17 +1,17 @@
 // Icons Home already shares with the shell: a lucide glyph that the player also uses (Trash2) was
 // grouped into a chunk with player code, which put the player store in Home's first render.
 import { CircleCheck, Info, X } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { NavigateFunction } from 'react-router';
 
 import { useRpcQuery } from '@/api/query';
-import type { ItemRef, PlaybackPosition } from '@/api/types';
+import { itemKey, type ItemRef, type PlaybackPosition } from '@/api/types';
 import { timeLeftText } from '@/lib/timeLeft';
 import { snapshotTitle } from '@/lib/title';
 
-import { ContinueCard, itemPath, type CardMenuItem } from './cards';
+import { ContinueCard, LocksContext, itemPath, type CardMenuItem } from './cards';
 import type { RailCardProps } from './DashboardRail';
 import { useNearView } from './nearView';
 import type { PlayFn } from './play';
@@ -55,10 +55,11 @@ function useBackdrop(ref: ItemRef, near: boolean): string | undefined {
 }
 
 /** Something half-watched: its picture, the episode, the time left, and its menu. A press goes on with it. */
-export function HalfCard({ position: p, rail, play }: { position: PlaybackPosition; rail: RailCardProps; play: PlayFn }) {
+export function HalfCard({ position: p, rail, locked, play }: { position: PlaybackPosition; rail: RailCardProps; /** It asks for the PIN; by default what the page knows (LocksContext). */ locked?: boolean | undefined; play: PlayFn }) {
   const { t, i18n } = useTranslation('shell');
   const navigate = useStableNavigate();
   const [card, setCard] = useState<HTMLElement | null>(null);
+  const known = useContext(LocksContext)(itemKey(p.ref));
   const backdropUrl = useBackdrop(p.ref, useNearView(card));
   const title = halfTitle(p, t);
   const left = minutesLeft(p);
@@ -74,6 +75,7 @@ export function HalfCard({ position: p, rail, play }: { position: PlaybackPositi
       posterUrl={snapshot?.posterUrl}
       backdropUrl={backdropUrl}
       sourceId={p.ref.sourceId}
+      locked={locked ?? known}
       ariaLabel={t('resumeTitle', { title })}
       menu={continueMenu(p, title, navigate, t)}
       onPlay={() => play({ ref: p.ref, episodeId: p.episodeId, title, subtitle: snapshot?.subtitle, posterUrl: snapshot?.posterUrl })}

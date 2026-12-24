@@ -147,13 +147,12 @@ describe('Continue watching on Movies and Shows', () => {
     expect(await remove('Low Water')).toBe(pageScroller());
   });
 
-  it('a title behind the PIN is marked as every poster is', async () => {
+  it('a title behind the PIN is marked as every poster is, and says so', async () => {
     rpcMock.handlers['parental.status'] = () => ({ ...OFF, enabled: true, mode: 'ask' });
     rpcMock.handlers['parental.locks'] = () => [{ sourceId: 'src1', contentType: 'movie', kind: 'item', targetId: 'm2', name: 'Night Ferry', createdAt: '2026-10-15T00:00:00Z' }];
     open();
-    const marks = await within(await row()).findAllByRole('img', { name: 'Locked' });
-    expect(marks).toHaveLength(1);
-    expect(marks[0]!.parentElement!.textContent).toContain('Night Ferry');
+    const marks = await within(await row()).findAllByTestId('card-locked');
+    expect(marks.map((m) => m.closest('button')!.getAttribute('aria-label'))).toEqual([expect.stringMatching(/Night Ferry.*Locked/)]);
   });
 
   it('S saves the one with the focus to My List, under its plain name', async () => {

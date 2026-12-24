@@ -66,5 +66,6 @@ export { archiveText, onAir } from '@/features/live/page/channelView';
 export { ProgramsSheet } from '@/features/live/page/ProgramsSheet';
 export { useFavoriteToggles } from '@/features/live/page/useFavoriteToggles';
 export { useParentalStatus } from '@/features/parental/status';
+export { useLocked } from '@/features/parental/useLocked';
 export { usePlayerStore } from '@/features/player';
 export { canZap, sourceKindOf } from '@/features/player/store';

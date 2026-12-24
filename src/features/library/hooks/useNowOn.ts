@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { invalidate, useRpcQuery } from '@/api/query';
 import { itemKey, type ItemRef } from '@/api/types';
+import type { LockedLookup } from '@/features/parental/useLocked';
 
 import { useSettings } from '../deps';
 
@@ -35,9 +36,10 @@ function useMinuteClock(): number {
 
 /**
  * `entries`: the page's refs in display order; only live and radio ones are asked about. By `itemKey`:
- * null where the guide has nothing, and nothing at all until it has answered.
+ * null where the guide has nothing, and nothing at all until it has answered. What is on a channel that
+ * asks for the PIN (`locked`) is not told: it has null too, and nothing while that is being asked.
  */
-export function useNowOn(entries: readonly ItemRef[]): ReadonlyMap<string, NowOn | null> {
+export function useNowOn(entries: readonly ItemRef[], locked: LockedLookup): ReadonlyMap<string, NowOn | null> {
   const offset = useSettings().data?.epgOffsetMinutes ?? 0;
   const refs = useMemo(() => {
     const seen = new Set<string>();
@@ -63,18 +65,18 @@ export function useNowOn(entries: readonly ItemRef[]): ReadonlyMap<string, NowOn
   const map = useMemo(() => {
     const out = new Map<string, NowOn | null>();
     if (!settled) return out;
-    for (const r of entries) if (r.contentType === 'live' || r.contentType === 'radio') out.set(itemKey(r), null);
+    for (const r of entries) if ((r.contentType === 'live' || r.contentType === 'radio') && locked(itemKey(r)) !== undefined) out.set(itemKey(r), null);
     const at = clock - offset * 60_000;
     for (const [key, nn] of Object.entries(query.data ?? {})) {
       const p = nn.now;
-      if (!p) continue;
+      if (!p || locked(key) !== false) continue;
       const s = Date.parse(p.start);
       const e = Date.parse(p.end);
       if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s || at >= e) continue;
       out.set(key, { title: p.title, progress: Math.max(0, Math.min(1, (at - s) / (e - s))), minutesLeft: Math.max(1, Math.round((e - at) / 60_000)), ...(p.icon ? { icon: p.icon } : {}) });
     }
     return out;
-  }, [query.data, settled, entries, clock, offset]);
+  }, [query.data, settled, entries, locked, clock, offset]);
 
   // A programme that ended since the answer came: ask again, so the next one shows.
   const stale = useMemo(() => {

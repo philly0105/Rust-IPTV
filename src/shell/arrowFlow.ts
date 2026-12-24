@@ -18,6 +18,7 @@
  *   pass a closed list too. An arrow on the way down a page of settings changes none of them. A box
  *   for text of several lines lets go of them where its text begins and ends.
  * - Only while the focus shows: after a press with the mouse the arrows scroll the page, as anywhere.
+ *   With nothing chosen yet they lead into the page, unless that press was on a page already scrolled.
  */
 
 import { PAGE_SCROLLER } from '@/ui/pageScroll';
@@ -77,12 +78,18 @@ export function nextBox(from: Box, boxes: readonly Box[], dir: ArrowDir, loose: 
 
 /** Everything that can take focus, a row's cards that are out of the Tab order included. */
 const TAKES_FOCUS = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]';
+/**
+ * What only the app gives the focus to, to say where someone has come: a title, a message, a panel. A card or
+ * a row out of the Tab order has `tabindex="-1"` too, but it is a control, or its role says what it is.
+ */
+const GIVEN_FOCUS = '[tabindex="-1"]:is(h1, h2, h3, [role="tabpanel"], :not(a, button, input, select, textarea, summary, [role]))';
 
 function stops(root: Element | null): HTMLElement[] {
   if (!root) return [];
   return [...root.querySelectorAll<HTMLElement>(TAKES_FOCUS)].filter(
     (el) =>
       !el.matches(':disabled') &&
+      !el.matches(GIVEN_FOCUS) &&
       !el.closest('[inert], [aria-hidden="true"], [data-arrow-skip]') &&
       // Into a row of tabs or radios at the chosen one: the others are its own arrow keys' business.
       !el.matches(':is([role="tab"], [role="radio"])[tabindex="-1"], input[type="radio"]:not(:checked)') &&
@@ -246,7 +253,11 @@ export function arrowMove(e: KeyboardEvent): (() => void) | null {
   const dir = DIRS[e.key];
   if (!dir || e.defaultPrevented) return null;
   const from = document.activeElement;
-  if (!from || from === document.body || from.id === 'main') return dir === 'up' ? null : enterPage;
+  if (!from || from === document.body || from.id === 'main') {
+    // A press on an empty part gives the page itself the focus. Further down it, the arrows go on from there.
+    const pressed = from?.id === 'main' && from.scrollTop > 0 && !from.matches(':focus-visible');
+    return dir === 'up' || pressed ? null : enterPage;
+  }
   if (!(from instanceof HTMLElement) || !from.matches(':focus-visible') || keepsArrow(from, dir)) return null;
   const to = arrowTarget(from, dir);
   if (to) return () => go(to);

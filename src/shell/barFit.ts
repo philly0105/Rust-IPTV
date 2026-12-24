@@ -23,7 +23,7 @@ function fits(bar: HTMLElement): boolean {
 
 /**
  * The step the bar needs now, for its `data-fit` and for the words it writes out at that step. `key`
- * is what the bar says (the language and the links): it is measured again when that changes, when the
+ * is what the bar says (the language, the links, Back): it is measured again when that changes, when the
  * window or the text size does, and once the fonts are in. The measuring waits for the browser's own
  * layout (a ResizeObserver callback, before paint), so opening a page never forces one.
  */

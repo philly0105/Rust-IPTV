@@ -87,7 +87,7 @@ describe('ProgressBar', () => {
   });
 });
 
-describe('bars on artwork are glass in every theme (round 2: light posters drew a white track and a brown fill)', () => {
+describe('bars on artwork are glass in every theme', () => {
   const position = (id: string, positionSeconds: number, watched = false): [string, PlaybackPosition] => [
     id,
     { ref: { sourceId: 's1', contentType: 'series', itemId: 'show' }, episodeId: id, positionSeconds, durationSeconds: 1000, updatedAt: '2026-10-10T00:00:00Z', watched },
@@ -101,7 +101,7 @@ describe('bars on artwork are glass in every theme (round 2: light posters drew 
     durationSeconds: 1000,
   });
 
-  it('a poster card: glass bar on a glass band, drawn only (the link says how far)', () => {
+  it('a poster card: a glass bar inside the picture, drawn only (the link says how far)', () => {
     wrap(<PosterCard title="Halfway" href="/b" progress={0.4} />);
     const link = screen.getByRole('link', { name: /^Halfway/ });
     expect(link.getAttribute('aria-label')).toMatch(/40%/);
@@ -111,9 +111,8 @@ describe('bars on artwork are glass in every theme (round 2: light posters drew 
     expect(bar.className).toContain('bg-glass-strong');
     expect(bar.className).not.toContain('bg-on-glass/20');
     expect(bar.getAttribute('aria-hidden')).toBe('true');
-    // The band under it is glass too, not the theme's scrim (lighter in light).
-    expect(bar.parentElement!.className).toContain('bg-glass/60');
-    expect(bar.parentElement!.className).not.toContain('bg-scrim');
+    // The track is dark enough by itself: no band over the picture.
+    expect(bar.parentElement!.className).not.toMatch(/\bbg-/);
   });
 
   it('a My List card: glass bar, and the watched mark is the kit chip in the top-end corner', () => {
@@ -134,7 +133,7 @@ describe('bars on artwork are glass in every theme (round 2: light posters drew 
     const chip = within(heat!).getByTestId('mylist-watched');
     expect(chip.getAttribute('aria-hidden')).toBe('true');
     expect(chip.className).toContain('rounded-full');
-    expect(chip.className).toContain('bg-glass-strong');
+    expect(chip.className).toContain('on-pale');
     expect(chip.className).toContain('end-1.5');
     expect(chip.textContent).toBe('');
   });
@@ -166,7 +165,7 @@ describe('bars on artwork are glass in every theme (round 2: light posters drew 
     expect(bar.getAttribute('aria-hidden')).toBe('true');
     // A finished episode carried a full-width progress bar in the progress colour.
     expect(bars(watched)).toHaveLength(0);
-    expect(watched!.querySelector('.bg-glass-strong.rounded-full')).not.toBeNull();
+    expect(watched!.querySelector('.on-pale.rounded-full svg')).not.toBeNull();
   });
 
   it('Up next thumbnails: a glass bar, drawn only', () => {
@@ -178,13 +177,11 @@ describe('bars on artwork are glass in every theme (round 2: light posters drew 
 });
 
 describe('WatchedChip', () => {
-  it('is a small round glass tick, hidden from assistive tech, never amber', () => {
+  it('is a small round pale tick, hidden from assistive tech: watched is a state that is on', () => {
     render(<WatchedChip testId="w" className="absolute" />);
     const chip = screen.getByTestId('w');
     expect(chip.getAttribute('aria-hidden')).toBe('true');
-    expect(chip.className).toMatch(/size-5/);
-    expect(chip.className).toContain('text-on-glass');
-    expect(chip.className).not.toMatch(/accent/);
+    expect(chip.className.split(' ')).toEqual(expect.arrayContaining(['size-6', 'rounded-full', 'on-pale']));
     expect(chip.querySelector('svg')).not.toBeNull();
   });
 });
@@ -216,11 +213,12 @@ describe('Dialog header (round 2: the close button sat 8 px below the title and 
     const close = screen.getByRole('button', { name: 'Close' });
     const box = close.parentElement!;
     expect(box.hasAttribute('data-dialog-close-box')).toBe(true);
-    expect(box.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'h-[calc(24rem/15)]', 'items-center', 'shrink-0']));
+    expect(box.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'items-center', 'shrink-0']));
     // The same line height as the title, so the two centre on each other.
     const css = readFileSync(join(STYLES, 'globals.css'), 'utf8');
-    expect(css).toMatch(/--text-title-sm--line-height:\s*calc\(24rem \/ 15\)/);
-    expect(screen.getByRole('heading', { name: "What's new" }).className).toContain('text-title-sm');
+    const [size, line] = [/--text-title:\s*([\d.]+)rem/, /--text-title--line-height:\s*([\d.]+)/].map((re) => Number(re.exec(css)![1])) as [number, number];
+    expect(Number(/h-\[([\d.]+)rem\]/.exec(box.className)![1])).toBeCloseTo(size * line, 5);
+    expect(screen.getByRole('heading', { name: "What's new" }).className.split(' ')).toContain('text-title');
   });
 
   it('a drawer keeps its close button at the end of its header bar', () => {
@@ -318,24 +316,24 @@ describe('Slider', () => {
     expect(onValueChange).toHaveBeenCalledWith(7);
   });
 
-  it('draws its fill in the mark tone, flips it for RTL, and gives the thumb a 3:1 outline', () => {
+  it('draws its fill and its thumb in the mark tone, and flips the fill for RTL', () => {
     const css = readFileSync(join(STYLES, 'globals.css'), 'utf8');
     const block = /@utility slider \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
     expect(block).not.toBe('');
     expect(block).toMatch(/appearance:\s*none/);
     expect(block).toMatch(/linear-gradient\(to var\(--slider-to\), var\(--color-accent-mark\) var\(--slider-fill/);
     expect(block).toMatch(/:dir\(rtl\)\)\s*\{\s*--slider-to:\s*left/);
-    // The unfilled track has the control border; the thumb, the mark outline and a surface ring.
-    expect(block).toMatch(/linear-gradient\(var\(--color-border\), var\(--color-border\)\) border-box/);
-    expect(block).toMatch(/-webkit-slider-thumb \{[^}]*border: 2px solid var\(--color-accent-mark\)/);
-    expect(block).toMatch(/-moz-range-thumb \{[^}]*border: 2px solid var\(--color-accent-mark\)/);
+    // contrast.test.ts holds the rest of the track (--slider-rest) to 3:1 on every surface.
+    expect(block.match(/var\(--slider-rest\) var\(--slider-fill, 0%\)/g)).toHaveLength(2);
+    expect(block).toMatch(/-webkit-slider-thumb \{[^}]*background: var\(--color-accent-mark\)/);
+    expect(block).toMatch(/-moz-range-thumb \{[^}]*background: var\(--color-accent-mark\)/);
     // A 1rem thumb: the Appearance UI scale ticks place themselves for it.
     expect(block).toMatch(/--slider-thumb:\s*1rem/);
   });
 });
 
 describe('FilterChip', () => {
-  it('is a toggle button; on is inverted, never amber; dot and count are optional', () => {
+  it('is a toggle button; on is pale, off is a bare word; dot and count are optional', () => {
     const onClick = vi.fn();
     render(
       <div role="group" aria-label="Genres">
@@ -351,18 +349,11 @@ describe('FilterChip', () => {
     const on = screen.getByRole('button', { name: /News\s*30\+/ });
     expect(off.getAttribute('aria-pressed')).toBe('false');
     expect(on.getAttribute('aria-pressed')).toBe('true');
-    expect(on.className).toMatch(/\bbg-fg\b/);
-    expect(on.className).toMatch(/\btext-bg\b/);
-    for (const chip of [off, on]) {
-      expect(chip.className).not.toMatch(/accent/);
-      expect(chip.className).toContain('rounded-full');
-      // As tall as an sm button or field, so a chip row lines up with the controls beside it.
-      expect(chip.className.split(' ')).toEqual(expect.arrayContaining(['h-8', 'text-body-sm']));
-    }
-    expect(off.className).toContain('bg-surface-2');
-    // A resting chip's label is in the full text tone (the muted one read as a disabled tag); its count stays quiet.
-    expect(off.className.split(' ')).toContain('text-fg');
-    expect(off.className).not.toMatch(/(^| )text-fg-muted( |$)/);
+    expect(on.className.split(' ')).toContain('on-pale');
+    // No fill at rest, so in a long row the chip that is on is found at a glance.
+    expect(off.className.split(' ').filter((c) => /^(bg-|on-|pill-)/.test(c))).toEqual([]);
+    expect(off.className.split(' ')).toEqual(expect.arrayContaining(['hover:bg-active', 'hover:text-fg', 'active:bg-pressed']));
+    for (const chip of [off, on]) expect(chip.className.split(' ')).toEqual(expect.arrayContaining(['h-10', 'rounded-control', 'text-ui']));
     expect((off.querySelector('span[aria-hidden]') as HTMLElement).style.background).toBe('rgb(71, 189, 128)');
     fireEvent.click(off);
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -400,11 +391,11 @@ describe('SegmentedControl: compact size and segments that say why they are out'
 
   it('the compact size tightens the track and the segments', () => {
     render(<SegmentedControl label="View" value="b" onChange={() => {}} options={options.slice(1)} size="sm" testId="view" />);
-    expect(screen.getByTestId('view').className.split(' ')).toEqual(expect.arrayContaining(['p-0.5', 'gap-0.5', 'rounded-md', 'outline-edge']));
-    expect(screen.getByRole('radio', { name: 'Grid' }).className.split(' ')).toEqual(expect.arrayContaining(['min-h-7', 'px-2', 'rounded-sm', 'bg-raised']));
+    expect(screen.getByTestId('view').className.split(' ')).toEqual(expect.arrayContaining(['p-0.5', 'gap-0.5', 'rounded-control', 'pill-dark']));
+    expect(screen.getByRole('radio', { name: 'Grid' }).className.split(' ')).toEqual(expect.arrayContaining(['min-h-8', 'px-3', 'rounded-control', 'on-pale']));
   });
 
-  it('draws the track edge as an outline inside it, so md and sm stand as tall as md and sm buttons and keep their frame in forced colours', () => {
+  it('has no border, so md and sm stand as tall as md and sm buttons, and an outline for a frame in forced colours', () => {
     render(
       <>
         <SegmentedControl label="View" value="b" onChange={() => {}} options={options.slice(1)} testId="md" />
@@ -413,15 +404,14 @@ describe('SegmentedControl: compact size and segments that say why they are out'
     );
     for (const id of ['md', 'sm']) {
       const track = screen.getByTestId(id).className.split(' ');
-      // A border would add 2 px to the 30 px segment and its padding (h-10 for md, h-8 for sm).
-      expect(track).toEqual(expect.arrayContaining(['outline-1', '-outline-offset-1', 'outline-edge']));
+      // A border would add 2 px to the segment and its padding (h-11 for md, h-9 for sm).
       expect(track.some((c) => /^border(-|$)/.test(c)), id).toBe(false);
-      // Forced colours drop box-shadow, so a ring would leave the unchosen segments as loose text;
-      // they repaint an outline in the system's text colour instead.
-      expect(track.some((c) => /^ring(-|$)/.test(c)), id).toBe(false);
+      // Forced colours drop the fill and its hairline (a box-shadow), which would leave the unchosen
+      // segments as loose text; they repaint an outline in the system's text colour instead.
+      expect(track).toEqual(expect.arrayContaining(['forced-colors:outline-1', 'forced-colors:-outline-offset-1']));
       expect(track.some((c) => c.startsWith('forced-color-adjust')), id).toBe(false);
     }
     expect(screen.getByTestId('md').className.split(' ')).toContain('p-1');
-    expect(screen.getAllByRole('radio', { name: 'Grid' })[0]!.className.split(' ')).toContain('min-h-8');
+    expect(screen.getAllByRole('radio', { name: 'Grid' })[0]!.className.split(' ')).toContain('min-h-9');
   });
 });

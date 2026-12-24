@@ -17,14 +17,14 @@ describe('Toggle in RTL (R6-r2 F1)', () => {
       </div>,
     );
     const thumb = () => container.querySelector('[role="switch"] > span')!;
-    expect(thumb().className).toContain('translate-x-5.5');
-    expect(thumb().className).toContain('rtl:-translate-x-5.5');
+    expect(thumb().className).toContain('translate-x-6.25');
+    expect(thumb().className).toContain('rtl:-translate-x-6.25');
     rerender(
       <div dir="rtl">
         <Toggle label="Autoplay" checked={false} onChange={() => {}} />
       </div>,
     );
-    expect(thumb().className).toContain('rtl:-translate-x-0.5');
+    expect(thumb().className).toContain('rtl:-translate-x-0.75');
   });
 });
 
@@ -36,12 +36,12 @@ describe('SearchInput uses logical positions (R6-r2 F8)', () => {
       </div>,
     );
     const icon = container.querySelector('svg')!;
-    expect(icon.getAttribute('class')).toContain('start-3');
-    expect(icon.getAttribute('class')).not.toMatch(/\bleft-3\b/);
+    expect(icon.getAttribute('class')).toContain('start-4');
+    expect(icon.getAttribute('class')).not.toMatch(/\bleft-/);
     const clear = screen.getByRole('button', { name: /clear/i });
-    expect(clear.className).toContain('end-1');
-    expect(clear.className).not.toMatch(/\bright-1\b/);
-    expect(screen.getByRole('searchbox').className).toMatch(/\bps-9\b.*\bpe-9\b/);
+    expect(clear.className).toContain('end-1.5');
+    expect(clear.className).not.toMatch(/\bright-/);
+    expect(screen.getByRole('searchbox').className).toMatch(/\bps-10\.5\b.*\bpe-10\b/);
   });
 });
 

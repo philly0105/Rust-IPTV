@@ -282,6 +282,18 @@ for (const theme of THEMES) {
       });
     });
 
+    // The thumb says the value (the mark tone, 3:1 above); the filled part repeats it.
+    it('a slider: the rest of its track reaches 3:1 on every surface, and its white part 2.5:1 on the rest', () => {
+      const rest = paint(/--slider-rest:\s*([^;]+);/.exec(utility('slider'))![1]!)!;
+      inEveryRoom(theme, (tok, needs) => {
+        for (const s of [...SURFACES, 'deep'] as const) {
+          const track = on(rest, tok(s).rgb);
+          needs(contrast(track, tok(s).rgb), 3, `the rest of the track on ${s}`);
+          needs(contrast(tok('accent-mark').rgb, track), 2.5, `the fill on the track on ${s}`);
+        }
+      });
+    });
+
     it('badges keep 4.5:1 text on their fill over each surface', () => {
       inEveryRoom(theme, (tok, needs) => {
         for (const tone of ['neutral', 'success', 'warning', 'danger'] as const) {

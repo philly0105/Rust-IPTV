@@ -27,7 +27,7 @@ export function useAddToListMenuItem(channel: Channel | null): MenuAction | null
   }, [channel, t]);
 }
 
-/** The Live channel list's rows (ChannelList.tsx). */
+/** The channels of Live's lists (ChannelGrid.tsx). */
 const ROW_SELECTOR = '[data-testid="channel-list"] [data-row-index]';
 
 /**
@@ -40,8 +40,8 @@ const ROW_SELECTOR = '[data-testid="channel-list"] [data-row-index]';
  * channel row, so everywhere else `l` keeps its playback meaning.
  *
  * `resolve` maps the row's `data-row-index` to its channel, so a press right
- * after an arrow key acts on the row under focus even before `focused`
- * (reported by ChannelList once the cursor settles) catches up.
+ * after an arrow key acts on the row under focus even before `focused` (the
+ * channel the page heard of last) catches up.
  */
 export function useAddToListShortcut(focused: Channel | undefined, resolve?: (rowIndex: number) => Channel | undefined): void {
   const latest = useRef({ focused, resolve });

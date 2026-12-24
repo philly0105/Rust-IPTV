@@ -1,5 +1,5 @@
-// useListChannels (contract C3): a custom list as PagedChannels for the Live
-// ChannelList. The whole list loads at once; now/next and favorite flags are
+// useListChannels (contract C3): a custom list as PagedChannels, for Live's
+// grid and lines of channels. The whole list loads at once; now/next and favorite flags are
 // asked only for the chunks on screen; dropped channels come back apart.
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';

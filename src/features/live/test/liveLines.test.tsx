@@ -176,7 +176,7 @@ describe('under a finger', () => {
   it('there is a button for the menu, which nothing has to be over', async () => {
     source([makeChannel(0)]);
     await list();
-    const more = screen.getByRole('button', { name: 'More actions for Channel 0' });
+    const more = within(screen.getByTestId('channel-list')).getByRole('button', { name: 'More actions for Channel 0' });
     expect(more.className).toContain('[@media(hover:none)]:opacity-100');
     fireEvent.click(more);
     expect(await screen.findByRole('menu', { name: 'Channel 0' })).toBeTruthy();

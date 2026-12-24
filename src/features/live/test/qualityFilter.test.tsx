@@ -10,7 +10,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, Page, PageQuery, Settings } from '@/api/types';
 
-import { resetChannelListMemory } from '../components/ChannelList';
 import { EpgGridPage } from '../components/EpgGridPage';
 import { LivePage } from '../components/LivePage';
 import { installDomStubs, makeChannel, renderAt, settings } from './harness';
@@ -97,7 +96,6 @@ beforeEach(() => {
   h['recent.list'] = () => [];
   h['remote.status'] = () => ({ running: false, port: 7310 });
   h['catalog.item'] = (a) => makeChannel(Number((a as { ref: { itemId: string } }).ref.itemId.slice(1)));
-  resetChannelListMemory();
   fakes.usePlayerStore.setState({ source: undefined } as never);
 });
 afterEach(() => {

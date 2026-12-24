@@ -1,6 +1,6 @@
 /**
- * `useListChannels(listId)`: a custom list as `PagedChannels`, so the Live
- * `ChannelList` renders it unchanged.
+ * `useListChannels(listId)`: a custom list as `PagedChannels`, so Live's grid and
+ * lines of channels (`ChannelGrid`) show it as they show a group.
  *
  * A list holds at most 2000 channels, so `lists.items` loads it whole. The
  * extras (now/next and favorite flags) follow the visible rows the way

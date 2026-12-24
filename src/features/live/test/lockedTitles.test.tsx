@@ -1,23 +1,20 @@
 /**
  * In parental Ask mode Live shows no programme title anywhere while the lock list is still
- * loading: the list, the top of the page, the channel menu, the guide ribbon and the idle card wait
+ * loading: the list, the top of the page, the channel menu and a channel's own programmes wait
  * for it, because any channel may be locked until it is in. Once it lands, the locked channel gets
  * its mark and the open ones their titles, in the same rows. A locked channel's titles never show.
  */
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { I18nextProvider } from 'react-i18next';
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { itemKey, type Channel, type ItemRef, type Page, type PageQuery, type ParentalLock } from '@/api/types';
 import { CATCHUP_RESUME_KEY } from '@/features/player/catchupResume';
 
 import { ArchivePage } from '../components/ArchivePage';
-import { EpgRibbon } from '../components/EpgRibbon';
 import { LivePage } from '../components/LivePage';
-import { StageIdle } from '../components/StageIdle';
 import { HOUR, MINUTE } from '../lib/epgTime';
 import { resetChannelGridMemory } from '../page/ChannelGrid';
-import { i18n, installDomStubs, makeChannel, program, renderAt, settings } from './harness';
+import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};

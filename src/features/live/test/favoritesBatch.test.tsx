@@ -10,7 +10,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Channel, ItemRef } from '@/api/types';
 
-import { resetChannelListMemory } from '../components/ChannelList';
 import { LivePage } from '../components/LivePage';
 import { MINUTE } from '../lib/epgTime';
 import { installDomStubs, makeChannel, program, renderAt, settings } from './harness';
@@ -89,7 +88,6 @@ beforeEach(() => {
     const refs = (a as { refs: ItemRef[] }).refs;
     return later(1 + Math.max(...refs.map(indexOf)), () => refs.map((r) => ({ item: makeChannel(indexOf(r)) as Channel })));
   };
-  resetChannelListMemory();
 });
 afterEach(() => cleanup());
 

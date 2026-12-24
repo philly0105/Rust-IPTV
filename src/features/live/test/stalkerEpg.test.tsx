@@ -115,7 +115,7 @@ async function programmes(kind: 'stalker' | 'xtream', i = 0) {
   return screen.findByRole('dialog', { name: `Programmes on Channel ${i}` });
 }
 /** What the sheet lists: each programme, and whether it is over, on, or to come. */
-const listed = (sheet: HTMLElement) => [...sheet.querySelectorAll<HTMLElement>('[data-when]')].map((r) => `${r.dataset['when']}: ${within(r).getByTitle(/./).textContent}`);
+const listed = (sheet: HTMLElement) => [...sheet.querySelectorAll<HTMLElement>('[data-when]')].map((r) => `${r.dataset['when']}: ${r.querySelector('[dir="auto"]')?.textContent}`);
 
 describe('the programmes of a channel on a Stalker source', () => {
   it("are the portal's own when there is no XMLTV", async () => {
@@ -191,7 +191,9 @@ describe('the programmes of a channel on a Stalker source', () => {
     };
     const sheet = await programmes('stalker');
     expect(await within(sheet).findByText(/portal down/)).toBeTruthy();
-    expect(within(sheet).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    rpcMock.handlers['stalker.epg'] = () => [program('Portal again', Date.now() - 10 * MINUTE, Date.now() + 20 * MINUTE)];
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Retry' }));
+    expect(await within(sheet).findByText('Portal again')).toBeTruthy();
   });
 
   it('are never asked of a portal for other source kinds', async () => {

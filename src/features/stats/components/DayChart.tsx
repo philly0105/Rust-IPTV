@@ -33,17 +33,13 @@ import { barPercent, chartScale, labelsFit, showDayLabel } from '../lib/chart';
 import { dayOfMonthLabel, formatAxisHours, formatAxisMinutes, formatWatchTime, longDayLabel, narrowWeekdayLabel, weekdayLabel } from '../lib/format';
 
 /**
- * Movies and series: the neutral muted tone, a second colour beside the accent rather than a tint
- * of it (a half-strength amber read as brown on the dark page and as tan in light). It is a text
- * tone, so it clears 3:1 on the page in every theme, and it stays apart from every accent choice.
+ * Movies and series: the room's own tone beside the white of live, a third darker, so the two stay
+ * apart for everyone (contrast.test.ts holds both against the page and each other in every room).
  * Hatching under forced colours, where fills are dropped. The legend tiles, the tooltip and the
  * table view name both series, so the pair is never told apart by colour alone.
  */
-export const VOD_FILL = 'bg-fg-muted forced-colors:bg-[repeating-linear-gradient(135deg,CanvasText_0_1.5px,transparent_1.5px_5px)]';
-/**
- * Live: the accent's mark tone, the amber of the progress bars in both themes.
- * `bg-accent` is the text tone, deep brown in light, which made the light chart read as another brand.
- */
+export const VOD_FILL = 'bg-light forced-colors:bg-[repeating-linear-gradient(135deg,CanvasText_0_1.5px,transparent_1.5px_5px)]';
+/** Live: the white of every progress bar. */
 export const LIVE_FILL = 'bg-accent-mark forced-colors:bg-[CanvasText]';
 
 export interface DayChartProps {
@@ -292,7 +288,7 @@ function DayCard({ day, first, last, top }: { day: WatchStatsDay; first: boolean
       aria-hidden
       data-testid="stats-day-card"
       className={cn(
-        'pointer-events-none absolute z-10 mb-2 w-max max-w-56 rounded-lg border border-edge bg-surface-3 px-3 py-2 text-xs shadow-2',
+        'pointer-events-none absolute z-10 mb-2 w-max max-w-72 rounded-lg bg-deep px-3 py-2 text-xs shadow-2',
         // Edge days open inward, so the card never leaves the plot.
         first ? 'start-0' : last ? 'end-0' : 'start-1/2 -translate-x-1/2 rtl:translate-x-1/2',
       )}
@@ -303,11 +299,11 @@ function DayCard({ day, first, last, top }: { day: WatchStatsDay; first: boolean
       <ul className="mt-1 flex flex-col gap-0.5 text-fg-muted">
         <li className="flex items-center gap-1.5">
           <span className={cn('size-2 rounded-[2px]', LIVE_FILL)} />
-          {t('live')} <span className="ms-auto ps-3 tabular-nums text-fg">{time(day.liveSeconds)}</span>
+          {t('live')} <span className="ms-auto ps-3 whitespace-nowrap tabular-nums text-fg">{time(day.liveSeconds)}</span>
         </li>
         <li className="flex items-center gap-1.5">
           <span className={cn('size-2 rounded-[2px]', VOD_FILL)} />
-          {t('vod')} <span className="ms-auto ps-3 tabular-nums text-fg">{time(day.vodSeconds)}</span>
+          {t('vod')} <span className="ms-auto ps-3 whitespace-nowrap tabular-nums text-fg">{time(day.vodSeconds)}</span>
         </li>
       </ul>
     </div>

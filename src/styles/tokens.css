@@ -17,7 +17,8 @@
  *              through what someone has to read
  *   lift       a dark button under the pointer, a raised thumb
  *   pale, ink  "this is on": the chosen chip, tab, segment, row, and the text on it
- *   light      the glow around the player, bars in a chart
+ *   light      the room's own tone as a mark: the second part of a chart's bars, the line where a
+ *              dragged row lands
  *
  * Lines. --color-divider and --color-edge are hairlines (decorative: a container is told by its
  * fill). --color-border is the edge of a control someone types into or switches, where the edge is
@@ -152,7 +153,7 @@
   --color-lift: #47564c;
   --color-pale: #d6e8dd;
   --color-ink: #111b15;
-  --color-light: #6d907b;
+  --color-light: #85a893;
   --color-accent: #d6e8dd;
   --color-accent-hover: #ffffff;
   --color-accent-pressed: #bfd1c6;

@@ -190,7 +190,7 @@ A page scroller keeps its scrollbar's room even when its page fits (`scrollbar-g
 
 So set `--svc-gutter` once, on `:root[data-service='<id>']`, and nothing else: no `padding-inline` on `top-bar`, no `max-width` on `top-bar-inner`. A rule that pads part of the page by its own amount puts that part off the line.
 
-Title pages inside a tab also carry the banner's action hooks. The detail page's action row is `data-svc="title-actions"`: its text buttons (Play, Resume, the episode's Play, Trailer) carry `data-svc="action"` with the first `primary` and the rest `secondary`. Its round buttons sit in `data-svc="title-icons"` (also under the player while one plays): My List, Favorite, Watched, Download, Start over and More, each `action` and `secondary`, with `data-icon-only="true"` while it shows no words (My List names itself from 40rem up). A rule on `[data-svc='action'][data-variant='primary']` reaches the title page's Play as it reaches the banner's; scope with `[data-svc='hero-actions']` or `[data-svc='title-actions']` when the two should differ. Outside a tab the same pages carry none of these.
+Title pages inside a tab also carry the banner's action hooks. The detail page's action row is `data-svc="title-actions"`: its buttons (Play or Resume, My List and the menu) carry `data-svc="action"`, the first `primary` and the rest `secondary`, with `data-icon-only="true"` on the menu's, which shows no words. A rule on `[data-svc='action'][data-variant='primary']` reaches the title page's Play as it reaches the banner's; scope with `[data-svc='hero-actions']` or `[data-svc='title-actions']` when the two should differ. Outside a tab the same pages carry none of these.
 
 ### Restyling the top bar from CSS
 

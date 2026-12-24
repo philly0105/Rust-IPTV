@@ -382,7 +382,7 @@
   margin-top: 0.375rem;
 }
 /* A title page's actions are the banner's, so Play reads the same in both places. */
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
   height: calc(44rem / 15);
   padding-inline: 1.4rem 1.75rem;
   border: 0;
@@ -393,28 +393,28 @@
   box-shadow: none;
 }
 /* Play is a white fill with black type; the rest are a translucent grey with white type. */
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary'] {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary'] {
   background: #ffffff;
   color: #000000;
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary']:hover {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary']:hover {
   background: rgb(255 255 255 / 0.75);
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='primary']:active {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='primary']:active {
   background: rgb(255 255 255 / 0.6);
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary'] {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary'] {
   background: rgb(109 109 110 / 0.7);
   color: #ffffff;
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:hover {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:hover {
   background: rgb(109 109 110 / 0.45);
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-variant='secondary']:active {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-variant='secondary']:active {
   background: rgb(109 109 110 / 0.3);
 }
 /* An icon-only action (My List) is the service's round outlined control, the same as in the preview. */
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   flex: none;
   width: calc(44rem / 15);
   min-width: 0;
@@ -425,19 +425,19 @@
   background: rgb(42 42 42 / 0.6);
   color: #ffffff;
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only]:hover {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only]:hover {
   border-color: #ffffff;
   background: rgb(255 255 255 / 0.12);
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only]:active {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only]:active {
   background: rgb(255 255 255 / 0.2);
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] svg {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] svg {
   flex: none;
   width: 1.25rem;
   height: 1.25rem;
 }
-:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
+:root[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
   box-shadow: 0 0 0 3px var(--color-glow);
@@ -973,7 +973,7 @@
   html:not([data-reduced-motion='true'])[data-service='netflix'] [data-svc='hero-slides'] > [data-svc='hero-slide'][data-state='active'] [data-svc='hero-copy'] {
     animation: nf-copy-in 900ms cubic-bezier(0.2, 0.7, 0.2, 1) 420ms both;
   }
-  html:not([data-reduced-motion='true'])[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='netflix'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
     transition:
       background-color 200ms ease,
       border-color 200ms ease;

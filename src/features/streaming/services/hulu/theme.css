@@ -366,7 +366,7 @@
 :root[data-service='hulu'] [data-svc='hero-actions'] {
   gap: 0.625rem;
 }
-:root[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+:root[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
   box-sizing: border-box;
   block-size: calc(46rem / 15);
   min-block-size: calc(46rem / 15);
@@ -379,7 +379,7 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
-:root[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   inline-size: calc(46rem / 15);
   padding-inline: 0;
   justify-content: center;
@@ -396,7 +396,7 @@
   --color-focus: var(--hulu-green);
 }
 :root[data-service='hulu'] [data-svc='hero'] :is(a, button):focus-visible,
-:root[data-service='hulu'] :is([data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action']:focus-visible {
+:root[data-service='hulu'] [data-svc='title-actions'] [data-svc='action']:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   box-shadow: 0 0 0 6px rgb(4 4 5 / 0.92);
@@ -763,14 +763,14 @@
       background-color 120ms cubic-bezier(0.4, 0, 0.2, 1),
       transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
   }
-  html:not([data-reduced-motion='true'])[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions']) [data-svc='action'] {
+  html:not([data-reduced-motion='true'])[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='panel-actions']) [data-svc='action'] {
     transition:
       background-color 120ms cubic-bezier(0.4, 0, 0.2, 1),
       color 120ms cubic-bezier(0.4, 0, 0.2, 1),
       transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   /* Buttons dip a hair when pressed: flat feedback, no spring. */
-  html:not([data-reduced-motion='true'])[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions']) [data-svc='action']:active {
+  html:not([data-reduced-motion='true'])[data-service='hulu'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='panel-actions']) [data-svc='action']:active {
     transform: scale(0.97);
   }
   /* The banner copy comes up short and quick after the cross-dissolve starts. */

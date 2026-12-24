@@ -303,7 +303,7 @@
 }
 /* A title page's Play, Resume or Episodes and its round buttons are the banner's buttons, at the
    banner's size. */
-:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
   height: calc(42rem / 15);
   padding-inline: 1.25rem;
   font-size: calc(14rem / 15);
@@ -335,7 +335,7 @@
   padding-inline: 0;
   letter-spacing: 0;
 }
-:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='crunchyroll'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   inline-size: calc(42rem / 15);
   padding-inline: 0;
 }

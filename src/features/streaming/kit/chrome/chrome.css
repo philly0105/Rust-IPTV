@@ -64,19 +64,6 @@
   overflow-y: auto;
 }
 
-/* The app's movie and series pages cap their columns at 120rem. Inside a tab nothing is capped, so
-   their hero, rows and See all run to the tab's gutter like Home's. Outside a tab they are unchanged. */
-:where([data-svc='page'] [data-svc-page='title'] [class~='max-w-[120rem]']) {
-  max-width: none;
-}
-/* On a phone the detail page's hero keeps only a small top padding, which would leave its poster
-   under an overlay top bar. Inside a tab it starts below the bar (the offset is 0 under a solid
-   one). Not in :where(): it has to outweigh the page's own padding class. */
-@media (max-width: 639px) {
-  [data-svc='page'] [data-svc-page='title'] :has(> [data-testid='vod-detail-poster']) {
-    padding-top: calc(var(--svc-top-bar-offset, 0px) + 1.5rem);
-  }
-}
 
 /* Top bar */
 

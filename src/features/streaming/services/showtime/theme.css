@@ -394,14 +394,14 @@
    A title page's action row and its round buttons take the banner's treatment, so Play reads the
    same in both places. */
 :root[data-service='showtime']
-  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='preview-actions'], [data-svc='panel-actions'])
+  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='preview-actions'], [data-svc='panel-actions'])
   [data-svc='action'] {
   border-radius: var(--radius-xs);
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'] {
+:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'] {
   height: calc(46rem / 15);
   padding-inline: 1.625rem;
   font-size: calc(13rem / 15);
@@ -409,14 +409,14 @@
 /* On a phone the three banner buttons share one line: less padding and tracking make the room. */
 :root[data-service='showtime']
   [data-svc='chrome'][data-phone]
-  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'])
+  :is([data-svc='hero-actions'], [data-svc='title-actions'])
   [data-svc='action']:not([data-icon-only]) {
   padding-inline: 0.75rem;
   letter-spacing: 0.08em;
 }
 /* An icon-only button stays a square the height of its neighbours. Text padding on it would
    squeeze its icon to nothing. */
-:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons']) [data-svc='action'][data-icon-only] {
+:root[data-service='showtime'] :is([data-svc='hero-actions'], [data-svc='title-actions']) [data-svc='action'][data-icon-only] {
   width: calc(46rem / 15);
   padding-inline: 0;
   letter-spacing: 0;
@@ -428,14 +428,14 @@
 /* The empty and error panels' second action is the same button as the banner's, so it takes the
    same white outline. */
 :root[data-service='showtime']
-  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions'])
+  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='panel-actions'])
   [data-svc='action'][data-variant='secondary'] {
   border: 2px solid rgb(255 255 255 / 0.85);
   background: rgb(0 0 0 / 0.35);
   color: #ffffff;
 }
 :root[data-service='showtime']
-  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions'])
+  :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='panel-actions'])
   [data-svc='action'][data-variant='secondary']:hover {
   border-color: #ffffff;
   background: #ffffff;
@@ -830,7 +830,7 @@
     transition: color var(--svc-hover-ms) var(--svc-ease);
   }
   html:not([data-reduced-motion='true'])[data-service='showtime']
-    :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='title-icons'], [data-svc='panel-actions'])
+    :is([data-svc='hero-actions'], [data-svc='title-actions'], [data-svc='panel-actions'])
     [data-svc='action'] {
     transition:
       background-color 140ms ease,

@@ -59,6 +59,12 @@ export interface MenuProps {
    * its trigger, with the row in view, and leaves it out.
    */
   sheetHeader?: MenuSheetHeader;
+  /**
+   * Up and down on the closed button move on through the page, as they do past a closed list
+   * (src/shell/arrowFlow.ts), instead of opening it: for one that lies on the way to the page's
+   * content. Enter, Space or a press opens it.
+   */
+  passArrows?: boolean;
   className?: string;
 }
 
@@ -173,7 +179,7 @@ export function placeMenu(
  * type-ahead; Escape/Tab close and restore focus to the trigger. On a phone
  * (MENU_SHEET_QUERY) it opens as a bottom sheet with the same items and keys.
  */
-export function Menu({ items, label, trigger, triggerIcon, triggerClassName, tooltip, tooltipSide, align = 'end', placement = 'block', sheetHeader, className }: MenuProps) {
+export function Menu({ items, label, trigger, triggerIcon, triggerClassName, tooltip, tooltipSide, align = 'end', placement = 'block', sheetHeader, passArrows = false, className }: MenuProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(false);
   // Decided once per opening, so a rotation while it is up does not swap the menu's shape.
@@ -339,6 +345,7 @@ export function Menu({ items, label, trigger, triggerIcon, triggerClassName, too
     'aria-controls': open ? menuId : undefined,
     onClick: () => (open ? close(false) : openMenu('first')),
     onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
+      if (passArrows) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         openMenu('first');

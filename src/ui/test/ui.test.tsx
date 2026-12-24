@@ -174,6 +174,17 @@ describe('Menu', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  it('on the way to the content of a page, its button leaves up and down to the page', () => {
+    render(<Menu label="Source" trigger="Northwind" passArrows items={[{ id: 'a', label: 'Harbor', onSelect: () => {} }]} />);
+    const trigger = screen.getByRole('button', { name: 'Source' });
+    // Not prevented: the page's own arrow keys take it from here.
+    expect(fireEvent.keyDown(trigger, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(trigger, { key: 'ArrowUp' })).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(trigger);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Harbor' }));
+  });
 });
 
 describe('ErrorState', () => {

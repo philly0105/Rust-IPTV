@@ -1,4 +1,4 @@
-import { Play, Star } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { useMemo, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -6,14 +6,15 @@ import { Link } from 'react-router';
 import { useRpcQuery } from '@/api/query';
 import type { ItemRef, SeriesItem, SourceKind, VodItem } from '@/api/types';
 import { MyListButton } from '@/features/mylist/components/MyListButton';
-import { timeLeftText } from '@/lib/timeLeft';
 import { focusRoom, type RoomArt } from '@/shell/ambient';
 import { Button, Facts, OpenCard, WideArt, type OpenAt, type OpenCards } from '@/ui';
 
 import { useFormatRuntime } from '../hooks/useFormatRuntime';
 import { useStartTitle, useTitleAtHand } from '../hooks/useStartTitle';
-import { episodeCode, formatRating } from '../lib/format';
+import { formatRating } from '../lib/format';
+import { playLabel } from '../lib/playLabel';
 import { useTitleLinks } from '../lib/titleLinks';
+import { RatingFact } from './RatingFact';
 
 /** What a poster knows of its title, for the card it opens into. */
 export interface OpenTitleItem {
@@ -48,7 +49,7 @@ export interface OpenTitlesOptions<T> {
   /** The kind of the source the title is from; without it the card has no Play. */
   sourceKind(entry: T): SourceKind | undefined;
   /** The link's click, for a page that remembers its place first. */
-  onOpen?: ((entry: T, e: ReactMouseEvent<HTMLAnchorElement>) => void) | undefined;
+  onOpen?: ((entry: T, e: ReactMouseEvent<HTMLAnchorElement>, index: number) => void) | undefined;
   /** The poster's menu, on a right click on the opened card. */
   menu?: ((entry: T, index: number, pos: { x: number; y: number }) => void) | null | undefined;
 }
@@ -72,7 +73,7 @@ export function useOpenTitles<T>(options: OpenTitlesOptions<T>): OpenCards<T> {
             item={item}
             sourceKind={sourceKind(entry)}
             href={detailHref(item.ref) ?? '#'}
-            onOpen={onOpen && ((e) => onOpen(entry, e))}
+            onOpen={onOpen && ((e) => onOpen(entry, e, index))}
             onMenu={menu ? (pos) => menu(entry, index, pos) : undefined}
           />
         );
@@ -112,13 +113,7 @@ export function OpenTitle({ at, item, sourceKind, href, onOpen, onMenu }: OpenTi
   const rating = formatRating(item.rating ?? known?.rating ?? model?.rating, i18n.language);
   const genre = (item.genres?.length ? item.genres : known?.genres?.length ? known.genres : model?.genres)?.[0];
   const seconds = (known as VodItem | undefined)?.durationSeconds ?? model?.durationSeconds;
-  const code = start?.season !== undefined && start.episode !== undefined ? episodeCode(start.season, start.episode) : undefined;
-  const label = [
-    [start?.resume ? t('resume') : t('play'), code].filter(Boolean).join(' '),
-    start?.resume && start.minutesLeft && !code ? timeLeftText(start.minutesLeft, t, i18n.language) : undefined,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const label = playLabel(start, t, i18n.language);
   return (
     <OpenCard
       box={at.box}
@@ -152,12 +147,7 @@ export function OpenTitle({ at, item, sourceKind, href, onOpen, onMenu }: OpenTi
         items={[
           item.year ?? known?.year ?? model?.year,
           ref.contentType === 'movie' ? runtime(seconds) : seasonCount > 0 && t('seasonCount', { count: seasonCount }),
-          rating && (
-            <span className="inline-flex items-center gap-1">
-              <Star aria-hidden size={12} className="fill-current" />
-              {rating}
-            </span>
-          ),
+          rating && <RatingFact key="rating" rating={rating} small />,
           genre,
         ]}
       />

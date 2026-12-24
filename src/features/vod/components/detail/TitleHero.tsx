@@ -1,4 +1,4 @@
-import { Check, CircleAlert, HardDriveDownload, Star } from 'lucide-react';
+import { Check, CircleAlert, HardDriveDownload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -12,6 +12,7 @@ import { useClamped } from '../../hooks/useClamped';
 import { formatRating } from '../../lib/format';
 import { languageName } from '../../lib/language';
 import type { DetailModel } from '../../lib/merge';
+import { RatingFact } from '../RatingFact';
 import { useDownloadText } from './actions';
 
 /** How long the hero waits for a wide picture that may come with the provider's answer, before the poster stands in. */
@@ -83,13 +84,7 @@ export function TitleHero({ model, itemRef, playing, length, service, facts = []
         items={[
           model.year,
           length,
-          rating && (
-            <span key="rating" className="inline-flex items-center gap-1.5">
-              <Star aria-hidden size={14} className="fill-current text-fg" />
-              <b>{rating}</b>
-              <span className="sr-only">{t('ratingOutOfTen')}</span>
-            </span>
-          ),
+          rating && <RatingFact key="rating" rating={rating} />,
           model.genres.length > 0 && (
             <span key="genres" dir="auto">
               {model.genres.slice(0, 3).join(listSeparator(i18n.language))}

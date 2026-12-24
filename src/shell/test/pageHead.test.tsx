@@ -11,7 +11,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { PlaybackPosition, RecentEntry } from '@/api/types';
 
-import { installDomStubs, makeSource, Page, renderRoutes, rpcMock, settings } from './harness';
+import { fakeResizeObservers, installDomStubs, makeSource, Page, renderRoutes, rpcMock, settings } from './harness';
 
 configure({ asyncUtilTimeout: 4000 });
 
@@ -274,6 +274,42 @@ describe('the tabs', () => {
     await act(() => router.navigate('/lists/abc'));
     await screen.findByText('one list');
     expect(classes('page-title')).toEqual(expect.arrayContaining(['min-w-0', 'truncate']));
+  });
+
+  it('bring the one on show into view in a narrow window, on arrival and on every change', async () => {
+    const layout = fakeResizeObservers();
+    try {
+      // A row 300 wide over 900 of tabs, each 100 wide.
+      let left = 0;
+      const rect = (l: number, r: number) => ({ left: l, right: r, top: 0, bottom: 36, width: r - l, height: 36, x: l, y: 0, toJSON: () => ({}) }) as DOMRect;
+      const tabsIn = (el: Element) => [...(el.closest('[data-testid="head-tabs"]')?.querySelectorAll('a') ?? [])];
+      const isRow = (el: Element) => el.parentElement?.parentElement?.getAttribute('data-testid') === 'head-tabs' && el.querySelector('a') !== null;
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (isRow(this)) return rect(0, 300);
+        const at = this instanceof HTMLAnchorElement ? tabsIn(this).indexOf(this) : -1;
+        return at < 0 ? rect(0, 0) : rect(at * 100 - left, at * 100 + 100 - left);
+      });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+        return isRow(this) ? 900 : 0;
+      });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+        return isRow(this) ? 300 : 0;
+      });
+      vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => left);
+      vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation((v: number) => void (left = v));
+      const { router } = renderRoutes(routes(), '/downloads');
+      await screen.findByText('downloads page');
+      act(() => layout.layOut());
+      // The fifth of eight, whole and 24 px clear of the fade at the end.
+      expect(left).toBe(500 - (300 - 24));
+      await act(() => router.navigate('/my-list'));
+      await screen.findByText('my-list page');
+      act(() => layout.layOut());
+      expect(left).toBeLessThanOrEqual(0);
+    } finally {
+      layout.restore();
+      vi.restoreAllMocks();
+    }
   });
 
   it("one source's favorites and history are those tabs too; a page inside one has its own name and a way back", async () => {

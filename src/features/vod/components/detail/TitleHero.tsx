@@ -5,15 +5,16 @@ import { Link } from 'react-router';
 
 import { itemKey, type Download, type ItemRef } from '@/api/types';
 import { listSeparator } from '@/lib/intl';
-import { Hero, HeroActions, HeroText, type HeroArt } from '@/shell/Hero';
-import { Billing, Facts, Skeleton, cn } from '@/ui';
+import { Hero, HeroActions, type HeroArt } from '@/shell/Hero';
+import { useHeaderTitleAnchor } from '@/shell/store';
+import { Billing, Facts, Skeleton } from '@/ui';
 
-import { useClamped } from '../../hooks/useClamped';
 import { formatRating } from '../../lib/format';
 import { languageName } from '../../lib/language';
 import type { DetailModel } from '../../lib/merge';
 import { RatingFact } from '../RatingFact';
 import { useDownloadText } from './actions';
+import { Story } from './Story';
 
 /** How long the hero waits for a wide picture that may come with the provider's answer, before the poster stands in. */
 const PICTURE_WAIT_MS = 700;
@@ -66,6 +67,8 @@ export function TitleHero({ model, itemRef, playing, length, service, facts = []
   const title = model.titleBase ?? model.title;
   const rating = formatRating(model.rating, i18n.language);
   const waits = useWaitABit(pending && !model.backdropUrl);
+  // A phone's bar says the title once this has scrolled away.
+  const name = useHeaderTitleAnchor();
   const art: HeroArt = {
     id: itemKey(itemRef),
     name: title,
@@ -77,7 +80,7 @@ export function TitleHero({ model, itemRef, playing, length, service, facts = []
   return (
     <Hero size="title" art={art} playing={playing} aside={aside} aria-labelledby="vod-detail-title">
       {/* Focusable from script only: a title opened without a main button lands here (useFocusOnOpen). */}
-      <Billing id="vod-detail-title" text={title} scale={1.2} tabIndex={-1} className="outline-none" />
+      <Billing ref={name} id="vod-detail-title" text={title} scale={1.2} tabIndex={-1} className="outline-none" />
       {model.plot && <Story text={model.plot} />}
       <Facts
         data-testid="vod-detail-meta"
@@ -115,30 +118,6 @@ export function TitleHero({ model, itemRef, playing, length, service, facts = []
         <div className="contents">{children}</div>
       </HeroActions>
     </Hero>
-  );
-}
-
-/** What it is about: two lines, and the rest where there is more. */
-function Story({ text }: { text: string }) {
-  const { t } = useTranslation('vod');
-  const story = useClamped(text, 130);
-  return (
-    <div className="flex max-w-[40rem] items-end gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0">
-      <HeroText ref={story.ref} className={cn('min-w-0', story.open && 'line-clamp-none')}>
-        {text}
-      </HeroText>
-      {story.cut && (
-        <button
-          type="button"
-          aria-expanded={story.open}
-          onClick={story.toggle}
-          className="shrink-0 rounded-sm text-[1.0625rem] leading-normal font-semibold text-white underline-offset-4 hover:underline pointer-coarse:py-1.5"
-          data-testid="vod-story-more"
-        >
-          {story.open ? t('showLess') : t('showMore')}
-        </button>
-      )}
-    </div>
   );
 }
 

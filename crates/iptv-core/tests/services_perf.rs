@@ -83,7 +83,7 @@ fn year(n: usize) -> Option<i64> {
 
 /// Rating of title `n`; about one in six has none.
 fn rating(n: usize) -> Option<f64> {
-    (!n.is_multiple_of(6)).then(|| 5.0 + (n % 45) as f64 / 10.0)
+    (!n.is_multiple_of(6)).then_some(5.0 + (n % 45) as f64 / 10.0)
 }
 
 fn added(n: usize) -> String {

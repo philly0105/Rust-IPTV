@@ -63,11 +63,11 @@ export interface MenuProps {
 }
 
 /**
- * A phone held in the hand: below sm with a finger for a pointer, the channel menu's rule
- * (SHEET_QUERY in src/features/live/components/ContextMenu.tsx). There a menu is a bottom sheet
- * over a scrim, as dialogs are: a popover pinned under a row's button covered the tab bar or the
- * rows near it, and the same channel opened a sheet from Live TV but a popover from Favorites.
- * A narrow window driven by a mouse keeps the popover.
+ * A phone held in the hand: below sm with a finger for a pointer. The channel menu asks the same
+ * (src/features/live/components/ContextMenu.tsx). There a menu is a bottom sheet over a scrim, as
+ * dialogs are: a popover pinned under a row's button covered the tab bar or the rows near it, and
+ * the same channel opened a sheet from Live TV but a popover from Favorites. A narrow window
+ * driven by a mouse keeps the popover.
  */
 export const MENU_SHEET_QUERY = '(max-width: 639.98px) and (pointer: coarse)';
 

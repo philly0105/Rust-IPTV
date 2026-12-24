@@ -57,7 +57,7 @@ import { focusFromPointer, formatTime, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, pre
 import { setHistoryOpen, useHistoryStore, watchLive } from '../history';
 import { useMediaQuery } from '@/shell/useMediaQuery';
 import { useMediaStore, type TimeRange } from '../media';
-import { noteMenuDismissed } from '../menuDismiss';
+import { noteMenuDismissed, noteMenuEscape } from '../menuDismiss';
 import { ASPECTS, setPicture, usePictureStore, ZOOMS, type PictureAspect, type PictureZoom } from '../picture';
 import { usePipStore } from '../pip';
 import { canZap, replay, reportStatus, retryResolve, sameSource, selectEnded, usePlayerStore, zap, type PlayerState } from '../store';
@@ -790,17 +790,6 @@ function PlayerPopup({
   );
 }
 
-/** When an Escape last closed a player menu (see `playerMenuJustClosed`). */
-let menuEscapeAt = Number.NEGATIVE_INFINITY;
-
-/**
- * True right after Escape closed a player menu. A page-level Escape (close the player) lets such
- * a key go: a held or doubled Escape must not run on from closing the menu into stopping playback.
- */
-export function playerMenuJustClosed(withinMs = 600): boolean {
-  return Date.now() - menuEscapeAt < withinMs;
-}
-
 /** A bar control moved into the options menu (see `OptionsMenu`'s `moved`). `rowIcon`: a plain glyph for a named row. */
 interface MovedControl {
   id: string;
@@ -990,7 +979,7 @@ function OptionsMenu({
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation();
-          if (view === 'root') menuEscapeAt = Date.now();
+          if (view === 'root') noteMenuEscape();
           setView(view === 'root' ? null : view === 'subStyle' ? 'text' : 'root');
         }
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

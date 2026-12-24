@@ -100,6 +100,19 @@ describe('the player says what plays', () => {
     expect(playsHere(null)).toBe(false);
   });
 
+  it('says of a station, which has no picture for the window, whether it is on pause', () => {
+    unbind = bindPlaying();
+    const JAZZ: ItemRef = { sourceId: 's1', contentType: 'radio', itemId: '3' };
+    usePlayerStore.setState({ source: source(JAZZ, { isLive: true, isRadio: true }), mode: 'radio', status: 'loading' });
+    expect(usePlaying.getState().item).toMatchObject({ ref: JAZZ, station: 'on' });
+    usePlayerStore.setState({ status: 'paused' });
+    expect(usePlaying.getState().item).toMatchObject({ station: 'paused' });
+    usePlayerStore.setState({ status: 'playing' });
+    expect(usePlaying.getState().item).toMatchObject({ station: 'on' });
+    usePlayerStore.setState({ source: source(NEWS), mode: 'inline' });
+    expect(usePlaying.getState().item).not.toHaveProperty('station');
+  });
+
   it('is quiet while it only plays on, and through a pause', () => {
     unbind = bindPlaying();
     usePlayerStore.setState({ source: source(NEWS), status: 'playing' });

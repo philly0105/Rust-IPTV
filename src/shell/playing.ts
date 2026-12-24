@@ -29,6 +29,8 @@ export interface PlayingItem {
   elsewhere?: true;
   /** It could not be played, and says so. */
   failed?: true;
+  /** A radio station, which has no picture to give the window to: whether it is on pause. */
+  station?: 'on' | 'paused';
 }
 
 export interface PlayingState {

@@ -25,13 +25,14 @@ function itemOf(s: PlayerState): PlayingItem | null {
     ...(archive ? { archive } : {}),
     ...(s.mode === 'external' ? { elsewhere: true } : {}),
     ...(s.status === 'error' ? { failed: true } : {}),
+    ...(src.isRadio ? { station: s.status === 'paused' ? 'paused' : 'on' } : {}),
   };
 }
 
 function same(a: PlayingItem | null, b: PlayingItem | null): boolean {
   if (!a || !b) return a === b;
   const archives = a.archive?.start === b.archive?.start && a.archive?.end === b.archive?.end && a.archive?.title === b.archive?.title;
-  return sameRef(a.ref, b.ref) && a.episodeId === b.episodeId && a.isLive === b.isLive && archives && a.title === b.title && a.elsewhere === b.elsewhere && a.failed === b.failed;
+  return sameRef(a.ref, b.ref) && a.episodeId === b.episodeId && a.isLive === b.isLive && archives && a.title === b.title && a.elsewhere === b.elsewhere && a.failed === b.failed && a.station === b.station;
 }
 
 /** The picture is a video element the page can hold (see `PlayingState.movable`). */

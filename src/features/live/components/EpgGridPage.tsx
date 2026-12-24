@@ -2048,10 +2048,10 @@ export function EpgGridPage() {
       toast({ title: t('catchupFailed'), description: errorDescription(err), variant: 'error' }),
     );
   });
-  /** What plays now is this programme (or its channel, live): its picture is the moving one. */
-  const playingAs = ({ channel, program }: GuideSubject): 'live' | 'archive' | null => {
+  /** What plays is this programme (or its channel, live): its picture is the moving one. */
+  const playingAs = ({ channel, program }: GuideSubject, at = now): 'live' | 'archive' | null => {
     if (!playingSource || !playsHere || playingKey !== itemKey(channel.ref)) return null;
-    if (playingSource.isLive) return !program || programWhen(program, now) === 'now' ? 'live' : null;
+    if (playingSource.isLive) return !program || programWhen(program, at) === 'now' ? 'live' : null;
     return program && playingSource.catchupProgramStart === program.start ? 'archive' : null;
   };
   /** The chosen programme pressed again: watch it, live or from the archive; one that can only be waited for shows its details. */
@@ -2222,6 +2222,10 @@ export function EpgGridPage() {
   const windowFailed = !!gridError && pageMeasured && vItems.length > 0 && vItems.every((v) => rowPrograms(paged.getChannel(v.index))?.length === 0);
   const gridRetrying = (!!gridA.error && gridA.isFetching) || (!!gridB.error && gridB.isFetching);
   const topPending = !shownSubject && !paged.error && (paged.isLoading || !sourceId || count > 0);
+  // What has just ended stays at the top until what follows it is known and drawn. For the top it is still
+  // on until then, or its picture would be off to the corner and back at every programme's end.
+  const topEnds = rolls && shownSubject?.program && itemKey(shownSubject.channel.ref) === aboutKey ? ms(shownSubject.program.end) : undefined;
+  const topNow = topEnds === undefined ? now : Math.min(now, topEnds - 1);
   const sourceOf = (channel: Channel) => (channel.ref.sourceId === source?.id ? source : undefined);
 
   return (
@@ -2245,9 +2249,9 @@ export function EpgGridPage() {
         ref={topRef}
         subject={shownSubject}
         pending={topPending}
-        playing={shownSubject && playingAs(shownSubject)}
+        playing={shownSubject && playingAs(shownSubject, topNow)}
         source={shownSubject ? sourceOf(shownSubject.channel) : undefined}
-        now={now}
+        now={topNow}
         tall={tall}
         offsetMs={offsetMs}
         favoriteOverride={shownSubject ? favOverrides.get(itemKey(shownSubject.channel.ref)) : undefined}

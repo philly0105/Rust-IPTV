@@ -683,7 +683,8 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
       positionSeconds: source.resumeSeconds ?? 0,
       durationSeconds: source.durationSeconds,
       dock: mode === 'external' ? 'hidden' : stageCount > 0 ? 'stage' : 'mini',
-      isWindowFilled: mode === 'external' ? false : get().isWindowFilled,
+      // Only a picture fills the window: another app has a window of its own, and a station plays in the strip.
+      isWindowFilled: mode !== 'external' && mode !== 'radio' && get().isWindowFilled,
       playGeneration: get().playGeneration + 1,
     });
 
@@ -836,9 +837,11 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
   },
 
   toggleWindowFill() {
-    if (!get().source || get().mode === 'external') return;
-    // From full screen it is the way down to the full window, whichever size full screen came from.
-    set({ isWindowFilled: get().isFullscreen || !get().isWindowFilled, isFullscreen: false });
+    const { source, mode, isFullscreen, isWindowFilled } = get();
+    if (!source || mode === 'external') return;
+    // From full screen it is the way down to the full window, whichever size full screen came from. A
+    // station goes to the strip.
+    set({ isWindowFilled: mode !== 'radio' && (isFullscreen || !isWindowFilled), isFullscreen: false });
   },
 
   setDock(d) {

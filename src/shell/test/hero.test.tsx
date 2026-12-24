@@ -11,9 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetImageFailures } from '@/api/images';
 
-const asked = vi.hoisted(() => ({ rooms: [] as unknown[], opened: 0, seeds: new Map<string, { c: number; h: number } | null>() }));
+const asked = vi.hoisted(() => ({ rooms: [] as unknown[], opened: 0, toggled: 0, seeds: new Map<string, { c: number; h: number } | null>() }));
 vi.mock('../ambient', async (orig) => ({ ...(await orig<typeof import('../ambient')>()), useRoom: (art: unknown) => void asked.rooms.push(art) }));
-vi.mock('../playFromShell', () => ({ openPlayer: async () => void asked.opened++, playFromShell: async () => undefined }));
+vi.mock('../playFromShell', () => ({ openPlayer: async () => void asked.opened++, togglePlayer: async () => void asked.toggled++, playFromShell: async () => undefined }));
 vi.mock('@/features/player/components/HeroStage', () => ({ default: ({ melt }: { melt: string }) => <div data-testid="moving" data-melt={melt} /> }));
 vi.mock('@/ui/artSeed', async (orig) => ({ ...(await orig<typeof import('@/ui/artSeed')>()), useArtSeed: (src?: string | null) => (src ? asked.seeds.get(src) : null) }));
 vi.mock('react-i18next', async (orig) => ({ ...(await orig<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
@@ -53,6 +53,7 @@ beforeEach(() => {
   forgetImageFailures();
   asked.rooms.length = 0;
   asked.opened = 0;
+  asked.toggled = 0;
   asked.seeds.clear();
   usePlaying.setState({ item: null, movable: false, inHero: false });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -255,6 +256,24 @@ describe('the white button', () => {
     fireEvent.click(screen.getByRole('button', { name: 'windowFill' }));
     expect(start).toHaveBeenCalledTimes(1);
     expect(asked.opened).toBe(1);
+  });
+
+  it('pauses the station that plays, and goes on with it: there is no picture to give the window to', () => {
+    const start = vi.fn();
+    const ref = { sourceId: 's1', contentType: 'radio' as const, itemId: '3' };
+    const now = (station: 'on' | 'paused') => act(() => usePlaying.setState({ item: { ref, isLive: true, title: 'Jazz FM', station } }));
+    now('on');
+    render(
+      <HeroPlay playing onPlay={start}>
+        Play
+      </HeroPlay>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'pause' }));
+    now('paused');
+    fireEvent.click(screen.getByRole('button', { name: 'play' }));
+    expect(asked.toggled).toBe(2);
+    expect(asked.opened).toBe(0);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('what plays can always be opened, also when it could not be started from here', () => {

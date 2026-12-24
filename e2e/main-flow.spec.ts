@@ -15,10 +15,10 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { expectPlaying } from './helpers/media';
 import { openMovieFromGrid, playFirstLiveChannel, playMovieOnDetail } from './helpers/portal';
-import { addXtream, blurFocus, channelButton, gotoLive, playerRegion } from './helpers/ui';
+import { addXtream, blurFocus, channelButton, expectWatching, fullWindow, gotoLive, openPlayerPanel } from './helpers/ui';
 
-// Check 12, the round's main flow in one go: add the mock Xtream portal, play a channel and see
-// the zap banner, save a movie to My List from its poster, then open multi-view with two
+// Check 12, the round's main flow in one go: add the mock Xtream portal, play a channel and zap to
+// another, save a movie to My List from its poster, then open multi-view with two
 // channels from the channel list's context menu.
 //
 // Check 15 (Run 2), the second test: add the mock Xtream portal, rename a channel and hide
@@ -45,7 +45,7 @@ test.afterAll(async ({ request }) => {
   await rpc(request, 'settings.update', { patch: { vodHideWatched: false } });
 });
 
-test('main flow: channel with zap banner, a movie in My List, multi-view with two channels', async ({ page, request }) => {
+test('main flow: a channel and a zap, a movie in My List, multi-view with two channels', async ({ page, request }) => {
   test.setTimeout(180_000);
   await resetApp(request);
 
@@ -53,15 +53,12 @@ test('main flow: channel with zap banner, a movie in My List, multi-view with tw
   const source: Source = await addXtream(page, NAME);
   expect(source.channelCount).toBe(MOCK_FACTS.xtreamLive);
 
-  // Live: play a channel, then zap by number; the banner names the new channel.
+  // Live: play a channel, then zap by number; the full window names the new channel.
   await playFirstLiveChannel(page, source.id);
-  const stage = playerRegion(page);
   await blurFocus(page);
   await page.keyboard.press('3');
-  const banner = stage.getByTestId('zap-banner');
-  await expect(banner).toBeVisible({ timeout: 8_000 });
-  await expect(banner.getByTestId('zap-title')).toHaveText('CNN International');
-  await expect(banner.getByTestId('zap-number')).toHaveText('3');
+  await expectWatching(page, 'CNN International');
+  await expect(fullWindow(page).getByTestId('now-playing')).toContainText('Channel 3');
 
   // Movies: the poster's My List toggle saves the title without opening it.
   const { title } = MOCK_FACTS.firstMovie;
@@ -177,12 +174,10 @@ test('main flow (Run 2): rename and hide, a two-source list, guide search and a 
   await expectPlaying(page, { advance: 1 });
   await blurFocus(page);
   await page.keyboard.press('PageDown');
-  const banner = page.getByTestId('zap-banner');
-  await expect(banner).toBeVisible({ timeout: 8_000 });
-  await expect(banner.getByTestId('zap-title')).toContainText(second.snapshot.title);
+  await expectWatching(page, second.snapshot.title);
   await blurFocus(page);
   await page.keyboard.press('PageUp');
-  await expect(banner.getByTestId('zap-title')).toHaveText('Morning Desk');
+  await expectWatching(page, 'Morning Desk');
 
   // 4. Guide search, and a series rule from a hit (where this machine can record).
   await expect
@@ -209,15 +204,14 @@ test('main flow (Run 2): rename and hide, a two-source list, guide search and a 
     await expect.poll(async () => (await rpc<RecordingRule[]>(request, 'recordings.rules')).map((r) => r.title)).toEqual([title]);
   }
 
-  // 5. An .srt file in a movie, from the player's subtitle menu (Shift+C).
+  // 5. An .srt file in a movie, from the player's subtitles (Shift+C).
   await openMovieFromGrid(page, xtream.id, MOCK_FACTS.firstMovie.title);
   await playMovieOnDetail(page);
   await blurFocus(page);
   await page.keyboard.press('Shift+C');
-  const menu = page.getByRole('menu', { name: 'Playback options' });
-  await expect(menu.getByTestId('subtitle-menu')).toBeVisible();
+  const subtitles = await openPlayerPanel(page, 'Subtitles and audio');
   const chooser = page.waitForEvent('filechooser');
-  await menu.getByTestId('subtitle-load').click();
+  await subtitles.getByTestId('subtitle-load').click();
   await (await chooser).setFiles(join(import.meta.dirname, 'fixtures', 'subtitles', 'sample.srt'));
   await expect(toast('Showing subtitles from sample.srt')).toBeVisible();
 

@@ -6,42 +6,25 @@ import { MOCK_FACTS } from './helpers/env';
 import { expect, test } from './helpers/fixtures';
 import { mediaState } from './helpers/media';
 import { openMovieFromGrid, playFirstLiveChannel, playMovieOnDetail } from './helpers/portal';
-import { blurFocus, playerRegion } from './helpers/ui';
+import { blurFocus, expectControls, fullWindow, openPlayerPanel, playerStrip, wakeControls } from './helpers/ui';
 
-// C5: the zap banner on live channel changes (windowed, fullscreen, title hover) and the sleep
-// timer (Z, the options menu, the countdown chip, the one-minute toast, the fade and the end).
-// The timer tests install Playwright's clock and jump it forward; the media keeps real time.
+// C5: what a change of channel says (in the full window, in full screen and in the strip) and the
+// sleep timer (Z, its choices under More, the countdown, the one-minute prompt, the fade and the
+// end). The timer tests install Playwright's clock and jump it forward; the media keeps real time.
 
 const NAME = 'Sleep Xtream';
 const MIN = 60_000;
 
-const chip = (scope: Locator): Locator => scope.getByTestId('sleep-chip');
+/** The time left, on the line about what is on; pressed, it opens the timer's choices. */
+const timer = (page: Page): Locator => fullWindow(page).getByRole('button', { name: /^Sleep timer, / });
 const toastById = (page: Page, id: string): Locator => page.locator(`[data-toast-id="${id}"]`);
 const warningToast = (page: Page): Locator => toastById(page, 'player-sleep-warning');
 const doneToast = (page: Page): Locator => toastById(page, 'player-sleep-done');
 
-/** Wakes the overlay controls: the pointer moves over the video (the click layer covers it). */
-async function wakeControls(page: Page, scope: Locator): Promise<void> {
-  const box = await scope.locator('video').first().boundingBox();
-  if (!box) throw new Error('no video to hover');
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.move(box.x + box.width / 2 + 8, box.y + box.height / 2 + 8);
-}
+/** The sleep timer's choices, in the More panel of the full window. */
+const sleepChoices = async (page: Page): Promise<Locator> => (await openPlayerPanel(page, 'More')).getByRole('group', { name: 'Sleep timer' });
 
-/** Opens the player's options menu at its Sleep timer submenu. */
-async function openSleepMenu(page: Page, scope: Locator): Promise<Locator> {
-  await wakeControls(page, scope);
-  await scope.getByRole('button', { name: 'Playback options' }).click();
-  const menu = page.getByRole('menu', { name: 'Playback options' });
-  await expect(menu).toBeVisible();
-  const row = menu.getByRole('menuitem', { name: /^Sleep timer/ });
-  await expect(row).toContainText('Off');
-  await row.click();
-  await expect(menu.getByRole('menuitemradio').first()).toBeFocused();
-  return menu;
-}
-
-test.describe.serial('zap banner and sleep timer', () => {
+test.describe.serial('changes of channel and the sleep timer', () => {
   let sourceId: string;
 
   test.beforeAll(async ({ request }) => {
@@ -56,86 +39,90 @@ test.describe.serial('zap banner and sleep timer', () => {
     await rpc<Settings>(request, 'settings.update', { patch: { streamReconnect: true } });
   });
 
-  test('the zap banner comes up on a channel change, on hover of the title, and in fullscreen', async ({ page }) => {
+  test('a change of channel says which one, in the full window, in full screen and in the strip', async ({ page }) => {
     await playFirstLiveChannel(page, sourceId);
-    const stage = playerRegion(page);
+    const words = fullWindow(page).getByTestId('now-playing');
     await blurFocus(page);
+    // Nothing moves: the controls leave the picture alone.
+    await expectControls(page, 'hidden');
 
-    // Channel 3 by number: logo, number and name for 5 s.
+    // Channel 3 by number: they come up with its logo, number and name, and leave again.
     await page.keyboard.press('3');
-    const banner = stage.getByTestId('zap-banner');
-    await expect(banner).toBeVisible({ timeout: 8_000 });
-    await expect(banner.getByTestId('zap-title')).toHaveText('CNN International');
-    await expect(banner.getByTestId('zap-number')).toHaveText('3');
-    await expect(banner.getByTestId('zap-logo').or(banner.getByTestId('zap-logo-fallback'))).toBeVisible();
-    await expect(banner).toBeHidden({ timeout: 8_000 });
+    await expect(words).toContainText('CNN International', { timeout: 8_000 });
+    await expect(words).toContainText('Channel 3');
+    await expect(words.getByTestId('zap-logo').or(words.getByTestId('zap-logo-fallback'))).toBeVisible();
+    await expectControls(page, 'shown');
+    await expectControls(page, 'hidden');
 
-    // Resting on the channel title brings it back; leaving lets it go. The banner opens over the
-    // title and holds while the pointer rests on it, so the hover skips the hit-target check.
-    await stage.getByRole('heading', { level: 2, name: 'CNN International', exact: true }).hover({ force: true });
-    await expect(banner).toBeVisible();
-    await page.mouse.move(1, 1);
-    await expect(banner).toBeHidden({ timeout: 3_000 });
+    // A move of the pointer brings them back; at rest over the picture it lets them go.
+    await wakeControls(page);
+    await expect(words).toContainText('CNN International');
+    await expectControls(page, 'hidden');
 
-    // Fullscreen: a zap shows it inside the fullscreen element. The pointer leaves the corner
-    // first: in fullscreen a dwell on the left edge opens the channel panel, which focuses the
-    // playing channel's row, and typed keys go on to its search field instead of zapping.
-    const box = await stage.locator('video').first().boundingBox();
-    if (!box) throw new Error('no video to point at');
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // Full screen: a zap says it inside the full-screen element.
     await blurFocus(page);
     await page.keyboard.press('f');
     await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
     await page.keyboard.press('2');
     await expect
-      .poll(() => page.evaluate(() => document.fullscreenElement?.querySelector('[data-testid="zap-title"]')?.textContent ?? null), { timeout: 8_000 })
-      .toBe('BBC News');
+      .poll(() => page.evaluate(() => document.fullscreenElement?.querySelector('[data-testid="now-playing"]')?.textContent ?? ''), { timeout: 8_000 })
+      .toMatch(/BBC News.*Channel 2/);
     await page.keyboard.press('f');
     await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(false);
+
+    // Back on the page, the strip names the channel, and its number while a change is new.
+    await page.keyboard.press('Escape');
+    const strip = playerStrip(page);
+    await expect(strip).toContainText('BBC News');
+    await strip.getByRole('button', { name: 'Pause', exact: true }).focus();
+    await page.keyboard.press('PageDown');
+    await expect(strip.getByTestId('zap-number')).toHaveText('3', { timeout: 8_000 });
+    await expect(strip).toContainText('CNN International');
+    await expect(strip.getByTestId('zap-number')).toHaveCount(0, { timeout: 8_000 });
   });
 
-  test('Z cycles the presets; the options menu sets the timer and the chip counts down', async ({ page }) => {
+  test('Z cycles the presets; the choices under More set the timer, and the time left counts down', async ({ page }) => {
     await playFirstLiveChannel(page, sourceId);
-    const stage = playerRegion(page);
     await blurFocus(page);
 
     await page.keyboard.press('z');
-    await expect(chip(stage)).toHaveText(/^1[45]:\d\d$/);
-    await expect(chip(stage)).toHaveAttribute('aria-label', /^Sleep timer, 1[45]:\d\d left$/);
+    await wakeControls(page);
+    await expect(timer(page)).toHaveText(/^Sleep timer, 1[45]:\d\d left$/);
     // 30, 45, 60, 90 min, then off.
     for (let i = 0; i < 4; i++) await page.keyboard.press('z');
-    await expect(chip(stage)).toHaveText(/^1:(30:00|29:\d\d)$/);
+    await wakeControls(page);
+    await expect(timer(page)).toHaveText(/^Sleep timer, 1:(30:00|29:\d\d) left$/);
     await page.keyboard.press('z');
-    await expect(chip(stage)).toBeHidden();
+    await expect(timer(page)).toHaveCount(0);
 
-    // The menu: off, the presets, and the end of the programme on live TV.
-    const menu = await openSleepMenu(page, stage);
-    const choices = menu.getByRole('menuitemradio');
-    await expect(choices.first()).toHaveAccessibleName('Off');
-    await expect(choices.first()).toHaveAttribute('aria-checked', 'true');
-    for (const m of [15, 30, 45, 60, 90]) await expect(menu.getByRole('menuitemradio', { name: new RegExp(`^${m} min`) })).toBeVisible();
-    await expect(menu.getByRole('menuitemradio', { name: /^End of programme/ })).toBeVisible();
-    await menu.getByRole('menuitemradio', { name: /^30 min/ }).click();
-    await expect(menu).toBeHidden();
-    await expect(chip(stage)).toHaveText(/^(30:00|29:\d\d)$/);
+    // More: off, the presets, and the end of the programme on live TV.
+    const choices = await sleepChoices(page);
+    const choice = (name: string): Locator => choices.getByRole('button', { name, exact: true });
+    await expect(choice('Off')).toHaveAttribute('aria-pressed', 'true');
+    for (const m of [15, 30, 45, 60, 90]) await expect(choice(`${m} min`)).toBeVisible();
+    await expect(choice('End of programme')).toBeVisible();
+    await choice('30 min').click();
+    await expect(choice('30 min')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
+    await wakeControls(page);
+    await expect(timer(page)).toHaveText(/^Sleep timer, (30:00|29:\d\d) left$/);
 
-    // The chip opens the same submenu; Off clears the timer.
-    await wakeControls(page, stage);
-    await chip(stage).click();
-    const again = page.getByRole('menu', { name: 'Playback options' });
-    await expect(again.getByRole('menuitemradio', { name: /^30 min/ })).toHaveAttribute('aria-checked', 'true');
-    await again.getByRole('menuitemradio', { name: 'Off', exact: true }).click();
-    await expect(chip(stage)).toBeHidden();
+    // The time left opens the same choices; Off clears the timer.
+    await timer(page).click();
+    await expect(choice('30 min')).toHaveAttribute('aria-pressed', 'true');
+    await choice('Off').click();
+    await page.keyboard.press('Escape');
+    await wakeControls(page);
+    await expect(timer(page)).toHaveCount(0);
   });
 
   test('one minute before the end: a toast with Keep watching and Cancel', async ({ page }) => {
     await page.clock.install();
     await playFirstLiveChannel(page, sourceId);
-    const stage = playerRegion(page);
     await blurFocus(page);
 
     await page.keyboard.press('z');
-    await expect(chip(stage)).toBeVisible();
+    await expect(timer(page)).toBeVisible();
     await page.clock.fastForward(14 * MIN + 5_000);
     const warning = warningToast(page);
     await expect(warning).toBeVisible();
@@ -145,21 +132,22 @@ test.describe.serial('zap banner and sleep timer', () => {
     // Keep watching: 15 more minutes, and the toast goes.
     await warning.getByRole('button', { name: 'Keep watching (+15 min)' }).click();
     await expect(warning).toBeHidden();
-    await expect(chip(stage)).toHaveText(/^15:[45]\d$/);
+    await wakeControls(page);
+    await expect(timer(page)).toHaveText(/^Sleep timer, 15:[45]\d left$/);
 
     // Into the last minute again; Cancel turns the timer off.
     await page.clock.fastForward(15 * MIN);
     await expect(warning).toBeVisible();
     await warning.getByRole('button', { name: 'Cancel timer' }).click();
     await expect(warning).toBeHidden();
-    await expect(chip(stage)).toBeHidden();
+    await wakeControls(page);
+    await expect(timer(page)).toHaveCount(0);
   });
 
   test('a movie fades out over the last 30 s, pauses, and gets its volume back', async ({ page }) => {
     await page.clock.install();
     await openMovieFromGrid(page, sourceId, MOCK_FACTS.firstMovie.title);
     await playMovieOnDetail(page);
-    const nowPlaying = page.getByRole('region', { name: 'Now playing' });
     await blurFocus(page);
     // A level of the viewer's own, so the restore is not just "back to full".
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
@@ -167,10 +155,10 @@ test.describe.serial('zap banner and sleep timer', () => {
     const v0 = (await mediaState(page))!.volume;
 
     await page.keyboard.press('z');
-    await expect(chip(nowPlaying)).toBeVisible();
+    await expect(timer(page)).toBeVisible();
     // Into the fade (29 s left), then halfway down it.
     await page.clock.fastForward(14 * MIN + 31_000);
-    await expect(chip(nowPlaying)).toHaveClass(/player-sleep-fading/);
+    await expect(warningToast(page)).toContainText(/Playback stops in 0:[12]\d/);
     await page.clock.fastForward(15_000);
     await expect.poll(async () => (await mediaState(page))!.volume).toBeLessThan(v0 * 0.75);
     expect((await mediaState(page))!.volume).toBeGreaterThan(v0 * 0.2);
@@ -180,17 +168,16 @@ test.describe.serial('zap banner and sleep timer', () => {
     await expect.poll(async () => (await mediaState(page))!.paused).toBe(true);
     await expect.poll(async () => (await mediaState(page))!.volume).toBeCloseTo(v0, 2);
     await expect(doneToast(page)).toContainText('Sleep timer stopped playback');
-    await expect(chip(nowPlaying)).toBeHidden();
+    await expect(timer(page)).toHaveCount(0);
   });
 
   test('live TV stops at the end of the timer', async ({ page }) => {
     await page.clock.install();
     await playFirstLiveChannel(page, sourceId);
-    const stage = playerRegion(page);
     await blurFocus(page);
 
     await page.keyboard.press('z');
-    await expect(chip(stage)).toBeVisible();
+    await expect(timer(page)).toBeVisible();
     await page.clock.fastForward(15 * MIN + 1_000);
     await expect(doneToast(page)).toContainText('Sleep timer stopped playback');
     // Stopped, not paused: the player let go of the stream.

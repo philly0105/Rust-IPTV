@@ -59,12 +59,10 @@ export async function openMovieFromGrid(page: Page, sourceId: string, title: str
   await expect(page.getByTestId('vod-movie-detail').getByRole('heading', { level: 1, name: new RegExp(title) })).toBeVisible();
 }
 
-/** Plays the movie on its detail page and waits for it to advance; returns the media url. */
+/** Plays the movie of its detail page, in the full window, and waits for it to advance; returns the media url. */
 export async function playMovieOnDetail(page: Page): Promise<string> {
   await page.getByTestId('vod-movie-detail').getByRole('button', { name: 'Play', exact: true }).click();
-  const nowPlaying = page.getByRole('region', { name: 'Now playing' });
-  await expect(nowPlaying).toBeVisible();
-  await expect(nowPlaying.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(fullWindow(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   const st = await expectPlaying(page, { advance: 2 });
   expect(st.duration ?? 0).toBeGreaterThan(30);
   return st.src;

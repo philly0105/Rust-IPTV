@@ -129,6 +129,34 @@ export function fullWindow(page: Page): Locator {
   return page.locator('[data-player-window-layer]');
 }
 
+/** The full window's controls are up, or away: they leave by themselves, and any move brings them back. */
+export async function expectControls(page: Page, state: 'shown' | 'hidden'): Promise<void> {
+  await expect(fullWindow(page).locator('[data-cinema]')).toHaveAttribute('data-chrome', state, { timeout: 10_000 });
+}
+
+/** Moves the pointer over the picture of the full window, which brings its controls up. */
+export async function wakeControls(page: Page): Promise<void> {
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 2, height / 3);
+  await page.mouse.move(width / 2 + 8, height / 3 + 8);
+  await expectControls(page, 'shown');
+}
+
+export type PlayerPanel = 'Channels' | 'Up next' | 'Episodes' | 'More like this' | 'Subtitles and audio' | 'More';
+
+/** Opens the panel at the foot of the full window at one of its tabs, and returns what the tab shows. */
+export async function openPlayerPanel(page: Page, tab: PlayerPanel): Promise<Locator> {
+  const panel = fullWindow(page).getByTestId('player-panel');
+  if (!(await panel.isVisible())) {
+    await wakeControls(page);
+    await fullWindow(page).getByRole('button', { name: 'More', exact: true }).click();
+  }
+  const pick = panel.getByRole('tab', { name: tab, exact: true });
+  await pick.click();
+  await expect(pick).toHaveAttribute('aria-selected', 'true');
+  return panel;
+}
+
 /** The strip along the foot of the window: what plays, while a page is on show. */
 export function playerStrip(page: Page): Locator {
   return page.getByRole('region', { name: 'Now playing' });
@@ -157,14 +185,9 @@ export async function liveListsSection(page: Page): Promise<Locator> {
   return chips;
 }
 
-/**
- * From a source's Movies or Series landing, opens the "All movies" (or "All series") grid. The
- * landing leads with rails; the full category index waits folded under them, and the chip row's
- * "All categories" opens it.
- */
+/** From a source's Movies or Shows page, opens all its titles: the first of the category chips. */
 export async function openAllTitlesGrid(page: Page, kind: 'movie' | 'series' = 'movie'): Promise<void> {
-  await page.getByRole('navigation', { name: 'Categories' }).getByRole('button', { name: /^All categories/ }).click();
-  await page.getByRole('list', { name: 'Categories' }).getByRole('link', { name: kind === 'movie' ? /^All movies/ : /^All series/ }).click();
+  await page.getByRole('group', { name: 'Categories' }).getByRole('link', { name: kind === 'movie' ? /^All movies/ : /^All shows/ }).click();
 }
 
 /** Moves focus off any control so global single-key shortcuts reach the shell registry. */

@@ -323,7 +323,7 @@ describe('Slider', () => {
     expect(block).toMatch(/appearance:\s*none/);
     expect(block).toMatch(/linear-gradient\(to var\(--slider-to\), var\(--color-accent-mark\) var\(--slider-fill/);
     expect(block).toMatch(/:dir\(rtl\)\)\s*\{\s*--slider-to:\s*left/);
-    // contrast.test.ts holds the rest of the track (--slider-rest) to 3:1 on every surface.
+    // contrast.test.ts holds the rest of the track (--slider-rest) to 3:1 on the page and its sheets.
     expect(block.match(/var\(--slider-rest\) var\(--slider-fill, 0%\)/g)).toHaveLength(2);
     expect(block).toMatch(/-webkit-slider-thumb \{[^}]*background: var\(--color-accent-mark\)/);
     expect(block).toMatch(/-moz-range-thumb \{[^}]*background: var\(--color-accent-mark\)/);

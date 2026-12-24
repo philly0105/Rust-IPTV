@@ -25,7 +25,7 @@ describe('Kbd', () => {
     expect([...wrap.querySelectorAll('kbd')].every((k) => k.getAttribute('aria-hidden') === 'true')).toBe(true);
   });
 
-  it('comes in a compact size for caps inside a 30 px control, keeping the lip', () => {
+  it('comes in a compact size for caps inside a control or a tooltip', () => {
     const { container } = render(
       <>
         <Kbd combo="mod+k" />
@@ -33,9 +33,9 @@ describe('Kbd', () => {
       </>,
     );
     const [md, sm] = [...container.children].map((w) => w.querySelector('kbd')!.className.split(' '));
-    expect(md).toEqual(expect.arrayContaining(['h-6', 'min-w-6', 'text-xs', 'border-b-2']));
-    expect(sm).toEqual(expect.arrayContaining(['h-5', 'min-w-5', 'text-2xs', 'border-b-2']));
-    expect(sm).not.toContain('h-6');
+    expect(md).toEqual(expect.arrayContaining(['h-7', 'min-w-7', 'text-caption']));
+    expect(sm).toEqual(expect.arrayContaining(['h-5', 'min-w-5', 'text-2xs']));
+    expect(sm).not.toContain('h-7');
   });
 });
 
@@ -163,10 +163,9 @@ describe('design tokens', () => {
     const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     return (x! + 0.05) / (y! + 0.05);
   };
-  const themes = {
-    dark: block(/:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/),
-    light: block(/:root\[data-theme='light'\]\s*\{([^}]*)\}/),
-  };
+  const dark = block(/:root,\s*:root\[data-theme='dark'\]\s*\{([^}]*)\}/);
+  // The light block only says what differs; every other room is contrast.test.ts's.
+  const themes = { dark, light: { ...dark, ...block(/:root\[data-theme='light'\]\s*\{([^}]*)\}/) } };
 
   for (const [name, c] of Object.entries(themes)) {
     it(`${name}: every text colour meets AA on every surface`, () => {
@@ -199,17 +198,17 @@ describe('design tokens', () => {
 });
 
 describe('hit targets and retry feedback', () => {
-  it('toast dismiss is a 32 px target', () => {
+  it('toast buttons are 36 px targets, 44 px on touch', () => {
     render(<ToastViewport />);
     act(() => {
       toast({ title: 'sized', action: { label: 'Undo', onClick: () => {} } });
     });
     const dismiss = document.querySelector('[data-toast-dismiss]')!;
-    expect(dismiss.className).toContain('h-8');
-    expect(dismiss.className).toContain('w-8');
-    // Its 44 px touch target reaches into the toast's padding, so a one-line toast stays one line tall.
-    expect(dismiss.className).toContain('pointer-coarse:-my-2.5');
-    expect(screen.getByRole('button', { name: 'Undo' }).className).toContain('min-h-8');
+    expect(dismiss.className.split(' ')).toContain('size-9.5');
+    const undo = screen.getByRole('button', { name: 'Undo' }).className;
+    expect(undo.split(' ')).toContain('h-9.5');
+    for (const cls of [dismiss.className, undo]) expect(cls).toContain('pointer-coarse:min-h-[calc(44rem/15)]');
+    expect(dismiss.className).toContain('pointer-coarse:min-w-[calc(44rem/15)]');
   });
 
   it('ErrorState shows a busy Retry while retrying and ignores presses', () => {
@@ -313,7 +312,7 @@ describe('Dialog body', () => {
     );
     const panel = screen.getByTestId('d');
     expect(panel.children).toHaveLength(2);
-    expect(panel.querySelector('.pb-6')).toBeNull();
+    expect(panel.querySelector('.overflow-y-auto')).toBeNull();
     expect(panel.lastElementChild!.textContent).toBe('Clear');
   });
 
@@ -335,20 +334,22 @@ describe('Dialog body', () => {
 });
 
 describe('Menu focus', () => {
-  it('menu items draw a focus ring for keyboard focus, not just a faint background', () => {
+  it('a menu item with keyboard focus turns white with dark text, not just a shade lighter', () => {
     render(<Menu label="Actions" items={[{ id: 'a', label: 'Alpha', onSelect: () => {} }]} />);
     fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
     const item = screen.getByRole('menuitem', { name: 'Alpha' });
     expect(document.activeElement).toBe(item);
-    for (const c of ['focus-visible:ring-2', 'focus-visible:ring-inset', 'focus-visible:ring-focus']) expect(item.className).toContain(c);
+    expect(item.className.split(' ')).toContain('focus-visible:on-white');
+    // A click opens the menu with the first item focused: it must not look chosen.
+    expect(item.className).not.toMatch(/(^| )focus:/);
   });
 });
 
 describe('tokens.css header', () => {
   it('states the border contract that contrast.test.ts enforces', () => {
     const head = readFileSync(join(__dirname, '..', '..', 'styles', 'tokens.css'), 'utf8').split(':root')[0]!;
-    expect(head).toMatch(/--color-border marks the edge of a component/);
-    expect(head).toMatch(/reaches 3:1/);
+    expect(head).toMatch(/--color-border is the edge of a control/);
+    expect(head).toMatch(/3:1 against the page and every surface/);
     expect(head).toMatch(/contrast\.test\.ts/);
   });
 });

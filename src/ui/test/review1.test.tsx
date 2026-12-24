@@ -9,7 +9,8 @@ import '@/i18n';
 import { RpcError } from '@/api/transport';
 
 import { Button, ErrorState, IconButton, Menu, Tabs, ToastViewport, buttonClass, toast, useToastStore } from '..';
-import { BUTTON_VARIANTS } from '../Button';
+import { BUTTON_ON, BUTTON_VARIANTS, type ButtonVariant } from '../Button';
+import { MENU_DANGER } from '../Menu';
 import { ERROR_HINT_KEYS, ERROR_TITLE_KEYS } from '../States';
 import { evictOverflow, type ToastRecord } from '../Toast';
 
@@ -21,7 +22,7 @@ afterEach(() => {
 });
 
 const activeBg = (cls: string) => cls.split(/\s+/).filter((c) => c.startsWith('active:'));
-const hoverBg = (cls: string) => cls.split(/\s+/).find((c) => c.startsWith('hover:bg-') || c.startsWith('hover:opacity-'));
+const hoverBg = (cls: string) => cls.split(/\s+/).find((c) => /^hover:(bg-|pill-|opacity-)/.test(c));
 
 describe('pressed states', () => {
   it('every button variant has a pressed style that differs from hover', () => {
@@ -41,13 +42,15 @@ describe('pressed states', () => {
     );
     const primary = screen.getByRole('button', { name: 'Go' }).className;
     expect(primary).toContain('active:bg-accent-solid-pressed');
-    expect(primary).toContain('motion-safe:active:translate-y-px');
+    expect(primary).toContain('motion-safe:active:scale-[0.955]');
     const icon = screen.getByRole('button', { name: 'Close' }).className;
-    expect(icon).toContain('active:bg-active');
-    expect(icon).toContain('motion-safe:active:translate-y-px');
+    expect(icon).toContain('active:bg-pressed');
+    // A small thing gives more, or it would not read as a press.
+    expect(icon).toContain('motion-safe:active:scale-90');
     expect(buttonClass('secondary')).toContain('active:bg-pressed');
     // Disabled buttons don't move.
-    expect(buttonClass()).toContain('disabled:active:translate-y-0');
+    expect(buttonClass()).toContain('disabled:active:scale-100');
+    expect(buttonClass()).toContain('aria-disabled:active:scale-100');
   });
 
   it('a labelled ghost button is text in the full tone; an icon-only one rests muted', () => {
@@ -65,13 +68,14 @@ describe('pressed states', () => {
     const icon = screen.getByRole('button', { name: 'Close' }).className.split(' ');
     expect(icon).toEqual(expect.arrayContaining(['text-fg-muted', 'hover:text-fg']));
     expect(icon).not.toContain('text-fg');
-    // A pressed toggle shows its state in the full tone.
-    const pinned = screen.getByRole('button', { name: 'Pinned' }).className.split(' ');
-    expect(pinned).toEqual(expect.arrayContaining(['bg-selected', 'text-fg']));
-    expect(pinned).not.toContain('text-fg-muted');
+    // A toggle that is on is pale with dark ink, whatever its variant.
+    const pinned = screen.getByRole('button', { name: 'Pinned' });
+    expect(pinned.getAttribute('aria-pressed')).toBe('true');
+    expect(pinned.className.split(' ')).toContain('aria-pressed:on-pale');
+    for (const variant of Object.keys(BUTTON_VARIANTS) as ButtonVariant[]) expect(buttonClass(variant)).toContain(BUTTON_ON);
   });
 
-  it('a destructive menu item is red, icon included, with a red wash', () => {
+  it('a destructive menu item is red, icon included, and solid red under the pointer', () => {
     render(
       <Menu
         label="Row actions"
@@ -83,24 +87,24 @@ describe('pressed states', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Row actions' }));
     const remove = screen.getByRole('menuitem', { name: 'Remove' });
-    expect(remove.className.split(' ')).toEqual(expect.arrayContaining(['text-danger', 'hover:bg-danger/10', 'active:bg-danger/20']));
-    expect(remove.querySelector('[data-menu-icon]')!.className.split(' ')).toContain('text-danger');
+    expect(remove.className.split(' ')).toEqual(expect.arrayContaining(MENU_DANGER.split(' ')));
+    // The icon takes the item's colour, so it is never left behind in another tone.
+    expect(remove.querySelector('[data-menu-icon]')!.className).not.toMatch(/\btext-fg/);
     const rename = screen.getByRole('menuitem', { name: 'Rename' });
     expect(rename.className).not.toContain('danger');
-    expect(rename.querySelector('[data-menu-icon]')!.className.split(' ')).toContain('text-fg-muted');
   });
 
   it('menu items press darker than their hover and focus fills', () => {
     render(<Menu label="Row actions" items={[{ id: 'a', label: 'Rename', onSelect: () => {} }]} />);
     const trigger = screen.getByRole('button', { name: 'Row actions' });
-    expect(trigger.className).toContain('active:bg-active');
+    expect(trigger.className).toContain('active:bg-pressed');
     fireEvent.click(trigger);
-    expect(screen.getByRole('menuitem', { name: 'Rename' }).className).toContain('active:bg-pressed');
+    expect(screen.getByRole('menuitem', { name: 'Rename' }).className).toContain('active:bg-accent-solid-pressed');
   });
 
   it('globals.css presses palette items and stops the push under the in-app reduced-motion switch', () => {
-    expect(globalsCss).toMatch(/\[cmdk-item\]\[data-selected='true'\]:active\s*\{\s*background:\s*var\(--color-pressed\)/);
-    expect(globalsCss).toMatch(/html\[data-reduced-motion='true'\] \*:active\s*\{[^}]*translate:\s*none !important/);
+    expect(globalsCss).toMatch(/\[cmdk-item\]\[data-selected='true'\]:active\s*\{\s*background-color:\s*var\(--color-accent-solid-pressed\)/);
+    expect(globalsCss).toMatch(/html\[data-reduced-motion='true'\] \*:active\s*\{[^}]*scale:\s*none !important/);
   });
 });
 
@@ -222,11 +226,11 @@ describe('review round 2', () => {
     act(() => {
       toast({ title: 'Removed', action: { label: 'Undo', onClick: () => {} } });
     });
-    expect(screen.getByRole('button', { name: 'Undo' }).className).toContain('active:bg-pressed');
+    const undo = screen.getByRole('button', { name: 'Undo' }).className.split(' ');
+    expect(undo).toEqual(expect.arrayContaining(['hover:bg-surface-3', 'active:bg-active']));
+    // A see-through layer shows on the track whatever the track's own fill is.
     const list = screen.getByRole('tab', { name: 'List' });
-    expect(list.className).toContain('active:bg-active');
-    // The pill tablist itself is bg-surface-2, so a surface-2 press would not show; the see-through active layer does.
-    expect(list.className).not.toContain('active:bg-surface-2');
+    expect(list.className.split(' ')).toEqual(expect.arrayContaining(['hover:bg-hover', 'active:bg-active']));
   });
 });
 

@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 
 import { ChannelLogo, measureLogo, type LogoReading } from '@/features/live/components/ChannelLogo';
-import { cn, identTones, nameSeed, Poster, useArtSeed, useImageChain } from '@/ui';
+import { cn, gateImage, identTones, nameSeed, Poster, useArtSeed, useImageChain } from '@/ui';
 
 export interface IdentProps {
   /** The channel's name: the tint of one with no logo. */
@@ -27,25 +27,28 @@ const LOGO_GROWTH = 2.5;
 
 function IdentLogo({ src, sourceId, hero, placed }: { src: string; sourceId?: string | undefined; hero: boolean; /** In a place of its own, which it fills. */ placed: boolean }) {
   const image = useImageChain([src], sourceId, hero ? 512 : 224);
+  const { url } = image;
   const [seen, setSeen] = useState<{ url: string; ratio: number; height: number; reading: LogoReading } | null>(null);
-  if (!image.url) return null;
-  const known = seen?.url === image.url ? seen : null;
+  // At the top of a page it loads at once. On a card it takes its turn with every other picture
+  // (imageGate.ts sets the `src`), and a card that is only flung past asks for nothing.
+  const gate = useCallback((el: HTMLImageElement | null) => (el && url ? gateImage(el, url, hero) : undefined), [url, hero]);
+  if (!url) return null;
+  const known = seen?.url === url ? seen : null;
   // The box is the logo's own shape, so its corners and its plate are the logo's.
   const height = known && Math.round(known.height * LOGO_GROWTH);
   const [most, wide] = placed ? [100, 100] : [66, 50];
   return (
     <img
-      key={image.url}
-      src={image.url}
+      key={url}
+      ref={gate}
       alt=""
       draggable={false}
       decoding="async"
-      loading={hero ? 'eager' : 'lazy'}
       referrerPolicy="no-referrer"
       onError={image.onError}
       onLoad={(e) => {
         const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-        setSeen({ url: image.url!, ratio: w && h ? w / h : 1, height: h || 224, reading: measureLogo(e.currentTarget) });
+        setSeen({ url, ratio: w && h ? w / h : 1, height: h || 224, reading: measureLogo(e.currentTarget) });
       }}
       style={
         known

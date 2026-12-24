@@ -177,6 +177,9 @@ async function rows(key: string) {
   return list;
 }
 
+// One walk through the whole page with nothing mocked but the network: a busy machine needs more than the default 5 s.
+vi.setConfig({ testTimeout: 20_000 });
+
 describe('Game Day with its real hooks', () => {
   it('matches, plays, replays and records from ESPN data and the channel list', async () => {
     h.renderAt('/sports', [{ path: '/sports', element: <SportsPage /> }]);

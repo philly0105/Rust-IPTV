@@ -183,7 +183,7 @@ export const OnNow = memo(function OnNow({ items, loaded, columns, limit, source
           })}
         </ul>
       ) : (
-        <div className={GRID} style={style} aria-busy="true" aria-label={t('loadingRail', { title: t('railOnNow') })}>
+        <div className={GRID} style={style} role="status" aria-busy="true" aria-label={t('loadingRail', { title: t('railOnNow') })}>
           {Array.from({ length: onNowPlaceholders(limit) }, (_, i) => (
             <TileSkeleton key={i} />
           ))}

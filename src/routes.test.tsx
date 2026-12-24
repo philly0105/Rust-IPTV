@@ -185,10 +185,11 @@ describe('route error page', () => {
   });
 
   it("draws Home's blocks only on the way to Home: a cold link elsewhere gets one neutral line", () => {
-    const blocks = () => screen.getByTestId('app-loading').querySelectorAll('.h-40').length;
+    // The shelf of cards under the picture.
+    const blocks = () => screen.getByTestId('app-loading').querySelectorAll('.aspect-video').length;
     window.history.replaceState(null, '', '/dashboard');
     render(<AppLoading />);
-    expect(blocks()).toBe(1);
+    expect(blocks()).toBeGreaterThan(4);
     cleanup();
     window.history.replaceState(null, '', '/s/a/live');
     render(<AppLoading />);

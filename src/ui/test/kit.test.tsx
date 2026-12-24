@@ -42,8 +42,10 @@ import {
   useTooltip,
 } from '..';
 import { SWITCH_TONES } from '../Field';
+import { MENU_BOX } from '../Menu';
+import { chipClass } from '../Misc';
 import { Poster } from '../Poster';
-import { TINT_THEME, hueOf, nameHue, tintFill, tintOf } from '../tint';
+import { TINT, hueOf, nameHue, tintFill, tintOf } from '../tint';
 import { mergeShownToasts, type ToastRecord } from '../Toast';
 import { TOOLTIP_CLOSE_MS } from '../Tooltip';
 
@@ -53,7 +55,7 @@ afterEach(() => {
 });
 
 describe('Switch', () => {
-  it('is one switch: role, state, a knob in the state’s own tone that slides (mirrored in RTL), the solid accent when on', () => {
+  it('is one switch: role, state, a knob in the state’s own tone that slides (mirrored in RTL), pale with a tick when on', () => {
     function Host() {
       const [on, setOn] = useState(false);
       return <Switch aria-label="Auto refresh" checked={on} onCheckedChange={setOn} />;
@@ -65,19 +67,18 @@ describe('Switch', () => {
     expect(sw.getAttribute('aria-checked')).toBe('false');
     // The classes contrast.test checks (SWITCH_TONES) are the ones drawn.
     expect(classes(sw)).toEqual(expect.arrayContaining(SWITCH_TONES.off.track.split(' ')));
-    expect(classes(sw)).toContain('border-border');
     expect(classes(knob())).toEqual(expect.arrayContaining(SWITCH_TONES.off.knob.split(' ')));
-    // A white knob all but vanished on the light off track (1.2:1).
-    expect(classes(knob())).not.toContain('bg-white');
-    expect(knob().className).toContain('rtl:-translate-x-0.5');
+    expect(knob().querySelector('svg')).toBeNull();
+    expect(knob().className).toContain('rtl:-translate-x-0.75');
     fireEvent.click(sw);
     expect(sw.getAttribute('aria-checked')).toBe('true');
     expect(classes(sw)).toEqual(expect.arrayContaining(SWITCH_TONES.on.track.split(' ')));
-    expect(classes(sw)).toContain('bg-accent-solid');
+    // "This is on" is the pale fill everywhere, and the tick says it without the colour.
+    expect(classes(sw)).toContain('bg-pale');
     expect(classes(knob())).toEqual(expect.arrayContaining(SWITCH_TONES.on.knob.split(' ')));
-    expect(classes(knob())).not.toContain('bg-white');
-    expect(knob().className).toContain('translate-x-5.5');
-    expect(knob().className).toContain('rtl:-translate-x-5.5');
+    expect(knob().querySelector('svg')).not.toBeNull();
+    expect(knob().className).toContain('translate-x-6.25');
+    expect(knob().className).toContain('rtl:-translate-x-6.25');
   });
 
   it('Toggle is a labelled Switch: the label names it and a click on it toggles', () => {
@@ -115,7 +116,7 @@ describe('Checkbox', () => {
 });
 
 describe('RadioGroup', () => {
-  it('is a group of native radios in labelled rows; the chosen row takes the neutral selected fill', () => {
+  it('is a group of native radios in labelled rows; the chosen row is lit', () => {
     const onValue = vi.fn();
     render(
       <RadioGroup
@@ -134,7 +135,8 @@ describe('RadioGroup', () => {
     expect(radios.map((r) => r.checked)).toEqual([true, false, false]);
     expect(new Set(radios.map((r) => r.name)).size).toBe(1);
     expect(radios[1]!.disabled).toBe(true);
-    expect(radios[0]!.closest('label')!.className).toContain('bg-selected');
+    expect(radios[0]!.closest('label')!.className.split(' ')).toContain('bg-active');
+    expect(radios[2]!.closest('label')!.className.split(' ')).not.toContain('bg-active');
     expect(screen.getByText('Not found').className).toContain('text-warning');
     fireEvent.click(screen.getByTestId('player-mpv'));
     expect(onValue).toHaveBeenCalledWith('mpv');
@@ -148,7 +150,7 @@ describe('SegmentedControl', () => {
     { value: 'c', label: 'Large', content: <span aria-hidden>L</span> },
   ];
 
-  it('draws one neutral raised thumb, moves with arrows and claims the keys', () => {
+  it('draws one pale thumb, moves with arrows and claims the keys', () => {
     const onChange = vi.fn();
     const outer = vi.fn();
     render(
@@ -157,8 +159,8 @@ describe('SegmentedControl', () => {
       </div>,
     );
     const chosen = screen.getByRole('radio', { name: 'Comfortable' });
-    expect(chosen.className).toContain('bg-raised');
-    expect(chosen.className).not.toMatch(/bg-accent/);
+    expect(chosen.className.split(' ')).toContain('on-pale');
+    expect(screen.getByRole('radio', { name: 'Compact' }).className).not.toContain('on-pale');
     expect(chosen.tabIndex).toBe(0);
     expect(screen.getByRole('radio', { name: 'Compact' }).tabIndex).toBe(-1);
     fireEvent.keyDown(chosen, { key: 'ArrowRight' });
@@ -176,7 +178,7 @@ describe('SegmentedControl', () => {
       </>,
     );
     expect(screen.getByRole('radio', { name: 'Large' }).textContent).toBe('L');
-    expect(screen.getByRole('tab', { name: 'All' }).className).toContain('bg-raised');
+    expect(screen.getByRole('tab', { name: 'All' }).className.split(' ')).toContain('on-pale');
   });
 });
 
@@ -281,20 +283,22 @@ describe('IconButton tooltip', () => {
     const pills = screen.getByRole('tablist', { name: 'Kind' });
     expect(pills.className).toContain(floor);
     expect(within(pills).getByRole('tab', { name: 'All' }).className).toContain('pointer-coarse:self-stretch');
-    expect(within(screen.getByRole('tablist', { name: 'Section' })).getByRole('tab', { name: 'One' }).className).toContain(floor);
+    // The parts of a page are chips, which reach 44 px with a band of their own (below).
+    expect(within(screen.getByRole('tablist', { name: 'Section' })).getByRole('tab', { name: 'One' }).className).toBe(chipClass(true));
   });
 
-  it('grows a filter chip to 36 px on touch and takes its target to 44 px with an invisible band', () => {
+  it('takes a chip’s target to 44 px on touch with an invisible band, in either density', () => {
     render(
       <FilterChip pressed={false} onClick={() => {}}>
         Sports
       </FilterChip>,
     );
     const cls = screen.getByRole('button', { name: 'Sports' }).className;
-    expect(cls).toContain('h-8');
-    expect(cls).toContain('pointer-coarse:min-h-[calc(36rem/15)]');
     expect(cls).toContain('relative');
-    expect(cls).toContain('pointer-coarse:before:-inset-y-[calc(4rem/15)]');
+    // h-10 is 35 px in compact density.
+    const height = /pointer-coarse:min-h-\[calc\(([\d.]+)rem\/15\)\]/.exec(cls)![1];
+    const band = /pointer-coarse:before:-inset-y-\[calc\(([\d.]+)rem\/15\)\]/.exec(cls)![1];
+    expect(Number(height) + 2 * Number(band)).toBeGreaterThanOrEqual(44);
   });
 });
 
@@ -392,8 +396,8 @@ describe('overlay exits (usePresence)', () => {
     // Opened by a click, the first item has focus: a plain focus fill made it look already chosen.
     for (const item of [first!, danger!]) {
       const cls = item.className.split(/\s+/);
-      expect(cls.some((c) => c.startsWith('focus:bg-'))).toBe(false);
-      expect(cls.some((c) => c.startsWith('focus-visible:bg-'))).toBe(true);
+      expect(cls.some((c) => /^focus:(bg-|on-)/.test(c))).toBe(false);
+      expect(cls.some((c) => /^focus-visible:(bg-|on-)/.test(c))).toBe(true);
     }
     expect(within(first!).getByText('mod+r').className).toContain('pointer-coarse:hidden');
   });
@@ -429,7 +433,7 @@ describe('overlay exits (usePresence)', () => {
       const menu = screen.getByRole('menu', { name: 'Actions for ESPN HD' });
       expect(menu.hasAttribute('data-sheet')).toBe(true);
       expect(menu.className).toContain('bottom-0');
-      expect(menu.className).toContain('rounded-t-xl');
+      expect(menu.className).toContain('rounded-t-sheet');
       // Not placed at the trigger: no measured top or left.
       expect(menu.style.top).toBe('');
       expect(document.querySelector('[data-menu-scrim]')).not.toBeNull();
@@ -468,7 +472,7 @@ describe('overlay exits (usePresence)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Actions for ESPN HD' }));
       const menu = screen.getByRole('menu');
       expect(menu.hasAttribute('data-sheet')).toBe(false);
-      expect(menu.className).toContain('rounded-lg');
+      expect(menu.className).toContain(MENU_BOX);
       expect(document.querySelector('[data-menu-scrim]')).toBeNull();
       expect(within(menu).queryByTestId('menu-sheet-header')).toBeNull();
       expect(document.activeElement?.textContent).toBe('Play');
@@ -477,22 +481,25 @@ describe('overlay exits (usePresence)', () => {
 });
 
 describe('LivePill and MetaLine', () => {
-  it('LivePill is white on the solid live red in the dial face, with a pulsing, still or no dot', () => {
+  it('LivePill is a red dot and the word in the text around it; the dot pulses, or stays still in long lists', () => {
     const { container } = render(
       <>
         <LivePill />
         <LivePill dot="still" />
-        <LivePill size="sm" dot="none" />
+        <LivePill size="sm" />
       </>,
     );
     const pills = [...container.querySelectorAll<HTMLElement>('[data-live-pill]')];
-    expect(pills).toHaveLength(3);
-    for (const p of pills) expect(p.className).toMatch(/bg-live-solid.*text-white|text-white.*bg-live-solid/);
-    expect(pills.every((p) => p.className.includes('font-numeric'))).toBe(true);
-    expect(pills[0]!.querySelector('span[aria-hidden]')!.className).toContain('animate-live-pulse');
-    expect(pills[1]!.querySelector('span[aria-hidden]')!.className).not.toContain('animate-live-pulse');
-    expect(pills[2]!.querySelector('span[aria-hidden]')).toBeNull();
-    expect(pills[2]!.className).toContain('text-2xs');
+    expect(pills.map((p) => p.textContent)).toEqual(['Live', 'Live', 'Live']);
+    const dot = (p: HTMLElement) => p.querySelector('span[aria-hidden]')!.className;
+    for (const p of pills) {
+      expect(p.className.split(' ')).toContain('text-fg');
+      expect(p.className).not.toContain('bg-');
+      expect(dot(p)).toContain('bg-live-dot');
+    }
+    expect(dot(pills[0]!)).toContain('motion-safe:animate-live-pulse');
+    expect(dot(pills[1]!)).not.toContain('animate-live-pulse');
+    expect(pills[2]!.className).toContain('text-caption');
   });
 
   it('MetaLine drops empty items and draws one separator that is spoken as a comma', () => {
@@ -516,16 +523,19 @@ describe('page scaffold', () => {
     );
     const page = screen.getByTestId('page');
     expect(page.className).toContain('px-(--page-gutter)');
-    expect(page.className).toContain('max-w-[56rem]');
+    // The cap is for what lies inside the gutters, which grow with the window.
+    expect(page.className).toContain('max-w-[calc(60rem+2*var(--page-gutter))]');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Downloads12');
-    expect(screen.getByRole('heading', { level: 2 }).className).toContain('text-title-sm');
+    expect(screen.getByRole('heading', { level: 2 }).className.split(' ')).toContain('text-title');
     const seeAll = screen.getByRole('link', { name: 'See all' });
     expect(seeAll.getAttribute('href')).toBe('/recent');
-    // A 44 px touch target around the 19 px link, drawn by nothing. The classes are the exported
-    // SEE_ALL_LINK, which a rail that builds its own heading row uses too.
+    // A 44 px touch target around the pill, drawn by nothing, in either density. The classes are the
+    // exported SEE_ALL_LINK, which a rail that builds its own heading row uses too.
     expect(seeAll.className).toBe(SEE_ALL_LINK);
     expect(SEE_ALL_LINK).toContain('relative');
-    expect(SEE_ALL_LINK).toContain('pointer-coarse:after:-inset-y-[calc(12.5rem/15)]');
+    const height = /pointer-coarse:min-h-\[calc\(([\d.]+)rem\/15\)\]/.exec(SEE_ALL_LINK)![1];
+    const band = /pointer-coarse:after:-inset-y-\[calc\(([\d.]+)rem\/15\)\]/.exec(SEE_ALL_LINK)![1];
+    expect(Number(height) + 2 * Number(band)).toBeGreaterThanOrEqual(44);
   });
 
   it('BackButton names its destination and can go back in history while showing the link', () => {
@@ -595,7 +605,7 @@ describe('Dialog sheet and header row', () => {
         'max-sm:max-h-[calc(100dvh-var(--kb-inset,0px)-max(1.5rem,var(--toast-reserve,0px)))]',
         'max-sm:motion-safe:animate-sheet-in',
         // A narrower gutter on a phone, for the header, body and footer alike.
-        'max-sm:[--dialog-gutter:1rem]',
+        'max-sm:[--dialog-gutter:1.25rem]',
       ]),
     );
     // The floating card's phone height cap gives way to the sheet's, not the other way round.
@@ -666,7 +676,7 @@ describe('Dialog sheet and header row', () => {
     const first = dialog.firstElementChild as HTMLElement;
     expect(first.className).toBe('sr-only');
     expect(within(first).getByRole('heading', { level: 2, name: 'Command palette' })).toBeTruthy();
-    expect(dialog.querySelector('.pt-5')).toBeNull();
+    expect(dialog.querySelector('.pt-7')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
   });
 
@@ -677,7 +687,7 @@ describe('Dialog sheet and header row', () => {
       </Dialog>,
     );
     const row = screen.getByRole('dialog', { name: 'Rename' }).firstElementChild as HTMLElement;
-    expect(row.className).toContain('pt-5');
+    expect(row.className).toContain('pt-7');
     expect(within(row).getByRole('button', { name: 'Close' })).toBeTruthy();
   });
 });
@@ -703,47 +713,21 @@ describe('SourceMonogram', () => {
     expect(nameHue('Night Portal HD')).not.toBe(nameHue('Riverside'));
     expect(mark.getAttribute('style')).toBe(screen.getByTestId('same').getAttribute('style'));
     expect(mark.getAttribute('style')).not.toBe(screen.getByTestId('other').getAttribute('style'));
-    // The shared tint, pale with deep ink in the light theme, as the rail's other fallbacks.
-    expect(mark.style.getPropertyValue('--tint-light')).toBe(tintFill('Night Portal HD', 'light'));
-    for (const c of TINT_THEME.split(' ')) expect(mark.className.split(' ')).toContain(c);
+    // The shared tint, as every other tile without a picture.
+    expect(mark.style.getPropertyValue('--tint-dark')).toBe(tintFill('Night Portal HD'));
+    for (const c of TINT.split(' ')) expect(mark.className.split(' ')).toContain(c);
   });
 });
 
 describe('artwork fallback tint (src/ui/tint.ts)', () => {
-  const tile = (props: { tint?: 'theme' | 'dark' } = {}) => {
-    const { container } = render(<Poster src={undefined} alt="" label="Harbor Lights" {...props} />);
-    return container.querySelector<HTMLElement>('[data-poster-fallback]')!;
-  };
-
-  it('a poster without artwork takes its title tint, pale with deep ink in the light theme', () => {
-    const el = tile();
-    expect(el.style.getPropertyValue('--tint-dark')).toBe(tintFill('Harbor Lights', 'dark'));
-    expect(el.style.getPropertyValue('--tint-light')).toBe(tintFill('Harbor Lights', 'light'));
-    expect(el.style.getPropertyValue('--tint-ink')).toBe(tintOf('Harbor Lights').ink);
-    const classes = el.className.split(' ');
-    expect(classes).toContain('[background-image:var(--tint-dark)]');
-    expect(classes).toContain('light:not-in-data-player-stage:[background-image:var(--tint-light)]');
-    expect(classes).toContain('light:not-in-data-player-stage:[color:var(--tint-ink)]');
-  });
-
-  it("keeps the deep stops inside the player's stage, which is black in every theme, except as a phone's idle bar", () => {
-    const light = TINT_THEME.split(' ').filter((c) => c.startsWith('light:'));
-    // Every pale class stops at the stage's edge, or applies below md only, where Live's idle stage
-    // is a bar on the page surface: none of them reaches a tile on the black stage from md up.
-    expect(light.length).toBeGreaterThan(0);
-    for (const c of light) expect(c.startsWith('light:not-in-data-player-stage:') || c.startsWith('light:max-md:')).toBe(true);
-    for (const v of ['[background-image:var(--tint-light)]', '[color:var(--tint-ink)]']) {
-      expect(light).toContain(`light:not-in-data-player-stage:${v}`);
-      expect(light).toContain(`light:max-md:${v}`);
-    }
-    // Under them, in every theme and so on the stage, the deep stops and white initials.
-    expect(TINT_THEME.split(' ')).toEqual(expect.arrayContaining(['[background-image:var(--tint-dark)]', 'text-white/75']));
-  });
-
-  it('a tile on glass keeps the deep stops in every theme', () => {
-    const classes = tile({ tint: 'dark' }).className;
-    expect(classes).toContain('[background-image:var(--tint-dark)]');
-    expect(classes).not.toContain('light:');
+  it('a poster without artwork takes its title’s tint, the same in every theme and on the player', () => {
+    const { container } = render(<Poster src={undefined} alt="" label="Harbor Lights" />);
+    const el = container.querySelector<HTMLElement>('[data-poster-fallback]')!;
+    expect(el.style.getPropertyValue('--tint-dark')).toBe(tintFill('Harbor Lights'));
+    expect(el.className.split(' ')).toEqual(expect.arrayContaining(TINT.split(' ')));
+    // The light theme is a brighter room with white text, so a tile needs no pale version.
+    expect(TINT).not.toContain('light:');
+    expect(el.className).not.toContain('light:');
   });
 
   it('gives one name the same colour in every recipe', () => {
@@ -758,10 +742,10 @@ describe('type scale (DS-TYPE-SCALE)', () => {
   const token = (name: string) => new RegExp(`--text-${name}:\\s*([^;]+);`).exec(globals)?.[1]?.replace(/\/\*.*?\*\//g, '').trim();
 
   it('draws the stock text-xs and text-sm at the scale’s caption and body-sm sizes', () => {
-    expect(token('caption')).toBe('calc(12rem / 15)');
+    expect(token('caption')).toBe('0.8125rem');
     expect(token('xs')).toBe(token('caption'));
     expect(token('xs--line-height')).toBe(token('caption--line-height'));
-    expect(token('body-sm')).toBe('calc(13.5rem / 15)');
+    expect(token('body-sm')).toBe('0.875rem');
     expect(token('sm')).toBe(token('body-sm'));
     expect(token('sm--line-height')).toBe(token('body-sm--line-height'));
   });
@@ -769,14 +753,11 @@ describe('type scale (DS-TYPE-SCALE)', () => {
 
 describe('icon stroke (DS-ICON-STROKE)', () => {
   const globals = readFileSync(join(__dirname, '..', '..', 'styles', 'globals.css'), 'utf8');
-  // The selector list of the rule that sets this stroke, as the browser reads it.
-  const selectorFor = (stroke: string) => {
-    const m = [...globals.matchAll(/([^{}]+)\{\s*stroke-width:\s*([\d.]+);\s*\}/g)].find((r) => r[2] === stroke);
-    return (m?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
-  };
-  const strokeOf = (el: Element) => (el.matches(selectorFor('1.5')) ? '1.5' : el.matches(selectorFor('1.75')) ? '1.75' : 'own');
+  // The rules that set a stroke, last one first: they are unlayered, and the later ones say more.
+  const rules = [...globals.matchAll(/((?:^ {2}svg\.lucide[^{};]*,\n)*^ {2}svg\.lucide[^{};]*)\{\s*stroke-width:\s*([\d.]+);\s*\}/gm)].map((m) => [m[1]!.trim(), m[2]!] as const).reverse();
+  const strokeOf = (el: Element) => rules.find(([selector]) => el.matches(selector))?.[1] ?? 'own';
 
-  it('draws icons from 18 px with a lighter line, and leaves small icons, own strokes and the player alone', () => {
+  it('draws the line as heavy as the words beside it, lighter in big art, and leaves an icon’s own stroke alone', () => {
     const { container } = render(
       <>
         <House data-i="16" size={16} />
@@ -785,22 +766,21 @@ describe('icon stroke (DS-ICON-STROKE)', () => {
         <House data-i="32" size={32} />
         <House data-i="class-4" className="size-4" />
         <House data-i="class-5" className="size-5" />
-        <Check data-i="own" size={18} strokeWidth={2.25} />
-        <div data-player-host="">
-          <House data-i="player" size={20} />
-        </div>
+        <House data-i="class-10" className="size-10" />
+        <Check data-i="own" size={18} strokeWidth={3} />
       </>,
     );
     const icon = (k: string) => container.querySelector(`[data-i="${k}"]`)!;
-    expect(strokeOf(icon('16'))).toBe('own');
-    expect(strokeOf(icon('18'))).toBe('1.75');
-    expect(strokeOf(icon('24'))).toBe('1.75');
-    expect(strokeOf(icon('32'))).toBe('1.5');
+    expect(rules).toHaveLength(3);
+    expect(strokeOf(icon('16'))).toBe('2.4');
+    expect(strokeOf(icon('18'))).toBe('2.25');
+    expect(strokeOf(icon('24'))).toBe('2.25');
+    expect(strokeOf(icon('32'))).toBe('1.75');
     // A size class renders at its own size whatever Lucide's 24 px width attribute says.
-    expect(strokeOf(icon('class-4'))).toBe('own');
-    expect(strokeOf(icon('class-5'))).toBe('1.75');
+    expect(strokeOf(icon('class-4'))).toBe('2.4');
+    expect(strokeOf(icon('class-5'))).toBe('2.25');
+    expect(strokeOf(icon('class-10'))).toBe('1.75');
     expect(strokeOf(icon('own'))).toBe('own');
-    expect(strokeOf(icon('player'))).toBe('own');
   });
 });
 

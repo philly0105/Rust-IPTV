@@ -11,11 +11,13 @@ export type LogoPlate = 'light' | 'dark';
 export interface LogoReading {
   plate: LogoPlate | null;
   hue: number | null;
+  /** It brings its own background, out to every edge: no plate, and no margin that would frame it. */
+  solid: boolean;
 }
 
 /** Reading per logo address, measured once per session (see {@link measureLogo}). */
 const readings = new Map<string, LogoReading>();
-const UNREAD: LogoReading = { plate: null, hue: null };
+const UNREAD: LogoReading = { plate: null, hue: null, solid: false };
 let probe: CanvasRenderingContext2D | null | undefined;
 
 /** Hue in degrees of an RGB colour (0 to 255 per channel); its chroma must not be 0. */
@@ -74,10 +76,11 @@ export function measureLogo(img: HTMLImageElement): LogoReading {
       }
     }
     // Under a tenth see-through: the logo fills its own box, the plate hardly shows.
-    const plate = n === 0 || clear < 26 ? null : ink / n < 0.32 ? 'light' : 'dark';
+    const solid = n > 0 && clear < 26;
+    const plate = n === 0 || solid ? null : ink / n < 0.32 ? 'light' : 'dark';
     const [r, g, b] = [wr / weight, wg / weight, wb / weight];
     const hue = weight > 0 && coloured * 6 >= n && Math.max(r, g, b) > Math.min(r, g, b) ? hueOfRgb(r, g, b) : null;
-    return { plate, hue };
+    return { plate, hue, solid };
   } catch {
     return UNREAD; // tainted by a cross-origin image
   }
@@ -144,7 +147,7 @@ export const ChannelLogo = memo(function ChannelLogo({
   const imgRef = useCallback((el: HTMLImageElement | null) => (el && url ? gateImage(el, url) : undefined), [url]);
   const [, setMeasured] = useState(0);
   const [loadedUrl, setLoadedUrl] = useState<string>();
-  const plate = url ? readings.get(url)?.plate : undefined;
+  const { plate, solid } = (url && readings.get(url)) || UNREAD;
   // Not loaded yet, here or by another tile this session: the monogram shows under the hidden <img>.
   const waiting = url !== undefined && loadedUrl !== url && !readings.has(url);
   const onLoad = (e: SyntheticEvent<HTMLImageElement>) => {
@@ -157,7 +160,7 @@ export const ChannelLogo = memo(function ChannelLogo({
     if (waiting) setLoadedUrl(url);
     // Also when another tile of this address measured it after this one rendered: memoized, this
     // tile gets no parent render to pick up the plate (P2-LIVE-6).
-    else if (reading.plate !== (plate ?? null)) setMeasured((n) => n + 1);
+    else if (reading.plate !== plate || reading.solid !== solid) setMeasured((n) => n + 1);
     onHue?.(reading.hue);
   };
   // The monogram's hue is known from the name; a logo's once it has loaded (onLoad, or an
@@ -224,7 +227,8 @@ export const ChannelLogo = memo(function ChannelLogo({
         // Waiting (no src yet), the box fills the plate, so the gate sees a row half past the list's
         // edge as in view; otherwise only the plate's centre counts and that row never asks.
         className={cn(
-          'max-h-full max-w-full object-contain p-[8%] [&:not([src])]:size-full motion-safe:transition-opacity motion-safe:duration-150',
+          'object-contain motion-safe:transition-opacity motion-safe:duration-150',
+          solid ? 'size-full' : 'max-h-full max-w-full p-[8%] [&:not([src])]:size-full',
           waiting && 'opacity-0',
         )}
       />

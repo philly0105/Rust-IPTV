@@ -5,7 +5,7 @@
  */
 
 import { Ellipsis, Heart, Info, Play, RotateCcw, Star } from 'lucide-react';
-import { useContext, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useContext, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
@@ -153,21 +153,25 @@ function LiveWords({ pick, source, favorite, play }: { pick: LivePick; source: S
   );
 }
 
-/** What the app holds about a title, without asking the provider: its row, and its page's details when something asked for them. */
-function useTitleFacts(pick: TitlePick, source: Source | undefined) {
+/**
+ * What the app holds about a title, without asking the provider: its row, and its page's details when
+ * something asked for them. Empty for a channel.
+ */
+function useTitleFacts(pick: HomePick, source: Source | undefined) {
   const row = useRpcQuery('catalog.item', { ref: pick.ref }, { staleTime: DETAILS_STALE });
   const { model, seasonCount, start } = useTitleAtHand(pick.ref, source?.kind);
-  const known = pick.item ?? (row.data && 'title' in row.data ? (row.data as VodItem | SeriesItem) : undefined);
+  const of = pick.kind === 'title' ? pick : undefined;
+  const known = of?.item ?? (row.data && 'title' in row.data ? (row.data as VodItem | SeriesItem) : undefined);
   return {
-    pending: row.isPending && !pick.item?.backdropUrl,
+    pending: row.isPending && !of?.item?.backdropUrl,
     title: (known && (known.titleBase || known.title)) || pick.name,
     wide: known?.backdropUrl ?? model?.backdropUrl,
-    poster: pick.posterUrl ?? known?.posterUrl ?? model?.posterUrl,
+    poster: of?.posterUrl ?? known?.posterUrl ?? model?.posterUrl,
     plot: known?.plot ?? model?.plot,
-    year: known?.year ?? model?.year ?? pick.year,
+    year: known?.year ?? model?.year ?? of?.year,
     rating: known?.rating ?? model?.rating,
     genres: known?.genres?.length ? known.genres : model?.genres,
-    seconds: (known as VodItem | undefined)?.durationSeconds ?? model?.durationSeconds ?? (pick.ref.contentType === 'movie' ? pick.position?.durationSeconds : undefined),
+    seconds: (known as VodItem | undefined)?.durationSeconds ?? model?.durationSeconds ?? (pick.ref.contentType === 'movie' ? of?.position?.durationSeconds : undefined),
     categoryId: known?.categoryId,
     seasonCount,
     start,
@@ -307,13 +311,13 @@ function Still({ pick, on, id, panel, onChoose }: { pick: HomePick; on: boolean;
       >
         <span className="absolute inset-0 overflow-hidden rounded-[inherit]">
           {pick.kind === 'title' ? (
-            <WideArt title={pick.name} wide={pick.item?.backdropUrl ?? known?.backdropUrl} poster={pick.posterUrl ?? known?.posterUrl} sourceId={pick.ref.sourceId} width={width} />
+            <WideArt title={pick.name} wide={pick.item?.backdropUrl ?? known?.backdropUrl} poster={pick.posterUrl ?? known?.posterUrl} posterAt="fill" sourceId={pick.ref.sourceId} width={width} />
           ) : (
             <>
               <Shot still={pick.programme?.icon} name={pick.name} logo={pick.channel.logoUrl} number={pick.channel.number} sourceId={pick.ref.sourceId} width={width} className="absolute inset-0 rounded-none" />
-              {/* A programme's picture could be any channel's. */}
+              {/* A programme's picture could be any channel's. On a phone the still is too small for both. */}
               {pick.programme?.icon && pick.channel.logoUrl && (
-                <span className="absolute inset-0 bg-linear-to-b from-transparent from-20% to-black/66">
+                <span className="absolute inset-0 bg-linear-to-b from-transparent from-20% to-black/66 max-sm:hidden">
                   <ChannelLogo src={pick.channel.logoUrl} name={pick.name} size={20} sourceId={pick.ref.sourceId} className="absolute start-1.5 bottom-1.5" />
                 </span>
               )}
@@ -356,56 +360,46 @@ function Stills({ picks, current, panel, tabId, onChoose }: { picks: readonly Ho
   );
 }
 
-type KindProps<T extends HomePick> = HomeHeroProps & { pick: T };
-
-function Frame({ pick, art, picks, onChoose, children }: Pick<HomeHeroProps, 'picks' | 'onChoose'> & { pick: HomePick; art: HeroArt; children: ReactNode }) {
+/**
+ * The pick on show. A film and a channel share this one component, so the picture dissolves from one
+ * into the other and the stills stay where they are, with the focus on the one just chosen.
+ */
+function Chosen({ pick, picks, onChoose, sourceById, favorites, play, menuFor }: Omit<HomeHeroProps, 'chosen'> & { pick: HomePick }) {
   const id = useId();
   const playing = useIsPlaying(pick.ref);
-  const tabId = (key: string) => `${id}-${key}`;
+  const source = sourceById.get(pick.ref.sourceId);
+  const facts = useTitleFacts(pick, source);
+  const { key, ref } = pick;
+  const art: HeroArt =
+    pick.kind === 'live'
+      ? { id: key, name: pick.name, wide: pick.programme?.icon, logo: pick.channel.logoUrl, number: pick.channel.number, sourceId: ref.sourceId, live: ref.contentType === 'live' }
+      : { id: key, name: facts.title, wide: facts.wide, poster: facts.poster, sourceId: ref.sourceId, pending: facts.pending };
+  const tabId = (of: string) => `${id}-${of}`;
   const panel = `${id}-panel`;
+  const several = picks.length > 1;
   return (
     <Hero
       size="home"
       art={art}
       playing={playing}
-      words={picks.length > 1 ? { id: panel, role: 'tabpanel', 'aria-labelledby': tabId(pick.key) } : undefined}
-      below={picks.length > 1 && <Stills picks={picks} current={pick.key} panel={panel} tabId={tabId} onChoose={onChoose} />}
+      words={several ? { id: panel, role: 'tabpanel', 'aria-labelledby': tabId(key) } : undefined}
+      below={several && <Stills picks={picks} current={key} panel={panel} tabId={tabId} onChoose={onChoose} />}
       data-testid="home-hero"
       // The first row starts right under the picture's foot.
       className="-mb-8"
     >
-      {children}
+      {pick.kind === 'live' ? (
+        <LiveWords pick={pick} source={source} favorite={favorites && favorites.has(key)} play={play} />
+      ) : (
+        <TitleWords pick={pick} facts={facts} source={source} play={play} menuFor={menuFor} />
+      )}
     </Hero>
   );
 }
 
-// One component per kind, so a channel asks for nothing a film needs.
-
-function LiveHero({ pick, ...props }: KindProps<LivePick>) {
-  const { key, ref, name, channel, programme } = pick;
-  const art: HeroArt = { id: key, name, wide: programme?.icon, logo: channel.logoUrl, number: channel.number, sourceId: ref.sourceId, live: ref.contentType === 'live' };
-  return (
-    <Frame {...props} pick={pick} art={art}>
-      <LiveWords pick={pick} source={props.sourceById.get(ref.sourceId)} favorite={props.favorites && props.favorites.has(key)} play={props.play} />
-    </Frame>
-  );
-}
-
-function TitleHero({ pick, ...props }: KindProps<TitlePick>) {
-  const source = props.sourceById.get(pick.ref.sourceId);
-  const facts = useTitleFacts(pick, source);
-  const { title, wide, poster, pending } = facts;
-  return (
-    <Frame {...props} pick={pick} art={{ id: pick.key, name: title, wide, poster, sourceId: pick.ref.sourceId, pending }}>
-      <TitleWords pick={pick} facts={facts} source={source} play={props.play} menuFor={props.menuFor} />
-    </Frame>
-  );
-}
-
-export function HomeHero(props: HomeHeroProps) {
-  const pick = pickOnShow(props.picks, props.chosen);
-  if (!pick) return null;
-  return pick.kind === 'live' ? <LiveHero {...props} pick={pick} /> : <TitleHero {...props} pick={pick} />;
+export function HomeHero({ chosen, ...props }: HomeHeroProps) {
+  const pick = pickOnShow(props.picks, chosen);
+  return pick ? <Chosen {...props} pick={pick} /> : null;
 }
 
 /** The hero's place while Home does not know yet what goes there. */

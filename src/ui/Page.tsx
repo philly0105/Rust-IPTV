@@ -96,7 +96,7 @@ export interface SectionHeaderProps {
  * touch screen an invisible band takes its target to 44 px.
  */
 export const SEE_ALL_LINK =
-  'relative inline-flex h-9 shrink-0 items-center gap-1 rounded-control px-3 text-ui font-medium whitespace-nowrap text-fg-muted hover:bg-active hover:text-fg active:bg-pressed ' +
+  'relative inline-flex h-9 shrink-0 items-center gap-1 rounded-control px-3 text-ui font-medium whitespace-nowrap text-fg-muted hover:bg-active hover:text-fg active:bg-pressed pointer-coarse:min-h-[calc(34rem/15)] ' +
   'motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-[0.955] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[calc(5rem/15)]';
 
 /**
@@ -108,7 +108,7 @@ export const SEE_ALL_LINK =
 export function SectionHeader({ title, count, meta, seeAll, action, as: Heading = 'h2', id, className }: SectionHeaderProps) {
   const { t } = useTranslation('common');
   return (
-    <div className={cn('flex min-h-11 items-center gap-2', className)}>
+    <div data-arrow-loose="" className={cn('flex min-h-11 items-center gap-2', className)}>
       <Heading id={id} dir="auto" className={cn('flex min-w-0 items-baseline gap-2.5 text-fg', Heading === 'h2' ? 'text-title' : 'text-title-sm')}>
         <span className="truncate">{title}</span>
         {count !== undefined && count !== null && <span className="shrink-0 text-ui font-normal tracking-normal text-fg-subtle tabular">{count}</span>}

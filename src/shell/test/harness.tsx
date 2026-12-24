@@ -73,7 +73,7 @@ export function installDomStubs(): void {
 }
 
 /**
- * A ResizeObserver the test drives (P2-RAILS-2): the rail reveals its active link from the
+ * A ResizeObserver the test drives (P2-RAILS-2): the top bar and Home's rows read their sizes in the
  * observer's first callback, after the browser's layout, and jsdom never lays out. `layOut()`
  * stands in for that layout and delivers each watched element's first callback, as an observer
  * reports a new target once and then only when its size changes. Install before rendering;

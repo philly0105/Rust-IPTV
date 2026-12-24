@@ -142,14 +142,15 @@ export interface BadgeProps extends ComponentPropsWithRef<'span'> {
   variant?: BadgeVariant;
 }
 
-const badgeVariants: Record<BadgeVariant, string> = {
+/** Exported for src/ui/test/contrast.test.ts. */
+export const BADGE_VARIANTS: Record<BadgeVariant, string> = {
   neutral: 'bg-active text-fg',
   accent: 'on-pale',
   // White on the solid red, for the few places where the red dot of LivePill has no room to read.
   live: 'bg-live-solid text-white',
-  success: 'bg-success/15 text-success',
-  warning: 'bg-warning/15 text-warning',
-  danger: 'bg-danger/15 text-danger',
+  success: 'bg-success/12 text-success',
+  warning: 'bg-warning/12 text-warning',
+  danger: 'bg-danger/12 text-danger',
   outline: 'border border-edge text-fg-muted',
 };
 
@@ -187,7 +188,7 @@ export function Badge({ variant = 'neutral', className, children, ...rest }: Bad
     <span
       className={cn(
         'inline-flex h-5.5 shrink-0 items-center gap-1 rounded-xs px-2 text-caption leading-none font-semibold tabular',
-        badgeVariants[variant],
+        BADGE_VARIANTS[variant],
         className,
       )}
       {...rest}
@@ -206,6 +207,8 @@ export interface LivePillProps {
    * animation keeps the compositor busy.
    */
   dot?: 'pulse' | 'still';
+  /** The words beside the dot, where "Live" does not fit the sentence ("On now on BBC One"). */
+  label?: ReactNode;
   className?: string;
 }
 
@@ -214,7 +217,7 @@ export interface LivePillProps {
  * channel is on air now; the player's own status readout (on air, standby, no signal) is a
  * different control.
  */
-export function LivePill({ size = 'md', dot = 'pulse', className }: LivePillProps) {
+export function LivePill({ size = 'md', dot = 'pulse', label, className }: LivePillProps) {
   const { t } = useTranslation('common');
   return (
     <span
@@ -230,7 +233,7 @@ export function LivePill({ size = 'md', dot = 'pulse', className }: LivePillProp
         aria-hidden
         className={cn('shrink-0 rounded-full bg-live-dot', size === 'sm' ? 'size-1.5' : 'size-2', dot === 'pulse' && 'motion-safe:animate-live-pulse')}
       />
-      {t('live')}
+      {label ?? t('live')}
     </span>
   );
 }
@@ -399,13 +402,14 @@ export function WatchedChip({ className, testId }: WatchedChipProps) {
  * page (Tabs), groups, days, seasons and filters; a row of them is a ChipRow. No fill at rest, so
  * a long row stays quiet and the one that is on is found at a glance.
  *
- * On a touch screen an invisible band above and below takes the target to the buttons' 44 px.
+ * On a touch screen the chip keeps its height in compact density too, and an invisible band above and
+ * below takes the target to the buttons' 44 px.
  */
 export function chipClass(on: boolean, className?: string): string {
   return cn(
     'relative inline-flex h-10 min-w-0 shrink-0 items-center gap-2 rounded-control px-4.25 text-ui font-medium whitespace-nowrap',
     'motion-safe:transition-[color,background-color,scale] motion-safe:active:scale-[0.955] disabled:cursor-not-allowed disabled:opacity-42',
-    'pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-[calc(3rem/15)]',
+    'pointer-coarse:min-h-[calc(37.5rem/15)] pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-[calc(3.25rem/15)]',
     on ? 'on-pale font-semibold hover:halo' : 'text-fg-muted hover:bg-active hover:text-fg active:bg-pressed',
     className,
   );

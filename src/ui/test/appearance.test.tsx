@@ -46,10 +46,19 @@ const {
   sanitizeAppearance,
   useAppearanceStore,
   useThemeStore,
+  viewportScaleFactor,
 } = theme;
 
 const html = document.documentElement;
 const tokensCss = readFileSync(join(__dirname, '..', '..', 'styles', 'tokens.css'), 'utf8');
+
+/** --ui-scale for a user's scale: times the window's own share (viewportScaleFactor). */
+const inThisWindow = (uiScale: number) => String(Math.round(uiScale * viewportScaleFactor() * 10000) / 10000);
+
+function setWindow(width: number, height: number) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+}
 
 function resetDocument() {
   for (const k of ['accent', 'oled', 'density', 'theme', 'themeSwitching']) delete html.dataset[k];
@@ -70,8 +79,8 @@ describe('applyAppearanceToDocument (C1)', () => {
     expect(html.dataset['accent']).toBe('teal');
     expect(html.dataset['oled']).toBe('');
     expect(html.dataset['density']).toBe('compact');
-    expect(html.style.getPropertyValue('--ui-scale')).toBe('1.1');
-    expect(useScaleStore.getState()).toMatchObject({ uiScale: 1.1, density: 'compact' });
+    expect(html.style.getPropertyValue('--ui-scale')).toBe(inThisWindow(1.1));
+    expect(useScaleStore.getState()).toMatchObject({ uiScale: Number(inThisWindow(1.1)), density: 'compact' });
   });
 
   it('OLED black applies only while the dark theme is in effect', () => {
@@ -87,27 +96,49 @@ describe('applyAppearanceToDocument (C1)', () => {
     applyAppearanceToDocument({ accent: 'neon', oledBlack: false, density: 'tiny', uiScale: 3 } as never, 'dark');
     expect(html.dataset['accent']).toBe('amber');
     expect(html.dataset['density']).toBe('comfortable');
-    expect(html.style.getPropertyValue('--ui-scale')).toBe('1.25');
+    expect(html.style.getPropertyValue('--ui-scale')).toBe(inThisWindow(1.25));
   });
 
-  it('enlarges the interface by half on a 4K screen at 100 %, and leaves ultrawides alone', () => {
-    const size = (w: number, h: number) => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
-      Object.defineProperty(window, 'innerHeight', { configurable: true, value: h });
-    };
+  it('one rem grows with the window: 16 px up to 1440 wide, 21 at 2560, 24 on a 4K screen at 100 %', () => {
     const [w, h] = [window.innerWidth, window.innerHeight];
+    // globals.css: the root is 15 px times --ui-scale.
+    const rem = () => Number(html.style.getPropertyValue('--ui-scale')) * 15;
     try {
-      size(3840, 2160);
+      for (const [width, height, px] of [
+        [390, 844, 16],
+        [1280, 800, 16],
+        [1440, 900, 16],
+        [1920, 1080, 18.25],
+        [2560, 1440, 21],
+        // An ultrawide sits as close as any desk monitor.
+        [3440, 1440, 21],
+        [3840, 2160, 24],
+      ] as const) {
+        setWindow(width, height);
+        applyAppearanceToDocument(DEFAULT_APPEARANCE, 'dark');
+        expect(rem(), `${width}x${height}`).toBeCloseTo(px, 2);
+      }
       applyAppearanceToDocument({ ...DEFAULT_APPEARANCE, uiScale: 1.1 }, 'dark');
-      expect(html.style.getPropertyValue('--ui-scale')).toBe('1.65');
-      expect(useScaleStore.getState().uiScale).toBe(1.65);
-      size(3440, 1440);
-      applyAppearanceToDocument({ ...DEFAULT_APPEARANCE, uiScale: 1.1 }, 'dark');
-      expect(html.style.getPropertyValue('--ui-scale')).toBe('1.1');
+      expect(rem()).toBeCloseTo(24 * 1.1, 2);
+      expect(useScaleStore.getState().uiScale).toBe(1.76);
       // The saved setting is the user's own scale, not the enlarged one.
       expect(useAppearanceStore.getState().appearance.uiScale).toBe(1);
     } finally {
-      size(w, h);
+      setWindow(w, h);
+    }
+  });
+
+  it('a window dragged wider grows in quarter-pixel steps, not on every pixel', () => {
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    try {
+      const sizes = new Set<number>();
+      for (let width = 1440; width <= 2560; width++) {
+        setWindow(width, 900);
+        sizes.add(viewportScaleFactor() * 15);
+      }
+      expect([...sizes]).toEqual(Array.from({ length: 21 }, (_, i) => 16 + i / 4));
+    } finally {
+      setWindow(w, h);
     }
   });
 
@@ -169,7 +200,7 @@ describe('ThemeSync', () => {
     expect(html.dataset['accent']).toBe('rose');
     expect('oled' in html.dataset).toBe(true);
     expect(html.dataset['density']).toBe('compact');
-    expect(html.style.getPropertyValue('--ui-scale')).toBe('1.15');
+    expect(html.style.getPropertyValue('--ui-scale')).toBe(inThisWindow(1.15));
 
     view.rerender(<ThemeSync settingsTheme="light" appearance={{ accent: 'rose', oledBlack: true, density: 'compact', uiScale: 1.15 }} />);
     expect(html.dataset['theme']).toBe('light');
@@ -180,9 +211,9 @@ describe('ThemeSync', () => {
   it('a live preview resizes the document and ending it puts the saved size back', () => {
     render(<ThemeSync settingsTheme="dark" appearance={{ accent: 'amber', oledBlack: false, density: 'comfortable', uiScale: 1.05 }} />);
     act(() => previewAppearance({ uiScale: 1.2 }));
-    expect(html.style.getPropertyValue('--ui-scale')).toBe('1.2');
+    expect(html.style.getPropertyValue('--ui-scale')).toBe(inThisWindow(1.2));
     act(() => previewAppearance(null));
-    expect(html.style.getPropertyValue('--ui-scale')).toBe('1.05');
+    expect(html.style.getPropertyValue('--ui-scale')).toBe(inThisWindow(1.05));
   });
 
   it('keeps the mirrored appearance while settings are still loading', () => {
@@ -190,22 +221,19 @@ describe('ThemeSync', () => {
     render(<ThemeSync />);
     expect(html.dataset['accent']).toBe('coral');
     expect(html.dataset['density']).toBe('compact');
-    expect(html.style.getPropertyValue('--ui-scale')).toBe('0.9');
+    expect(html.style.getPropertyValue('--ui-scale')).toBe(inThisWindow(0.9));
   });
 });
 
 describe('tokens.css carries every C1 state', () => {
-  it('has a dark and a light block per non-default accent, an OLED block and a compact block', () => {
-    for (const accent of ACCENTS.filter((a) => a !== 'amber')) {
-      expect(tokensCss).toContain(`:root[data-accent='${accent}'] {`);
-      expect(tokensCss).toContain(`:root[data-theme='light'][data-accent='${accent}'] {`);
-    }
+  it('has a light, an OLED and a compact block; the accents are rooms (src/ui/room.ts), not blocks', () => {
+    expect(tokensCss).toContain(":root[data-theme='light'] {");
     expect(tokensCss).toContain(":root[data-oled]:not([data-theme='light']) {");
+    expect(tokensCss).not.toContain('[data-accent=');
     const compact = /:root\[data-density='compact'\]\s*\{([^}]*)\}/.exec(tokensCss)?.[1] ?? '';
     // 0.21875rem = 0.25rem x 0.875, the factor scale.ts uses.
     expect(compact).toMatch(/--spacing:\s*0\.21875rem/);
     expect(tokensCss).toMatch(/--ui-scale:\s*1;/);
-    expect(tokensCss).toMatch(/--rail-width:\s*calc\(\d+px \* var\(--ui-scale\)\)/);
   });
 });
 
@@ -326,6 +354,6 @@ describe('cold start', () => {
     await import('@/shell/theme');
     expect(html.dataset['accent']).toBe('violet');
     expect(html.dataset['density']).toBe('compact');
-    expect(html.style.getPropertyValue('--ui-scale')).toBe('1.1');
+    expect(html.style.getPropertyValue('--ui-scale')).toBe(inThisWindow(1.1));
   });
 });

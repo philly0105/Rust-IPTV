@@ -64,7 +64,7 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
       errorHint={t('localDataHint')}
       onRetry={() => void items.refetch()}
       seeAll={{ to: listPath(list.id) }}
-      meta={<span className="shrink-0 text-ui text-fg-subtle tabular">{t('channelCount', { count: itemCount, formatted: fmt.format(itemCount) })}</span>}
+      meta={<span className="shrink-0 text-ui text-fg-subtle tabular max-sm:hidden">{t('channelCount', { count: itemCount, formatted: fmt.format(itemCount) })}</span>}
       getKey={(c) => itemKey(c.ref)}
       cardWidth={WIDE_CARD}
       phoneCardWidth={WIDE_CARD_PHONE}

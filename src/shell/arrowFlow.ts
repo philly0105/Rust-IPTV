@@ -119,12 +119,30 @@ export function enterPage(): void {
   if (first) go(first);
 }
 
+/** A row of tools (Tools.tsx) that is held under the bar while the page scrolls beneath it. */
+const HELD = '[data-page-tools][data-stuck]';
+
+/**
+ * Where a control stands in the page. One in a held row stands where the page left that row, which the
+ * mark before it keeps, so the way up passes what is hidden behind the row first.
+ */
+function placeOf(el: HTMLElement): Box {
+  const box = el.getBoundingClientRect();
+  const held = el.closest(HELD);
+  const mark = held?.previousElementSibling;
+  if (!held || !mark) return box;
+  const back = held.getBoundingClientRect().top - mark.getBoundingClientRect().top;
+  return { left: box.left, right: box.right, top: box.top - back, bottom: box.bottom - back };
+}
+
 /** Where an arrow leads from `from`, or null: then the key is the browser's. */
 export function arrowTarget(from: HTMLElement, dir: ArrowDir): HTMLElement | null {
   const main = document.getElementById('main');
   if (!main?.contains(from)) return null;
-  const others = stops(main).filter((el) => el !== from && !el.contains(from) && !from.contains(el));
-  return others[nextBox(from.getBoundingClientRect(), others.map((el) => el.getBoundingClientRect()), dir)] ?? null;
+  // From a held row itself, down is what shows under it, and there is nothing above it but the bar.
+  const held = from.closest(HELD);
+  const others = stops(held && dir === 'up' ? held : main).filter((el) => el !== from && !el.contains(from) && !from.contains(el));
+  return others[nextBox(from.getBoundingClientRect(), others.map((el) => (held ? el.getBoundingClientRect() : placeOf(el))), dir)] ?? null;
 }
 
 const DIRS: Record<string, ArrowDir> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };

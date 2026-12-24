@@ -31,7 +31,9 @@ export function Tools({ pinned = false, className, children, ref, ...rest }: Too
       }
       // A sticky offset counts from inside the scroller's padding, which keeps clear of the bar.
       const top = (parseFloat(getComputedStyle(page).paddingTop) || 0) + (parseFloat(getComputedStyle(el).top) || 0);
-      page.style.scrollPaddingTop = `${Math.round(top + el.offsetHeight + 12)}px`;
+      const kept = el.offsetHeight + 12;
+      page.style.scrollPaddingTop = `${Math.round(top + kept)}px`;
+      el.style.setProperty('--tools-kept', `${kept}px`);
       io?.disconnect();
       // The mark stands where the row does until the row holds back and the mark goes on.
       io = new IntersectionObserver(([entry]) => el.toggleAttribute('data-stuck', !!entry && !entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0) + 1), {
@@ -58,6 +60,8 @@ export function Tools({ pinned = false, className, children, ref, ...rest }: Too
         className={cn(
           'group/tools -top-1.5 z-4 flex shrink-0 items-center gap-2.5 px-(--page-gutter) py-1.5',
           pinned ? 'sticky' : 'sm:sticky max-sm:flex-wrap',
+          // Its own controls stand in what is kept clear: focus on one would scroll the page up to bring it out.
+          'data-stuck:[&_:is(a,button,input)]:[scroll-margin-block:calc(var(--tools-kept)*-1)_var(--tools-kept)]',
           className,
         )}
         {...rest}

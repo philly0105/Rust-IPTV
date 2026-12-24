@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
+import { Slider } from '@/ui/Field';
+
 import { focusIfPlayerOwnsFocus, LIVE_EDGE_SLACK, LIVE_EDGE_SLACK_MPV, SEEK_STEP_JL } from '../../format';
 import { canEnterFullscreen } from '../../fullscreen';
 import { currentLiveKey, playPreviousChannel, previousEntry, useHistoryStore } from '../../history';
@@ -228,22 +230,17 @@ function Volume({ onDragChange }: { onDragChange?: ((dragging: boolean) => void)
         onClick={() => usePlayerStore.getState().toggleMute()}
       />
       <span className="cine-volume relative flex items-center">
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={1}
+        <Slider
           value={percent}
           aria-label={t('volume')}
           aria-valuetext={t('volumePercent', { percent })}
-          onChange={(e) => usePlayerStore.getState().setVolume(Number(e.target.value) / 100)}
+          onValueChange={(v) => usePlayerStore.getState().setVolume(v / 100)}
           // The arrows are the slider's own here, not the player's 10 s steps.
           onKeyDown={(e) => e.stopPropagation()}
           onPointerDown={(e) => {
             if (e.button === 0) drag(true);
           }}
-          className="slider w-26"
-          style={{ ['--slider-fill' as string]: `${percent}%` }}
+          className="w-26"
         />
         <span
           aria-hidden

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 /**
  * Goes through the page with Tab, up to `steps` presses, and says where the keyboard would get lost: a stop
- * outside the window or under something else, and one that looks the same with the focus as without it.
+ * outside the window or wholly under something else, and one that looks the same with the focus as without it.
  */
 export async function lostFocus(page: Page, steps: number): Promise<string[]> {
   const out = new Set<string>();
@@ -42,8 +42,15 @@ export async function lostFocus(page: Page, steps: number): Promise<string[]> {
       const r = el.getBoundingClientRect();
       if (r.bottom < 2 || r.top > innerHeight - 2 || r.right < 2 || r.left > innerWidth - 2) found.push(`${name} takes the focus out of the window`);
       else {
-        const hit = document.elementFromPoint(Math.min(innerWidth - 2, Math.max(1, r.left + r.width / 2)), Math.min(innerHeight - 2, Math.max(1, r.top + r.height / 2)));
-        if (hit && !el.contains(hit) && !hit.contains(el) && !hit.closest('label')?.contains(el)) found.push(`${name} takes the focus under a ${hit.tagName.toLowerCase()} [${hit.closest('[data-testid]')?.getAttribute('data-testid') ?? ''}]`);
+        const at = (x: number, y: number) => document.elementFromPoint(Math.min(innerWidth - 2, Math.max(1, x)), Math.min(innerHeight - 2, Math.max(1, y)));
+        const mine = (hit: Element | null) => !!hit && (el.contains(hit) || !!hit.closest('label')?.contains(el));
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        const hit = at(x, y);
+        // Something lies over its middle, and it shows at neither end: a programme that began a while ago has
+        // most of its cell under the guide's channel column, and its words in the part that shows.
+        if (hit && !mine(hit) && !hit.contains(el) && ![r.left + 12, r.right - 12].some((end) => mine(at(end, y)))) {
+          found.push(`${name} takes the focus under a ${hit.tagName.toLowerCase()} [${hit.closest('[data-testid]')?.getAttribute('data-testid') ?? ''}]`);
+        }
       }
       return { faults: found, end: false };
     });

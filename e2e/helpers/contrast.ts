@@ -52,10 +52,14 @@ const STYLE = `
 [data-ink-mark] { visibility: hidden !important; }
 `;
 
-/** A blank page in the same browser that turns captures into pixels. */
+/**
+ * A blank page in the same browser that turns captures into pixels. The page under test comes back in front
+ * of it: a page behind another one is drawn only now and then, and took four seconds longer to come to rest.
+ */
 export async function openDecoder(page: Page): Promise<Page> {
   const decoder = await page.context().newPage();
   await decoder.setContent('<canvas id="c"></canvas>');
+  await page.bringToFront();
   return decoder;
 }
 

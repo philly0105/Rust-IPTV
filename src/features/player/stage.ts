@@ -100,8 +100,8 @@ export function useStageEndedAction(): StageEndedAction | undefined {
 /**
  * The dock showed `url` in a stage: the player moved into one, or a new stream started in one. A
  * stream with no page of its own goes back to the first page that showed it on Expand, and only
- * that stream, since the next one has another URL. A stage it moved into later (the guide's
- * preview band, which shows whatever plays) does not take its place.
+ * that stream, since the next one has another URL. A stage it moved into later (the picture
+ * at the top of the guide, which shows whatever plays) does not take its place.
  */
 export function noteStageShown(url: string): void {
   if (typeof window === 'undefined' || lastStage?.url === url) return;

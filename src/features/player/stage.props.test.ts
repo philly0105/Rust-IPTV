@@ -71,7 +71,7 @@ describe('noteStageShown props (908cb3b3: a later stage took the place of the fi
       }
       expect(expandPath(file, undefined)).toBe(pages[0]);
     };
-    // The concrete case: a recording on its page, then in the guide's preview band.
+    // The concrete case: a recording on its page, then in the picture at the top of the guide.
     run(['/my-videos/3', '/epg']);
     fc.assert(fc.property(fc.array(pagePath, { minLength: 1, maxLength: 5 }), run));
   });

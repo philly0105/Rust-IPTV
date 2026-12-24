@@ -54,7 +54,7 @@ The places are in the bar along the top of the window: Home, Live, Guide, Movies
   - "Show today's games on Home", at the foot of [Game Day](#game-day), adds a row of the day's games, those of the teams you follow first. While the switch is on, Home asks ESPN for the scores as Game Day does. It is off until you turn it on, and Home then asks ESPN for nothing.
 - Library keeps what is yours, as tabs: My List, Favorites, Channel lists, Recently watched, Downloads, My videos, Scheduled and Watch stats.
 - Point at a poster and it opens in place, with what the title is about, Play and My List. On a touch screen a tap opens its page, and a long press opens its menu.
-- Watch, Play and Resume fill the window with the player. Esc, or Back, shows the page again, and what plays goes on in the strip along the bottom of the window. The strip has play and pause, the volume, picture-in-picture, "Fill window" and Close; a press anywhere else on it opens the page of what plays.
+- Watch, Play and Resume fill the window with the player. Esc, or Back, shows the page again, and what plays goes on in the strip along the bottom of the window. The strip has play and pause, the volume, picture-in-picture, "Full window" and Close; a press anywhere else on it opens the page of what plays.
 - The app takes its colour from the picture on screen. To keep one colour, choose it in Settings > Look.
 - The arrow keys alone reach everything, from a keyboard or from a remote control that sends them: they move to whatever is next to the item you are on, Enter opens it, and Esc goes back. Up from the top of a page leads to the bar.
 

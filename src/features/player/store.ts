@@ -86,6 +86,8 @@ export interface PlayerState {
   pendingSeek?: number;
   queue: PlayerSource[];
   zapContext?: ZapContext;
+  /** With `mode: 'external'`, the app the item was handed to. */
+  externalPlayer?: 'mpv' | 'vlc';
   /**
    * Counts the plays `play` committed. The surfaces load their media again when it changes, even
    * for the same URL (a Start over of the item playing, a recovery that resolved the same link).
@@ -99,7 +101,7 @@ export interface PlayerActions {
   /**
    * `externalPlayer`: with `mode: 'external'`, the player to open it in (a menu's Play in MPV or
    * VLC) instead of the one in the settings. A later play of the same item in external mode
-   * without one (the stage's Reopen) opens it in the same player again.
+   * without one (the footer's Reopen) opens it in the same player again.
    */
   play(source: PlayerSource, opts?: { queue?: PlayerSource[]; mode?: PlayerMode; externalPlayer?: 'mpv' | 'vlc' }): Promise<void>;
   stop(): void;
@@ -702,6 +704,7 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
       const chosen = opts?.externalPlayer ?? (externalChoice && sameSource(externalChoice.source, source) ? externalChoice.player : undefined);
       externalChoice = chosen ? { source, player: chosen } : null;
       const player = chosen ?? (selectedPlayer === 'vlc' ? 'vlc' : 'mpv');
+      set({ externalPlayer: player });
       // downloads: the player connects to the provider itself, so a download holding the
       // connection it needs lets go first.
       const room = reportAnswered(source);

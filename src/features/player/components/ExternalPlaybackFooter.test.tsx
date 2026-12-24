@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '@/i18n';
@@ -26,7 +27,6 @@ vi.mock('@/api/events', () => ({
 
 const { usePlayerStore, setSettingsCache, __resetPlayerForTests } = await import('../store');
 const { useMediaStore } = await import('../media');
-const { PlayerStage } = await import('./PlayerStage');
 const { ExternalPlaybackFooter } = await import('./ExternalPlaybackFooter');
 const { bindExternalEvents } = await import('../external');
 const { useToastStore } = await import('@/ui/Toast');
@@ -49,46 +49,75 @@ afterEach(() => {
   useMediaStore.setState({ externalRuns: [] });
 });
 
-describe('external playback in the stage', () => {
-  it('shows the title and player instead of the page empty state, with Reopen and Stop', async () => {
-    act(() => {
-      usePlayerStore.setState({ source, mode: 'external', status: 'playing', dock: 'hidden' });
-      useMediaStore.setState({ externalRuns: [{ player: 'vlc', title: source.title, pid: 7, startedAt: 1 }] });
-    });
+/** The core's answer to the next launch: it found no VLC. */
+function vlcMissing(): void {
+  rpcMock.mockImplementationOnce(async (name: string) => {
+    if (name !== 'player.openExternal') throw new Error(`unexpected ${name}`);
+    throw new Error('VLC was not found. Install it or set its path in Settings > Players.');
+  });
+}
+const launches = () => rpcMock.mock.calls.filter(([name]) => name === 'player.openExternal').map(([, args]) => args);
+
+describe('a player that does not start', () => {
+  const failOnce = async (): Promise<void> => {
+    vlcMissing();
+    await act(() => usePlayerStore.getState().play(source, { mode: 'external' }));
+  };
+
+  it('says so with what is missing, asks again with one press and has the way to its settings', async () => {
     render(
-      <PlayerStage>
-        <p>Nothing playing</p>
-      </PlayerStage>,
+      <MemoryRouter>
+        <ExternalPlaybackFooter />
+      </MemoryRouter>,
     );
-    expect(screen.queryByText('Nothing playing')).toBeNull();
-    expect(screen.getByTestId('external-stage').textContent).toContain('Arena Sport 1');
-    expect(screen.getByText('Playing in VLC')).toBeTruthy();
+    await failOnce();
+    const told = screen.getByRole('alert');
+    for (const words of ['Arena Sport 1', 'The external player did not start', 'VLC was not found. Install it or set its path in Settings > Players.']) expect(told.textContent).toContain(words);
+    expect(screen.getByRole('link', { name: 'Settings: External players' }).getAttribute('href')).toBe('/settings/players');
+    // Nothing runs that could be stopped.
+    expect(screen.queryByRole('button', { name: 'Stop VLC' })).toBeNull();
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Reopen in VLC' }));
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(rpcMock).toHaveBeenCalledWith('player.openExternal', { player: 'vlc', source });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    let opened: () => void = () => undefined;
+    rpcMock.mockImplementationOnce(() => new Promise((resolve) => (opened = () => resolve({ pid: 7 }))));
+    fireEvent.click(again);
     await flush();
-    expect(rpcMock).toHaveBeenCalledWith('player.stopExternal', undefined);
-    expect(usePlayerStore.getState().source).toBeUndefined();
-    expect(screen.getByText('Nothing playing')).toBeTruthy();
+    expect(launches()).toHaveLength(2);
+    expect(launches()[1]).toEqual({ player: 'vlc', source });
+    expect(screen.getByRole('status').textContent).toContain('Opening in VLC');
+    // The keyboard keeps its place while the player opens.
+    expect(document.activeElement).toBe(again);
+    opened();
+    await flush();
+    expect(screen.getByRole('status').textContent).toContain('Playing in VLC');
   });
 
-  it('shows a failed launch with a retry', () => {
-    act(() => usePlayerStore.setState({ source, mode: 'external', status: 'error', error: 'vlc.exe not found' }));
-    render(<PlayerStage />);
-    expect(screen.getByRole('alert').textContent).toContain('vlc.exe not found');
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  it('says so also where the bar is turned off, and is done with once dismissed', async () => {
+    act(() => setSettingsCache({ ...DEFAULT_SETTINGS, player: 'vlc', showExternalBar: false } as Settings));
+    const { container } = render(<ExternalPlaybackFooter />);
+    await failOnce();
+    expect(screen.getByRole('alert').textContent).toContain('VLC was not found');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(container.innerHTML).toBe('');
+    expect(usePlayerStore.getState()).toMatchObject({ source: undefined, mode: 'inline', status: 'idle' });
+  });
+
+  it('is told before the one still playing, which comes back once it is dismissed', async () => {
+    act(() => useMediaStore.setState({ externalRuns: [{ player: 'mpv', title: 'Harbor Lights', pid: 3, startedAt: 1 }] }));
+    render(<ExternalPlaybackFooter />);
+    expect(screen.getByRole('status').textContent).toContain('Harbor Lights');
+    await failOnce();
+    expect(screen.getByRole('alert').textContent).toContain('Arena Sport 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.getByRole('status').textContent).toContain('Harbor Lights');
   });
 });
 
 describe('external playback footer', () => {
   beforeEach(() => {
     act(() => {
-      usePlayerStore.setState({ source, mode: 'external', status: 'playing' });
+      usePlayerStore.setState({ source, mode: 'external', externalPlayer: 'vlc', status: 'playing' });
       useMediaStore.setState({ externalRuns: [{ player: 'vlc', title: source.title, pid: 7, startedAt: 1 }] });
     });
   });
@@ -96,6 +125,21 @@ describe('external playback footer', () => {
   it('shows by default', () => {
     render(<ExternalPlaybackFooter />);
     expect(screen.getByText('Playing in VLC')).toBeTruthy();
+  });
+
+  it('opens it again in the same player, for one whose window was closed on it', async () => {
+    render(<ExternalPlaybackFooter />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen in VLC' }));
+    await flush();
+    expect(launches()).toEqual([{ player: 'vlc', source }]);
+    expect(screen.getByText('Playing in VLC')).toBeTruthy();
+  });
+
+  it('has nothing to reopen for a player opened beside the built-in one', () => {
+    act(() => usePlayerStore.setState({ mode: 'inline' }));
+    render(<ExternalPlaybackFooter />);
+    expect(screen.getByRole('button', { name: 'Stop VLC' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reopen in VLC' })).toBeNull();
   });
 
   it('hides when settings.showExternalBar is false', () => {

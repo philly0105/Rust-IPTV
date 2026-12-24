@@ -11,6 +11,7 @@ import { archiveRequest } from '../archiveRequest';
 import { cn } from '../cn';
 import { trackLanguageName, type EngineTracks, type TrackOption } from '../engines';
 import { classifyStreamError, rpcErrorCode } from '../errors';
+import { PLAYER_SETTINGS_PATH } from '../external';
 import { followUpPending } from '../followUp';
 import { useAlternatesStore } from '../failover';
 import { setMediaCommands, useMediaStore } from '../media';
@@ -40,9 +41,6 @@ import { VideoContextMenu } from './lazyParts';
 
 /** The one notice for embedded mpv falling back to the built-in player (replaced, never stacked). */
 export const MPV_FALLBACK_TOAST = 'mpv-fallback';
-
-/** Settings > External players, where the mpv path is set. */
-const PLAYER_SETTINGS_PATH = '/settings/players';
 
 /** AppKit's video view lets pointer events reach WebKit; Windows mpv handles them itself. */
 const MAC_DOM_VIDEO_EVENTS = isDesktop && typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);

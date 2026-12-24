@@ -114,10 +114,9 @@ export function useChannelMenuItems(channel: Channel | null, opts: ChannelMenuOp
           ? await openCatchupSource(ch, src.kind, programme, now, name)
           : await openChannelSource(ch, src, name);
         if (!s) return;
-        // The stage says what plays where, with Stop and Reopen (the player's ExternalStage), instead
-        // of "Nothing playing"; the in-app player gives way to it (L2-desktop-9). The store opens it and
-        // remembers the player chosen here, so Reopen uses it too (L3-live-ch-x4); a failed open shows
-        // on the stage with Retry.
+        // The footer says what plays where, with Stop and Reopen (the player's ExternalPlaybackFooter);
+        // the in-app player gives way to it (L2-desktop-9). The store opens it and remembers the player
+        // chosen here, so Reopen uses it too (L3-live-ch-x4); a failed open shows there, with Try again.
         const store = usePlayerStore.getState();
         if (store.source && store.mode !== 'external') store.stop();
         // The ref marks the channel as playing in every list, as an inline play does.

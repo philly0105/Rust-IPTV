@@ -11,6 +11,9 @@ import { errorMessage, usePlayerStore } from './store';
 
 const PLAYER_NAMES = { mpv: 'mpv', vlc: 'VLC' } as const;
 
+/** Settings > External players, where the paths of mpv and VLC are set. */
+export const PLAYER_SETTINGS_PATH = '/settings/players';
+
 let bound = false;
 
 export function bindExternalEvents(): void {

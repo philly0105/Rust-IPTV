@@ -46,7 +46,17 @@ export function useEscapeBack(enabled: boolean, onBack: () => void): void {
 }
 
 /**
- * "Back" for a VOD page: pop the in-app history entry when there is one, so the
+ * Whether the app has an earlier page to go back to. The key alone does not say: a page that was
+ * opened cold and then replaced its own entry (a redirect, a section of Settings) has a key and
+ * nothing behind it. A browser's router numbers its entries from 0 in the history's state.
+ */
+function hasEarlierPage(key: string): boolean {
+  const at = (window.history.state as { idx?: unknown } | null)?.idx;
+  return key !== 'default' && at !== 0;
+}
+
+/**
+ * "Back" for a page: pop the in-app history entry when there is one, so the
  * page you came from restores its scroll and focus; when the page was opened
  * cold (deep link, reload) go to `fallbackHref` instead, replacing this entry so
  * Back does not ping-pong between the two.
@@ -55,7 +65,7 @@ export function useGoBack(fallbackHref: string): () => void {
   const navigate = useNavigate();
   const location = useLocation();
   return () => {
-    if (location.key !== 'default') void navigate(-1);
+    if (hasEarlierPage(location.key)) void navigate(-1);
     else void navigate(fallbackHref, { replace: true });
   };
 }

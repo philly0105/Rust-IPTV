@@ -383,7 +383,7 @@ describe('DOM player overlay timing', () => {
     expect(hidden()).toBe(true);
   });
 
-  it('hides after entering Fill window even if the pointer still rests on the bar', async () => {
+  it('hides after entering the full window even if the pointer still rests on the bar', async () => {
     vi.useFakeTimers();
     render(
       <div data-player-host="">
@@ -391,7 +391,7 @@ describe('DOM player overlay timing', () => {
       </div>,
     );
     fireEvent.pointerEnter(screen.getByTestId('overlay-chrome'));
-    fireEvent.click(screen.getByRole('button', { name: 'Fill window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full window' }));
     expect(usePlayerStore.getState().isWindowFilled).toBe(true);
     await advance(3000);
     expect(hidden()).toBe(true);
@@ -767,37 +767,22 @@ describe('toasts and the docked mini player (L3-player-ui-x1)', () => {
   });
 });
 
-describe('the mini dock in right-to-left layouts', () => {
+describe('the bottom strip in right-to-left layouts', () => {
   afterEach(() => {
     document.documentElement.dir = 'ltr';
-    localStorage.removeItem('player.mini.pos');
   });
 
-  const dragHandle = () => screen.getByRole('button', { name: 'Drag to move the player' });
-  const saved = () => JSON.parse(localStorage.getItem('player.mini.pos') ?? 'null') as unknown;
-
-  it('keeps an offset saved under the old `right` name and moves it from the inline-end edge', () => {
-    localStorage.setItem('player.mini.pos', JSON.stringify({ right: 40, bottom: 30 }));
-    act(() => usePlayerStore.setState({ source: vod as never, mode: 'inline', status: 'playing', dock: 'mini' }));
-    render(<PlayerDock />);
-    fireEvent.keyDown(dragHandle(), { key: 'ArrowLeft' });
-    // LTR: the inline-end edge is the right one, so Left moves away from it.
-    expect(saved()).toEqual({ end: 56, bottom: 30 });
-  });
-
-  it('in RTL the frame docks at the left (inline-end) edge, so the arrows move it the other way', () => {
+  it('spans the window, and nothing in it is placed by a physical side but the timeline', () => {
     document.documentElement.dir = 'rtl';
-    localStorage.setItem('player.mini.pos', JSON.stringify({ end: 40, bottom: 30 }));
-    act(() => usePlayerStore.setState({ source: vod as never, mode: 'inline', status: 'playing', dock: 'mini' }));
+    act(() => usePlayerStore.setState({ source: vod as never, mode: 'inline', status: 'playing', dock: 'mini', durationSeconds: 600 }));
     render(<PlayerDock />);
-    const mini = screen.getByRole('region', { name: 'Now playing' });
-    // Logical, not `right`: the browser puts it on the left in RTL, clear of the rail.
-    expect(mini.getAttribute('style')).toContain('inset-inline-end: 40px');
-    expect(mini.style.right).toBe('');
-    fireEvent.keyDown(dragHandle(), { key: 'ArrowLeft' });
-    expect(saved()).toEqual({ end: 24, bottom: 30 });
-    fireEvent.keyDown(dragHandle(), { key: 'ArrowRight', shiftKey: true });
-    expect(saved()).toEqual({ end: 88, bottom: 30 });
+    const strip = screen.getByRole('region', { name: 'Now playing' });
+    expect(strip.className).toContain('inset-x-0');
+    const physical = /(?:^|\s)(?:[a-z-]+:)*-?(?:left|right|ml|mr|pl|pr|text-left|text-right)-/;
+    const placed = [strip, ...strip.querySelectorAll('*')].filter((el) => physical.test(el.getAttribute('class') ?? '') && !el.closest('[data-testid="strip-seek"]'));
+    expect(placed.map((el) => el.getAttribute('class'))).toEqual([]);
+    // The tape runs the same way in every language.
+    expect(screen.getByTestId('strip-seek').querySelector('[dir="ltr"]')).toBeTruthy();
   });
 });
 

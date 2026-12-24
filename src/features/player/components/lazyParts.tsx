@@ -108,8 +108,3 @@ export const PlayerChannelName = lazyPart(
     </span>
   ),
 );
-/** The mini player's header line while the zap banner is up; the plain name until it loads. */
-export const ZapHeaderLine = lazyPart(
-  () => import('./ZapBanner').then((m) => m.ZapHeaderLine),
-  (p) => <span className="min-w-0 truncate">{p.title}</span>,
-);

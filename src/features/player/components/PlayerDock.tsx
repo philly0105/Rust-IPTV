@@ -32,7 +32,7 @@ import { bindSettingsEvents, usePlayerSettings } from '../useSettings';
 import { RecordControl } from './Controls';
 import { PlayerSurface } from './PlayerSurface';
 import { SleepTimerHost, ZapAnnouncer } from './lazyParts';
-import { StripArt, StripLine, StripPip, StripPlay, StripProgress, StripReadout, StripStation, StripTitle, StripUnmute, StripUpNext, StripVolume } from './StripParts';
+import { StripArt, StripCover, StripPip, StripPlay, StripProgress, StripReadout, StripStation, StripUnmute, StripUpNext, StripVolume, StripWords } from './StripParts';
 import { useZapBannerShown } from './zapHooks';
 
 /** The surface follows the stores itself: a dock render (a move, the strip coming and going) passes it by. */
@@ -142,10 +142,9 @@ export const PlayerDock = memo(function PlayerDock() {
   // Away from its page the player is a strip along the bottom edge with a place of its own, never a
   // window over the page. On a phone it sits above the tab bar, with the two controls a thumb needs.
   const phone = useMediaQuery(PHONE_QUERY);
-  // A zap from the strip: its first line gains the number and what airs now (no banner over the
-  // small picture, which would repeat the name).
-  const zapShown = useZapBannerShown();
-  const miniZap = inMini && zapShown && mode !== 'radio';
+  // A zap from the strip: its words gain the channel's number (no banner over the small picture,
+  // which would repeat the name).
+  const zapping = useZapBannerShown();
   const channelPanelAvailable = source.isLive && (settings?.fullscreenChannelPanel ?? true) && (!!zapContext || source.hasRef);
 
   usePlaybackShortcuts({ channelPanelAvailable });
@@ -433,8 +432,8 @@ export const PlayerDock = memo(function PlayerDock() {
           // A 16:9 picture (a station's square art). isolate: the host's z-index stays inside, under Expand.
           className={cn('relative isolate h-[calc(100%-0.875rem)] shrink-0 overflow-hidden rounded-md bg-black', isRadio ? 'aspect-square' : 'aspect-video')}
         >
-          {/* The picture is in the page's hero: the slot shows what the item is instead of a black box. */}
-          {inHero && <StripArt />}
+          {/* The picture is in the page's hero, or there is none yet: the slot shows what the item is instead of a black box. */}
+          {inHero ? <StripArt /> : inMini && <StripCover />}
         </div>
         {inMini && (
           <>
@@ -445,10 +444,7 @@ export const PlayerDock = memo(function PlayerDock() {
             ) : (
               <>
                 <div className={cn('min-w-0', phone ? 'flex-1' : 'max-w-[34rem]')}>
-                  <p className="flex min-w-0 items-center text-body leading-snug font-semibold text-fg">
-                    <StripTitle miniZap={miniZap} />
-                  </p>
-                  <StripLine />
+                  <StripWords zapping={zapping} />
                 </div>
                 {!phone && <StripReadout />}
                 <div className={cn('relative flex shrink-0 items-center', !phone && 'ms-auto gap-1')}>

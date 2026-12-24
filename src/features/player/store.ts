@@ -829,16 +829,15 @@ export const usePlayerStore: UseBoundStore<StoreApi<PlayerState & PlayerActions>
     if (!get().source) return;
     // iPhone Safari: no element fullscreen, so the video goes to the system player and the flag
     // stays off (PL-IOS-FULLSCREEN). Everywhere else the dock follows the flag (PlayerDock).
-    if (!get().isFullscreen && enterVideoFullscreen()) {
-      set({ isWindowFilled: false });
-      return;
-    }
-    set({ isFullscreen: !get().isFullscreen, isWindowFilled: false });
+    if (!get().isFullscreen && enterVideoFullscreen()) return;
+    // A full window stays under full screen: leaving full screen (Escape, F, the system) comes back to it.
+    set({ isFullscreen: !get().isFullscreen });
   },
 
   toggleWindowFill() {
     if (!get().source || get().mode === 'external') return;
-    set({ isWindowFilled: !get().isWindowFilled, isFullscreen: false });
+    // From full screen it is the way down to the full window, whichever size full screen came from.
+    set({ isWindowFilled: get().isFullscreen || !get().isWindowFilled, isFullscreen: false });
   },
 
   setDock(d) {

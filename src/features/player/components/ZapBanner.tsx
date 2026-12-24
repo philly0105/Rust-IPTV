@@ -12,67 +12,11 @@ import { useImageChain } from '@/ui/image';
 import { cn } from '../cn';
 import { safeImageUrl } from '../format';
 import { useMediaStore } from '../media';
-import { airedShare, airingPair, fetchNowNext, peekNowNext } from '../nowNext';
+import { airedShare, airingPair } from '../nowNext';
 import { isLockedZap, usePlayerStore } from '../store';
-import { fetchChannelInfo, peekChannelInfo, useZapBanner, type ZapChannelInfo } from '../zapBanner';
+import { useZapBanner } from '../zapBanner';
+import { useChannelData, useClock } from './onAir';
 import { useZapBannerShown, useZapHover } from './zapHooks';
-
-interface ZapData {
-  key: string | null;
-  info?: ZapChannelInfo;
-  /** undefined while loading, null when the guide has nothing (or is not asked: locked). */
-  guide?: EpgNowNext | null;
-  locked?: boolean;
-}
-
-/**
- * Number, logo and now/next for `ref`: the caches first, then one lookup each. `locked`: a zap
- * passing a channel parental controls lock (Ask mode). Its guide is neither read nor asked
- * until the PIN lets it play; the guide shows then, when the placeholder makes way.
- */
-function useZapData(ref: ItemRef | undefined, now: number, locked = false): ZapData {
-  const key = ref ? itemKey(ref) : null;
-  const [data, setData] = useState<ZapData>({ key: null });
-  // The airing programme ended while the banner is up (a hover across the hour): ask again.
-  const airing = data.key === key ? data.guide?.now : undefined;
-  const ended = !!airing && ms(airing.end) <= now;
-  useEffect(() => {
-    if (!ref || !key) return;
-    let stale = false;
-    const info = peekChannelInfo(ref);
-    const guide = locked ? null : ended ? undefined : peekNowNext(ref);
-    setData({ key, info, guide, locked });
-    if (!info) {
-      void fetchChannelInfo(ref).then((i) => {
-        if (!stale) setData((d) => (d.key === key ? { ...d, info: i } : d));
-      });
-    }
-    if (guide === undefined) {
-      void fetchNowNext(ref, { force: ended }).then((g) => {
-        if (!stale) setData((d) => (d.key === key ? { ...d, guide: g } : d));
-      });
-    }
-    return () => {
-      stale = true;
-    };
-    // `ref` is identified by `key`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, ended, locked]);
-  if (data.key === key && !!data.locked === locked) return data;
-  return ref ? { key, info: peekChannelInfo(ref), guide: locked ? null : peekNowNext(ref) } : { key };
-}
-
-/** A clock for the progress bar while the banner is up (programmes move slowly: every 5 s). */
-function useClock(active: boolean, everyMs = 5000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(id);
-  }, [active, everyMs]);
-  return now;
-}
 
 /**
  * The channel's logo: the guide's logo, else the item's own picture, each through the image
@@ -330,8 +274,8 @@ function ZapChip({
  * next. Up for 5 s on every live channel change and while the channel title is hovered; see
  * `zapBanner.ts`. Over embedded mpv it is cut out of the native video (`data-mpv-overlay`).
  * The caller places it (`className`: position and insets); `compact` is the two-line version
- * for picture-in-picture, `chip` the one-line version for a short player (`SHORT_PLAYER_PX`). The mini player
- * shows `ZapHeaderLine` in its header instead.
+ * for picture-in-picture, `chip` the one-line version for a short player (`SHORT_PLAYER_PX`). The
+ * bottom strip says it in its own words instead (StripParts).
  */
 export function ZapBanner({ compact = false, chip = false, className }: { compact?: boolean; chip?: boolean; className?: string }) {
   const shown = useZapBannerShown();
@@ -340,7 +284,7 @@ export function ZapBanner({ compact = false, chip = false, className }: { compac
   const now = useClock(shown);
   const ref = shown ? source?.ref : undefined;
   const locked = isLockedZap(source);
-  const { info, guide } = useZapData(ref, now, locked);
+  const { info, guide } = useChannelData(ref, now, locked);
   // Hidden while hovered (the stream failed, the setting went off): no leave comes, so `shown` releases it.
   const hover = useZapHover(shown);
   useDropZapReadout(shown, source?.title);
@@ -433,52 +377,6 @@ export function ZapBanner({ compact = false, chip = false, className }: { compac
 }
 
 /**
- * The mini player's header while the zap banner is up: the channel number and what airs now
- * beside the name it already shows, instead of a banner over its small picture.
- */
-export function ZapHeaderLine({ title }: { title: string }) {
-  const { t } = useTranslation('player');
-  const shown = useZapBannerShown();
-  const source = usePlayerStore((s) => s.source);
-  const now = useClock(shown);
-  const ref = shown ? source?.ref : undefined;
-  const locked = shown && isLockedZap(source);
-  const { info, guide } = useZapData(ref, now, locked);
-  useDropZapReadout(shown, source?.title);
-  const { current } = airingPair(guide, now);
-  const number = shown ? info?.number : undefined;
-  return (
-    // A size container: a phone's mini player (under 14rem of header) keeps the number and the name
-    // and leaves what airs out, rather than cut both down to a few letters.
-    <span data-testid="mini-zap-line" className="@container flex min-w-0 flex-1">
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        {number !== undefined && (
-          <span data-testid="zap-number" className="shrink-0 font-numeric text-body-sm leading-none text-fg-muted tabular-nums motion-safe:animate-fade-in">
-            {number}
-          </span>
-        )}
-        <PlayerChannelName title={title} className={cn('min-w-0', shown && current && 'max-w-[60%] shrink-0 @max-[14rem]:max-w-none @max-[14rem]:shrink')} />
-        {locked && (
-          <span data-testid="zap-locked" className="flex shrink-0 self-center text-fg-muted motion-safe:animate-fade-in">
-            <Lock aria-hidden className="size-3.5" />
-            <span className="sr-only">{t('zapLocked')}</span>
-          </span>
-        )}
-        {shown && current && (
-          <span
-            data-testid="zap-now"
-            className="min-w-0 flex-1 truncate text-caption font-normal text-fg-muted motion-safe:animate-fade-in @max-[14rem]:hidden"
-            title={current.title}
-          >
-            {current.title}
-          </span>
-        )}
-      </span>
-    </span>
-  );
-}
-
-/**
  * A live channel's name in the player, as the channel lists draw it: "ESPN2 FHD US" for "US| ESPN2
  * FHD", the place's tag after the name and quiet (ChannelName). Screen readers hear the toasts'
  * plain form, "ESPN2 FHD (US)", not the provider's "US| ESPN2 FHD"; the tooltip keeps the latter.
@@ -521,7 +419,7 @@ export function ZapAnnouncer() {
   const ref = source?.ref && source.isLive && !source.isRadio ? source.ref : undefined;
   const key = ref ? itemKey(ref) : null;
   const locked = isLockedZap(source);
-  const { info, guide } = useZapData(ref, 0, locked);
+  const { info, guide } = useChannelData(ref, 0, locked);
   const [text, setText] = useState('');
   const said = useRef<string | null>(null);
   const ready = info !== undefined && guide !== undefined;
@@ -567,7 +465,7 @@ const TITLE_CLOCK_MS = 30_000;
 export function TitleLogo({ channel, posterUrl, big = false }: { channel: ItemRef; posterUrl?: string | undefined; big?: boolean }) {
   const source = usePlayerStore((s) => s.source);
   const locked = isLockedZap(source);
-  const { info } = useZapData(channel, 0, locked);
+  const { info } = useChannelData(channel, 0, locked);
   // 40 px beside the title, 56 in fullscreen.
   const box = big ? 'size-14 rounded-lg' : 'size-10 rounded-md';
   if (locked) return <LockTile compact box={box} />;
@@ -585,7 +483,7 @@ export function LiveProgrammeLine({ channel, fallback }: { channel: ItemRef; fal
   const source = usePlayerStore((s) => s.source);
   const locked = isLockedZap(source);
   const now = useClock(true, TITLE_CLOCK_MS);
-  const { guide } = useZapData(channel, now, locked);
+  const { guide } = useChannelData(channel, now, locked);
   const { current } = airingPair(guide, now);
   if (!current) {
     return fallback ? (

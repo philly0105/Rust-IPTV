@@ -1488,12 +1488,13 @@ export function EpgGridPage() {
       const channel = paged.getChannel(index);
       if (channel && isSeparatorName(channel.name)) continue;
       const programs = rowPrograms(channel);
-      if (!channel || !programs) {
+      // A guide that failed keeps nobody from watching: then it is the first channel.
+      if (!channel || (!programs && !gridError)) {
         waiting = true;
         break;
       }
       firstChannel ??= { channel, row: index };
-      if (programs.some((p) => programWhen(p, now) === 'now')) {
+      if (programs?.some((p) => programWhen(p, now) === 'now')) {
         found = { channel, row: index };
         break;
       }

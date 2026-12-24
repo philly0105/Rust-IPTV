@@ -242,6 +242,8 @@ export const GuideTools = memo(function GuideTools({
     <div data-testid="guide-tools" className="relative z-20 flex shrink-0 items-center gap-2.5 px-(--page-gutter) pt-3 pb-1.5 max-sm:gap-2">
       <ScopePicker
         label={t('channels')}
+        // For a list or group that is no longer there, and while they load.
+        placeholder={t('channels')}
         value={view ? `${VIEW_OPTION}${guideViewParam(view)}` : (categoryId ?? '')}
         also={also}
         sections={sections}
@@ -268,7 +270,8 @@ export const GuideTools = memo(function GuideTools({
       {phone ? null : (
         <>
           <div className="flex shrink-0 items-center gap-0.5">
-            <div ref={searchSlot} className="contents" />
+            {/* The results hang from the field, so its place is what they are placed by. */}
+            <div ref={searchSlot} className="relative" />
             <GuideMore {...rare} />
           </div>
           <GuideDayButton now={now} lang={lang} onOpen={onOpenJump} />

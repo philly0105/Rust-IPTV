@@ -111,7 +111,8 @@ export interface GuideSearchProps extends SharedProps {
 const FOLDED =
   'w-10 shrink-0 focus-within:w-72 has-[input:not(:placeholder-shown)]:w-72 [&>input]:h-10 ' +
   '[&:not(:focus-within):has(input:placeholder-shown)>svg]:start-[calc(50%-8px)] ' +
-  '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input:placeholder-shown]:bg-transparent [&:not(:focus-within)>input:placeholder-shown]:shadow-none ' +
+  // Without the padding, which is wider than the button and would lie over the tool beside it.
+  '[&:not(:focus-within)>input:placeholder-shown]:cursor-pointer [&:not(:focus-within)>input:placeholder-shown]:px-0 [&:not(:focus-within)>input:placeholder-shown]:bg-transparent [&:not(:focus-within)>input:placeholder-shown]:shadow-none ' +
   '[&:not(:focus-within)>input:placeholder-shown]:hover:bg-hover [&:not(:focus-within)>input::placeholder]:text-transparent';
 
 /**

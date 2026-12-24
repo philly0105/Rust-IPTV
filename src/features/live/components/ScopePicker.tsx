@@ -241,6 +241,7 @@ export function ScopePicker({
         aria-controls={open ? listId : undefined}
         disabled={disabled}
         data-testid={testId}
+        data-on={triggerIcon && value ? '' : undefined}
         onClick={() => (open ? close() : show())}
         onKeyDown={onTriggerKey}
         onPointerEnter={() => void preloadScopePickerList()}
@@ -248,7 +249,7 @@ export function ScopePicker({
         className={
           triggerIcon
             ? // As wide as it is tall on a touch screen too, where a button's floor is 44 px.
-              buttonClass('ghost', 'md', cn('size-10 px-0 pointer-coarse:min-w-[calc(44rem/15)]', value ? 'on-pale hover:halo' : 'text-fg-muted hover:text-fg', className))
+              buttonClass('ghost', 'md', cn('size-10 px-0 text-fg-muted hover:text-fg data-on:on-pale data-on:hover:halo pointer-coarse:min-w-[calc(44rem/15)]', className))
             : buttonClass('secondary', 'md', cn('h-10 min-w-0 shrink justify-start pe-3.5 text-start', className))
         }
       >

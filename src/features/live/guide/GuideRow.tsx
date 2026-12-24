@@ -587,9 +587,9 @@ type ProgrammeChunkProps = Pick<GuideRowProps,
 const WORDS_ROWS = 1.6;
 /** A programme's picture shows in a cell with this much room, in rows. */
 const THUMB_ROWS = 3.6;
-/** Letters of a programme on now with an edge in the colour of its cell, which hides the now line behind them. */
+/** Letters of a programme on now with an edge in the colour of its cell (`--cell`), which hides the now line behind them. */
 const LINE_BREAK =
-  '[--cell:color-mix(in_srgb,var(--color-fg)_23%,var(--color-deep))] [text-shadow:.125rem_0_.0625rem_var(--cell),-.125rem_0_.0625rem_var(--cell),0_.125rem_.125rem_var(--cell),0_-.125rem_.125rem_var(--cell),0_0_.25rem_var(--cell)]';
+  '[text-shadow:.125rem_0_.0625rem_var(--cell),-.125rem_0_.0625rem_var(--cell),0_.125rem_.125rem_var(--cell),0_-.125rem_.125rem_var(--cell),0_0_.25rem_var(--cell)]';
 /** Under this width, in px, no text fits: a clean narrow block rather than a lone ellipsis. */
 const TINY_PX = 40;
 
@@ -805,7 +805,10 @@ const GuideProgrammeChunk = memo(function GuideProgrammeChunk({
               <span
                 data-testid="cell-words"
                 data-guide-clock=""
-                className={cn('absolute inset-y-0 end-0 z-[3] flex items-center', !chosen && LINE_BREAK)}
+                className={cn(
+                  'absolute inset-y-0 end-0 z-[3] flex items-center',
+                  !chosen && cn(LINE_BREAK, muted ? '[--cell:color-mix(in_srgb,var(--color-fg)_4%,var(--color-deep))]' : '[--cell:color-mix(in_srgb,var(--color-fg)_23%,var(--color-deep))]'),
+                )}
                 style={wordsBox(start, end, turn)}
               >
                 {words}

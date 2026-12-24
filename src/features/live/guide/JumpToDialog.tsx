@@ -149,14 +149,14 @@ export function JumpToDialog({ open, onClose, start, now, guideEnd, onJump, onNo
       }
     >
       <div className="flex flex-col gap-5">
-        {/* The readout: where the guide will land, set large like a tuner's display. */}
+        {/* Where the guide will land. */}
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1" aria-live="polite" data-testid="guide-jump-readout">
-          <span className="font-numeric text-[calc(34rem/15)] leading-none font-semibold tabular-nums text-fg">{formatClock(target, lang)}</span>
-          <span className="text-sm text-fg-muted first-letter:uppercase">{relativeDay(localDayDiff(target, now), lang) ?? formatDay(target, lang)}</span>
+          <span className="text-page leading-none tabular text-fg">{formatClock(target, lang)}</span>
+          <span className="text-ui text-fg-muted first-letter:uppercase">{relativeDay(localDayDiff(target, now), lang) ?? formatDay(target, lang)}</span>
         </p>
 
         <div className="flex flex-col gap-2">
-          <p id="guide-jump-days" className="text-sm font-medium text-fg">
+          <p id="guide-jump-days" className="text-ui font-semibold text-fg">
             {t('jumpDay')}
           </p>
           <div role="radiogroup" aria-labelledby="guide-jump-days" className="grid grid-cols-[repeat(auto-fill,minmax(5.75rem,1fr))] gap-1.5">
@@ -184,21 +184,15 @@ export function JumpToDialog({ open, onClose, start, now, guideEnd, onJump, onNo
                   data-day={d}
                   data-no-guide={noGuide ? '' : undefined}
                   className={cn(
-                    'relative flex min-h-12 flex-col items-start justify-center rounded-md border px-2.5 py-1.5 text-start outline-none',
-                    'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-surface',
-                    'motion-safe:transition-colors',
-                    // The chosen day takes the neutral selected fill and an amber edge, like a radio card.
-                    selected
-                      ? 'border-accent bg-selected text-fg'
-                      : diff < 0 || noGuide
-                        ? 'border-divider bg-surface text-fg-muted hover:bg-surface-2 active:bg-surface-3'
-                        : 'border-edge bg-surface-2 text-fg hover:bg-surface-3 active:bg-pressed',
+                    'relative flex min-h-13 flex-col items-start justify-center rounded-md px-3 py-1.5 text-start motion-safe:transition-colors motion-safe:duration-(--duration-fast)',
+                    // As the guide's cells: pale for the chosen day, faint for one that is over or has no guide yet.
+                    selected ? 'on-pale' : diff < 0 || noGuide ? 'bg-fg/4 text-fg-muted hover:bg-hover active:bg-active' : 'bg-fg/9 text-fg hover:bg-active active:bg-pressed',
                   )}
                 >
-                  <span aria-hidden className={cn('text-caption first-letter:uppercase', selected ? 'text-fg-muted' : diff === 0 ? 'text-live' : 'text-fg-subtle')}>
+                  <span aria-hidden className={cn('text-caption first-letter:uppercase', !selected && 'text-fg-subtle')}>
                     {rel ?? chipFormats.weekday.format(d)}
                   </span>
-                  <span aria-hidden className="text-body-sm font-medium whitespace-nowrap tabular-nums">{chipFormats.date.format(d)}</span>
+                  <span aria-hidden className="text-ui font-semibold whitespace-nowrap tabular">{chipFormats.date.format(d)}</span>
                   <span className="sr-only">{noGuide ? `${name}, ${t('jumpNoGuide')}` : name}</span>
                 </button>
               );

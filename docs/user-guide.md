@@ -12,7 +12,7 @@ This guide covers the desktop app for Windows and macOS and the same interface i
 - [Catch-up](#catch-up)
 - [Game Day](#game-day)
 - [Streaming](#streaming)
-- [Movies and series](#movies-and-series)
+- [Movies and shows](#movies-and-shows)
 - [The player](#the-player)
 - [Picture-in-picture](#picture-in-picture)
 - [Multi-view](#multi-view)
@@ -24,7 +24,7 @@ This guide covers the desktop app for Windows and macOS and the same interface i
 - [Phones and touch screens](#phones-and-touch-screens)
 - [Appearance, language and startup](#appearance-language-and-startup)
 - [Keyboard shortcuts](#keyboard-shortcuts)
-- [Movie and series details from TMDB](#movie-and-series-details-from-tmdb)
+- [Movie and show details from TMDB](#movie-and-show-details-from-tmdb)
 - [Backups and migrating from IPTVnator](#backups-and-migrating-from-iptvnator)
 - [Using it in a browser (server mode)](#using-it-in-a-browser-server-mode)
 - [Your data](#your-data)
@@ -181,7 +181,7 @@ Streaming (in the top bar, after Shows; on phones under More) sorts the movies a
   - "Live on" the service, the channels of its live groups. A channel plays at once, and Open in Live TV opens the first of those groups.
 - Series and Movies are the same page for one kind, with a smaller banner and no Live row. See all on a row opens its titles in a grid that sorts by Recently added, Top rated, Year or Name.
 - On Disney+, the Marvel, Pixar, Star Wars and National Geographic rows become tiles under Brands; a tile opens all its titles. A group named only after one of those brands, such as "MARVEL MOVIES", counts as Disney+, unless it also names DC.
-- The banner moves on to the next featured title every few seconds. With [TMDB](#movie-and-series-details-from-tmdb) on, the banner shows TMDB's backdrop and plot for the title on show; without it, the provider's backdrop or the poster. Play (Resume when you started it) plays a movie; a series has Episodes, which opens its page.
+- The banner moves on to the next featured title every few seconds. With [TMDB](#movie-and-show-details-from-tmdb) on, the banner shows TMDB's backdrop and plot for the title on show; without it, the provider's backdrop or the poster. Play (Resume when you started it) plays a movie; a series has Episodes, which opens its page.
 - A title you open from a tab opens its usual page (resume, episodes, downloads, My List, trailers) in the tab's look, and its links (similar titles, the same title on your other sources) stay in the tab. Play fills the window. Esc shows the page again, with the title going on in the strip, and the next Esc goes back to where you were in the tab. A press on the strip opens the title's page in the tab you started it from, even after you switch tabs; a title you started outside the tabs opens its usual page.
 - The language button in the top bar picks what the tab shows: English, All languages, or one of the languages its groups carry. It starts by following Settings > General > English only (English while that is on, All languages while it is off), where English means groups in English, multi-subtitle groups and groups with no language. A different choice is remembered for that tab on this device, a dot on the button marks it, and "Follows the English only setting" in the menu goes back. When a language leaves a tab empty, the tab says so and offers Show all languages.
 - "Groups in this tab", beside the language button, lists every playlist group that feeds the tab, under Series, Movies and Live, with its source, title count and language. Turn a group's switch off to leave it out of this tab; Movies, Shows and Live keep it. Groups you hid in Movies, Shows or Live never feed a tab; the sheet lists them as hidden with a link to the page where you unhide them.
@@ -203,7 +203,7 @@ Things to know:
 - Parental controls and hidden groups apply here as they do in Movies and Shows.
 - The looks use open-licensed typefaces that come with the app, and each service's name is set in one of them. They are not the services' own logos or fonts, nothing is loaded from the services, and Tsrust IPTV is not connected with any of them.
 
-## Movies and series
+## Movies and shows
 
 At the top of a source's Movies and Shows pages is one title, over its picture: a good one from what came in last that you have not started. "Play" starts it (a show goes on with the episode that is next), "Details" opens its page, and "…" has the rest of its menu. The rows below are Continue watching, Recently added, Top rated, then one for each of the first categories.
 
@@ -217,7 +217,7 @@ At the top of a source's Movies and Shows pages is one title, over its picture: 
 - "…" on a title's page has "Add to favorites", "Mark as watched" ("Mark show watched" on a show's) and, for a movie, "Download". When another of your sources has the same movie, "Other sources" is there too: play that copy, or choose the source that Play uses. A downloaded movie plays from this device, and "Stream instead" plays it from the provider.
 - Press an episode of a show to play it. Its "…" has "Details", with the whole of what it is about, "Mark as watched" and "Download". The "…" beside the seasons marks a whole season watched and shows the episodes as pictures or as a list, and a long season has a field to find an episode by its number or name.
 - Near the end of an episode, a card counts down to the next one. Use "Play now" to skip the countdown, or press N to play the next item in the queue. Shift+P goes back one episode, and so does "Previous episode" in the "…" of the show's page while it plays.
-- Movie and series pages can show plots, cast, trailers and more from TMDB when you turn it on; see [Movie and series details from TMDB](#movie-and-series-details-from-tmdb). A person under Cast then opens a page with those of their titles that this source has.
+- Movies and shows can have plots, cast, trailers and more from TMDB when you turn it on; see [Movie and show details from TMDB](#movie-and-show-details-from-tmdb). A person under Cast then opens a page with those of their titles that this source has.
 
 ## The player
 
@@ -430,9 +430,9 @@ Space, the arrows and Page Up / Page Down control the player while it is expande
 | S | Add or remove the focused title in My List (See all, Search and My List grids) |
 | Esc | On Home, Series, Movies and My List: leave the tab for the page you came from. On Search and See all: go back inside the tab. On a title page: go back to where you were in the tab. In the search field, the first Esc leaves the field |
 
-## Movie and series details from TMDB
+## Movie and show details from TMDB
 
-Movie and series pages can show plots, cast, trailers, ratings, artwork, similar titles, and actor pages from TMDB. This is off by default. Turn it on in Settings > Posters and details and enter your own API key there, or put `TMDB_API_KEY=...` in a `.env` file in the app data folder or the working directory (see `.env.example`). A key saved in Settings wins over the `.env` file. Results are cached in SQLite.
+Movies and shows can have plots, cast, trailers, ratings, artwork, similar titles, and actor pages from TMDB. This is off by default. Turn it on in Settings > Posters and details and enter your own API key there, or put `TMDB_API_KEY=...` in a `.env` file in the app data folder or the working directory (see `.env.example`). A key saved in Settings wins over the `.env` file. Results are cached in SQLite.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 

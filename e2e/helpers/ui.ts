@@ -155,16 +155,6 @@ export async function gotoLive(page: Page, sourceId: string, categoryId?: string
 }
 
 /**
- * Live's Lists section, above the groups: in the groups column or the groups drawer (showGroups).
- */
-export async function liveListsSection(page: Page): Promise<Locator> {
-  await showGroups(page);
-  const section = page.getByTestId('lists-section');
-  await expect(section).toBeVisible();
-  return section;
-}
-
-/**
  * From a source's Movies or Series landing, opens the "All movies" (or "All series") grid. The
  * landing leads with rails; the full category index waits folded under them, and the chip row's
  * "All categories" opens it.

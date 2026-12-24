@@ -31,6 +31,7 @@ export {
   chipClass,
   cn,
   errorDescription,
+  fieldClass,
   toast,
   useListVirtualizer,
   useRowHeight,

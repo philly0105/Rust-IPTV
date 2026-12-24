@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,14 +37,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,19 +67,25 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.philly.tsrustiptv.core.Room
 import com.philly.tsrustiptv.core.initials
 import com.philly.tsrustiptv.tv.R
+import com.philly.tsrustiptv.tv.ui.ArtReadings
 import com.philly.tsrustiptv.tv.ui.Hint
 import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.ToastMessage
 import com.philly.tsrustiptv.tv.ui.Tsr
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * A 40 dp button: accent fill while focused; at rest a raised surface (on a light theme a white
- * one with an edge, so it stands off the pale background). `selected` marks the current choice of
- * a set; `danger` colours the label of a destructive action.
+ * A 40 dp pill. `primary` is the one main thing to do in a view: white with near-black text. Any
+ * other is dark, so it reads on the page and on a picture alike, and one that is on (`selected`)
+ * is pale with dark text. The focused one has the ring around it, and a dark one is a step
+ * lighter. `danger` colours the label of a destructive action, red under focus.
+ *
+ * On a Streaming service page a button takes the look's shape and fills with its accent on focus.
  */
 @Composable
 fun ActionButton(
@@ -85,6 +96,7 @@ fun ActionButton(
     selected: Boolean = false,
     danger: Boolean = false,
     enabled: Boolean = true,
+    primary: Boolean = false,
     onMenu: (() -> Unit)? = null,
     /** Unspecified keeps the body style's spacing; a service look passes its tracked capitals. */
     letterSpacing: TextUnit = TextUnit.Unspecified,
@@ -92,39 +104,45 @@ fun ActionButton(
     onLabelCut: (() -> Unit)? = null,
 ) {
     val colors = Tsr.colors
+    val look = Tsr.look
     var focused by remember { mutableStateOf(false) }
-    // The look's button shape: 8 dp as before outside a service, a pill on Disney+, for example.
-    val shape = Tsr.look.buttonShape
-    val edge = if (colors.isLight && !focused) Modifier.border(1.dp, colors.edge, shape) else Modifier
-    FocusBox(
-        onClick = onClick,
-        onMenu = onMenu,
-        modifier = modifier.heightIn(min = 40.dp).then(edge),
-        shape = shape,
-        fill = true,
-        selected = selected,
-        background = if (colors.isLight) colors.surface else colors.surface3,
-        enabled = enabled,
-        contentAlignment = Alignment.Center,
-        onFocus = { focused = it },
-    ) { hasFocus ->
-        val ink = when {
-            hasFocus -> colors.accentFg
-            !enabled -> colors.fgSubtle
-            danger -> colors.danger
-            else -> colors.fg
+    val shape = look.buttonShape
+    val dark = look.pills && !primary && !selected
+    val fill = when {
+        !look.pills -> if (focused) colors.accent else if (selected) colors.selected else colors.surface3
+        danger && focused -> colors.live
+        primary -> colors.solid
+        selected -> colors.accent
+        focused -> colors.lift
+        else -> colors.deep.copy(alpha = 0.78f)
+    }
+    val ink = when {
+        !enabled -> colors.fgSubtle
+        !look.pills && focused -> colors.accentFg
+        danger -> if (focused) Color.White else colors.danger
+        look.pills && primary -> colors.solidFg
+        look.pills && selected -> colors.accentFg
+        else -> colors.fg
+    }
+    Row(
+        modifier
+            .heightIn(min = 40.dp)
+            .focusRing(onClick, onMenu, shape, ring = look.pills, enabled = enabled, onFocus = { focused = it })
+            .focusFill(fill, shape)
+            .then(if (dark) Modifier.border(1.dp, colors.edge, shape) else Modifier)
+            .padding(horizontal = if (icon != null) 16.dp else 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = ink)
+            Spacer(Modifier.width(8.dp))
         }
-        Row(Modifier.padding(horizontal = if (icon != null) 18.dp else 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
-                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp), tint = ink)
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(
-                text, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = ink, letterSpacing = letterSpacing,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (onLabelCut != null && it.isLineEllipsized(0)) onLabelCut() },
-            )
-        }
+        Text(
+            text, style = Tsr.type.body, fontWeight = FontWeight.SemiBold, color = ink, letterSpacing = letterSpacing,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (onLabelCut != null && it.isLineEllipsized(0)) onLabelCut() },
+        )
     }
 }
 
@@ -134,10 +152,10 @@ fun ActionButton(
  * the player draws no frames.
  */
 @Composable
-fun Spinner(modifier: Modifier = Modifier, size: Dp = 28.dp, text: String = "") {
+fun Spinner(modifier: Modifier = Modifier, size: Dp = 28.dp, text: String = "", color: Color = Tsr.colors.accent) {
     val colors = Tsr.colors
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (LocalScreenActive.current) TurningArc(size) else Arc(size, angle = { 0f }, sweep = { 40f })
+        if (LocalScreenActive.current) TurningArc(size, color) else Arc(size, color, angle = { 0f }, sweep = { 40f })
         if (text.isNotEmpty()) {
             Spacer(Modifier.width(12.dp))
             Text(text, style = Tsr.type.body, color = colors.fgMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -146,27 +164,26 @@ fun Spinner(modifier: Modifier = Modifier, size: Dp = 28.dp, text: String = "") 
 }
 
 @Composable
-private fun TurningArc(size: Dp) {
+private fun TurningArc(size: Dp, color: Color) {
     val transition = rememberInfiniteTransition(label = "spinner")
     val angle = transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "angle")
     val sweep = transition.animateFloat(
         40f, 220f, infiniteRepeatable(tween(750, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sweep",
     )
-    Arc(size, angle = { angle.value }, sweep = { sweep.value })
+    Arc(size, color, angle = { angle.value }, sweep = { sweep.value })
 }
 
 /** The spinner's arc. `angle` and `sweep` are read while drawing. */
 @Composable
-private fun Arc(size: Dp, angle: () -> Float, sweep: () -> Float) {
-    val colors = Tsr.colors
+private fun Arc(size: Dp, color: Color, angle: () -> Float, sweep: () -> Float) {
     // A layer of its own: each turn redraws this square, not the screen around it.
     Canvas(Modifier.size(size).graphicsLayer()) {
         val stroke = (this.size.minDimension / 10).coerceAtLeast(2.dp.toPx())
         val inset = stroke / 2
         val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
         val length = sweep()
-        drawArc(colors.surface3, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-        drawArc(colors.accent, angle() - length / 2, length, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        drawArc(color.copy(alpha = 0.18f), 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+        drawArc(color, angle() - length / 2, length, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
     }
 }
 
@@ -177,7 +194,7 @@ fun ProgressBar(
     modifier: Modifier = Modifier,
     height: Dp = 3.dp,
     color: Color = Tsr.colors.accent,
-    trackColor: Color = Tsr.colors.surface3,
+    trackColor: Color = Tsr.colors.track,
 ) {
     Box(modifier.height(height).clip(RoundedCornerShape(50)).background(trackColor)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(color))
@@ -185,25 +202,39 @@ fun ProgressBar(
 }
 
 /**
- * A channel logo on the light plate (many logos are dark on transparent); the channel's initials
- * show until the image loads, and stay when there is none.
+ * A channel's logo on its plate: a dark one, or a light one for a logo drawn in dark ink, chosen
+ * once per logo from its pixels. The channel's initials on its own tint show until the logo has
+ * been read, and stay when there is none.
  */
 @Composable
 fun LogoPlate(url: String, name: String, modifier: Modifier = Modifier, width: Dp = Tsr.layout.logoW, height: Dp = Tsr.layout.logoH) {
-    var loaded by remember(url) { mutableStateOf(false) }
-    Box(modifier.size(width, height).clip(RoundedCornerShape(4.dp)).background(Tsr.colors.plate), contentAlignment = Alignment.Center) {
-        if (!loaded) Text(initials(name), style = Tsr.type.body, fontWeight = FontWeight.Bold, color = Color(0xFF3A4558))
+    val colors = Tsr.colors
+    val scope = rememberCoroutineScope()
+    var reading by remember(url) { mutableStateOf(ArtReadings.known(url)) }
+    val read = reading
+    val fill = remember(name, read, colors.plate) {
+        when {
+            read == null -> Room.nameTones(name).let { (top, foot) -> Brush.verticalGradient(listOf(Color(top), Color(foot))) }
+            read.darkInk -> SolidColor(colors.plate)
+            else -> SolidColor(DARK_PLATE)
+        }
+    }
+    Box(modifier.size(width, height).clip(RoundedCornerShape(Tsr.layout.radiusSmall)).background(fill), contentAlignment = Alignment.Center) {
+        if (read == null) Text(initials(name), style = Tsr.type.body, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.8f))
         if (url.isNotEmpty()) {
             AsyncImage(
                 model = url,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize().padding(3.dp),
+                modifier = Modifier.fillMaxSize().padding(if (read?.solid == true) 0.dp else 3.dp).alpha(if (read == null) 0f else 1f),
                 contentScale = ContentScale.Fit,
-                onSuccess = { loaded = true },
+                onSuccess = { loaded -> if (reading == null) scope.launch { reading = ArtReadings.read(url, loaded.result.image) } },
             )
         }
     }
 }
+
+/** The dark plate, the same in every room: white and coloured logos read on it. */
+private val DARK_PLATE = Color(0xFF15181A)
 
 /**
  * What a screen shows instead of an empty list or after an error: an icon in a disc, a title, one
@@ -222,7 +253,7 @@ fun EmptyState(
     Column(modifier.widthIn(max = 480.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (icon != null) {
             Box(
-                Modifier.size(76.dp).clip(CircleShape).background(if (colors.isLight) colors.surface3 else colors.surface2),
+                Modifier.size(72.dp).clip(CircleShape).background(colors.surface2),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(36.dp), tint = colors.fgMuted)
@@ -236,7 +267,7 @@ fun EmptyState(
         }
         if (actionLabel.isNotEmpty() && onAction != null) {
             Spacer(Modifier.height(22.dp))
-            ActionButton(actionLabel, onAction, Modifier.defaultFocus())
+            ActionButton(actionLabel, onAction, Modifier.defaultFocus(), primary = true)
         }
     }
 }
@@ -249,8 +280,6 @@ fun EmptyState(
 @Composable
 fun KeyHints(hints: List<Hint>, modifier: Modifier = Modifier) {
     val colors = Tsr.colors
-    val capBg = if (colors.isLight) colors.surface else colors.surface3
-    val capEdge = if (colors.isLight) Modifier.border(1.dp, colors.edge, RoundedCornerShape(5.dp)) else Modifier
     Layout(
         content = {
             for (hint in hints) {
@@ -259,9 +288,8 @@ fun KeyHints(hints: List<Hint>, modifier: Modifier = Modifier) {
                         Modifier
                             .heightIn(min = 22.dp)
                             .widthIn(min = 24.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(capBg)
-                            .then(capEdge)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.edge)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -293,7 +321,7 @@ fun KeyHints(hints: List<Hint>, modifier: Modifier = Modifier) {
 }
 
 /**
- * Shows `message` for a few seconds: a raised panel with a mark in the colour of its kind (a tick
+ * Shows `message` for a few seconds: a dark pill with a mark in the colour of its kind (a tick
  * for success, an alert for an error, an "i" for information).
  */
 @Composable
@@ -316,20 +344,20 @@ fun Toast(message: ToastMessage?, modifier: Modifier = Modifier) {
     ) {
         val m = shown
         if (m != null) {
-            val shape = RoundedCornerShape(10.dp)
+            val shape = RoundedCornerShape(50)
             Row(
                 Modifier
                     .widthIn(max = 520.dp)
                     .shadow(12.dp, shape)
                     .clip(shape)
-                    .background(if (colors.isLight) colors.surface else colors.surface3)
+                    .background(colors.deep)
                     .border(1.dp, colors.edge, shape)
                     .padding(start = 12.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when (m.kind) {
                     ToastKind.Success -> Box(Modifier.size(26.dp).clip(CircleShape).background(colors.success), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.bg)
+                        Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF0C0D0B))
                     }
                     // These two icons are discs already, with the mark cut out.
                     ToastKind.Error -> Icon(painterResource(R.drawable.ic_alert), contentDescription = null, modifier = Modifier.size(26.dp), tint = colors.danger)

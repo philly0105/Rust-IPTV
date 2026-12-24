@@ -1,10 +1,10 @@
 // What Live TV knows and does (live area): a port of the Roku LiveScreen.brs without its drawing.
 // LiveScreen.kt draws this and hands it keys.
 //
-// Data flow: groups (Catalog.groups) fill the column; a focused group opens after a short pause
+// Data flow: groups (Catalog.groups) fill the row of chips; a focused group opens after a short pause
 // (Live.loadGroup, or Live.loadRefs for Favorites and Recently watched: read, filtered and indexed
-// off the main thread); the whole list is kept here and the lazy list draws the rows on screen.
-// Rows around the focused one get now/next from the guide (LiveGuide in :core): what it holds at
+// off the main thread); the whole list is kept here and the lazy grid draws the cards on screen.
+// Channels around the focused one get now/next from the guide (LiveGuide in :core): what it holds at
 // once, a listing only the provider has one channel at a time, the focused row first. Nothing here
 // touches the network itself: provider calls go through the Catalog, guide data through the
 // EpgService.
@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -67,9 +68,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Rows a page of Rewind or Fast forward moves: about what each list shows at once. */
-private const val CHANNEL_PAGE = 6
-private const val GROUP_PAGE = 9
+/** Channels in a row of the wall. */
+internal const val CHANNEL_COLUMNS = 5
+
+/** What a page of Rewind or Fast forward moves: about what each shows at once. */
+private const val CHANNEL_PAGE = 2 * CHANNEL_COLUMNS
+private const val GROUP_PAGE = 5
 
 /** A held key passes rows without each asking the guide: the ask waits this long after a move. */
 private const val GUIDE_SETTLE_MS = 80L
@@ -161,7 +165,7 @@ internal class LiveState(
     // ---- focus -----------------------------------------------------------------------------------
 
     val groupsList = LazyListState()
-    val channelsList = LazyListState()
+    val channelsList = LazyGridState()
     val groupFocusTarget = FocusRequester()
     val paneFocus = FocusRequester()
 
@@ -320,7 +324,7 @@ internal class LiveState(
         val index = list.indexById[id]
         if (listState == ListState.LIST && index != null && listJob?.isActive != true) {
             focusId = ""
-            channelsList.requestScrollToItem((index - 2).coerceAtLeast(0))
+            channelsList.requestScrollToItem(index)
             focusPane(index)
         }
     }
@@ -383,7 +387,7 @@ internal class LiveState(
                     wantGroup = ""
                     // A reload leaves the column where it is when the group is on screen.
                     if (groupsList.layoutInfo.visibleItemsInfo.none { it.index == col }) {
-                        groupsList.requestScrollToItem((col - 3).coerceAtLeast(0))
+                        groupsList.requestScrollToItem((col - 1).coerceAtLeast(0))
                     }
                     groupFocus = col
                     if (wantGroupsFocus || at() == Area.GROUPS || unplaced()) focusGroups(col)
@@ -489,7 +493,7 @@ internal class LiveState(
         enterChannels()
     }
 
-    /** Right from the groups: into the focused group's channels, or what stands in for them. */
+    /** Down from the groups: into the focused group's channels, or what stands in for them. */
     fun enterChannels() {
         groupTimer?.cancel()
         val entry = column.getOrNull(groupFocus) ?: return
@@ -617,7 +621,7 @@ internal class LiveState(
         val index = loaded.indexById[focusId] ?: 0
         focusId = ""
         channelFocus = index
-        channelsList.requestScrollToItem((index - 2).coerceAtLeast(0))
+        channelsList.requestScrollToItem(index)
         if (focusChannels || pane) {
             val go = pane || at() == Area.GROUPS || unplaced()
             focusChannels = false

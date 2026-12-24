@@ -202,7 +202,7 @@ private fun KeyboardField(secure: Boolean, typed: () -> String) {
 
 /** The resting colour of a key: a step off the dialog panel in every theme. */
 @Composable
-private fun keyColor() = if (Tsr.colors.isLight) Tsr.colors.surface2 else Tsr.colors.surface3
+private fun keyColor() = Tsr.colors.surface2
 
 /**
  * One key: accent fill while focused. `active` (Shift on) shows the selected colour and a bold

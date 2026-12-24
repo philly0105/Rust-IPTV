@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -41,19 +42,23 @@ import com.philly.tsrustiptv.core.SettingsChoice
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.TsrColors
+import com.philly.tsrustiptv.tv.ui.widgets.focusFrame
 import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 
 /** Theme cards in a line of the picker. */
-const val THEME_CARDS_PER_LINE = 4
+const val THEME_CARDS_PER_LINE = 3
 
-/** The width of a theme card: four to a line across the options pane (626 dp with the gaps). */
-val ThemeCardW: Dp = 146.dp
+/** The width of a theme card: three to a line across the options pane (610 dp with the gaps). */
+val ThemeCardW: Dp = 190.dp
 
 /** The gap between theme cards. */
-val ThemeCardGap: Dp = 14.dp
+val ThemeCardGap: Dp = 20.dp
 
-private val PreviewH: Dp = 82.dp
+private val PreviewH: Dp = 107.dp
 private val SwatchW: Dp = 72.dp
+
+/** The colours of the accents that have one, once round. */
+private val EVERY_COLOR: List<Color> = Tsr.accents.filter { it.seed != null }.map { it.color }.let { it + it.first() }
 
 /** How much a focused card or swatch has grown, animated like the app's other cards. */
 @Composable
@@ -77,8 +82,7 @@ fun PickerHeader(title: String, desc: String, modifier: Modifier = Modifier) {
 
 /**
  * One theme: a preview drawn in `palette` (the theme with the current accent), its name and its
- * line. The theme in use carries a check mark and a ring of its own; focus grows the card and
- * rings the preview in the accent.
+ * line. The theme in use carries a check mark; focus grows the card and rings the preview.
  */
 @Composable
 fun ThemeCard(
@@ -105,17 +109,11 @@ fun ThemeCard(
                 onFocus(it)
             }),
     ) {
-        Box(Modifier.size(ThemeCardW, PreviewH)) {
+        Box(Modifier.size(ThemeCardW, PreviewH).focusFrame(focused)) {
             ThemePreview(palette, Modifier.size(ThemeCardW, PreviewH).clip(shape))
-            // The ring: focus in the accent, else the theme in use in the text colour (with the
-            // check mark, so it never rests on colour alone), else a hairline that keeps a preview
-            // as dark as the page (OLED on OLED) from melting into it.
-            val ring = when {
-                focused -> Modifier.border(3.dp, colors.accent, shape)
-                current -> Modifier.border(2.dp, colors.fg, shape)
-                else -> Modifier.border(1.dp, colors.edge, shape)
-            }
-            Box(Modifier.size(ThemeCardW, PreviewH).then(ring))
+            // The theme in use has the check mark; every preview a hairline, so one as dark as the
+            // page (OLED on OLED) doesn't melt into it.
+            Box(Modifier.size(ThemeCardW, PreviewH).border(1.dp, colors.edge, shape))
             if (current) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).clip(CircleShape).background(colors.accent),
@@ -138,53 +136,42 @@ fun ThemeCard(
 }
 
 /**
- * A miniature of the app in a palette: the page, a tab bar with the selected tab as an accent
- * pill, a panel with a title and a muted line, and a row of tiles with the first one focused.
+ * A miniature of the app in a palette: a picture that melts into the page, the bar's dark pill, a
+ * title over its two buttons, and a row of cards.
  */
 @Composable
 private fun ThemePreview(p: TsrColors, modifier: Modifier) {
     Box(modifier.background(p.bg)) {
-        Row(Modifier.padding(start = 8.dp, top = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(20.dp, 8.dp).clip(CircleShape).background(p.accent))
-            repeat(3) { Box(Modifier.size(14.dp, 4.dp).clip(CircleShape).background(p.fgMuted)) }
-        }
-        Column(
-            Modifier
-                .padding(start = 8.dp, top = 22.dp, end = 8.dp)
-                .fillMaxWidth()
-                .height(30.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(p.surface)
-                .padding(horizontal = 7.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+        Box(Modifier.fillMaxWidth().height(70.dp).background(Brush.verticalGradient(listOf(p.light, p.bg))))
+        Row(
+            Modifier.align(Alignment.TopCenter).padding(top = 7.dp).clip(CircleShape).background(p.deep).padding(horizontal = 4.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(58.dp, 5.dp).clip(CircleShape).background(p.fg))
-            Box(Modifier.size(40.dp, 4.dp).clip(CircleShape).background(p.fgMuted))
+            Box(Modifier.size(20.dp, 7.dp).clip(CircleShape).background(p.accent))
+            repeat(3) { Box(Modifier.size(13.dp, 3.dp).clip(CircleShape).background(p.fgMuted)) }
         }
-        Row(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            repeat(4) { i ->
-                val tile = RoundedCornerShape(3.dp)
-                Box(
-                    Modifier
-                        .size(27.dp, 16.dp)
-                        .clip(tile)
-                        .background(p.surface2)
-                        .then(if (i == 0) Modifier.border(1.5.dp, p.accent, tile) else Modifier),
-                )
+        Column(Modifier.padding(start = 11.dp, top = 33.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(74.dp, 8.dp).clip(RoundedCornerShape(2.dp)).background(p.fg))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(27.dp, 9.dp).clip(CircleShape).background(p.solid))
+                Box(Modifier.size(22.dp, 9.dp).clip(CircleShape).background(p.deep))
             }
+        }
+        Row(Modifier.align(Alignment.BottomStart).padding(start = 11.dp, bottom = 9.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(4) { Box(Modifier.size(37.dp, 24.dp).clip(RoundedCornerShape(4.dp)).background(p.surface3)) }
         }
     }
 }
 
 /**
- * One accent: a disc of its colour with its name under it. The accent in use carries a check
+ * One accent: a disc of its colour with its name under it, or with `color` null one of every
+ * colour, for the room that takes its colour from the picture. The accent in use carries a check
  * mark in the disc; focus grows the swatch and rings the disc.
  */
 @Composable
 fun AccentSwatch(
     choice: SettingsChoice,
-    color: Color,
-    ink: Color,
+    color: Color?,
     current: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
@@ -206,18 +193,17 @@ fun AccentSwatch(
             }),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val fill = if (color != null) Modifier.background(color) else Modifier.background(Brush.sweepGradient(EVERY_COLOR))
+        // The hairline keeps a disc visible on a page of a close colour.
         Box(
-            Modifier.size(46.dp).border(3.dp, if (focused) colors.accent else Color.Transparent, CircleShape),
+            Modifier.padding(6.dp).size(36.dp).focusFrame(focused, CircleShape).clip(CircleShape).then(fill).border(1.dp, colors.edge, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            // The hairline keeps a disc visible on a page of a close colour.
-            Box(Modifier.size(34.dp).clip(CircleShape).background(color).border(1.dp, colors.edge, CircleShape), contentAlignment = Alignment.Center) {
-                if (current) Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(20.dp), tint = ink)
-            }
+            if (current) Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.White)
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            choice.label, style = Tsr.type.caption, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            choice.label, style = Tsr.type.caption, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
             fontWeight = if (current || focused) FontWeight.SemiBold else FontWeight.Normal,
             color = if (current || focused) colors.fg else colors.fgMuted,
         )

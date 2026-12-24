@@ -63,6 +63,9 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.TextPart
 import com.philly.tsrustiptv.tv.ui.streaming.look.rememberButtonTracking
 import com.philly.tsrustiptv.tv.ui.streaming.look.cased
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
+import com.philly.tsrustiptv.tv.ui.widgets.Art
+import com.philly.tsrustiptv.tv.ui.widgets.ArtKind
+import com.philly.tsrustiptv.tv.ui.widgets.HeroArt
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
@@ -179,16 +182,36 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
     val details = info
     val poster = movie.poster.ifEmpty { details?.poster ?: "" }
     Box(Modifier.fillMaxSize()) {
-        if (revealed || !fromService) VodBackdrop(details?.backdrop?.ifEmpty { null } ?: poster)
+        // The app's own page is the picture with the words on its foot; one in a service's look keeps
+        // that look: its poster beside the words, over the backdrop in its colours.
+        val backdrop = details?.backdrop?.ifEmpty { null }
+        if (revealed || !fromService) {
+            if (look != null) {
+                VodBackdrop(backdrop ?: poster)
+            } else if (!loading || backdrop != null) {
+                HeroArt(if (backdrop != null) Art(backdrop, title) else Art(poster, title, ArtKind.POSTER), Tsr.layout.screenH, reach = 0.86f)
+            }
+        }
         if (!revealed) return@Box
 
-        // One column from the top: the text, then the buttons right under it.
-        Column(Modifier.padding(start = Tsr.layout.safeX, top = 40.dp, end = Tsr.layout.safeX)) {
+        // The text, then the buttons right under it: from the top beside a poster, else up from the foot.
+        Column(
+            if (look != null) {
+                Modifier.padding(start = Tsr.layout.safeX, top = 40.dp, end = Tsr.layout.safeX)
+            } else {
+                Modifier.align(Alignment.BottomStart).padding(start = Tsr.layout.safeX, end = Tsr.layout.safeX, bottom = Tsr.layout.screenH - 478.dp)
+            },
+        ) {
             Row {
-                PosterArt(title, poster, Modifier.size(140.dp, 210.dp), initialsStyle = Tsr.look.heading(Tsr.type.display))
-                Spacer(Modifier.width(28.dp))
+                if (look != null) {
+                    PosterArt(title, poster, Modifier.size(140.dp, 210.dp), initialsStyle = Tsr.look.heading(Tsr.type.display))
+                    Spacer(Modifier.width(28.dp))
+                }
                 Column(Modifier.weight(1f)) {
-                    Text(look.cased(TextPart.TITLE, title), style = look?.display() ?: Tsr.type.display, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        look.cased(TextPart.TITLE, title), if (look != null) Modifier else Modifier.widthIn(max = 760.dp),
+                        style = look?.display() ?: Tsr.type.bill(title, 1.12f), color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
                     val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: movie.year)
                     val length = details?.duration ?: 0
                     VodChips(
@@ -236,7 +259,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
             ) {
                 ActionButton(
                     look.cased(TextPart.BUTTON, playLabel), { play(resumeAt) }, Modifier.defaultFocus().focusWhen(focusPlay) { focusPlay = false },
-                    icon = R.drawable.ic_play, onMenu = { showOptions() },
+                    icon = R.drawable.ic_play, onMenu = { showOptions() }, primary = true,
                     letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
                 )
                 if (resumeAt > 0) {
@@ -248,7 +271,7 @@ fun MovieDetailScreen(params: Route.MovieDetail) {
                 }
                 ActionButton(
                     look.cased(TextPart.BUTTON, stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list)), { toggleMyList() },
-                    icon = if (inMyList) R.drawable.ic_check else R.drawable.ic_library, onMenu = { showOptions() },
+                    icon = if (inMyList) R.drawable.ic_check else if (look != null) R.drawable.ic_library else R.drawable.ic_plus, onMenu = { showOptions() },
                     letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
                 )
                 ActionButton(

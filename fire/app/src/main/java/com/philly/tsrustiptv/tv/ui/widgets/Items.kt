@@ -43,7 +43,8 @@ import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Tsr
 
 /**
- * A 2:3 poster with its title under it. The focused poster grows and glows (see [focusLift]).
+ * A 2:3 poster. A wall of them carries no words: the focused one grows (see [focusLift]) and shows
+ * its title under it.
  * `progress` (0..1) draws a resume bar, `watched` a tick, `locked` a padlock instead of the
  * picture. Until the image loads, or when there is none, the poster shows a film mark and the
  * title.
@@ -125,10 +126,8 @@ fun PosterCard(
         }
         // Room for the poster's growth, so the focused poster never covers its title.
         Spacer(Modifier.height(10.dp))
-        Text(
-            title, style = Tsr.type.caption, color = if (focused) colors.fg else colors.fgMuted,
-            fontWeight = if (focused) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        // The line keeps its height without focus, so a wall never moves.
+        Text(if (focused) title else "", style = Tsr.type.caption, color = colors.fg, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -188,8 +187,8 @@ fun ChannelRow(
                 if (nowProgress != null) {
                     ProgressBar(
                         nowProgress, Modifier.padding(top = 2.dp).width(120.dp), height = 2.dp,
-                        color = if (focused) colors.accentFg else colors.accent,
-                        trackColor = if (focused) colors.accentFg.copy(alpha = 0.25f) else colors.surface3,
+                        color = if (focused) colors.accentFg else colors.light,
+                        trackColor = if (focused) colors.accentFg.copy(alpha = 0.25f) else colors.track,
                     )
                 }
             }
@@ -215,7 +214,7 @@ fun ChannelRow(
             }
             if (playing) {
                 Spacer(Modifier.width(8.dp))
-                Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(16.dp), tint = if (focused) colors.accentFg else colors.live)
+                Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(16.dp), tint = if (focused) colors.accentFg else colors.fg)
             }
         }
     }

@@ -15,8 +15,8 @@
     <string name="guide_no_channels_title">No live channels</string>
     <string name="guide_no_channels_body">%1$s has no live TV channels. Pick another source, or refresh this one in Sources.</string>
     <string name="guide_empty_group_title">No channels here</string>
-    <string name="guide_empty_group_body">This group is empty. Pick another group on the left.</string>
-    <string name="guide_gone_body">These channels are no longer in %1$s. Pick another group on the left.</string>
+    <string name="guide_empty_group_body">This group is empty. Pick another group above.</string>
+    <string name="guide_gone_body">These channels are no longer in %1$s. Pick another group above.</string>
     <string name="guide_error_title">Couldn\'t load the channels</string>
 
     <!-- The details panel above the grid. -->

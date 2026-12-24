@@ -323,7 +323,7 @@ fun PhoneAddScreen() {
             val steps = listOf(R.string.sources_phone_step1, R.string.sources_phone_step2, R.string.sources_phone_step3)
             steps.forEachIndexed { i, step ->
                 Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(22.dp).clip(CircleShape).background(colors.surface3), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(22.dp).clip(CircleShape).background(colors.lift), contentAlignment = Alignment.Center) {
                         Text((i + 1).toString(), style = Tsr.type.caption, fontWeight = FontWeight.SemiBold, color = colors.fg)
                     }
                     Spacer(Modifier.width(10.dp))
@@ -361,7 +361,7 @@ fun PhoneAddScreen() {
                 modifier = Modifier.size(540.dp, 190.dp).then(if (showDone || showRemote) Modifier else Modifier.focusRequester(holder).focusable()),
             ) {
                 if (showDone) {
-                    ActionButton(stringResource(R.string.sources_editor_done), model::leave, Modifier.focusRequester(doneFocus), icon = R.drawable.ic_check)
+                    ActionButton(stringResource(R.string.sources_editor_done), model::leave, Modifier.focusRequester(doneFocus), icon = R.drawable.ic_check, primary = true)
                 }
                 if (showAnother) {
                     ActionButton(stringResource(R.string.sources_phone_another), { model.another(running) }, icon = R.drawable.ic_sources_phone)
@@ -371,7 +371,7 @@ fun PhoneAddScreen() {
                     // returns to where Add from phone was opened.
                     ActionButton(
                         stringResource(R.string.sources_phone_use_remote), { nav.replace(Route.SourceEditor()) },
-                        Modifier.focusRequester(remoteFocus), icon = R.drawable.ic_sources_keyboard,
+                        Modifier.focusRequester(remoteFocus), icon = R.drawable.ic_sources_keyboard, primary = true,
                     )
                 }
             }
@@ -383,7 +383,7 @@ fun PhoneAddScreen() {
         // The code: dark modules on a white plate; a spinner until the address is known.
         if (state != "fatal" && (model.address.isNotEmpty() || state == "starting")) {
             Box(
-                Modifier.padding(top = 44.dp).size(280.dp).clip(RoundedCornerShape(8.dp)).background(Color.White),
+                Modifier.padding(top = 44.dp).size(280.dp).clip(RoundedCornerShape(14.dp)).background(Color.White),
                 contentAlignment = Alignment.Center,
             ) {
                 val code = model.qr

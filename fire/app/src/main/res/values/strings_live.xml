@@ -16,7 +16,7 @@
     <string name="live_no_groups_title">No live channels</string>
     <string name="live_no_groups_body">This source has no live channels. Pick another source, or refresh it if the provider added some.</string>
     <string name="live_empty_group_title">No channels in this group</string>
-    <string name="live_empty_group_body">Pick another group on the left. Hidden channels and the quality filter in Settings can leave a group empty.</string>
+    <string name="live_empty_group_body">Pick another group above. Hidden channels and the quality filter in Settings can leave a group empty.</string>
     <string name="live_no_favorites_title">No favorite channels</string>
     <string name="live_no_favorites_body">Press Menu on a channel and choose Add to favorites. They show up here.</string>
     <string name="live_no_recent_title">Nothing watched yet</string>

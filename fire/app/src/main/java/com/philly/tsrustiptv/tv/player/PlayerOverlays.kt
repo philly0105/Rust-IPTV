@@ -100,8 +100,12 @@ import kotlinx.coroutines.launch
 
 private const val DOT = "  ·  "
 
-/** Side panels: their width, and the shadow they cast over the picture. */
-private val PanelW = 400.dp
+/**
+ * Side panels: their width, how far they float from the edges of the picture, and the shadow they
+ * cast over it. What is in one starts at the title-safe margin.
+ */
+private val PanelW = 396.dp
+private val PanelGap = 20.dp
 private val PanelShadowW = 56.dp
 
 /** The live banner and the movie bar leave the hint row where every screen has it. */
@@ -136,9 +140,9 @@ private fun focusOnAppear(): FocusRequester {
 
 /** A small label: a state (LIVE, Paused), a quality or a track mark. */
 @Composable
-private fun Badge(text: String, fill: Color = Tsr.colors.surface3, ink: Color = Tsr.colors.fg) {
-    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(fill).padding(horizontal = 7.dp, vertical = 1.dp)) {
-        Text(text, style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
+private fun Badge(text: String, fill: Color = Color.White.copy(alpha = 0.18f), ink: Color = Tsr.colors.fg) {
+    Box(Modifier.clip(CircleShape).background(fill).padding(horizontal = 9.dp, vertical = 2.dp)) {
+        Text(text, style = Tsr.type.caption, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1)
     }
 }
 
@@ -160,7 +164,7 @@ fun LoadingSpinner(session: PlayerSession, modifier: Modifier = Modifier) {
     if (!session.loading || session.error != null) return
     val colors = Tsr.colors
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(colors.scrim).padding(horizontal = 28.dp, vertical = 20.dp),
+        modifier.clip(RoundedCornerShape(Tsr.layout.sheet)).background(colors.scrim).padding(horizontal = 28.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spinner(size = 44.dp)
@@ -193,7 +197,7 @@ fun ErrorPanel(session: PlayerSession, modifier: Modifier = Modifier) {
     val live = session.mode == "live" && session.list.size > 1
     // Short enough to stay above the live banner, which shows with it.
     Column(
-        modifier.width(560.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2).padding(horizontal = 32.dp, vertical = 22.dp),
+        modifier.width(560.dp).clip(RoundedCornerShape(Tsr.layout.sheet)).background(colors.deep).padding(horizontal = 32.dp, vertical = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CardIcon(R.drawable.ic_alert, colors.danger)
@@ -206,8 +210,8 @@ fun ErrorPanel(session: PlayerSession, modifier: Modifier = Modifier) {
         Text(message, style = Tsr.type.body, color = colors.fgMuted, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(colors.accent).padding(horizontal = 22.dp, vertical = 9.dp)) {
-                Text(stringResource(R.string.player_try_again), style = Tsr.type.body, fontWeight = FontWeight.Medium, color = colors.accentFg)
+            Box(Modifier.clip(CircleShape).background(colors.solid).padding(horizontal = 22.dp, vertical = 10.dp)) {
+                Text(stringResource(R.string.player_try_again), style = Tsr.type.body, fontWeight = FontWeight.SemiBold, color = colors.solidFg)
             }
             val hints = ArrayList<Hint>()
             if (live) hints.add(Hint(stringResource(R.string.hint_updown), stringResource(R.string.player_hint_other_channel)))
@@ -241,7 +245,7 @@ fun Navigator.playerNotice(title: String, message: String, keepLabel: String, on
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
-                    Modifier.width(500.dp).clip(RoundedCornerShape(12.dp)).background(colors.surface2).padding(horizontal = 32.dp, vertical = 26.dp),
+                    Modifier.width(500.dp).clip(RoundedCornerShape(Tsr.layout.sheet)).background(colors.deep).padding(horizontal = 32.dp, vertical = 26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     CardIcon(R.drawable.ic_alert, colors.accentText)
@@ -258,6 +262,7 @@ fun Navigator.playerNotice(title: String, message: String, keepLabel: String, on
                         },
                         modifier = Modifier.defaultFocus(),
                         icon = R.drawable.ic_search,
+                        primary = true,
                     )
                     Spacer(Modifier.height(14.dp))
                     KeyHints(listOf(Hint(stringResource(R.string.hint_back), keepLabel)))
@@ -298,8 +303,8 @@ fun LiveBanner(session: PlayerSession, modifier: Modifier = Modifier) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (channel.num > 0) {
-                            Text(channel.num.toString(), style = Tsr.type.display, color = colors.accentText, maxLines = 1)
-                            Spacer(Modifier.width(14.dp))
+                            Text(channel.num.toString(), style = Tsr.type.headline, color = colors.onImageMuted, maxLines = 1)
+                            Spacer(Modifier.width(12.dp))
                         }
                         Text(channel.name, style = Tsr.type.display, color = colors.onImage, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -350,7 +355,7 @@ fun LiveBanner(session: PlayerSession, modifier: Modifier = Modifier) {
                     }
                     ProgressBar(
                         PlayerLogic.progressOf(onNow, now), Modifier.padding(start = ProgrammeLabelW, top = 7.dp).fillMaxWidth(),
-                        height = 4.dp, trackColor = colors.onImage.copy(alpha = 0.22f),
+                        height = 4.dp, color = colors.light, trackColor = colors.onImage.copy(alpha = 0.22f),
                     )
                     Row(Modifier.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         ProgrammeLabel(stringResource(R.string.player_next), colors.onImageMuted)
@@ -399,7 +404,7 @@ fun VodTitle(session: PlayerSession, modifier: Modifier = Modifier) {
     if (!session.titleVisible || session.mode == "live" || session.barVisible) return
     val colors = Tsr.colors
     Column(modifier.fillMaxWidth().height(130.dp).background(TopShade).padding(start = Tsr.layout.safeX, end = Tsr.layout.safeX, top = Tsr.layout.safeY)) {
-        Text(session.title, style = Tsr.type.display, color = colors.onImage, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(session.title, style = Tsr.type.bill(session.title, 0.76f), color = colors.onImage, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (session.subtitle.isNotEmpty()) {
             Text(session.subtitle, style = Tsr.type.title, color = colors.onImageMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -424,7 +429,7 @@ fun VodBar(session: PlayerSession, modifier: Modifier = Modifier) {
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = Tsr.layout.safeX, end = Tsr.layout.safeX, bottom = HintsBottom)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
-                    Text(session.title, style = Tsr.type.display, color = colors.onImage, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(session.title, style = Tsr.type.bill(session.title, 0.76f), color = colors.onImage, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (session.subtitle.isNotEmpty()) {
                         Text(session.subtitle, style = Tsr.type.title, color = colors.onImageMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -500,7 +505,7 @@ fun VodBar(session: PlayerSession, modifier: Modifier = Modifier) {
 private fun SeekBar(progress: Float, target: String) {
     val colors = Tsr.colors
     val track = colors.onImage.copy(alpha = 0.25f)
-    val accent = colors.accent
+    val accent = colors.light
     BoxWithConstraints(Modifier.fillMaxWidth().height(46.dp)) {
         val knob = if (target.isNotEmpty()) 20.dp else 16.dp
         Canvas(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(20.dp)) {
@@ -516,7 +521,7 @@ private fun SeekBar(progress: Float, target: String) {
             val bubbleW = 84.dp
             val x = (maxWidth * progress - bubbleW / 2).coerceIn(0.dp, maxWidth - bubbleW)
             Box(
-                Modifier.offset(x = x).width(bubbleW).clip(RoundedCornerShape(6.dp)).background(colors.accent).padding(vertical = 2.dp),
+                Modifier.offset(x = x).width(bubbleW).clip(CircleShape).background(colors.accent).padding(vertical = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(target, style = Tsr.type.body, fontWeight = FontWeight.SemiBold, color = colors.accentFg, maxLines = 1)
@@ -527,7 +532,7 @@ private fun SeekBar(progress: Float, target: String) {
 
 private enum class Glyph { PLAY, PAUSE }
 
-/** A pill button of the movie bar: the accent fill shows focus, as on every other button. */
+/** A pill of the movie bar, clear over the picture and white with focus. */
 @Composable
 private fun BarButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: Glyph? = null) {
     val colors = Tsr.colors
@@ -585,14 +590,14 @@ fun UpNextCard(session: PlayerSession, modifier: Modifier = Modifier) {
         modifier
             .padding(end = Tsr.layout.safeX, bottom = 40.dp)
             .width(340.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surface2)
-            .padding(20.dp),
+            .clip(RoundedCornerShape(Tsr.layout.sheet))
+            .background(colors.deep)
+            .padding(22.dp),
     ) {
         Text(stringResource(R.string.player_up_next), style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.accentText)
         Text(card.title, Modifier.padding(top = 4.dp), style = Tsr.type.title, color = colors.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            ActionButton(stringResource(R.string.player_play_now), onClick = { session.playNext() }, modifier = Modifier.focusRequester(focus), icon = R.drawable.ic_play)
+            ActionButton(stringResource(R.string.player_play_now), onClick = { session.playNext() }, modifier = Modifier.focusRequester(focus), icon = R.drawable.ic_play, primary = true)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.player_up_next_in, left), style = Tsr.type.body, color = colors.fgMuted, maxLines = 1)
@@ -606,9 +611,9 @@ fun UpNextCard(session: PlayerSession, modifier: Modifier = Modifier) {
 // ---- side panels ---------------------------------------------------------------------------------
 
 /**
- * The frame of the channel list, the mini guide and the options panel: full height at the left
- * or right edge, a header (an optional `leading` logo, `title`, a `context` line), the content,
- * then `hints` where every screen has them. A shadow falls from the inner edge over the picture.
+ * The frame of the channel list, the mini guide and the options panel: a sheet that floats at the
+ * left or right of the picture, a header (an optional `leading` logo, `title`, a `context` line), the content,
+ * then `hints` where every screen has them. A shadow falls from its side over the picture.
  */
 @Composable
 private fun SidePanel(
@@ -622,10 +627,19 @@ private fun SidePanel(
 ) {
     val colors = Tsr.colors
     val shadow = Color.Black.copy(alpha = 0.5f)
-    Row(modifier.fillMaxHeight()) {
-        if (atEnd) Box(Modifier.width(PanelShadowW).fillMaxHeight().background(Brush.horizontalGradient(listOf(Color.Transparent, shadow))))
-        Column(Modifier.width(PanelW).fillMaxHeight().background(colors.bg).padding(horizontal = 24.dp)) {
-            Row(Modifier.padding(top = Tsr.layout.safeY + 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val edge = Brush.horizontalGradient(if (atEnd) listOf(Color.Transparent, shadow) else listOf(shadow, Color.Transparent))
+    Box(modifier.fillMaxHeight().width(PanelGap + PanelW + PanelShadowW).background(edge)) {
+        Column(
+            Modifier
+                .align(if (atEnd) Alignment.TopEnd else Alignment.TopStart)
+                .padding(start = if (atEnd) 0.dp else PanelGap, top = PanelGap, end = if (atEnd) PanelGap else 0.dp, bottom = PanelGap)
+                .width(PanelW)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.deep)
+                .padding(horizontal = 20.dp),
+        ) {
+            Row(Modifier.padding(start = 8.dp, top = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (leading != null) {
                     leading()
                     Spacer(Modifier.width(12.dp))
@@ -639,9 +653,8 @@ private fun SidePanel(
             }
             Spacer(Modifier.height(14.dp))
             Column(Modifier.weight(1f).fillMaxWidth(), content = content)
-            KeyHints(hints, Modifier.padding(top = 10.dp, bottom = HintsBottom))
+            KeyHints(hints, Modifier.padding(start = 8.dp, top = 10.dp, bottom = 16.dp))
         }
-        if (!atEnd) Box(Modifier.width(PanelShadowW).fillMaxHeight().background(Brush.horizontalGradient(listOf(shadow, Color.Transparent))))
     }
 }
 
@@ -796,7 +809,7 @@ private fun GuideList(session: PlayerSession, channel: Channel, programmes: List
                         if (isNow) {
                             ProgressBar(
                                 PlayerLogic.progressOf(p, now), Modifier.padding(top = 4.dp).width(50.dp), height = 3.dp,
-                                color = if (focused) colors.accentFg else colors.accent,
+                                color = if (focused) colors.accentFg else colors.light,
                             )
                         }
                     }
@@ -947,8 +960,8 @@ fun InfoPanel(session: PlayerSession, modifier: Modifier = Modifier) {
             // Below where the shell's toast shows.
             .padding(end = Tsr.layout.safeX, top = Tsr.layout.contentTop + 52.dp)
             .width(320.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surface2.copy(alpha = 0.96f))
+            .clip(RoundedCornerShape(Tsr.layout.sheet))
+            .background(colors.deep.copy(alpha = 0.94f))
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Text(stringResource(R.string.player_stream_info), style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg)

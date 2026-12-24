@@ -54,6 +54,7 @@ import com.philly.tsrustiptv.tv.ui.isRewKey
 import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.isUpKey
 import com.philly.tsrustiptv.tv.ui.onKeys
+import com.philly.tsrustiptv.tv.ui.streaming.look.FaceFile
 import com.philly.tsrustiptv.tv.ui.streaming.look.FaceSpec
 import com.philly.tsrustiptv.tv.ui.streaming.look.Faces
 import com.philly.tsrustiptv.tv.ui.widgets.DialogScrim
@@ -68,6 +69,9 @@ import kotlinx.coroutines.withContext
 
 /** Where the licence of a face starts in its file; what comes before it is the copyright notice. */
 private const val LICENCE_START = "This Font Software is licensed under the SIL Open Font License"
+
+/** The app's own typeface (ui/Theme.kt, Geist), listed before the faces of the Streaming pages. */
+private val APP_FACE = FaceSpec("Geist", listOf(FaceFile(R.font.geist_400, 400), FaceFile(R.font.geist_600, 600)))
 
 /** How far Up and Down move the text. */
 private val LINE_STEP = 56.dp
@@ -97,7 +101,7 @@ internal fun normaliseLicence(bytes: ByteArray): String =
 private fun readGroups(context: Context): List<LicenceGroup> {
     val byText = LinkedHashMap<String, MutableList<FaceNotice>>()
     val textOf = HashMap<String, String>()
-    for (face in Faces.all) {
+    for (face in listOf(APP_FACE) + Faces.all) {
         val text = try {
             context.assets.open("licenses/fonts/" + licenceFileOf(face)).use { normaliseLicence(it.readBytes()) }
         } catch (e: Exception) {
@@ -178,7 +182,7 @@ fun FontLicenceDialog(onClose: () -> Unit) {
                                 }
                             }
                             .defaultFocus()
-                            .focusRing(shape = RoundedCornerShape(10.dp)),
+                            .focusRing(shape = RoundedCornerShape(14.dp)),
                     ) {
                         Column(
                             Modifier
@@ -237,7 +241,7 @@ private fun ScrollThumb(value: Int, max: Int, viewport: Int, modifier: Modifier)
     val thumb = (track * (viewport.toFloat() / total)).coerceAtLeast(24.dp)
     val offset = (track - thumb) * (value.toFloat() / max)
     Box(modifier.width(3.dp).fillMaxHeight().padding(vertical = 12.dp)) {
-        Box(Modifier.fillMaxWidth().height(track).clip(RoundedCornerShape(2.dp)).background(Tsr.colors.surface3))
+        Box(Modifier.fillMaxWidth().height(track).clip(RoundedCornerShape(2.dp)).background(Tsr.colors.track))
         Box(Modifier.offset(y = offset).size(3.dp, thumb).clip(RoundedCornerShape(2.dp)).background(Tsr.colors.accent))
     }
 }

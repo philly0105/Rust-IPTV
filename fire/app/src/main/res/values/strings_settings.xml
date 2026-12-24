@@ -38,16 +38,12 @@
     <string name="settings_clock_12">12-hour (9:30 PM)</string>
     <string name="settings_clock_24">24-hour (21:30)</string>
     <string name="settings_accent">Accent color</string>
-    <string name="settings_accent_desc">Marks focus, the selected item and progress bars.</string>
+    <string name="settings_accent_desc">The color of the room: taken from the picture on the page, or always the one you choose.</string>
     <string name="settings_theme">Theme</string>
-    <string name="settings_theme_desc">The colors of every screen. Video and the player stay dark in every theme.</string>
-    <string name="settings_theme_blurb_midnight">Deep navy, the original look.</string>
+    <string name="settings_theme_desc">How bright every screen is. Video and the player stay dark in every theme.</string>
+    <string name="settings_theme_blurb_dark">The room with the lights down.</string>
+    <string name="settings_theme_blurb_light">The same room, brighter, for daytime.</string>
     <string name="settings_theme_blurb_oled">True black for OLED screens and dark rooms.</string>
-    <string name="settings_theme_blurb_graphite">Neutral gray with no color cast.</string>
-    <string name="settings_theme_blurb_cinema">Warm and dim, like a theater.</string>
-    <string name="settings_theme_blurb_nord">Soft slate blue, easy on the eyes.</string>
-    <string name="settings_theme_blurb_evergreen">Dark forest green, calm and quiet.</string>
-    <string name="settings_theme_blurb_daylight">Light, for bright rooms and daytime.</string>
     <string name="settings_manage_sources">Manage sources</string>
     <string name="settings_manage_sources_desc">Add, edit, refresh or remove your playlists and accounts.</string>
     <string name="settings_sources_none">None yet</string>
@@ -213,6 +209,6 @@
     <string name="settings_streaming_shown">Shown</string>
     <string name="settings_streaming_hidden">Hidden</string>
     <string name="settings_fonts">Fonts</string>
-    <string name="settings_fonts_desc">The Streaming pages use open-licensed faces. Select to read their licenses.</string>
+    <string name="settings_fonts_desc">The app and its Streaming pages use open-licensed faces. Select to read their licenses.</string>
     <string name="settings_fonts_title">Font licenses</string>
 </resources>

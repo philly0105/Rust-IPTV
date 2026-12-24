@@ -57,7 +57,7 @@ data class FaceSpec(val name: String, val files: List<FaceFile>) {
 }
 
 data class LookType(
-    /** Titles and headings; null keeps the system face. Body text always stays in the system face. */
+    /** Titles and headings; null keeps the app's face. Body text always stays in the app's face. */
     val face: FaceSpec?,
     val displaySp: Float = 32f,
     val headlineSp: Float = 24f,

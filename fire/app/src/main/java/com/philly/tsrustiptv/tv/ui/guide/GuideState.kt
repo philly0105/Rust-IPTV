@@ -70,7 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A row of the groups column: a provider group, or the source's favorites or recent channels. */
+/** A chip of the groups: a provider group, or the source's favorites or recent channels. */
 internal class GuideGroup(
     val kind: String,
     val name: String,
@@ -97,9 +97,9 @@ internal class GuideEmpty(val action: String, val title: String, val message: St
 internal class GuideStatus(val text: String = "", val fraction: Float = -1f, val isError: Boolean = false)
 
 /**
- * The details panel above the grid: the focused cell of the open group. `time` is the day, time
- * range and length; `status` is how far the programme is from now, or what a gap holds; `progress` is set while it airs; `catchUp` when it can be played from the
- * start.
+ * The words over the grid: the focused cell of the open group. `time` is the day, time range and
+ * length; `status` is how far the programme is from now, or what a gap holds; `catchUp` when it can
+ * be played from the start.
  */
 internal class GuideDetail(
     val title: String,
@@ -107,7 +107,6 @@ internal class GuideDetail(
     val time: String = "",
     val status: String = "",
     val at: ProgrammeWhen? = null,
-    val progress: Float? = null,
     val catchUp: Boolean = false,
     val desc: String = "",
 )
@@ -392,21 +391,21 @@ internal class GuideState(
     }
 
     /**
-     * The keys of the groups column besides Select and Menu. Right opens the grid; Down on the
-     * last group stays put. Up on the first goes on to the tab bar (the grid beside the column
-     * starts level with it, so the focus search can't land there), and Back is left to the shell,
-     * which also moves focus to the tab bar.
+     * The keys of the groups besides Select and Menu. Down opens the grid; Left on the first group
+     * and Right on the last stay put. Up is left to the focus search, which finds the tab bar, and
+     * Back to the shell, which also moves focus there.
      */
     fun groupsKey(key: KeyEvent): Boolean = when {
-        key.isRightKey -> {
-            if (!key.isRepeat) onGroupRight()
+        key.isDownKey -> {
+            if (!key.isRepeat) onGroupDown()
             true
         }
-        key.isDownKey -> focusedGroup >= (groups?.size ?: 0) - 1
+        key.isLeftKey -> focusedGroup <= 0
+        key.isRightKey -> focusedGroup >= (groups?.size ?: 0) - 1
         else -> false
     }
 
-    private fun onGroupRight() {
+    private fun onGroupDown() {
         when {
             channels.isNotEmpty() ->
                 if (focusedGroup >= 0 && focusedGroup != groupIdx) selectGroup(focusedGroup, true) else focus(GuideArea.GRID)
@@ -816,8 +815,8 @@ internal class GuideState(
         if (count < 0) "" else context.resources.getQuantityString(R.plurals.guide_channels, count, count)
 
     /**
-     * What the details panel says about the grid's focused cell, null for nothing to show. It stays
-     * while focus is in the groups (the context block names the group).
+     * What the top of the page says about the grid's focused cell, null for nothing to show. It stays
+     * while focus is in the groups.
      */
     fun detail(): GuideDetail? {
         val ch = focusChannel ?: return null
@@ -842,7 +841,6 @@ internal class GuideState(
             time = time,
             status = status,
             at = at,
-            progress = if (at == ProgrammeWhen.NOW) Epg.progress(p, now).toFloat() else null,
             catchUp = at != ProgrammeWhen.FUTURE && Epg.canCatchUp(ch, p, now),
             desc = p.desc,
         )
@@ -885,19 +883,19 @@ internal class GuideState(
 
     /**
      * The keys of the grid besides Select and Menu. True when the key was used. Up on the top row
-     * is left to the shell's focus search, which takes it to the tab bar.
+     * goes to the groups, as Back does from anywhere.
      */
     fun gridKey(key: KeyEvent): Boolean {
         if (channels.isEmpty()) {
             // Still loading, or nothing to show: only the ways back to the groups and the tabs work.
-            if (key.isBackKey || key.isLeftKey) {
+            if (key.isBackKey || key.isUpKey) {
                 if (!key.isRepeat) focus(GuideArea.GROUPS)
                 return true
             }
-            return key.isDownKey || key.isRightKey
+            return key.isDownKey || key.isLeftKey || key.isRightKey
         }
         when {
-            key.isUpKey -> if (focusRow == 0) return false else moveRow(-1)
+            key.isUpKey -> if (focusRow > 0) moveRow(-1) else if (!key.isRepeat) focus(GuideArea.GROUPS)
             key.isDownKey -> moveRow(1)
             key.isChannelUpKey -> moveRow(-EpgGuide.ROWS)
             key.isChannelDownKey -> moveRow(EpgGuide.ROWS)
@@ -927,8 +925,8 @@ internal class GuideState(
     private fun moveCell(delta: Int) {
         val ch = focusChannel ?: return
         when (val move = EpgGuide.moveCell(view, progs[ch.id], delta)) {
-            // The start of the guide: Left goes on to the groups.
-            CellMove.Groups -> focus(GuideArea.GROUPS)
+            // The start of the guide: nothing further left.
+            CellMove.Groups -> {}
             CellMove.End -> nav.toast(t(R.string.guide_end_of_guide), ToastKind.Info)
             is CellMove.To -> moveTo(move.view)
         }

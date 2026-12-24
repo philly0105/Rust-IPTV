@@ -107,11 +107,13 @@ fun startRoute(app: App): Route {
     }
 }
 
+private val BAR_SHADE = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.22f), Color.Transparent))
+
 @Composable
 fun Shell(nav: Navigator) {
     val app = App.get()
     val context = LocalContext.current
-    val colors = Tsr.colors
+    val wash = Tsr.wash
     val sink = remember { FocusRequester() }
     val rail = remember { FocusLayer() }
     val tabRequesters = remember { Rail.items.associate { it.id to FocusRequester() } }
@@ -225,7 +227,7 @@ fun Shell(nav: Navigator) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(colors.bg)
+                .roomFill(wash)
                 .onKeys { key ->
                     when {
                         key.isBackKey -> {
@@ -266,12 +268,12 @@ fun Shell(nav: Navigator) {
                 }
 
                 if (nav.railAllowed) {
-                    // A fade behind the bar, so its tabs read over artwork that runs to the top.
+                    // A shade behind the bar, so its name and clock read over the picture that runs up to the top.
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .height(Tsr.layout.contentTop)
-                            .background(Brush.verticalGradient(listOf(colors.bg.copy(alpha = 0.92f), colors.bg.copy(alpha = 0.6f), Color.Transparent))),
+                            .background(BAR_SHADE),
                     )
                     Box(
                         Modifier
@@ -342,8 +344,8 @@ fun Shell(nav: Navigator) {
             // ---- dialogs ----
             nav.dialogs.forEach { entry ->
                 key(entry.key) {
-                    // A dialog over a service page draws in its look, so a Daylight dialog never
-                    // floats light over the service's dark page.
+                    // A dialog over a service page draws in its look, so an app-coloured dialog
+                    // never floats over the service's own page.
                     LookScope(overlayLook) {
                         LayerHost(entry, isTop = { nav.dialogs.lastOrNull() === entry }) {
                             entry.content { nav.dismiss(entry) }
@@ -398,7 +400,7 @@ private fun ScreenBox(nav: Navigator, entry: ScreenEntry) {
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = if (isTop) 1f else 0f }
-            .background(Tsr.colors.bg)
+            .roomFill(Tsr.wash)
             .onFocusChanged { entry.hasFocus = it.hasFocus }
             .focusProperties {
                 onEnter = {

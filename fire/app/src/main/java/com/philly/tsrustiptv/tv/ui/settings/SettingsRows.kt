@@ -49,6 +49,9 @@ import com.philly.tsrustiptv.tv.ui.widgets.FocusBox
 import com.philly.tsrustiptv.tv.ui.widgets.Spinner
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
 
+/** The corners of a section and of an option. */
+private val RowShape = RoundedCornerShape(14.dp)
+
 /** The glyph of an icon name of the settings rows, null for none. */
 private fun iconOf(name: String): Int? = when (name) {
     "play" -> R.drawable.ic_play
@@ -72,16 +75,13 @@ private fun iconOf(name: String): Int? = when (name) {
 @Composable
 fun SectionItem(section: SettingsSection, current: Boolean, modifier: Modifier, onClick: () -> Unit, onFocus: (Boolean) -> Unit) {
     val colors = Tsr.colors
-    FocusBox(onClick = onClick, modifier = modifier.fillMaxWidth().height(40.dp), fill = true, selected = current, onFocus = onFocus) { focused ->
+    FocusBox(onClick = onClick, modifier = modifier.fillMaxWidth().height(40.dp), shape = RowShape, fill = true, selected = current, onFocus = onFocus) { focused ->
         val ink = when {
             focused -> colors.accentFg
             current -> colors.fg
             else -> colors.fgMuted
         }
-        if (current && !focused) {
-            Box(Modifier.width(3.dp).height(20.dp).clip(RoundedCornerShape(2.dp)).background(colors.accent))
-        }
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             iconOf(section.icon)?.let {
                 Icon(painterResource(it), contentDescription = null, modifier = Modifier.size(18.dp), tint = ink)
                 Spacer(Modifier.width(10.dp))
@@ -117,12 +117,17 @@ fun OptionRow(
     onFocus: (Boolean) -> Unit,
 ) {
     val colors = Tsr.colors
-    FocusBox(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp), onMenu = onMenu, onFocus = onFocus) { focused ->
+    FocusBox(
+        onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp), onMenu = onMenu,
+        shape = RowShape, fill = true, background = colors.surface, onFocus = onFocus,
+    ) { focused ->
+        // The row with focus is pale, so everything on it is drawn in ink.
+        val ink = if (focused) colors.accentFg else colors.fg
+        val quiet = if (focused) colors.accentFg else colors.fgMuted
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .background(if (focused) colors.selected else Color.Transparent, RoundedCornerShape(6.dp))
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -134,26 +139,21 @@ fun OptionRow(
                 }
             }
             iconOf(row.icon)?.let {
-                val tint = when {
-                    row.danger -> colors.danger
-                    focused -> colors.accentText
-                    else -> colors.fgMuted
-                }
-                Icon(painterResource(it), contentDescription = null, modifier = Modifier.size(18.dp), tint = tint)
+                Icon(painterResource(it), contentDescription = null, modifier = Modifier.size(18.dp), tint = if (row.danger && !focused) colors.danger else quiet)
                 Spacer(Modifier.width(10.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    row.title, style = Tsr.type.body, fontWeight = FontWeight.SemiBold, color = if (row.danger) colors.danger else colors.fg,
+                    row.title, style = Tsr.type.body, fontWeight = FontWeight.SemiBold, color = if (row.danger && !focused) colors.danger else ink,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (row.desc.isNotEmpty()) {
-                    Text(row.desc, style = Tsr.type.caption, color = if (focused) colors.fg else colors.fgMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(row.desc, style = Tsr.type.caption, color = quiet, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.width(12.dp))
             if (working) {
-                Spinner(size = 16.dp)
+                Spinner(size = 16.dp, color = ink)
                 Spacer(Modifier.width(8.dp))
             }
             if (row.swatch.isNotEmpty()) {
@@ -162,29 +162,25 @@ fun OptionRow(
             }
             // A lock row says what Select does only while it has focus.
             if (row.value.isNotEmpty() && (row.kind != SettingsModel.LOCK || focused)) {
-                val ink = when (row.kind) {
-                    SettingsModel.CHOICE -> colors.fg
-                    SettingsModel.LOCK -> colors.accentText
-                    else -> colors.fgMuted
-                }
-                Text(row.value, Modifier.widthIn(max = 210.dp), style = Tsr.type.body, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(row.value, Modifier.widthIn(max = 210.dp), style = Tsr.type.body, color = if (row.kind == SettingsModel.CHOICE) ink else quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (row.kind == SettingsModel.LINK) {
                 Spacer(Modifier.width(6.dp))
                 Icon(
                     painterResource(R.drawable.ic_settings_chevron), contentDescription = null, modifier = Modifier.size(20.dp),
-                    tint = if (focused) colors.accentText else colors.fgMuted,
+                    tint = quiet,
                 )
             }
             if (row.kind == SettingsModel.TOGGLE) {
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(38.dp, 20.dp).clip(CircleShape).background(if (row.on) colors.accent else colors.surface3)) {
+                // On: filled, the knob at the right in the colour behind it. Off: a quiet track.
+                Box(Modifier.size(38.dp, 20.dp).clip(CircleShape).background(if (row.on) ink else if (focused) ink.copy(alpha = 0.22f) else colors.track)) {
                     Box(
                         Modifier
                             .offset(x = if (row.on) 20.dp else 2.dp, y = 2.dp)
                             .size(16.dp)
                             .clip(CircleShape)
-                            .background(if (row.on) colors.accentFg else colors.fgMuted),
+                            .background(if (row.on) { if (focused) colors.accent else colors.accentFg } else quiet),
                     )
                 }
             }
@@ -231,8 +227,8 @@ fun ChoiceDialog(
             Modifier
                 .padding(end = Tsr.layout.safeX)
                 .width(300.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surface2)
+                .clip(RoundedCornerShape(Tsr.layout.sheet))
+                .background(colors.deep)
                 .onKeys { key ->
                     if (key.isLeftKey || key.isMenuKey) {
                         if (!key.isRepeat) onClose()
@@ -251,6 +247,7 @@ fun ChoiceDialog(
                     FocusBox(
                         onClick = { onChosen(choice.id) },
                         modifier = Modifier.fillMaxWidth().height(40.dp).defaultFocus(current),
+                        shape = RowShape,
                         fill = true,
                     ) { focused ->
                         val ink = if (focused) colors.accentFg else colors.fg

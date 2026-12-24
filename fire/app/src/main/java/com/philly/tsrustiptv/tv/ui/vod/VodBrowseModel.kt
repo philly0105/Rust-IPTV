@@ -1,7 +1,7 @@
 // The state and the rules of the Movies / Series screen (the Roku channel's VodBrowseScreen.brs).
 //
 // Flow: sources with this kind -> `Catalog.groups` (which syncs a source that has no catalog yet;
-// the spinner shows the sync's progress) -> the category column -> `VodViews.open` builds the
+// the spinner shows the sync's progress) -> the row of categories -> `VodViews.open` builds the
 // category's view (filter, sort) off the main thread; the grid is lazy over the whole view. Marks
 // (watched, resume, My List) are read from the Store when the groups arrive, after every change
 // made here and when a detail page or the player returns.
@@ -101,8 +101,8 @@ class VodBrowseModel(
     private val context: Context,
 ) {
     companion object {
-        /** The grid: six posters a row, two rows a page (Rewind / Fast forward). */
-        const val COLUMNS = 6
+        /** The wall: seven posters a row, two rows a page (Rewind / Fast forward). */
+        const val COLUMNS = 7
         const val ROWS = 2
 
         /**
@@ -478,7 +478,7 @@ class VodBrowseModel(
         }
     }
 
-    /** Right from the column: the posters, or the button of what stands in for them. */
+    /** Down from the categories: the posters, or the button of what stands in for them. */
     fun enterGrid() {
         if (viewReady && titles.isNotEmpty()) {
             focusGrid = gridIndex.coerceIn(0, titles.size - 1)
@@ -487,7 +487,7 @@ class VodBrowseModel(
         }
     }
 
-    /** Left or Back from the posters. */
+    /** Up or Back from the posters. */
     fun enterCategories() {
         if (catIndex >= 0) focusCategory = catIndex
     }

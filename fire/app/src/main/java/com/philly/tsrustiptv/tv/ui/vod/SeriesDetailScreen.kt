@@ -1,5 +1,5 @@
-// A series' page (the Roku channel's SeriesDetailScreen), top to bottom over the backdrop: poster,
-// title, the facts as chips (year, seasons, rating, genres), plot and cast; the buttons Resume /
+// A series' page (the Roku channel's SeriesDetailScreen), top to bottom over its picture: the
+// title, the facts (year, seasons, rating, genres), plot and cast; the buttons Resume /
 // Play the next episode, My List, Mark season watched; the season pills; a row of episode cards
 // (still, number, title, length, resume bar, watched tick) with the focused episode's plot under
 // it. The seasons come from `Catalog.seriesInfo` with a skeleton while they load. A locked series
@@ -99,8 +99,14 @@ import com.philly.tsrustiptv.tv.ui.streaming.look.tracked
 import com.philly.tsrustiptv.tv.ui.streaming.look.cased
 import com.philly.tsrustiptv.tv.ui.streaming.look.LookLevel
 import com.philly.tsrustiptv.tv.ui.widgets.ActionButton
+import com.philly.tsrustiptv.tv.ui.widgets.Art
+import com.philly.tsrustiptv.tv.ui.widgets.ArtKind
+import com.philly.tsrustiptv.tv.ui.widgets.ChipGap
+import com.philly.tsrustiptv.tv.ui.widgets.ChipH
 import com.philly.tsrustiptv.tv.ui.widgets.EmptyState
 import com.philly.tsrustiptv.tv.ui.widgets.FocusBox
+import com.philly.tsrustiptv.tv.ui.widgets.GroupChip
+import com.philly.tsrustiptv.tv.ui.widgets.HeroArt
 import com.philly.tsrustiptv.tv.ui.widgets.MenuItem
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
 
@@ -110,13 +116,14 @@ private enum class SeriesArea { Buttons, Tabs, Episodes, Empty }
 private const val EPISODE_PAGE = 4
 
 private val HeaderTop = 32.dp
-private val ButtonsTop = 198.dp
-private val SeasonsTop = 252.dp
+private val PictureH = 400.dp
+private val ButtonsTop = 194.dp
+private val SeasonsTop = 246.dp
 private val EpisodesTop = 296.dp
 private val EpisodePlotTop = 452.dp
 
-/** Room on each side of the episode row for the focused card to grow inside the row's clip. */
-private val RowPad = 8.dp
+/** Room on each side of the episode row for the focused card and its ring inside the row's clip. */
+private val RowPad = 12.dp
 
 @Composable
 fun SeriesDetailScreen(params: Route.SeriesDetail) {
@@ -374,16 +381,28 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
             }
         },
     ) {
-        if (revealed || !fromService) VodBackdrop(details?.backdrop?.ifEmpty { null } ?: series.poster, dim = 0.3f)
+        // The app's own page has its picture at the top, melting into the page over the episodes; one in
+        // a service's look keeps that look: its poster beside the words, over a dimmed backdrop.
+        val backdrop = details?.backdrop?.ifEmpty { null }
+        if (revealed || !fromService) {
+            if (look != null) {
+                VodBackdrop(backdrop ?: series.poster, dim = 0.3f)
+            } else if (!loading || backdrop != null) {
+                HeroArt(if (backdrop != null) Art(backdrop, shownTitle) else Art(series.poster, shownTitle, ArtKind.POSTER), PictureH, reach = 0.86f)
+            }
+        }
         if (!revealed) return@Box
         val contentW = Tsr.layout.screenW - Tsr.layout.safeX * 2
 
         // ---- header ----
         Row(Modifier.offset(Tsr.layout.safeX, HeaderTop).size(contentW, 150.dp)) {
-            PosterArt(shownTitle, series.poster, Modifier.size(100.dp, 150.dp))
-            Spacer(Modifier.width(24.dp))
-            Column(Modifier.weight(1f)) {
-                Text(look.cased(TextPart.TITLE, shownTitle), style = look?.display() ?: Tsr.type.display, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (look != null) {
+                PosterArt(shownTitle, series.poster, Modifier.size(100.dp, 150.dp))
+                Spacer(Modifier.width(24.dp))
+            }
+            // Beside a poster the words start at its top; without one they stand on the buttons.
+            Column(Modifier.weight(1f).then(if (look != null) Modifier else Modifier.align(Alignment.Bottom))) {
+                Text(look.cased(TextPart.TITLE, shownTitle), style = look?.display() ?: Tsr.type.bill(shownTitle, 0.84f), color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val year = Vod.yearOf(details?.year?.ifEmpty { null } ?: series.year)
                 val seasonCount = when {
                     details == null || seasons.isEmpty() -> null
@@ -455,12 +474,12 @@ fun SeriesDetailScreen(params: Route.SeriesDetail) {
             ActionButton(
                 look.cased(TextPart.BUTTON, resumeLabel), { playTarget() },
                 Modifier.defaultFocus().focusWhen(wantResume) { wantResume = false },
-                icon = R.drawable.ic_play, onMenu = { showOptions() },
+                icon = R.drawable.ic_play, onMenu = { showOptions() }, primary = true,
                 letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
             )
             ActionButton(
                 look.cased(TextPart.BUTTON, stringResource(if (inMyList) R.string.vod_in_my_list else R.string.vod_add_my_list)), { toggleMyList() },
-                icon = if (inMyList) R.drawable.ic_check else R.drawable.ic_library, onMenu = { showOptions() },
+                icon = if (inMyList) R.drawable.ic_check else if (look != null) R.drawable.ic_library else R.drawable.ic_plus, onMenu = { showOptions() },
                 letterSpacing = tracking.spacing, onLabelCut = tracking::cut,
             )
             if (seasons.isNotEmpty()) {
@@ -580,8 +599,8 @@ private fun EpisodePlot(plot: () -> String, modifier: Modifier) {
 }
 
 /**
- * The season pills: focus on a pill shows its season. The shown season is filled, the others
- * outlined, so it reads without colour.
+ * The seasons: focus on one shows it. In the app they are chips; in a service's look pills, the
+ * shown one filled and the others outlined, so it reads without colour.
  */
 @Composable
 private fun SeasonTabs(
@@ -607,7 +626,7 @@ private fun SeasonTabs(
     LazyRow(
         Modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(if (look == null) ChipH else 30.dp)
             .onFocusChanged { if (it.hasFocus) onFocus() }
             .onKeys { key ->
                 when {
@@ -624,10 +643,17 @@ private fun SeasonTabs(
                 }
             },
         state = state,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (look == null) ChipGap else 8.dp),
     ) {
         itemsIndexed(seasons, key = { index, _ -> index }) { index, s ->
             val shown = index == selected
+            if (look == null) {
+                GroupChip(
+                    seasonLabel(context, s.num), onClick = onEnter, modifier = Modifier.focusWhen(want && shown, onWantDone), current = shown,
+                    onFocus = { if (it && index != selected) onSelect(index) },
+                )
+                return@itemsIndexed
+            }
             FocusBox(
                 onClick = onEnter,
                 modifier = Modifier

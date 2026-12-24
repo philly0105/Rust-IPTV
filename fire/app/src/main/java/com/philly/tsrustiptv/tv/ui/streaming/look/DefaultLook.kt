@@ -1,11 +1,11 @@
 package com.philly.tsrustiptv.tv.ui.streaming.look
 
 /**
- * The look every service starts from, and the values its parts take below look level Full:
- * Midnight's palette with the default amber accent, the band in the page colour, the system face,
- * poster cards at 8 dp, 8 dp buttons, growth to 1.06 over 140 ms, a billboard featured title, a
- * 900 ms entrance and a plain box as the wordmark. These are the app's own values (Theme.kt), so a
- * service drawn in it looks like the rest of the app.
+ * The look every service starts from, and the values its parts take below look level Full: a dark
+ * navy page with an amber accent, the band in the page colour, the app's face, poster cards at
+ * 8 dp, 8 dp buttons, growth to 1.06 over 140 ms, a billboard featured title, a 900 ms entrance and
+ * a plain box as the wordmark. It is a look of its own: the app's room, which takes its colour from
+ * the picture on the page, stops at a service page's door.
  */
 val DefaultLook: LookSpec = LookSpec(
     id = "default",

@@ -168,17 +168,18 @@ internal suspend fun takeWish(focus: () -> Unit, done: () -> Unit) {
 
 /**
  * Scrolls a list only as far as it takes to show the focused item with `margin` to spare, room for
- * a card that grows on focus. On a TV the default keeps the focused item a third of the way in,
+ * a card that grows on focus (`after` below or past it, where a wall fades out under the footer). On a TV the default keeps the focused item a third of the way in,
  * which leaves part rows above and below in the two-row poster grid; with this the grid shows
  * whole rows and a page is two of them.
  */
 @Composable
-fun rememberMinimalScroll(margin: Dp): BringIntoViewSpec {
+fun rememberMinimalScroll(margin: Dp, after: Dp = margin): BringIntoViewSpec {
     val px = with(LocalDensity.current) { margin.toPx() }
-    return remember(px) {
+    val end = with(LocalDensity.current) { after.toPx() }
+    return remember(px, end) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-                super.calculateScrollDistance(offset - px, size + px * 2, containerSize)
+                super.calculateScrollDistance(offset - px, size + px + end, containerSize)
         }
     }
 }

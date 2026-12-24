@@ -7,7 +7,6 @@ import type { Category, Page, PageQuery, SeriesDetail, TmdbMovie, VodDetail, Vod
 import { downloadToastId } from '@/features/library/lib/queue';
 import { useToastStore } from '@/ui';
 
-import { CORNER_TOUCH_INERT } from '../components/PosterCard';
 import { ActorPage } from '../pages/ActorPage';
 import { CategoryGridPage } from '../pages/CategoryGridPage';
 import { MovieDetailPage } from '../pages/MovieDetailPage';
@@ -16,7 +15,21 @@ import { SeriesDetailPage } from '../pages/SeriesDetailPage';
 import { VodLandingPage } from '../pages/VodLandingPage';
 import { forgetSpots } from '../hooks/useScrollMemory';
 import { vodRoutes } from '../routes';
-import { currentLocation, i18n, installDomStubs, makeSource, openCategoryIndex, openHeroMenu, played, renderAt, settings, usePlayerStore } from './harness';
+import {
+  currentLocation,
+  findListLink,
+  i18n,
+  installDomStubs,
+  makeSource,
+  openCategoryList,
+  openEpisodeMenu,
+  openHeroMenu,
+  pickHeroAction,
+  played,
+  renderAt,
+  settings,
+  usePlayerStore,
+} from './harness';
 
 const rpcMock = vi.hoisted(() => {
   const handlers: Record<string, (args: unknown) => unknown> = {};
@@ -133,15 +146,13 @@ describe('vodRoutes', () => {
 });
 
 describe('VodLandingPage', () => {
-  it('shows the recently added rail and the category index with an all-movies entry', async () => {
+  it('shows the row of new titles, and the list of all categories with All movies first', async () => {
     renderAt('/s/src1/movies', [{ path: '/s/:sourceId/movies', element: <VodLandingPage kind="movie" /> }]);
-    await screen.findByText('Recently added');
-    await screen.findByText('Movie 1');
-    // VL-landing-index: the full index waits behind "Browse all categories", under the rails.
-    await openCategoryIndex();
-    const index = await screen.findByRole('list', { name: 'Categories' });
-    expect(within(index).getByText('All movies')).toBeTruthy();
-    expect(within(index).getByText('Action').closest('a')?.getAttribute('href')).toBe('/s/src1/movies/c/c1');
+    await screen.findByRole('heading', { name: /Recently added/ });
+    await screen.findByRole('link', { name: /^Movie 1 / });
+    const list = within(await openCategoryList()).getByRole('list', { name: 'Categories' });
+    expect(within(list).getAllByRole('link').map((a) => a.textContent)).toEqual(['All movies2,000', 'Action1,200', 'Drama800']);
+    expect((await findListLink(/^Action/)).getAttribute('href')).toBe('/s/src1/movies/c/c1');
   });
 });
 
@@ -176,80 +187,48 @@ describe('CategoryGridPage', () => {
     expect(callsOf('stalker.movies')[0]!.args).toEqual({ sourceId: 'src1', query: { offset: 0, limit: 42, sort: 'added', dir: 'desc' } });
   });
 
-  it('marks saved titles and toggles My List from the poster corner and the S key (C3)', async () => {
+  it('names saved titles, and saves one with the S key and from its menu (C3)', async () => {
     const saved = movie(1);
-    const toggles: unknown[] = [];
+    const toggles: { ref: { itemId: string } }[] = [];
     const list = [{ ref: saved.ref, snapshot: { title: saved.title, contentType: 'movie' as const }, addedAt: '2026-10-10T00:00:00Z', watched: false }];
     rpcMock.handlers['watchlist.list'] = () => list;
     // The toggle reads the app-wide list cache (the harness renders with its own client).
     const { queryClient } = await import('@/api/query');
     queryClient.setQueryData(['watchlist.list', {}], list);
     rpcMock.handlers['watchlist.toggle'] = (a) => {
-      toggles.push(a);
+      toggles.push(a as { ref: { itemId: string } });
       return { inList: true };
     };
     renderAt('/s/src1/movies/c/c1', [{ path: '/s/:sourceId/movies/c/:categoryId', element: <CategoryGridPage kind="movie" /> }]);
     await screen.findByText('Movie 0');
-    // The saved title says so in its option name and keeps its marker; others have a hover toggle.
+    // The saved title says so in its option's name.
     await waitFor(() => expect(screen.getByRole('group', { name: /^Movie 1 \(.*, In My List$/ })).toBeTruthy());
-    const marker = (name: RegExp) => screen.getByRole('group', { name }).querySelector('[data-testid="mylist-grid-toggle"]');
-    expect(marker(/^Movie 1 \(/)?.getAttribute('data-in-list')).toBe('true');
-    expect(marker(/^Movie 0 \(/)?.hasAttribute('data-in-list')).toBe(false);
-    // C5 (data-perf r1 F5): an unsaved corner blurs only while it is up on one card (hover or the cursor).
-    const resting = marker(/^Movie 3 \(/)!.className.split(/\s+/);
-    expect(resting).not.toContain('glass-blur');
-    expect(resting).toEqual(expect.arrayContaining(['opacity-0', 'group-hover/card:opacity-100', 'group-hover/card:glass-blur']));
-    // VL-poster-chips: the toggle is never forced up on every card (touch screens save from the
-    // poster's menu); a saved title carries the small glass chip on its top-end corner instead.
-    expect(resting).not.toContain('[@media(hover:none)]:opacity-100');
-    // Hidden, it is not a tap target there either: a tap on the corner opens the title.
-    expect(resting).toContain(CORNER_TOUCH_INERT);
-    expect(marker(/^Movie 1 \(/)!.className.split(/\s+/)).toContain('opacity-0');
-    expect(within(screen.getByRole('group', { name: /^Movie 1 \(/ })).getByTestId('poster-saved')).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: /^Movie 0 \(/ })).queryByTestId('poster-saved')).toBeNull();
+    expect(screen.queryByRole('group', { name: /^Movie 0 \(.*In My List/ })).toBeNull();
     // Nothing focusable inside an option (axe nested-interactive).
     expect(document.querySelectorAll('[role="option"] button, [role="option"] a, [role="option"] [tabindex]')).toHaveLength(0);
 
-    // The corner toggles without opening the title.
-    const before = currentLocation;
-    fireEvent.click(marker(/^Movie 0 \(/)!);
-    await waitFor(() => expect(toggles).toHaveLength(1));
-    expect((toggles[0] as { ref: { itemId: string } }).ref.itemId).toBe(movie(0).ref.itemId);
-    expect(currentLocation).toBe(before);
-
     // S toggles the title under the keyboard cursor.
     const grid = screen.getByTestId('vod-grid');
-    grid.focus();
-    fireEvent.keyDown(grid, { key: 'ArrowRight' });
+    act(() => grid.focus());
+    fireEvent.keyDown(grid, { key: 'Home' });
     fireEvent.keyDown(grid, { key: 'ArrowRight' });
     fireEvent.keyDown(grid, { key: 's' });
-    await waitFor(() => expect(toggles).toHaveLength(2));
-    expect((toggles[1] as { ref: { itemId: string } }).ref.itemId).toBe(movie(1).ref.itemId);
+    await waitFor(() => expect(toggles).toHaveLength(1));
+    expect(toggles[0]!.ref.itemId).toBe(movie(1).ref.itemId);
 
     // A poster's menu (right click, or Shift+F10 on the cursor) offers My List too.
     fireEvent.contextMenu(screen.getByRole('group', { name: /^Movie 2 \(/ }), { clientX: 30, clientY: 30 });
     let menu = await screen.findByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Open details' })).toBeTruthy();
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /menuAdd|Add to My List/ }));
-    await waitFor(() => expect(toggles).toHaveLength(3));
-    expect((toggles[2] as { ref: { itemId: string } }).ref.itemId).toBe(movie(2).ref.itemId);
-    grid.focus();
-    // A right click puts the cursor on the pressed title (L3-visual-1), so place it by keyboard.
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add to My List' }));
+    await waitFor(() => expect(toggles).toHaveLength(2));
+    expect(toggles[1]!.ref.itemId).toBe(movie(2).ref.itemId);
+    act(() => grid.focus());
     fireEvent.keyDown(grid, { key: 'Home' });
     fireEvent.keyDown(grid, { key: 'ArrowRight' });
-    // The cursor's card shows its toggle (S acts on it).
-    expect(screen.getByRole('group', { name: /^Movie 1 \(/ }).querySelector('[data-testid="mylist-grid-toggle"]')!.className).toContain('opacity-100');
-    // Up under the cursor, it takes taps again.
-    expect(screen.getByRole('group', { name: /^Movie 1 \(/ }).querySelector('[data-testid="mylist-grid-toggle"]')!.className).not.toContain(CORNER_TOUCH_INERT);
-    // An unsaved corner under the cursor is up on that one card, so it may blur.
-    fireEvent.keyDown(grid, { key: 'ArrowRight' });
-    fireEvent.keyDown(grid, { key: 'ArrowRight' });
-    await waitFor(() => expect(marker(/^Movie 3 \(/)!.className.split(/\s+/)).toEqual(expect.arrayContaining(['glass-blur', 'opacity-100'])));
-    fireEvent.keyDown(grid, { key: 'ArrowLeft' });
-    fireEvent.keyDown(grid, { key: 'ArrowLeft' });
     fireEvent.keyDown(grid, { key: 'F10', shiftKey: true });
     menu = await screen.findByRole('menu');
-    expect(within(menu).getByRole('menuitem', { name: 'Open details' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Remove from My List' })).toBeTruthy();
     queryClient.clear();
   });
 
@@ -299,29 +278,22 @@ describe('CategoryGridPage', () => {
     }
   });
 
-  it('the corner toggle is busy and neither pressed nor saved until My List has loaded (C3)', async () => {
+  it('S sends nothing until My List has loaded, and no title counts as saved meanwhile (C3)', async () => {
     let resolve: ((v: unknown) => void) | undefined;
     rpcMock.handlers['watchlist.list'] = () => new Promise((r) => (resolve = r));
     rpcMock.handlers['watchlist.toggle'] = () => ({ inList: true });
     renderAt('/s/src1/movies/c/c1', [{ path: '/s/:sourceId/movies/c/:categoryId', element: <CategoryGridPage kind="movie" /> }]);
     await screen.findByText('Movie 0');
-    const corner = () => screen.getByRole('group', { name: /^Movie 0 \(/ }).querySelector('[data-testid="mylist-grid-toggle"]')!;
-    expect(corner().getAttribute('aria-busy')).toBe('true');
-    expect(corner().hasAttribute('aria-pressed')).toBe(false);
-    expect(corner().hasAttribute('data-in-list')).toBe(false);
-
-    // Neither the corner nor S sends a toggle from the unknown state.
-    fireEvent.click(corner());
+    expect(screen.queryByRole('group', { name: /In My List/ })).toBeNull();
     const grid = screen.getByTestId('vod-grid');
-    grid.focus();
+    act(() => grid.focus());
+    fireEvent.keyDown(grid, { key: 'Home' });
     fireEvent.keyDown(grid, { key: 's' });
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(callsOf('watchlist.toggle')).toHaveLength(0);
 
-    resolve?.([]);
-    await waitFor(() => expect(corner().getAttribute('aria-pressed')).toBe('false'));
-    expect(corner().hasAttribute('aria-busy')).toBe(false);
-    expect(corner().getAttribute('data-state')).toBe('ready');
+    resolve?.([{ ref: movie(0).ref, snapshot: { title: 'Movie 0', contentType: 'movie' }, addedAt: '2026-10-10T00:00:00Z', watched: false }]);
+    await waitFor(() => expect(screen.getByRole('group', { name: /^Movie 0 \(.*, In My List$/ })).toBeTruthy());
   });
 
   it('shows the empty search state when nothing matches', async () => {
@@ -338,16 +310,18 @@ describe('MovieDetailPage', () => {
     renderAt('/s/src1/movie/m7', route);
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
     await screen.findByText('Paul Atreides unites with the Fremen.');
-    expect(await screen.findByRole('button', { name: 'Resume from 12:34' })).toBeTruthy();
+    // How much is left, not where it was: 754 of 9960 seconds are behind.
+    expect(await screen.findByRole('button', { name: 'Resume · 2h 33m left' })).toBeTruthy();
     const actor = await screen.findByRole('link', { name: /Timothee Chalamet/ });
     expect(actor.getAttribute('href')).toBe(`/s/src1/actor/${ACTOR_ID}`);
-    // The other copy is listed under the hero and offered in the More menu (VL-hero-actions); Start
-    // over has its own button beside Resume (vod-detail-07).
-    expect(await screen.findByTestId('vod-other-sources')).toBeTruthy();
+    // The other copy is named among the details and offered in the "…" menu, and either opens the
+    // copies; Start over has its own button beside Resume (vod-detail-07).
+    expect((await screen.findByTestId('vod-other-sources')).textContent).toBe('Beta Portal');
     expect(screen.getByRole('button', { name: 'Start over' })).toBeTruthy();
     const menu = await openHeroMenu();
     expect(within(menu).queryByRole('menuitem', { name: 'Start over' })).toBeNull();
-    expect(within(menu).getByRole('menuitem', { name: '1 other source' })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '1 other source' }));
+    expect(within(await screen.findByRole('dialog')).getByText('Beta Portal')).toBeTruthy();
     expect(callsOf('tmdb.movie')[0]!.args).toMatchObject({ title: 'Dune: Part Two', year: 2007 });
   });
 
@@ -380,35 +354,31 @@ describe('MovieDetailPage', () => {
     expect(screen.getByRole('heading', { name: 'Dune: Part Two', level: 1 })).toBeTruthy();
   });
 
-  it('plays inline and switches to the watch state; Escape closes it', async () => {
+  it('plays in its own picture, which the main button then opens full; Escape goes back and it plays on', async () => {
     renderAt('/s/src1/movie/m7', route);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume from 12:34' }));
-    await screen.findByTestId('player-stage');
+    fireEvent.click(await screen.findByRole('button', { name: /^Resume · / }));
+    const full = await screen.findByRole('button', { name: 'Full window' });
     expect(played).toHaveLength(1);
-    // The watch stage's title is now the page's single h1 (the hero is gone).
+    // A press on it asks for no second stream, and there is nothing to start over or resume meanwhile.
+    fireEvent.click(full);
+    expect(played).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Dune: Part Two']);
-    // The header right above it names the section, not the title a second time; the window keeps the title.
+    // The page draws its own top, playing or not; the bar has Back and, further down, the title.
     const { useShellStore } = await import('@/shell/store');
-    // Back stays, so leaving the page keeps playback going in the mini player (PV-10).
-    await waitFor(() => expect(useShellStore.getState().header).toEqual({ title: 'Movies', documentTitle: 'Dune: Part Two', back: { onClick: expect.any(Function) } }));
+    expect(useShellStore.getState().header).toEqual({ title: 'Dune: Part Two', bare: true, back: { onClick: expect.any(Function) } });
     act(() => {
       fireEvent.keyDown(document.body, { key: 'Escape' });
     });
-    await waitFor(() => expect(screen.queryByTestId('player-stage')).toBeNull());
-    // Browsing again, the header leads with Back and names the section until the hero's title scrolls away.
-    await waitFor(() =>
-      expect(useShellStore.getState().header).toEqual({ title: 'Dune: Part Two', subtitle: 'Alpha IPTV', section: 'Movies', back: { onClick: expect.any(Function) } }),
-    );
+    await waitFor(() => expect(currentLocation).toBe('/s/src1/movies'));
+    // Leaving the page keeps playback going (PV-10).
+    expect(usePlayerStore.getState().status).toBe('playing');
   });
 
-  it('names the source in the header only when there are other sources (round 3)', async () => {
-    rpcMock.handlers['sources.list'] = () => [makeSource('src1', 'xtream', 'Alpha IPTV')];
+  it('names its source among the details', async () => {
     renderAt('/s/src1/movie/m7', route);
-    await screen.findByRole('button', { name: 'Resume from 12:34' });
-    const { useShellStore } = await import('@/shell/store');
-    await waitFor(() => expect(useShellStore.getState().header).toEqual({ title: 'Dune: Part Two', section: 'Movies', back: { onClick: expect.any(Function) } }));
-    // The About facts (and the other-sources list) still name it.
-    expect(screen.getAllByText('Alpha IPTV').length).toBeGreaterThan(0);
+    await screen.findByRole('button', { name: /^Resume · / });
+    expect(screen.getByText('Source').parentElement!.textContent).toBe('SourceAlpha IPTV');
   });
 
   it('B4-vod-D20: a Stalker movie (not in the local catalog) never asks catalog.sameTitle and shows no other sources', async () => {
@@ -419,9 +389,10 @@ describe('MovieDetailPage', () => {
     };
     renderAt('/s/src1/movie/m7', route);
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
-    expect(await screen.findByRole('button', { name: 'Resume from 12:34' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Resume · / })).toBeTruthy();
     expect(callsOf('catalog.sameTitle')).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: /other source/ })).toBeNull();
+    expect(screen.queryByTestId('vod-other-sources')).toBeNull();
+    expect(within(await openHeroMenu()).queryByRole('menuitem', { name: /other source/ })).toBeNull();
   });
 
   it('shows an error state with retry when the provider fails', async () => {
@@ -453,19 +424,20 @@ describe('SeriesDetailPage', () => {
     rpcMock.handlers['tmdb.tv'] = () => null;
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     await screen.findByRole('heading', { name: 'Severance', level: 1 });
-    expect(await screen.findByRole('button', { name: 'Resume season 1, episode 2' })).toBeTruthy();
+    // Which episode Resume means is on the line over it, and in what a screen reader says of the button.
+    const main = await screen.findByRole('button', { name: 'Resume · 40m left' });
+    const described = main.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
+    expect(described).toEqual(['Severance', 'S01E02 · Episode 1.2']);
     expect(screen.getByRole('tab', { name: /Season 1/ })).toBeTruthy();
-    // Phone-sized here: the row's facts leave the percent to the thumbnail's bar, and its play button says it.
     // The episode Resume points at is marked Up next (vod-detail-06).
     expect(screen.getByRole('button', { name: 'Resume S01E02 Episode 1.2, Up next, 20% watched' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /Season 2/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Play S02E01 Episode 2.1' }));
     await waitFor(() => expect(played).toHaveLength(1));
     expect(played[0]).toMatchObject({ ref: sref, episodeId: 'e21' });
-    // Watching, the stage's bar names the series; the header names the section, the window the series.
-    await screen.findByTestId('player-stage');
-    const { useShellStore } = await import('@/shell/store');
-    await waitFor(() => expect(useShellStore.getState().header).toEqual({ title: 'Series', documentTitle: 'Severance', back: { onClick: expect.any(Function) } }));
+    // The line names the episode that plays, and the main button opens its picture full.
+    await screen.findByRole('button', { name: 'Full window' });
+    expect(document.getElementById('vod-detail-line')!.textContent).toBe('S02E01 · Episode 2.1');
   });
 });
 
@@ -486,11 +458,13 @@ describe('ActorPage', () => {
     await screen.findByRole('heading', { name: 'Timothee Chalamet' });
     expect(screen.getByText('American actor.')).toBeTruthy();
     // A year apart still matches (providers list other release dates); the title the source lacks is left out.
-    expect((await screen.findByRole('link', { name: /Wonka/ })).getAttribute('href')).toBe('/s/src1/movie/w1');
-    expect(screen.queryByRole('link', { name: /Not Here/ })).toBeNull();
+    const wonkaPoster = await screen.findByRole('option', { name: /Wonka/ });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(callsOf('catalog.search').map((c) => c.args)).toEqual(
       expect.arrayContaining([{ query: 'Wonka', sourceId: 'src1', contentTypes: ['movie'], limit: 8 }]),
     );
+    fireEvent.click(wonkaPoster);
+    await waitFor(() => expect(currentLocation).toBe('/s/src1/movie/w1'));
   });
 
   it('explains that TMDB is off', async () => {
@@ -601,7 +575,7 @@ describe('Downloads of M3U movies and whole seasons', () => {
     rpcMock.handlers['catalog.item'] = () => ({ ref: mref, title: 'Heat', categoryId: 'c1', url: 'http://m/films/heat.mkv?t=1', headers: { userAgent: 'Row/1' } });
     rpcMock.handlers['downloads.start'] = (a) => ({ id: 1, ...(a as object), status: 'queued' });
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
+    await pickHeroAction('Download');
     await waitFor(() => expect(callsOf('downloads.start')).toHaveLength(1));
     expect(callsOf('downloads.start')[0]!.args).toMatchObject({
       ref: mref,
@@ -620,7 +594,7 @@ describe('Downloads of M3U movies and whole seasons', () => {
     rpcMock.handlers['catalog.item'] = () => ({ ref: mref, title: 'Heat', categoryId: 'c1', url: 'http://m/films/heat/index.m3u8' });
     rpcMock.handlers['downloads.start'] = (a) => ({ id: 1, ...(a as object), status: 'queued' });
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
+    await pickHeroAction('Download');
     await act(async () => new Promise((r) => setTimeout(r, 50)));
     expect(callsOf('downloads.start')).toHaveLength(0);
   });
@@ -656,7 +630,7 @@ describe('Downloads of M3U movies and whole seasons', () => {
     rpcMock.handlers['downloads.start'] = (a) => ({ id: 1, ...(a as object), status: 'queued' });
     renderAt('/s/src1/series/s9', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     // The finished episode is known before the season is queued.
-    await screen.findByRole('link', { name: /^Downloaded/ });
+    await screen.findByTestId('episode-offline');
     fireEvent.click(screen.getByTestId('vod-download-season'));
     await waitFor(() => expect(callsOf('downloads.start')).toHaveLength(2));
     expect(callsOf('downloads.start').map((c) => (c.args as { episodeId: string }).episodeId)).toEqual(['e2', 'e3']);
@@ -712,7 +686,7 @@ describe('U4-fix1: stalker VOD-as-series, episode downloads, TMDB attribution', 
     rpcMock.handlers['stalker.streamUrl'] = () => ({ url: 'http://mock/ep.mkv', kind: 'direct', title: 'x', isLive: false, isRadio: false });
     rpcMock.handlers['downloads.start'] = (a) => ({ id: 1, ...(a as object), status: 'queued' });
     renderAt('/s/src1/series/7001', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Download S01E02 Half Loop' }));
+    fireEvent.click(within(await openEpisodeMenu('S01E02 Half Loop')).getByRole('menuitem', { name: 'Download' }));
     await waitFor(() => expect(callsOf('downloads.start')).toHaveLength(1));
     expect(callsOf('stalker.streamUrl')[0]!.args).toEqual({ ref: sref, episodeId: 's|7001:1|2' });
     expect(callsOf('downloads.start')[0]!.args).toMatchObject({
@@ -793,25 +767,29 @@ describe('U4-fix4: backdrop stacking, capped search, localized runtimes', () => 
     return cur;
   };
 
-  it('F1: the series backdrop paints in the page stacking context, under the season tabs', async () => {
+  /** The picture behind the top of the page. */
+  const pictureOf = (page: HTMLElement) => page.querySelector('[data-hero-art]')!;
+
+  it('F1: the picture of a series paints in the page stacking context, under the season tabs', async () => {
     rpcMock.handlers['xtream.seriesDetail'] = seriesWithSeasons;
     rpcMock.handlers['positions.forSeries'] = () => [];
     rpcMock.handlers['tmdb.tv'] = () => null;
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     const tab = await screen.findByRole('tab', { name: /Season 1/ });
     const page = screen.getByTestId('vod-series-detail');
-    const backdrop = screen.getByTestId('vod-detail-backdrop');
-    expect(backdrop.className).toContain('-z-10');
-    // The hero must not isolate: its -z-10 bleed would then paint over later in-flow content.
+    const backdrop = pictureOf(page);
+    expect(backdrop.className).toContain('-z-1');
+    // The hero must not isolate: the picture reaches below it, and would paint over what follows.
     expect(backdrop.closest('section')?.classList.contains('isolate')).toBe(false);
     expect(stackingRoot(backdrop)).toBe(page);
     expect(stackingRoot(tab)).toBe(page);
   });
 
-  it('F1: the movie backdrop also resolves against the page root', async () => {
+  it('F1: the picture of a movie also resolves against the page root', async () => {
     renderAt('/s/src1/movie/m7', [{ path: '/s/:sourceId/movie/:itemId', element: <MovieDetailPage /> }]);
     await screen.findByRole('heading', { name: 'Dune: Part Two', level: 1 });
-    expect(stackingRoot(screen.getByTestId('vod-detail-backdrop'))).toBe(screen.getByTestId('vod-movie-detail'));
+    const page = screen.getByTestId('vod-movie-detail');
+    expect(stackingRoot(pictureOf(page))).toBe(page);
   });
 
   it('F11: episode and hero runtimes follow the active language', async () => {

@@ -141,6 +141,7 @@ function SourcePicker({ sources, sourceId, radio }: { sources: readonly Source[]
     <Menu
       items={items}
       align="start"
+      passArrows
       label={current ? t('sourceNamed', { name: current.name }) : t('guideSource')}
       triggerClassName={buttonClass('secondary', 'md', 'max-w-52 min-w-0 shrink-0')}
       trigger={

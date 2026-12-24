@@ -160,7 +160,7 @@ function Panel(p: GroupsPanelProps) {
     const row = e.target.closest<HTMLElement>('[data-row]');
     const index = Number(row?.dataset['row']);
     if (!row || !Number.isInteger(index)) return;
-    const part = e.target.matches('[role="switch"]') ? '[role="switch"]' : ROW_LINK;
+    const part = e.target.matches(ROW_SWITCH) ? ROW_SWITCH : ROW_LINK;
     const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 360) / height) - 1);
     if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
       const group = shown[index - lead];
@@ -175,7 +175,7 @@ function Panel(p: GroupsPanelProps) {
     else if (e.key === 'End') moveTo(count - 1, part);
     else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const toSwitch = (e.key === 'ArrowRight') !== documentIsRtl();
-      row.querySelector<HTMLElement>(toSwitch ? '[role="switch"]' : ROW_LINK)?.focus();
+      row.querySelector<HTMLElement>(toSwitch ? ROW_SWITCH : ROW_LINK)?.focus();
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -314,6 +314,7 @@ function Panel(p: GroupsPanelProps) {
 
 const NO_GROUPS: readonly Category[] = [];
 const ROW_LINK = '[data-group-row]';
+const ROW_SWITCH = '[role=switch]';
 
 interface RowProps {
   index: number;

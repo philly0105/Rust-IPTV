@@ -44,11 +44,11 @@ export type HeroSize = 'home' | 'live' | 'browse' | 'sports' | 'title';
 
 /** The room each kind of page gives its picture, never taller than the picture itself is at that width. */
 const HEIGHT: Record<HeroSize, string> = {
-  home: 'sm:min-h-[clamp(25.5rem,min(62vh,54vw),58rem)]',
-  live: 'sm:min-h-[clamp(23rem,min(54vh,50vw),50rem)]',
-  browse: 'sm:min-h-[clamp(18.5rem,min(43vh,46vw),44rem)]',
-  sports: 'sm:min-h-[clamp(21.5rem,min(50vh,48vw),46rem)]',
-  title: 'sm:min-h-[clamp(25rem,min(63vh,54vw),62rem)] sm:[@media(max-height:820px)]:min-h-[clamp(23.5rem,min(56vh,54vw),62rem)]',
+  home: '[--hero-h:clamp(25.5rem,min(62vh,54vw),58rem)] sm:min-h-(--hero-h)',
+  live: '[--hero-h:clamp(23rem,min(54vh,50vw),50rem)] sm:min-h-(--hero-h)',
+  browse: '[--hero-h:clamp(18.5rem,min(43vh,46vw),44rem)] sm:min-h-(--hero-h)',
+  sports: '[--hero-h:clamp(21.5rem,min(50vh,48vw),46rem)] sm:min-h-(--hero-h)',
+  title: '[--hero-h:clamp(25rem,min(63vh,54vw),62rem)] [@media(max-height:820px)]:[--hero-h:clamp(23.5rem,min(56vh,54vw),62rem)] sm:min-h-(--hero-h)',
 };
 
 /** How long a picture dissolves in (--duration-wash) before the one under it goes. */
@@ -57,9 +57,9 @@ const DISSOLVE_MS = 720;
 const WIDE_ENOUGH = 1.25;
 const LARGE_ENOUGH = 560;
 
-/** Shown whole at the inline end, clear of the words: an upright poster, or a still too small to fill a window. */
+/** Shown whole at the inline end, clear of the words and of what follows the hero: an upright poster, or a still too small to fill a window. */
 const FRAMED =
-  'absolute top-[calc(var(--top-bar)+1.25rem)] end-[9vw] h-[min(44vh,27vw)] max-w-[34vw] rounded-lg object-contain shadow-3 max-sm:start-1/2 max-sm:end-auto max-sm:top-[4.75rem] max-sm:h-[38vw] max-sm:max-w-[70vw] max-sm:-translate-x-1/2 max-sm:rtl:translate-x-1/2';
+  'absolute top-[calc(var(--top-bar)+1.25rem)] end-[9vw] h-[min(44vh,27vw,var(--hero-h,100vh)-var(--top-bar)-2.5rem)] max-w-[34vw] rounded-lg object-contain shadow-3 max-sm:start-1/2 max-sm:end-auto max-sm:top-[4.75rem] max-sm:h-[38vw] max-sm:max-w-[70vw] max-sm:-translate-x-1/2 max-sm:rtl:translate-x-1/2';
 
 /** A field of the picture's own colours, melting into the room. */
 function Field({ url, onLoad, onError }: { url: string; onLoad?: () => void; onError?: () => void }) {

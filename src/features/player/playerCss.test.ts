@@ -52,6 +52,28 @@ describe('the control bar scrim', () => {
   });
 });
 
+describe('the full window', () => {
+  const values = (name: string): number[] => [...css.matchAll(new RegExp(`${name}: ([\\d.]+)rem`, 'g'))].map((m) => Number(m[1]));
+
+  it('holds its shade behind the words at 4.5:1 over a white frame, in every theme', () => {
+    const floor = Number(/--cine-floor:\s*([\d.]+)/.exec(css)?.[1]);
+    expect(floor).toBeGreaterThan(0);
+    // The shade reaches its floor where the words begin: the padding above them is the fade.
+    expect(css).toMatch(/padding: var\(--cine-fade\) var\(--cine-side\) var\(--cine-below\);/);
+    expect(css).toMatch(/rgb\(0 0 0 \/ var\(--cine-floor\)\) calc\(100% - var\(--cine-fade\)\)/);
+    const muted = [...tokens.matchAll(/--color-fg-muted:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1]!);
+    expect(muted.length).toBeGreaterThan(1);
+    for (const text of ['#ffffff', ...muted]) expect(contrast(hex(text), blackOverWhite(floor)), text).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('has larger keys than the bar under a small picture, at every size of the window (PL-BAR-HIERARCHY)', () => {
+    // The bar's are 2.5rem, its play and pause 3rem (Controls).
+    expect(Math.min(...values('--cine-key'))).toBeGreaterThan(2.5);
+    expect(Math.min(...values('--cine-play'))).toBeGreaterThan(3);
+    expect(Math.max(...values('--cine-play'))).toBe(4.5);
+  });
+});
+
 describe('the level sliders (.player-range)', () => {
   /** The declarations of the first rule whose selector is exactly `selector`. */
   const rule = (selector: string): string => {

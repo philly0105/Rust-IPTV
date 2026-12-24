@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next';
 
 import { ErrorState, PosterWidthContext, SectionHeader, ShelfArrows, Skeleton, cn, stepShelf, useOpenRow, useScaledPx, type OpenCards } from '@/ui';
 
-import { goUp } from '../arrowFlow';
+import { goUp, HERO_MAIN } from '../arrowFlow';
 import { PHONE_QUERY } from '../navigation';
 import { useMediaQuery } from '../useMediaQuery';
 import { RailDeferContext, firstScreenCards, settleFirstScreen, useFirstScreenSettled } from './firstScreen';
+import { useKeepFocus } from './keepFocus';
 import { readRailEmpty, writeRailEmpty } from './railEmpty';
 
 /**
@@ -95,7 +96,7 @@ function SkeletonCard({ width, aspect, bare }: { width: number; aspect: number; 
     <div className="flex shrink-0 flex-col" style={{ width }} data-rail-skeleton-card="">
       <div className="skeleton-surface w-full rounded-lg motion-safe:animate-shimmer" style={{ aspectRatio: aspect }} />
       {!bare && (
-        // The cards' caption lines (CAPTION_TITLE, CAPTION_META in cards.tsx).
+        // The cards' caption lines (CAPTION_TITLE, CAPTION_LINE in cards.tsx).
         <>
           <div className="mt-3 flex h-5.5 items-center">
             <Skeleton className="h-3.5 w-4/5" />
@@ -133,9 +134,6 @@ function focusFirst(selector: string): boolean {
   el?.focus();
   return !!el;
 }
-
-/** Above the first rail: the hero's main action (Watch or Play, else Details). */
-const HERO_ACTION = '[data-hero] [data-hero-actions] :is(button:not(:disabled), a[href])';
 
 interface RailCardSlotProps<T> {
   item: T;
@@ -202,8 +200,11 @@ export function DashboardRail<T>({
   // The track element and item order the last commit showed.
   const shownRef = useRef<{ el: HTMLUListElement | null; order: string }>({ el: null, order: '' });
   const orderKey = items?.map(getKey).join('\u0000') ?? '';
-  // The card that holds focus (on the card or on its menu button), by key and place in the rail.
-  const focusedRef = useRef<{ key: string; index: number } | null>(null);
+  // A card that goes hands its focus to the one that took its place, or the one before it when it was the last.
+  const keepFocus = useKeepFocus((_, at) => {
+    const cards = trackRef.current?.querySelectorAll<HTMLElement>('[data-rail-card]') ?? [];
+    return cards[Math.min(Math.max(at, 0), cards.length - 1)];
+  });
   const opening = useOpenRow(trackRef, {
     enabled: !!open && trackShown,
     resetKey: orderKey,
@@ -229,25 +230,6 @@ export function DashboardRail<T>({
   useEffect(() => {
     if (focusIndex >= count && count > 0) setFocusIndex(count - 1);
   }, [count, focusIndex]);
-
-  // A card that goes while it holds focus (Remove or Mark watched from its menu, which hands focus
-  // back to the card first) took focus to <body>, so the next Tab started again at the top of the
-  // page. Focus goes to the card that took its place, or the one before it when it was the last;
-  // when the rail goes with its last card, to the page's main region. Focus that moved on to
-  // something else stays there.
-  useLayoutEffect(() => {
-    const was = focusedRef.current;
-    if (!was || items?.some((item) => getKey(item) === was.key)) return;
-    focusedRef.current = null;
-    const active = document.activeElement;
-    if (active && active !== document.body && active.isConnected) return;
-    const cards = trackRef.current?.querySelectorAll<HTMLElement>('[data-rail-card]');
-    const next = cards && cards.length > 0 ? cards[Math.min(was.index, cards.length - 1)] : undefined;
-    if (next) next.focus({ preventScroll: true });
-    else document.getElementById('main')?.focus({ preventScroll: true });
-    // Only a change of the rail's items can take a card away.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderKey]);
 
   const measure = useCallback(() => {
     const el = trackRef.current;
@@ -319,7 +301,7 @@ export function DashboardRail<T>({
         const up = e.key === 'ArrowUp';
         const moved = sectionRef.current && focusAdjacentRail(sectionRef.current, up ? -1 : 1, cur);
         if (moved === null || (moved === false && !up)) return;
-        if (!moved && !focusFirst(HERO_ACTION)) goUp(cards[cur]!);
+        if (!moved && !focusFirst(HERO_MAIN)) goUp(cards[cur]!);
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -388,15 +370,11 @@ export function DashboardRail<T>({
             const cards = Array.from(trackRef.current?.querySelectorAll<HTMLElement>('[data-rail-card]') ?? []);
             const i = cards.indexOf(e.target as HTMLElement);
             if (i >= 0 && i !== focusIndex) setFocusIndex(i);
-            // The card, or its menu button: both sit in the card's list item.
-            const li = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-rail-key]') : null;
-            const track = trackRef.current;
-            if (li && track?.contains(li)) focusedRef.current = { key: li.dataset['railKey']!, index: Array.prototype.indexOf.call(track.children, li) };
+            keepFocus.onFocus(e);
           }}
           onBlur={(e) => {
             opening.handlers.onBlur(e);
-            // Focus left the rail (a menu it opened counts: the menu hands focus back on close).
-            if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) focusedRef.current = null;
+            keepFocus.onBlur(e);
           }}
           onPointerMove={open && opening.handlers.onPointerMove}
           onPointerLeave={open && opening.handlers.onPointerLeave}
@@ -415,7 +393,7 @@ export function DashboardRail<T>({
             {(drawn < count ? items!.slice(0, drawn) : items!).map((item, i) => {
               const at = open && opening.at(i);
               return (
-                <li key={getKey(item)} data-rail-key={getKey(item)} data-open-cell={open ? i : undefined} className="relative shrink-0 snap-start" style={{ width }}>
+                <li key={getKey(item)} data-open-cell={open ? i : undefined} className="relative shrink-0 snap-start" style={{ width }}>
                   <RailCardSlot item={item} tabIndex={i === focusIndex ? 0 : -1} renderCard={renderCard} />
                   {at ? open.render(item, i, at) : null}
                 </li>

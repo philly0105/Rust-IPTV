@@ -1,20 +1,22 @@
 /** Home's "On now": three lines of small tiles, so one look says what two dozen channels air. */
 
 import { CalendarRange, Trophy } from 'lucide-react';
-import { memo, useEffect, useRef, useState, useSyncExternalStore, type FocusEvent } from 'react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
 import { itemKey } from '@/api/types';
+import { ChannelName } from '@/features/live/components/ChannelLogo';
 import { useDisplayPrefs } from '@/features/live/hooks/useDisplayPrefs';
 import { useLongPress } from '@/features/live/hooks/useLongPress';
-import { displayChannelName, plainChannelName } from '@/lib/channelName';
+import { plainChannelName } from '@/lib/channelName';
 import { timeLeftText } from '@/lib/timeLeft';
 import { SectionHeader, Skeleton, buttonClass, cn, useUiScale } from '@/ui';
 
 import { NowTile } from '../NowTile';
 import { usePlayingChannel } from '../playing';
-import { buttonMenuAnchor, CardMenuButton, joinList, menuHandlers, useChannelMenu } from './cards';
+import { buttonMenuAnchor, CardMenuButton, hoverName, joinList, menuHandlers, useChannelMenu } from './cards';
+import { useKeepFocus } from './keepFocus';
 import { ON_NOW_LIMIT, ON_NOW_LINES, onNowColumns, type OnNowItem } from './onAir';
 import type { PlayFn } from './play';
 import { readRailEmpty, writeRailEmpty } from './railEmpty';
@@ -52,10 +54,10 @@ function Tile({ item, tabIndex, playing, sourceName, play }: { item: OnNowItem; 
   const left = item.left === undefined ? undefined : timeLeftText(item.left, t, i18n.language);
   const label = plainChannelName(name, strip);
   return (
-    <div className="group/wide relative min-w-0" title={sourceName ? `${name} · ${sourceName}` : undefined}>
+    <div className="group/wide relative min-w-0">
       <NowTile
         title={programme.title}
-        line={displayChannelName(name, strip)}
+        line={<ChannelName name={name} strip={strip} title={hoverName(name, sourceName)} className="min-w-0 truncate text-match-parent" />}
         left={left}
         progress={progress}
         current={playing}
@@ -115,6 +117,12 @@ export const OnNow = memo(function OnNow({ items, columns, limit, sourceName, pl
   const playing = usePlayingChannel();
   const [stop, setStop] = useState(0);
   const list = useRef<HTMLUListElement>(null);
+  // A tile that goes (its programme ended, or its menu took the channel to another row) hands its focus to
+  // the one that took its place, or the one before it when it was the last.
+  const keepFocus = useKeepFocus((_, at) => {
+    const tiles = list.current?.querySelectorAll<HTMLElement>('[data-now-tile]') ?? [];
+    return tiles[Math.min(Math.max(at, 0), tiles.length - 1)];
+  });
   // A guide with nothing in it last time: no placeholder that would only collapse again.
   const [wasEmpty] = useState(() => readRailEmpty('on-now'));
   const count = items?.length ?? 0;
@@ -123,10 +131,6 @@ export const OnNow = memo(function OnNow({ items, columns, limit, sourceName, pl
   }, [items]);
   if (count === 0 && (items || wasEmpty)) return null;
   const quiet = cn(buttonClass('ghost', 'sm'), 'text-fg-muted hover:text-fg');
-  const onFocus = (e: FocusEvent<HTMLUListElement>) => {
-    const at = [...(list.current?.children ?? [])].findIndex((li) => li.contains(e.target));
-    if (at >= 0) setStop(at);
-  };
   const style = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
   return (
     <section aria-labelledby="home-on-now" data-dash-grid="" data-skip-target="" data-testid="dashboard-rail-on-now" className="flex flex-col gap-2.5">
@@ -148,7 +152,17 @@ export const OnNow = memo(function OnNow({ items, columns, limit, sourceName, pl
         }
       />
       {items && count > 0 ? (
-        <ul ref={list} aria-labelledby="home-on-now" onFocus={onFocus} className={GRID} style={style}>
+        <ul
+          ref={list}
+          aria-labelledby="home-on-now"
+          onFocus={(e) => {
+            keepFocus.onFocus(e);
+            setStop([...e.currentTarget.children].findIndex((tile) => tile.contains(e.target)));
+          }}
+          onBlur={keepFocus.onBlur}
+          className={GRID}
+          style={style}
+        >
           {items.map((item, i) => {
             const key = itemKey(item.ref);
             return (

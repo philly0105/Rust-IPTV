@@ -97,6 +97,11 @@ export interface Engine {
    */
   bytesLoaded?(): number;
   /**
+   * Where live playback belongs on the element's clock (hls.js only): it keeps a few segments behind
+   * the playlist's end, so a channel just tuned in is live there, not half a minute late.
+   */
+  liveEdge?(): number | undefined;
+  /**
    * The element took over after mpegts.js found no MPEG-TS in an extensionless live stream
    * (`createEngine`): an element error then is not worth another try through mpegts.js.
    */
@@ -694,6 +699,9 @@ async function hlsEngine(
     bytesLoaded() {
       for (const frag of loading.values()) count(frag);
       return loadedBytes;
+    },
+    liveEdge() {
+      return source.isLive ? (hls.liveSyncPosition ?? undefined) : undefined;
     },
     stats() {
       const level = hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel];

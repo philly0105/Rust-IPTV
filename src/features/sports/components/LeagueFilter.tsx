@@ -1,49 +1,41 @@
 /**
- * All, NFL, College Football, NBA, MLB: pill tabs that pick the league every section shows. Each
- * names how many games the picked day holds, and a red dot marks a league with a game on now.
+ * What the page is about: every sport, the teams they follow, or one league. Each chip counts its games of
+ * the picked day, and a red dot marks one with a game on now.
  */
 
+import { Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { Tabs, cn } from '../deps';
+import { ChipRow, FilterChip, cn } from '../deps';
 import { LEAGUES, type League } from '../lib/types';
 
 export const LEAGUE_KEYS: Record<League, string> = { nfl: 'leagueNfl', cfb: 'leagueCfb', nba: 'leagueNba', mlb: 'leagueMlb' };
-/** Where room is short (the tab row below a 1280 px window, a card's status line): "NCAAF" for college football. */
+/** Where room is short (a card's line, a phone's chips): "NCAAF" for college football. */
 export const LEAGUE_SHORT_KEYS: Record<League, string> = { nfl: 'leagueNfl', cfb: 'leagueCfbShort', nba: 'leagueNba', mlb: 'leagueMlb' };
 
-const ALL = 'all';
+/** One league, the followed teams' games of every league, or everything. */
+export type View = League | 'mine' | null;
 
-function Label({ text, short, count, live, liveLabel }: { text: string; short?: string; count?: number; live: boolean; liveLabel: string }) {
-  // A league with no games that day reads as empty before it is picked: its name is quiet too.
-  const empty = count === 0;
+function Label({ text, short, live }: { text: string; short?: string; live: boolean }) {
+  const { t } = useTranslation('sports');
   return (
     <>
-      {/* In the pill's top corner, as a notification dot, so it takes no width: in the row it pushed
-          MLB onto a second line on a phone, and the filter chips onto a third toolbar row at 1024. */}
-      {live ? (
-        <span aria-hidden className="absolute end-1 top-1 size-1.5 rounded-full bg-live" data-testid="sports-league-live" />
-      ) : null}
-      {/* Below a 1280 px window the short name shows, so the five tabs fit one row on a phone and leave
-          the filter chips their row on a tablet; the full name is still the tab's name. */}
       {short && short !== text ? (
         <>
-          <span aria-hidden className={cn('xl:hidden', empty && 'text-fg-subtle')}>
+          <span aria-hidden className="sm:hidden">
             {short}
           </span>
-          <span className={cn('max-xl:sr-only', empty && 'text-fg-subtle')}>{text}</span>
+          <span className="max-sm:sr-only">{text}</span>
         </>
       ) : (
-        <span className={cn(empty && 'text-fg-subtle')}>{text}</span>
+        text
       )}
-      {/* The spaces are not drawn in the tab's flex row; they keep its name "NBA 7, Live now". */}
-      {count !== undefined ? (
+      {live ? (
         <>
-          {' '}
-          <span className="tabular-nums text-fg-subtle">{count}</span>
+          <span aria-hidden className="ms-1.5 inline-block size-1.5 -translate-y-1.5 rounded-full bg-live-dot" data-testid="sports-league-live" />
+          <span className="sr-only">{`, ${t('shell:railOnNow')}`}</span>
         </>
       ) : null}
-      {live ? <span className="sr-only">{`, ${liveLabel}`}</span> : null}
     </>
   );
 }
@@ -52,41 +44,46 @@ export function LeagueFilter({
   value,
   onChange,
   counts,
+  mine,
   live,
   className,
 }: {
-  value: League | null;
-  onChange(next: League | null): void;
+  value: View;
+  onChange(next: View): void;
   /** Games of the picked day per league; left out while the day loads, and a league's left out when it failed. */
-  counts?: Partial<Record<League, number>>;
+  counts?: Partial<Record<League, number>> | undefined;
+  /** Games of the followed teams, or undefined while no team is followed. */
+  mine: number | undefined;
   /** Leagues with a game in progress. */
   live: ReadonlySet<League>;
   className?: string;
 }) {
   const { t } = useTranslation('sports');
-  // All counts only when every league answered: a sum without a failed league would be too low.
+  // A count for every sport only when every league answered: a sum without a failed league would be too low.
   const total = counts && LEAGUES.every((l) => counts[l] !== undefined) ? LEAGUES.reduce((sum, l) => sum + (counts[l] ?? 0), 0) : undefined;
-  const liveLabel = t('liveNow');
   return (
-    <div data-testid="sports-leagues" className={cn('max-w-full min-w-0', className)}>
-      {/* Five pills are wider than a phone in most languages, and pill tabs scroll with no fade or
-          scrollbar, so the row wraps instead of hiding its last leagues. */}
-      <Tabs
-        variant="pill"
-        // Tighter pills on a phone, where the five tabs must share about 360 px. There the track spans
-        // the row and the pills share what is left, so it doesn't stop short of the edge by a ragged gap.
-        className="flex-wrap [&>button]:relative max-sm:[&>button]:grow max-sm:[&>button]:px-2"
-        label={t('leagues')}
-        value={value ?? ALL}
-        onChange={(id) => onChange(LEAGUES.find((l) => l === id) ?? null)}
-        items={[
-          { id: ALL, label: <Label text={t('leagueAll')} count={total} live={live.size > 0} liveLabel={liveLabel} /> },
-          ...LEAGUES.map((l) => ({
-            id: l,
-            label: <Label text={t(LEAGUE_KEYS[l])} short={t(LEAGUE_SHORT_KEYS[l])} count={counts?.[l]} live={live.has(l)} liveLabel={liveLabel} />,
-          })),
-        ]}
-      />
-    </div>
+    <ChipRow role="group" aria-label={t('leagues')} wrapperClassName={className ?? 'min-w-0 flex-1'} data-testid="sports-leagues">
+      <FilterChip pressed={value === null} count={total} onClick={() => onChange(null)} data-testid="sports-view-all">
+        <Label text={t('allSports')} live={live.size > 0} />
+      </FilterChip>
+      <FilterChip
+        pressed={value === 'mine'}
+        count={mine}
+        onClick={() => onChange('mine')}
+        icon={<Star aria-hidden size={16} className={cn('shrink-0', value === 'mine' && 'fill-current')} />}
+        title={t(mine === undefined ? 'pickTeams' : 'myTeamsHint')}
+        // With no team followed the press asks for them first.
+        aria-haspopup={mine === undefined ? 'dialog' : undefined}
+        data-testid="sports-my-teams"
+      >
+        {t('myTeams')}
+      </FilterChip>
+      {LEAGUES.map((l) => (
+        // A league with no games that day reads as empty before it is picked.
+        <FilterChip key={l} pressed={value === l} count={counts?.[l]} onClick={() => onChange(l)} className={cn(counts?.[l] === 0 && value !== l && 'text-fg-subtle')} data-testid={`sports-view-${l}`}>
+          <Label text={t(LEAGUE_KEYS[l])} short={t(LEAGUE_SHORT_KEYS[l])} live={live.has(l)} />
+        </FilterChip>
+      ))}
+    </ChipRow>
   );
 }

@@ -42,6 +42,8 @@ export function railsWithContent(cmd: string, data: unknown): string[] {
       return [...(list.some(isLive) ? ['up-next', 'hero'] : []), ...(list.some(isVod) ? ['favorite-vod'] : [])];
     case 'recent.list':
       return list.some(isLive) ? ['recent-live', 'hero'] : [];
+    case 'watchlist.list':
+      return ['my-list', 'hero'];
     case 'catalog.recentlyAdded':
       return [...(list.some((x) => x.ref?.contentType === 'series') ? ['new-shows'] : []), ...(list.some((x) => x.ref?.contentType === 'movie') ? ['new-movies'] : []), 'hero'];
     default:

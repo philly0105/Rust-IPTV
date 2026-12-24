@@ -1,5 +1,5 @@
 /**
- * What the Sports page shows of a day: the games of the picked league that match the team search,
+ * What Game Day shows of a day: the games of the picked league that match the team search,
  * split into Live now, Upcoming and Final. Pure, so the page and its tests share one reading.
  */
 
@@ -40,6 +40,12 @@ export function gameMatchesQuery(game: Game, query: string): boolean {
   if (want.length === 0) return true;
   const have = gameWords(game);
   return want.every((w) => have.some((h) => h.startsWith(w)));
+}
+
+/** The same for one team by its names. */
+export function namesMatchQuery(names: readonly string[], query: string): boolean {
+  const have = names.flatMap(words);
+  return words(query).every((w) => have.some((h) => h.startsWith(w)));
 }
 
 /** The games of `league` (every league when null) that match `query`, in the order given. */

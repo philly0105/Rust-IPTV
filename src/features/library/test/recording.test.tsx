@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Recording, RecordingFile, Reminder } from '@/api/types';
-import { minuteChoices } from '@/features/settings/sections/RecordingSection';
+import { choicesWith } from '@/features/settings/lib/patch';
 import { usePendingRemovals } from '@/features/sources/lib/pendingRemoval';
 
 import { RecordingsPanel, filterRecordings } from '../components/RecordingsPanel';
@@ -101,9 +101,9 @@ describe('pure helpers', () => {
     expect(recordingNote({ error: disk, errorCode: 'diskFull' }, t)).toBe(disk);
   });
 
-  it('minuteChoices keeps an off-list saved value', () => {
-    expect(minuteChoices([0, 5, 10], 5)).toEqual([0, 5, 10]);
-    expect(minuteChoices([0, 5, 10], 7)).toEqual([0, 5, 7, 10]);
+  it('choicesWith keeps an off-list saved value', () => {
+    expect(choicesWith([0, 5, 10], 5)).toEqual([0, 5, 10]);
+    expect(choicesWith([0, 5, 10], 7)).toEqual([0, 5, 7, 10]);
   });
 });
 

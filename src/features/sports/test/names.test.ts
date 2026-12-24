@@ -37,6 +37,7 @@ function team(abbreviation: string, location: string, name: string, shortDisplay
     location,
     logo: null,
     color: null,
+    alternateColor: null,
     score: null,
     winner: null,
     record: null,

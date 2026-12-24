@@ -1,5 +1,5 @@
 /**
- * Faster downloads (SC8, settings): Settings > General > Downloads has the connection cap, the two
+ * Faster downloads (SC8, settings): Settings > Downloads has the connection cap, the two
  * mirror switches (with the equivalent copies warning), and a connection test switch for each
  * Xtream or Stalker source that shows what the last test learned and can test again.
  */
@@ -51,9 +51,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('Settings > General > Downloads: faster downloads', () => {
+describe('Settings > Downloads: faster downloads', () => {
   it('caps connections per file at Auto or 1 to 8', async () => {
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const select = (await screen.findByTestId('select-downloadMaxConnections')) as HTMLSelectElement;
     expect(select.value).toBe('0');
     expect([...select.options].map((o) => o.textContent)).toEqual(['Auto', '1', '2', '3', '4', '5', '6', '7', '8']);
@@ -65,7 +65,7 @@ describe('Settings > General > Downloads: faster downloads', () => {
   });
 
   it('turns equivalent copies on and mirrors off, each with its own patch', async () => {
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const mirrors = await screen.findByTestId('toggle-downloadUseMirrors');
     const equivalent = screen.getByTestId('toggle-downloadAllowEquivalent');
     // Defaults: mirrors on, equivalent copies off.
@@ -79,7 +79,7 @@ describe('Settings > General > Downloads: faster downloads', () => {
 
   it('shows equivalent copies off, and why, while other sources are not used', async () => {
     current = settings({ downloadUseMirrors: false, downloadAllowEquivalent: true });
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const equivalent = (await screen.findByTestId('toggle-downloadAllowEquivalent')) as HTMLButtonElement;
     expect(equivalent.disabled).toBe(true);
     // Unchecked while it does nothing, though the stored choice stays on.
@@ -87,7 +87,7 @@ describe('Settings > General > Downloads: faster downloads', () => {
     expect(current.downloadAllowEquivalent).toBe(true);
     expect(screen.getByTestId('equivalent-needs-mirrors').textContent).toBe('Needs “Use other sources to speed up downloads” on');
     expect(screen.getByTestId('equivalent-warning').querySelector('svg')!.getAttribute('class')).not.toContain('text-warning');
-    expect(screen.getByText(/lets a season or queue spread across your accounts/)).toBeTruthy();
+    expect(screen.getByText(/shares a season or the queue between your accounts/)).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('toggle-downloadUseMirrors'));
     await waitFor(() => expect(lastPatch()).toEqual({ patch: { downloadUseMirrors: true } }));
@@ -100,7 +100,7 @@ describe('Settings > General > Downloads: faster downloads', () => {
   });
 
   it('warns that an equivalent copy may be a different file', async () => {
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const warning = await screen.findByTestId('equivalent-warning');
     expect(warning.textContent).toBe('The file may differ from the one you picked.');
     // Tied to the switch it explains.
@@ -116,7 +116,7 @@ describe('Settings > General > Downloads: faster downloads', () => {
       { sourceId: 'x1', reported: 1, learned: 3, mode: 'refuse', probedAt: '2026-11-10T12:00:00Z', probing: false, disabled: false },
       { sourceId: 's1', reported: 2, mode: 'refuse', probedAt: '2026-11-11T12:00:00Z', probing: false, disabled: false },
     ];
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const northwind = await screen.findByTestId('probe-row-x1');
     expect(screen.queryByTestId('probe-row-m1')).toBeNull();
     await waitFor(() => expect(within(northwind.closest('[data-settings-row]') ?? document.body).queryByText(/Test found 3 allowed/)).toBeTruthy());
@@ -135,7 +135,7 @@ describe('Settings > General > Downloads: faster downloads', () => {
   it('turns a source test back on and keeps Forget result off until something was learned', async () => {
     current = settings({ downloadProbeDisabled: ['x1'] });
     limits = [{ sourceId: 'x1', reported: 1, probing: false, disabled: true }];
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     const row = await screen.findByTestId('probe-row-x1');
     const toggle = within(row).getByTestId('toggle-probe-x1');
     expect(toggle.getAttribute('aria-checked')).toBe('false');
@@ -147,7 +147,7 @@ describe('Settings > General > Downloads: faster downloads', () => {
 
   it('has no connection test rows without an Xtream or Stalker source', async () => {
     rpcMock.handlers['sources.list'] = () => [makeSource('m1', { name: 'Plain list' })];
-    renderAt(settingsRoutes, '/settings/general');
+    renderAt(settingsRoutes, '/settings/downloads');
     await screen.findByTestId('toggle-downloadUseMirrors');
     expect(screen.queryByTestId(/^probe-row-/)).toBeNull();
     expect(rpcMock.callsOf('downloads.connectionLimits')).toEqual([]);

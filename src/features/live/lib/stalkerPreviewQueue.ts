@@ -14,6 +14,7 @@ export interface PreviewQueueOptions {
   staleWhileRevalidate?: boolean;
   /** How long a failed or empty answer suppresses a new request. */
   emptyTtlMs?: number;
+  /** Requests at a time; queues that share a source share these. */
   concurrency?: number;
   /** Pause between two requests of one worker. */
   delayMs?: number;
@@ -51,9 +52,11 @@ interface SourceState {
   cache: Map<string, Entry>;
   /** Queues that synced and were not reset since; a pause, its end and a retry reach all of them. */
   queues: Set<StalkerPreviewQueue>;
+  /** Requests under way. The limit is the provider's, however many lists a page has on it. */
+  workers: number;
 }
 
-const newSourceState = (): SourceState => ({ failures: 0, pausedUntil: 0, resumeTimer: undefined, cache: new Map(), queues: new Set() });
+const newSourceState = (): SourceState => ({ failures: 0, pausedUntil: 0, resumeTimer: undefined, cache: new Map(), queues: new Set(), workers: 0 });
 
 const sources = new Map<string, SourceState>();
 
@@ -100,7 +103,6 @@ export class StalkerPreviewQueue {
   private readonly scope: string;
   private readonly inFlight = new Set<ItemKey>();
   private queue: ItemRef[] = [];
-  private workers = 0;
   private generation = 0;
   private destroyed = false;
   /** Last wanted set, replayed when a backoff ends or on `retry()`. */
@@ -264,8 +266,8 @@ export class StalkerPreviewQueue {
   }
 
   private pump(): void {
-    while (!this.destroyed && this.workers < this.opts.concurrency && this.queue.length > 0) {
-      this.workers++;
+    while (!this.destroyed && this.shared.workers < this.opts.concurrency && this.queue.length > 0) {
+      this.shared.workers++;
       void this.work();
     }
   }
@@ -304,9 +306,10 @@ export class StalkerPreviewQueue {
         if (this.queue.length > 0 && this.opts.delayMs > 0) await new Promise((r) => setTimeout(r, this.opts.delayMs));
       }
     } finally {
-      this.workers--;
-      // A worker that quit on a reset hands its slot to the queue of the new generation.
-      if (gen !== this.generation) this.pump();
+      this.shared.workers--;
+      // The slot goes to this queue's new wishes (it quit on a reset), then to the other queues'.
+      this.pump();
+      for (const q of this.shared.queues) q.pump();
     }
   }
 }

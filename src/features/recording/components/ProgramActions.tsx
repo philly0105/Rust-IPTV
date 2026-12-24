@@ -1,11 +1,11 @@
 /**
  * "Remind me", "Record" and "Record series" for one guide programme (K6, Run 2 C5).
- * Rendered inside the programme dialog's action row and each guide search hit;
- * each button toggles off the same way.
+ * Rendered over the guide's picture, inside the programme dialog's action row and in each guide
+ * search hit; each button toggles off the same way.
  */
 
 import type { TFunction } from 'i18next';
-import { Bell, BellOff, Circle, Repeat, Square } from 'lucide-react';
+import { Bell, BellOff, Circle, CircleDot, Repeat, Square } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -29,9 +29,18 @@ export interface ProgramActionsProps {
   variant?: 'buttons' | 'icons';
   /**
    * Without recording support (a server with no mpv), a disabled Record that says why on hover.
-   * Off where the room is short and the detail is a click away (the guide's preview band).
+   * Off where the room is short and the detail is a click away (the top of the guide).
    */
   explainNoRecording?: boolean;
+  /**
+   * `lg`: the buttons over a page's picture. Record comes first there, and Record series is left to
+   * the programme's details.
+   */
+  size?: 'sm' | 'lg';
+  /** With `lg`: the first of them is the main thing to do about the programme, and white. */
+  lead?: boolean;
+  /** Off on a card with room for two words: the series is recorded from the programme's own details. */
+  series?: boolean;
 }
 
 /**
@@ -66,7 +75,7 @@ export function ProgramActions(props: ProgramActionsProps) {
   return <ProgramActionsView {...props} shared={useProgramActionsShared()} />;
 }
 
-export function ProgramActionsView({ channelRef, channelName, program, now, variant = 'buttons', explainNoRecording = true, shared }: ProgramActionsProps & { shared: ProgramActionsShared }) {
+export function ProgramActionsView({ channelRef, channelName, program, now, variant = 'buttons', explainNoRecording = true, size = 'sm', lead = false, series = true, shared }: ProgramActionsProps & { shared: ProgramActionsShared }) {
   const { index, rules, actions, remindersOn, t, tg } = shared;
   const unavailableId = useId();
   const rule = ruleFor(rules, channelRef, program.title);
@@ -99,7 +108,7 @@ export function ProgramActionsView({ channelRef, channelName, program, now, vari
   const showRemind = options.remind || !!reminder;
   const showRecord = (options.record && canRecord) || !!recording;
   // Rules match XMLTV programmes only: one made from the provider's guide would never schedule.
-  const showSeries = (canRecord && !program.fromProvider && canHaveRule(channelRef, program.title)) || !!rule;
+  const showSeries = series && ((canRecord && !program.fromProvider && canHaveRule(channelRef, program.title)) || !!rule);
   const toggleRemind = () => void run('remind', () => actions.toggleReminder(target, reminder));
   // Stopping a recording that is writing now cannot be undone: it asks first.
   const toggleRecord = () => {
@@ -156,6 +165,42 @@ export function ProgramActionsView({ channelRef, channelName, program, now, vari
             onClick={toggleSeries}
             data-testid="program-record-series"
           />
+        ) : null}
+        {dialogs}
+      </>
+    );
+  }
+
+  if (size === 'lg') {
+    // One that is on already is a state, not the thing to do.
+    const look = (first: boolean, on: boolean) => (lead && first && !on ? 'primary' : 'secondary');
+    return (
+      <>
+        {showRecord ? (
+          <Button
+            size="lg"
+            variant={look(true, !!recording)}
+            aria-pressed={!!recording}
+            loading={recordBusy}
+            icon={recording ? <Square aria-hidden size={16} className="fill-current" /> : <CircleDot aria-hidden size={18} className="text-live-dot" />}
+            onClick={toggleRecord}
+            data-testid="program-record"
+          >
+            {recordLabel}
+          </Button>
+        ) : null}
+        {showRemind ? (
+          <Button
+            size="lg"
+            variant={look(!showRecord, !!reminder)}
+            aria-pressed={!!reminder}
+            loading={busy === 'remind'}
+            icon={<Bell aria-hidden size={18} className={reminder ? 'fill-current' : undefined} />}
+            onClick={toggleRemind}
+            data-testid="program-remind"
+          >
+            {remindLabel}
+          </Button>
         ) : null}
         {dialogs}
       </>

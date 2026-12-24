@@ -23,6 +23,8 @@ vi.mock('@/api/events', () => ({
 
 const settingsRoutes = await eagerRoutes((await import('../routes')).settingsRoutes);
 const { useToastStore } = await import('@/ui');
+const { BUTTON_VARIANTS } = await import('@/ui/Button');
+const { SECTION_IDS } = await import('../sections/types');
 
 let current: Settings;
 const patches = () => rpcMock.callsOf('settings.update').map((a) => (a as { patch: Record<string, unknown> }).patch);
@@ -47,43 +49,37 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Section nav (SS-7)', () => {
-  it('lists every section in groups beside the page, and moves between them', async () => {
+  /** Where the list's links lead, in its order. */
+  const listed = () =>
+    within(screen.getByTestId('settings-nav'))
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href'));
+
+  it('lists every section once beside the page, in page order, and moves between them', async () => {
     const view = renderAt(settingsRoutes, '/settings/general');
     await screen.findByTestId('settings-general');
     const nav = screen.getByTestId('settings-nav');
-    // Browser: no External players section (the desktop app lists all 13).
-    expect(within(nav).getAllByRole('link')).toHaveLength(12);
+    // Browser: no External players section (the desktop app lists them all).
+    expect(listed()).toEqual(SECTION_IDS.filter((id) => id !== 'players').map((id) => `/settings/${id}`));
     expect(within(nav).queryByRole('link', { name: 'External players' })).toBeNull();
-    expect(within(nav).getAllByRole('list').map((l) => l.getAttribute('aria-labelledby') && document.getElementById(l.getAttribute('aria-labelledby')!)?.textContent)).toEqual([
-      'App',
-      'Watching',
-      'Household',
-      'System',
-    ]);
     expect(within(nav).getByRole('link', { name: 'General' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(nav).getByRole('link', { name: 'About' }));
     await screen.findByTestId('settings-about');
     expect(view.router.state.location.pathname).toBe('/settings/about');
     expect(within(screen.getByTestId('settings-nav')).getByRole('link', { name: 'About' }).getAttribute('aria-current')).toBe('page');
+    // The sections are one page: moving between them adds no step for Back to undo.
+    expect(view.router.state.historyAction).toBe('REPLACE');
   });
 
-  it('desktop lists External players; the browser sends its address to General', async () => {
+  it('desktop lists External players; the browser sends its address to the first section', async () => {
     const view = renderAt(settingsRoutes, '/settings/players');
-    await screen.findByTestId('settings-general');
-    expect(view.router.state.location.pathname).toBe('/settings/general');
+    await screen.findByTestId('settings-everyday');
+    expect(view.router.state.location.pathname).toBe('/settings/everyday');
     cleanup();
     flags.desktop = true;
     renderAt(settingsRoutes, '/settings/players');
     await screen.findByTestId('settings-players');
-    expect(within(screen.getByTestId('settings-nav')).getAllByRole('link')).toHaveLength(13);
-  });
-
-  it('puts every section in exactly one nav group', async () => {
-    const { NAV_GROUPS } = await import('../SettingsPage');
-    const { SECTION_IDS } = await import('../sections/types');
-    const grouped = NAV_GROUPS.flatMap((g) => g.sections);
-    expect([...grouped].sort()).toEqual([...SECTION_IDS].sort());
-    expect(new Set(grouped).size).toBe(grouped.length);
+    expect(listed()).toEqual(SECTION_IDS.map((id) => `/settings/${id}`));
   });
 });
 
@@ -185,8 +181,8 @@ describe('Parity settings', () => {
     const danger = screen.getByRole('heading', { name: 'Danger zone' }).closest('[data-tone="danger"]') as HTMLElement;
     const clear = within(danger).getByRole('button', { name: 'Clear all guide data' });
     expect(clear).toBe(screen.getByTestId('epg-clear-all'));
-    expect(clear.className).toContain('bg-surface-2');
-    expect(clear.className).not.toContain('bg-danger-solid');
+    expect(clear.className).toContain(BUTTON_VARIANTS.secondary.split(' ')[0]);
+    expect(clear.className).not.toContain(BUTTON_VARIANTS.danger.split(' ')[0]);
     // The consequence stays with the button.
     expect(document.getElementById(clear.getAttribute('aria-describedby')!.split(' ')[0]!)!.textContent).toContain('Deletes every downloaded programme');
     fireEvent.click(clear);

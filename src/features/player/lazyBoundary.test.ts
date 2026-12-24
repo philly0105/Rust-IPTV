@@ -70,6 +70,10 @@ const COMPONENTS = `${PLAYER}/components`;
 const ZAP_BANNER = `${COMPONENTS}/ZapBanner`;
 const SLEEP_TIMER = `${COMPONENTS}/SleepTimer`;
 const VIDEO_MENU = `${COMPONENTS}/VideoContextMenu`;
+/** The full window's panels: one chunk, loaded when the first of them opens. */
+const PANELS = `${COMPONENTS}/cinema/PanelSheet`;
+const MORE_PANEL = `${COMPONENTS}/cinema/MorePanel`;
+const SOUND_PANEL = `${COMPONENTS}/cinema/SoundPanel`;
 
 const SHORTCUT_PATH = [`${PLAYER}/usePlaybackShortcuts`, `${PLAYER}/sleepReadout`, `${PLAYER}/sleepTimer`, `${PLAYER}/zapBanner`];
 const SHORTCUT_FORBIDDEN = [SLEEP_TIMER, ZAP_BANNER];
@@ -107,7 +111,7 @@ interface Boundary {
 
 const BOUNDARIES: readonly Boundary[] = [
   { name: 'the zap banner', guarded: [ZAP_BANNER], importers: [`${COMPONENTS}/ChannelHistory`], lazyParts: [ZAP_BANNER, `${COMPONENTS}/ChannelHistory`] },
-  { name: "the sleep timer's chip, menu and prompt", guarded: [SLEEP_TIMER], importers: [VIDEO_MENU], lazyParts: [SLEEP_TIMER, VIDEO_MENU] },
+  { name: "the sleep timer's chip, menu and prompt", guarded: [SLEEP_TIMER], importers: [VIDEO_MENU, MORE_PANEL, PANELS], lazyParts: [SLEEP_TIMER, VIDEO_MENU, PANELS] },
   {
     name: 'the screenshot button and capture code',
     guarded: [`${PLAYER}/screenshot`, `${COMPONENTS}/ScreenshotButton`],
@@ -117,8 +121,8 @@ const BOUNDARIES: readonly Boundary[] = [
   {
     name: 'the subtitle menu, file loader and overlay',
     guarded: [`${COMPONENTS}/SubtitleMenu`, `${PLAYER}/subtitles/load`, `${PLAYER}/subtitles/inline`],
-    importers: [VIDEO_MENU],
-    lazyParts: [`${COMPONENTS}/SubtitleMenu`, VIDEO_MENU],
+    importers: [VIDEO_MENU, SOUND_PANEL, PANELS],
+    lazyParts: [`${COMPONENTS}/SubtitleMenu`, VIDEO_MENU, PANELS],
   },
 ];
 

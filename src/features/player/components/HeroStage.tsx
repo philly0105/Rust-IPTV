@@ -6,13 +6,21 @@ import { pushHeroTarget } from '../stage';
 /** Less of the hero than this on screen, and the picture goes back to the strip. */
 const MIN_SHARE = 0.3;
 
+const MELT = {
+  /** Into the page at its foot, as the still it stands in for. */
+  still: 'melt',
+  /** At its top as well: a live picture starts right under the bar. */
+  tv: 'melt-tv',
+  /** A picture in a frame of its own. */
+  none: '',
+} as const;
+
 /**
  * The slot in a page's hero for the picture that plays (src/shell/Hero.tsx loads it when the page is
- * about that item). The dock moves the player in while enough of the slot is on screen, with nothing
- * over it: the strip keeps the controls. It melts into the page at its foot like the still it stands
- * in for.
+ * about that item; the guide has a small one for a channel the page is not about). The dock moves the
+ * player in while enough of the slot is on screen, with nothing over it: the strip keeps the controls.
  */
-export default function HeroStage({ live }: { live: boolean }) {
+export default function HeroStage({ melt }: { melt: keyof typeof MELT }) {
   const ref = useRef<HTMLDivElement>(null);
   const [onScreen, setOnScreen] = useState(true);
   useLayoutEffect(() => {
@@ -30,5 +38,5 @@ export default function HeroStage({ live }: { live: boolean }) {
     const el = ref.current;
     return el && onScreen ? pushHeroTarget(el) : undefined;
   }, [onScreen]);
-  return <div ref={ref} data-hero-stage="" className={cn('absolute inset-0 overflow-hidden', live ? 'melt-tv' : 'melt')} />;
+  return <div ref={ref} data-hero-stage="" className={cn('absolute inset-0 overflow-hidden', MELT[melt])} />;
 }

@@ -16,7 +16,23 @@ const NAME = 'Axe Xtream';
 const LIST = 'Axe list';
 
 // Every section the browser shows: External players ('players') is desktop only.
-const SETTINGS_SECTIONS = ['general', 'playback', 'epg', 'recording', 'metadata', 'appearance', 'parental', 'remote', 'backup', 'shortcuts', 'about'];
+const SETTINGS_SECTIONS = [
+  'everyday',
+  'general',
+  'appearance',
+  'playback',
+  'subtitles',
+  'epg',
+  'recording',
+  'downloads',
+  'metadata',
+  'streaming',
+  'parental',
+  'remote',
+  'backup',
+  'shortcuts',
+  'about',
+];
 
 function routes(id: string, listId: string): string[] {
   return [

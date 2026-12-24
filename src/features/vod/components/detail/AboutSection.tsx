@@ -9,24 +9,24 @@ export interface DetailFact {
 }
 
 /**
- * The facts of a title under its hero (VL-detail-empty-no-tmdb): source, category, when it was
- * added, the file format, genres, the audio language. All of it comes from the provider, so a
- * detail page has something below the hero with TMDB off, the default. Empty facts drop out; the
- * section goes away when none is left.
+ * What else is known about a title, as a quiet list at the end of its page (VL-detail-empty-no-tmdb):
+ * who made it, its group, its source, when it was added, the file. All of it can come from the provider,
+ * so there is something here with TMDB off, the default. Empty facts drop out; the section goes when
+ * none is left.
  */
 export function AboutSection({ facts, action }: { facts: DetailFact[]; /** At the end of the heading row (a link to the title's catalogue page). */ action?: ReactNode }) {
-  const { t } = useTranslation('vod');
+  const { t } = useTranslation('shell');
   const headingId = useId();
   const shown = facts.filter((f) => f.value !== undefined && f.value !== null && f.value !== '' && f.value !== false);
   if (shown.length === 0) return null;
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3" data-testid="vod-about">
-      <SectionHeader id={headingId} title={t('about')} action={action} />
-      <dl className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-8 gap-y-4 rounded-lg border border-edge bg-surface px-5 py-4">
+    <section aria-labelledby={headingId} className="min-w-0" data-testid="vod-about">
+      <SectionHeader id={headingId} title={t('details')} action={action} className="mb-1.5" />
+      <dl className="grid gap-x-10">
         {shown.map((f) => (
-          <div key={f.label} className="flex min-w-0 flex-col gap-0.5">
-            <dt className="text-caption text-fg-subtle">{f.label}</dt>
-            <dd dir="auto" className="text-body-sm break-words text-fg text-match-parent">
+          <div key={f.label} className="grid grid-cols-[minmax(6.5rem,8rem)_minmax(0,1fr)] gap-4 py-1.75 text-ui">
+            <dt className="text-fg-subtle">{f.label}</dt>
+            <dd dir="auto" className="min-w-0 text-match-parent break-words text-fg">
               {f.value}
             </dd>
           </div>

@@ -3,7 +3,7 @@ import { memo, useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
-import { ChipRow, cn, IconButton, SearchInput } from '@/ui';
+import { ChipRow, cn, IconButton, PAGE_COLUMN, SearchInput } from '@/ui';
 
 import { ActivityMark, ActivityText } from './activityMarks';
 import { LIBRARY_LINKS, libraryLink, SETUP_LINKS, sourcesFor, type NavLinkDef } from './navigation';
@@ -192,10 +192,14 @@ export const PageHead = memo(function PageHead({ phone }: { phone: boolean }) {
   const title = shared?.title ?? header.title;
   if (!title && !shared && !header.actions && !header.search) return null;
   return (
-    <div data-testid="page-head" className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-(--page-gutter) pt-4 pb-6">
+    <div
+      data-testid="page-head"
+      className={cn('flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-(--page-gutter) pt-4 pb-6', header.column && ['w-full', PAGE_COLUMN])}
+    >
       <div className="flex min-w-0 max-w-full items-center gap-x-5">
         {title && (
-          <p dir="auto" title={title} className="min-w-0 truncate text-page" data-testid="page-title">
+          // Beside tabs it is one short word that stays whole: the tabs scroll instead.
+          <p dir="auto" title={title} className={cn('text-page', shared ? 'shrink-0 whitespace-nowrap' : 'min-w-0 truncate')} data-testid="page-title">
             {title}
           </p>
         )}

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ErrorState, PosterWidthContext, SectionHeader, ShelfArrows, Skeleton, cn, stepShelf, useOpenRow, useScaledPx, type OpenCards } from '@/ui';
 
-import { focusBar } from '../arrowFlow';
+import { goUp } from '../arrowFlow';
 import { PHONE_QUERY } from '../navigation';
 import { useMediaQuery } from '../useMediaQuery';
 import { RailDeferContext, firstScreenCards, settleFirstScreen, useFirstScreenSettled } from './firstScreen';
@@ -155,8 +155,8 @@ const RailCardSlot = memo(function RailCardSlot<T>({ item, tabIndex, renderCard 
 /**
  * A row of cards that scrolls sideways. One Tab stop per row (roving tabindex); Left, Right, Home and
  * End move within it, Up and Down jump to the same position in the row above or below, and Up from
- * the first row goes to the hero's main button, or to the bar on a page without one. Empty rows
- * render nothing.
+ * the first row goes to the hero's main button, or on a page without one to what stands above the row
+ * (its tools), else to the bar. Empty rows render nothing.
  */
 export function DashboardRail<T>({
   id,
@@ -318,10 +318,10 @@ export function DashboardRail<T>({
       case 'ArrowUp': {
         const up = e.key === 'ArrowUp';
         const moved = sectionRef.current && focusAdjacentRail(sectionRef.current, up ? -1 : 1, cur);
-        if (moved || (moved === false && up && (focusFirst(HERO_ACTION) || focusBar()))) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
+        if (moved === null || (moved === false && !up)) return;
+        if (!moved && !focusFirst(HERO_ACTION)) goUp(cards[cur]!);
+        e.preventDefault();
+        e.stopPropagation();
         return;
       }
       default:

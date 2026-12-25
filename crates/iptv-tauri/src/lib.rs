@@ -1054,6 +1054,8 @@ pub fn run() {
             reveal_window,
             #[cfg(windows)]
             page_sleep::page_sleep,
+            #[cfg(windows)]
+            memory::page_idle,
             quit_flush::flush_done,
             // recording:
             native_notify

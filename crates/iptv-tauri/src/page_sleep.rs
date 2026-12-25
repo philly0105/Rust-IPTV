@@ -408,6 +408,16 @@ pub fn page_sleep(app: AppHandle, place: Value, play: Option<watch::Play>) {
             if !matches!(state.page, Page::Awake) {
                 return;
             }
+            // Notices that were up are said again by the page that opens.
+            for told in place
+                .get("notices")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let event = AppEvent::new("import.progress", told.clone());
+                keep(&mut state.queued, &event, true);
+            }
             state.page = Page::Asleep(place);
         }
         if pictured {

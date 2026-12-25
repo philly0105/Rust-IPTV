@@ -24,6 +24,7 @@ import { formatCount, formatFileSize } from '@/lib/numbers';
 import { dismissToast, toast } from '@/ui';
 
 import { bindRailEmptySync } from './dashboard/railEmpty';
+import { noteImport } from './pageSleep';
 
 /** Query prefixes invalidated per event type. */
 export const EVENT_INVALIDATION: Record<string, string[]> = {
@@ -384,6 +385,7 @@ export function useShellEvents(): void {
       onAppEvent('import.progress', (p: ImportProgressEvent) => {
         const tr = tRef.current;
         const id = `import-${p.sourceId}`;
+        noteImport(p);
         // A run that ended forgets its Cancel request, so the next run's toast offers Cancel again.
         if (p.phase === 'done' || p.phase === 'error' || p.phase === 'cancelled') cancelAsked.delete(p.sourceId);
         // Any newer event for the source replaces or dismisses its error toast; an error adds it back below.

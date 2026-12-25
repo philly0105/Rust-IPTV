@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { arriving, closePage, currentPlace, mustStay, picturesDue, restoreBack, restoreScroll } from './pageSleep';
+import { arriving, closePage, currentPlace, mustStay, noteImport, picturesDue, restoreBack, restoreScroll } from './pageSleep';
 
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, convertFileSrc: (path: string) => path }));
@@ -42,12 +42,22 @@ describe('page sleep', () => {
 
   it('closes only once no notice is up', async () => {
     invoke.mockClear();
-    document.body.innerHTML = '<li data-toast-id="import-a"></li>';
+    document.body.innerHTML = '<li data-toast-id="undo"></li>';
     await closePage({ stay: () => false });
     expect(invoke).not.toHaveBeenCalled();
     document.body.innerHTML = '';
     await closePage({ stay: () => false });
     expect(invoke).toHaveBeenCalledWith('page_sleep', expect.objectContaining({ play: null }));
+  });
+
+  it('takes the notice of an import along instead of staying for it', async () => {
+    invoke.mockClear();
+    const failed = { sourceId: 'a', phase: 'error', done: 0, message: 'no' } as const;
+    noteImport({ ...failed, phase: 'fetching' });
+    noteImport(failed);
+    document.body.innerHTML = '<li data-toast-id="import-a"></li>';
+    await closePage({ stay: () => false });
+    expect(invoke).toHaveBeenCalledWith('page_sleep', expect.objectContaining({ place: expect.objectContaining({ notices: [failed] }) as object }));
   });
 
   it('is still arriving while a placeholder is on screen, and waits for pictures that have not started', () => {

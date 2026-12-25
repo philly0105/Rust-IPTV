@@ -6,6 +6,7 @@
 
 import { onAppEvent } from '@/api/events';
 import { callsUnanswered, isDesktop } from '@/api/transport';
+import type { ImportProgressEvent } from '@/api/types';
 import { runQuitSavers } from '@/api/window';
 
 /** The player's resume record (RESUME_KEY in features/player/store.ts): there while anything plays or is paused. */
@@ -19,8 +20,23 @@ function typing(): boolean {
   return ['text', 'url', 'password', 'email', 'number', 'tel'].includes(el.type) && !el.matches('[data-page-search], [data-shell-search]');
 }
 
-/** A notice on screen: some stay until the user has read them, and their buttons only work here. */
-const noticeUp = (): boolean => document.querySelector('[data-toast-id]') !== null;
+/** What each import said last (`import.progress`), for the notice of it that is still up. */
+const imports = new Map<string, ImportProgressEvent>();
+
+export function noteImport(p: ImportProgressEvent): void {
+  imports.set(p.sourceId, p);
+}
+
+const noticeIds = (): string[] => [...document.querySelectorAll<HTMLElement>('[data-toast-id]')].map((e) => e.dataset['toastId'] ?? '');
+/** The import a notice is about (its id in shell/effects.ts). */
+const importOf = (id: string): ImportProgressEvent | undefined => (id.startsWith('import-') ? imports.get(id.slice('import-'.length)) : undefined);
+
+/**
+ * A notice on screen that only this page can show: its buttons (Undo) work here alone. One about an
+ * import does not keep the page, or a long import, or a failed one nobody has seen, would for as
+ * long as it is up: the page that comes back says it again ({@link currentPlace}).
+ */
+const noticeUp = (): boolean => noticeIds().some((id) => !importOf(id));
 
 /** Something a closed page would cut off or lose. */
 export function mustStay(): boolean {
@@ -196,14 +212,14 @@ export function restoreBack(): void {
 }
 
 /** Where the page is, for the page that takes its place. */
-export function currentPlace(): { path: string; state: unknown; session: Record<string, string> } {
+export function currentPlace(): { path: string; state: unknown; notices: ImportProgressEvent[]; session: Record<string, string> } {
   const session: Record<string, string> = { [SCROLL_KEY]: JSON.stringify(scrolledLists()), [BACK_KEY]: JSON.stringify(backPaths()) };
   for (let i = 0; i < sessionStorage.length; i++) {
     const key = sessionStorage.key(i);
     if (key && key !== 'tsrust.woken') session[key] = sessionStorage.getItem(key) ?? '';
   }
   const { pathname, search, hash } = window.location;
-  return { path: pathname + search + hash, state: window.history.state as unknown, session };
+  return { path: pathname + search + hash, state: window.history.state as unknown, notices: noticeIds().flatMap((id) => importOf(id) ?? []), session };
 }
 
 /** How long calls to the core may take to be answered before the page stays for them. */

@@ -133,22 +133,36 @@ const COVER_CHECK: Duration = Duration::from_millis(700);
 /// Checks in a row that find the window covered before the page may close.
 const COVERED_CHECKS: u32 = 10;
 
-/// Another app's window in front hides the whole main window.
+/// Another app's window in front hides the whole main window: what of it is on
+/// its screen, since a maximized window reaches a few pixels past the edges.
 fn covered(app: &AppHandle) -> bool {
     use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, IntersectRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
     let Some(own) = app.get_window(MAIN_WINDOW).and_then(|w| w.hwnd().ok()) else {
         return false;
     };
     let own = HWND(own.0);
-    let (mut a, mut b) = (RECT::default(), RECT::default());
+    let (mut a, mut b, mut whole) = (RECT::default(), RECT::default(), RECT::default());
+    let mut screen = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY: read-only queries that accept any window handle.
     unsafe {
         let front = GetForegroundWindow();
         !front.is_invalid()
             && front != own
             && GetWindowRect(front, &mut a).is_ok()
-            && GetWindowRect(own, &mut b).is_ok()
+            && GetWindowRect(own, &mut whole).is_ok()
+            && GetMonitorInfoW(
+                MonitorFromWindow(own, MONITOR_DEFAULTTONEAREST),
+                &mut screen,
+            )
+            .as_bool()
+            && IntersectRect(&mut b, &whole, &screen.rcMonitor).as_bool()
             && a.left <= b.left
             && a.top <= b.top
             && a.right >= b.right
@@ -786,6 +800,12 @@ fn locked(app: &AppHandle, event: &AppEvent) {
 pub fn hold(app: &AppHandle, event: &AppEvent) -> bool {
     if event.kind == "player.external" {
         external(app, event);
+        // A page on its way already has its place, with this player in it.
+        let mut state = STATE.lock();
+        if matches!(state.page, Page::Waking) || state.deaf {
+            keep(&mut state.queued, event, true);
+            return true;
+        }
     }
     if !is_asleep() {
         let mut state = STATE.lock();

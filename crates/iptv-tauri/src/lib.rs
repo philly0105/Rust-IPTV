@@ -1072,6 +1072,8 @@ pub fn run() {
             page_sleep::page_listening,
             #[cfg(windows)]
             watch::page_took_over,
+            #[cfg(windows)]
+            memory::page_idle,
             quit_flush::flush_done,
             // recording:
             native_notify

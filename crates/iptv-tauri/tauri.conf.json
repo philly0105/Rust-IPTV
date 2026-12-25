@@ -24,7 +24,7 @@
         "dragDropEnabled": false,
         "visible": false,
         "backgroundColor": "#1b2a21",
-        "additionalBrowserArgs": "--disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI,msEdgeCollections,CalculateNativeWinOcclusion --renderer-process-limit=1 --disable-extensions --no-pre-read-main-dll --disable-background-networking"
+        "additionalBrowserArgs": "--disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI,msEdgeCollections,CalculateNativeWinOcclusion --renderer-process-limit=1 --disable-extensions --no-pre-read-main-dll --disable-background-networking --js-flags=--memory-saver-mode,--min-semi-space-size=8 --force-gpu-mem-discardable-limit-mb=16"
       }
     ],
     "security": {

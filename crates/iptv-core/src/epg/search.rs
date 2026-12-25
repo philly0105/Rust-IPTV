@@ -1199,7 +1199,11 @@ impl CatalogKeys {
         }
         out.by_id.sort_unstable();
         out.by_name.sort_unstable();
+        // Kept until the catalog changes: without the room they grew into.
         out.text.shrink_to_fit();
+        out.keys.shrink_to_fit();
+        out.by_id.shrink_to_fit();
+        out.by_name.shrink_to_fit();
         Ok(out)
     }
 

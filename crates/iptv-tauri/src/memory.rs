@@ -1,18 +1,30 @@
 //! Idle memory trimming (Windows).
 //!
 //! Most of the desktop footprint is WebView2 (browser, GPU, renderer, and
-//! utility processes), not the app. Two levers the app controls:
+//! utility processes), not the app. The levers the app controls:
 //!
 //! - `ICoreWebView2_19::MemoryUsageTargetLevel`: `Low` while the window is
-//!   minimized asks WebView2 to drop caches and trim its processes; `Normal`
-//!   again on focus. Not on blur: an unfocused window may still be playing.
-//! - `SetProcessWorkingSetSize(-1, -1)` on the app process after startup and
-//!   on minimize, which releases pages touched only during boot.
+//!   minimized or nobody uses the page ([`page_idle`]) asks WebView2 to drop
+//!   caches and trim its processes; `Normal` again on focus and on the first
+//!   input. Not on blur: an unfocused window may still be playing.
+//! - `SetProcessWorkingSetSize(-1, -1)` on the app process after startup, on
+//!   minimize and while the page is idle, which releases pages touched only
+//!   during boot or for the last page.
 //! - `ICoreWebView2Controller::IsVisible`: false while the window is
 //!   minimized, so the page stops rendering.
 //!
 //! Static Chromium flags that keep the process tree small live in
-//! `tauri.conf.json` (`additionalBrowserArgs`).
+//! `tauri.conf.json` (`additionalBrowserArgs`). Two of them, measured on a
+//! 564k-item library:
+//!
+//! - `--js-flags=--memory-saver-mode`: V8 collects sooner instead of letting
+//!   the heap grow. 90 to 120 MB less in the renderer on every page. With
+//!   `--min-semi-space-size=8` (MB) a page being drawn is collected less
+//!   often, which halves the 10 to 20 ms this mode adds to opening one.
+//! - `--force-gpu-mem-discardable-limit-mb=16`: artwork uploaded to the GPU
+//!   and no longer on screen is dropped past 16 MB. Without it the GPU
+//!   process grew with every page visited (72, 80, 89 MB after each of three
+//!   tours; 75, 73, 72 with it). What is on screen is never dropped.
 
 use tauri::{Runtime, WebviewWindow};
 
@@ -24,6 +36,34 @@ pub fn trim_working_set() {
     // (usize::MAX, usize::MAX) is the documented "trim" request.
     unsafe {
         let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+/// Hands the free blocks at the end of the process heap, where Rust and
+/// SQLite allocate, back to the system: 10 to 25 MB after a few pages.
+fn compact_heap() {
+    windows::core::link!("kernel32.dll" "system" fn GetProcessHeap() -> isize);
+    windows::core::link!("kernel32.dll" "system" fn HeapCompact(heap: isize, flags: u32) -> usize);
+    // SAFETY: the process heap lives as long as the process; without flags
+    // the call takes the heap's own lock.
+    unsafe {
+        HeapCompact(GetProcessHeap(), 0);
+    }
+}
+
+/// `invoke('page_idle', { idle })` (src/shell/idleMemory.ts): nobody has used
+/// the page for a while and nothing plays in it (said again while that
+/// lasts), or someone uses it again. Off the main thread: compacting the
+/// heap takes some milliseconds.
+#[tauri::command(async)]
+pub fn page_idle(window: WebviewWindow, idle: bool) {
+    // WebView2 trims its processes when the level changes to Low, so a page
+    // that stays idle leaves Low for a moment.
+    set_webview_memory_low(&window, false);
+    if idle {
+        set_webview_memory_low(&window, true);
+        compact_heap();
+        trim_working_set();
     }
 }
 

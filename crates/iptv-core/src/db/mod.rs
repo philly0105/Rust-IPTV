@@ -463,6 +463,32 @@ static ACTIVE_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicU
 /// When the last database call ended, in ms since [`activity_epoch`].
 static LAST_CALL_END_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Told when no database call is in flight any more.
+static CALLS_ENDED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Waits for the next database call to end, then until none was in flight
+/// for `quiet`.
+pub(crate) async fn used_then_quiet(quiet: Duration) {
+    CALLS_ENDED.notified().await;
+    while quiet_for() < quiet {
+        let rest = quiet.saturating_sub(quiet_for());
+        tokio::time::sleep(rest.max(Duration::from_millis(50))).await;
+    }
+}
+
+/// Empties the page caches of the idle pooled connections; their prepared
+/// statements stay.
+pub(crate) fn release_caches(pool: &DbPool) {
+    let idle: Vec<PooledConn> = (0..pool.state().idle_connections)
+        .map_while(|_| pool.try_get())
+        .collect();
+    for conn in &idle {
+        if let Err(err) = conn.release_memory() {
+            tracing::debug!(%err, "page cache not released");
+        }
+    }
+}
+
 fn activity_epoch() -> std::time::Instant {
     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     *EPOCH.get_or_init(std::time::Instant::now)
@@ -477,7 +503,9 @@ impl Drop for Activity {
     fn drop(&mut self) {
         let ms = activity_epoch().elapsed().as_millis() as u64;
         LAST_CALL_END_MS.fetch_max(ms, std::sync::atomic::Ordering::SeqCst);
-        ACTIVE_CALLS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        if ACTIVE_CALLS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            CALLS_ENDED.notify_waiters();
+        }
     }
 }
 
@@ -554,7 +582,10 @@ fn checked_recently(path: &Path) -> bool {
 /// "news" and "zzzz" (p50 25-30 -> 12-17 ms) for about 40 MB more peak
 /// memory in `l3_search_perf`; 16 MiB gave almost nothing and 64 MiB little
 /// more. The cache is private to each connection and fills only as pages are
-/// read, so the pool's [`POOL_MAX`] connections hold at most 256 MiB.
+/// read, and goes when the database is quiet ([`release_caches`]). Someone who
+/// browses without a pause leaves it no quiet: all [`POOL_MAX`] caches filled
+/// up, and the app held over 300 MB. `soft_heap_limit` is one for the process:
+/// past [`HEAP_SOFT_LIMIT`] a cache reuses its oldest pages instead of growing.
 /// `mmap_size` (pages shared through the OS cache) measured no gain.
 ///
 /// Each connection caches [`STATEMENT_CACHE`] prepared statements instead of
@@ -568,8 +599,13 @@ pub fn configure(conn: &mut Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA journal_size_limit=67108864; PRAGMA cache_size=-32768;",
     )?;
+    conn.pragma_update(None, "soft_heap_limit", HEAP_SOFT_LIMIT)?;
     Ok(())
 }
+
+/// SQLite memory of the whole process from which page caches stop growing
+/// (see [`configure`]): one connection still gets its 32 MiB.
+pub const HEAP_SOFT_LIMIT: i64 = 48 * 1024 * 1024;
 
 /// Prepared statements cached per connection (see [`configure`]).
 pub const STATEMENT_CACHE: usize = 64;
@@ -1811,6 +1847,50 @@ mod tests {
         assert_eq!(size(&conn), -32768);
         migrate(&mut conn).unwrap();
         assert_eq!(size(&conn), -32768, "restored after the migrations");
+    }
+
+    /// Pages read into the pooled connections' caches go once they are
+    /// released, also from more than one connection.
+    #[test]
+    fn released_caches_are_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = open(&dir.path().join(DB_FILE)).unwrap();
+        let conns: Vec<PooledConn> = (0..3).map(|_| pool.get().unwrap()).collect();
+        conns[0]
+            .execute_batch(
+                "CREATE TABLE t(b); INSERT INTO t VALUES (zeroblob(1000000)), (zeroblob(1000000))",
+            )
+            .unwrap();
+        // SQLite's own count of a connection's page cache, in bytes.
+        let cached = |c: &Connection| {
+            let (mut now, mut high) = (0, 0);
+            // SAFETY: the handle belongs to `c`, alive for the call.
+            let rc = unsafe {
+                rusqlite::ffi::sqlite3_db_status(
+                    c.handle(),
+                    rusqlite::ffi::SQLITE_DBSTATUS_CACHE_USED,
+                    &mut now,
+                    &mut high,
+                    0,
+                )
+            };
+            assert_eq!(rc, 0);
+            now
+        };
+        for c in &conns {
+            c.query_row("SELECT sum(length(b || 'x')) FROM t", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap();
+            assert!(cached(c) > 1_000_000, "{} bytes cached", cached(c));
+        }
+        drop(conns);
+        release_caches(&pool);
+        // Every connection there can be, so the three from above among them.
+        let conns: Vec<PooledConn> = (0..POOL_MAX).map(|_| pool.get().unwrap()).collect();
+        for c in &conns {
+            assert!(cached(c) < 100_000, "{} bytes left", cached(c));
+        }
     }
 
     /// The desktop and server shells call `note_clean_shutdown` on exit: it

@@ -794,7 +794,7 @@ mod tests {
         assert_eq!(level(run("volumeDown", None, 40.0)), 35.0);
         assert_eq!(level(run("setVolume", Some(0.5), 0.0)), 50.0);
         assert_eq!(level(run("setVolume", Some(30.0), 0.0)), 30.0);
-        assert!(run("channelUp", None, 50.0).is_none(), "the page's");
+        assert_eq!(run("channelUp", None, 50.0), Some(BarAction::ChannelUp));
         assert!(run("stop", None, 50.0).is_none(), "the page's");
     }
 

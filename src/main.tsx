@@ -10,13 +10,14 @@ import { rpcRaw } from '@/api/transport';
 import { bindWindowFullscreen } from '@/api/window';
 import { resolveStartup, type StartupDecision } from '@/shell/StartupRedirect';
 import { captureMpegtsArchiveTrace } from '@/features/player/timeshiftDiagnostics';
-import { bindPageSleep } from '@/shell/pageSleep';
+import { bindPageSleep, restoreBack } from '@/shell/pageSleep';
 import { App, appRouter, appRouterReady } from './App';
 import { isKnownPath, preloadRoute } from './routes';
 
 // U1 owns src/styles/globals.css. Loaded via glob so the build passes before it exists.
 import.meta.glob('./styles/globals.css', { eager: true });
 captureMpegtsArchiveTrace();
+restoreBack();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root element missing from index.html');

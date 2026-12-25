@@ -4,9 +4,10 @@ import i18next from 'i18next';
 
 import { onAppEvent } from '@/api/events';
 import { isDesktop, rpc } from '@/api/transport';
+import type { PlayerSource } from '@/api/types';
 
 import { toast } from '@/ui/Toast';
-import { useMediaStore } from './media';
+import { useMediaStore, type ExternalRun } from './media';
 import { errorMessage, usePlayerStore } from './store';
 
 const PLAYER_NAMES = { mpv: 'mpv', vlc: 'VLC' } as const;
@@ -14,11 +15,53 @@ const PLAYER_NAMES = { mpv: 'mpv', vlc: 'VLC' } as const;
 /** Settings > External players, where the paths of mpv and VLC are set. */
 export const PLAYER_SETTINGS_PATH = '/settings/players';
 
+/** sessionStorage: what plays in a separate player, for the page that replaces a closed one (Rust `page_sleep.rs` drops it when that player exits). */
+const EXTERNAL_KEY = 'player.external';
+
+interface ExternalSession {
+  runs: ExternalRun[];
+  source?: PlayerSource;
+  player?: 'mpv' | 'vlc';
+}
+
+function remember(): void {
+  const runs = useMediaStore.getState().externalRuns;
+  const { mode, source, externalPlayer } = usePlayerStore.getState();
+  try {
+    if (runs.length === 0) sessionStorage.removeItem(EXTERNAL_KEY);
+    else sessionStorage.setItem(EXTERNAL_KEY, JSON.stringify({ runs, ...(mode === 'external' ? { source, player: externalPlayer } : {}) } satisfies ExternalSession));
+  } catch {
+    // storage unavailable: a reload forgets the player, as before
+  }
+}
+
+/** The separate player a closed page left running, with its footer and Stop. */
+function recall(): void {
+  try {
+    const raw = sessionStorage.getItem(EXTERNAL_KEY);
+    if (!raw || useMediaStore.getState().externalRuns.length > 0 || usePlayerStore.getState().source) return;
+    const { runs, source, player } = JSON.parse(raw) as ExternalSession;
+    useMediaStore.setState({ externalRuns: runs });
+    if (source) usePlayerStore.setState({ source, mode: 'external', status: 'playing', dock: 'hidden', ...(player ? { externalPlayer: player } : {}) });
+  } catch {
+    // not ours to read
+  }
+}
+
 let bound = false;
 
 export function bindExternalEvents(): void {
   if (bound) return;
   bound = true;
+  if (isDesktop) {
+    recall();
+    useMediaStore.subscribe((s, before) => {
+      if (s.externalRuns !== before.externalRuns) remember();
+    });
+    usePlayerStore.subscribe((s, before) => {
+      if (s.source !== before.source || s.mode !== before.mode) remember();
+    });
+  }
   onAppEvent('player.external', (ev) => {
     const runs = useMediaStore.getState().externalRuns;
     if (ev.state === 'started') {

@@ -59,7 +59,8 @@ export const PLAYER_RESUME_KEY = 'player.resume';
 
 function playbackToRestore(): boolean {
   try {
-    return sessionStorage.getItem(PLAYER_RESUME_KEY) !== null;
+    // The second: a film in a separate player, whose footer a page opened again shows (features/player/external.ts).
+    return sessionStorage.getItem(PLAYER_RESUME_KEY) !== null || sessionStorage.getItem('player.external') !== null;
   } catch {
     return false;
   }

@@ -30,6 +30,11 @@ pub fn trim_working_set() {
 /// What the main webview was last told (it starts visible).
 static WEBVIEW_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// A page that has just been opened is visible.
+pub fn webview_opened() {
+    WEBVIEW_VISIBLE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Tells WebView2 whether the main window can be seen
 /// (`ICoreWebView2Controller::IsVisible`). Hidden, the page reports
 /// `visibilityState = hidden` and Chromium throttles its timers, animation

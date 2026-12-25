@@ -16,7 +16,7 @@
 use iptv_core::events::AppEvent;
 use parking_lot::Mutex;
 use serde_json::Value;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::webview::WebviewBuilder;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, PhysicalSize};
@@ -81,6 +81,96 @@ pub fn is_asleep() -> bool {
     !matches!(STATE.lock().page, Page::Awake)
 }
 
+/// A separate mpv or VLC started by the app is running.
+static EXTERNAL: AtomicBool = AtomicBool::new(false);
+/// How often the window is checked while one runs.
+const COVER_CHECK: Duration = Duration::from_millis(700);
+/// Checks in a row that find the window covered before the page may close.
+const COVERED_CHECKS: u32 = 10;
+
+/// Another app's window in front hides the whole main window.
+fn covered(app: &AppHandle) -> bool {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
+    let Some(own) = app.get_window(MAIN_WINDOW).and_then(|w| w.hwnd().ok()) else {
+        return false;
+    };
+    let own = HWND(own.0);
+    let (mut a, mut b) = (RECT::default(), RECT::default());
+    // SAFETY: read-only queries that accept any window handle.
+    unsafe {
+        let front = GetForegroundWindow();
+        !front.is_invalid()
+            && front != own
+            && GetWindowRect(front, &mut a).is_ok()
+            && GetWindowRect(own, &mut b).is_ok()
+            && a.left <= b.left
+            && a.top <= b.top
+            && a.right >= b.right
+            && a.bottom >= b.bottom
+    }
+}
+
+/// Nobody can see the page.
+fn unseen(app: &AppHandle) -> bool {
+    let minimized = app
+        .get_window(MAIN_WINDOW)
+        .is_some_and(|w| w.is_minimized().unwrap_or(false));
+    minimized || (EXTERNAL.load(Ordering::SeqCst) && covered(app))
+}
+
+/// A film plays in a separate player, usually over the app: the page closes
+/// while that covers it and is back when the window shows again. Only then:
+/// an app switched to for a moment should not cost the page.
+fn external(app: &AppHandle, event: &AppEvent) {
+    if event.payload.get("state").and_then(Value::as_str) != Some("started") {
+        EXTERNAL.store(false, Ordering::SeqCst);
+        // The closed page's record of it (features/player/external.ts).
+        if let Page::Asleep(place) = &mut STATE.lock().page {
+            if let Some(session) = place.get_mut("session").and_then(Value::as_object_mut) {
+                session.remove("player.external");
+            }
+        }
+        return;
+    }
+    if EXTERNAL.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut hidden = 0;
+        loop {
+            tokio::time::sleep(COVER_CHECK).await;
+            let running = EXTERNAL.load(Ordering::SeqCst);
+            if running && unseen(&app) {
+                hidden += 1;
+                if hidden % COVERED_CHECKS == 0 && !is_asleep() {
+                    show_page(&app, false);
+                    let _ = app.emit(
+                        crate::APP_EVENT,
+                        AppEvent::new("app.sleep", serde_json::json!({})),
+                    );
+                }
+                continue;
+            }
+            if hidden >= COVERED_CHECKS && !unseen(&app) {
+                show_page(&app, true);
+                wake(&app);
+            }
+            hidden = 0;
+            if !running {
+                return;
+            }
+        }
+    });
+}
+
+fn show_page(app: &AppHandle, visible: bool) {
+    if let Some(page) = app.get_webview_window(MAIN_WINDOW) {
+        crate::memory::set_webview_visible(&page, visible);
+    }
+}
+
 /// The main window was minimized: starts the countdown.
 pub fn minimized(app: &AppHandle) {
     let round = ROUND.fetch_add(1, Ordering::SeqCst) + 1;
@@ -139,7 +229,7 @@ pub fn page_sleep(app: AppHandle, place: Value, play: Option<watch::Play>) {
             .is_some_and(|w| w.is_minimized().unwrap_or(false));
         let may = match &play {
             Some(play) => (minimized || play.fills_window()) && watch::can_start(&app),
-            None => minimized,
+            None => unseen(&app),
         };
         let Some(page) = app.get_webview(MAIN_WINDOW).filter(|_| may) else {
             return;
@@ -257,6 +347,7 @@ fn open(app: &AppHandle, place: &str) -> tauri::Result<()> {
         .unwrap_or(PhysicalSize::new(1280, 800));
     let builder = WebviewBuilder::from_config(config).initialization_script(restore_script(place));
     window.add_child(builder, LogicalPosition::new(0, 0), size)?;
+    crate::memory::webview_opened();
     STATE.lock().reopened = true;
     tracing::info!("page opened again");
     Ok(())
@@ -301,6 +392,9 @@ pub fn rendered(app: &AppHandle) {
 /// Keeps an event for a page that is closed or opening, waking it for those
 /// in [`WAKES`]. True when the event was taken or has no one to go to.
 pub fn hold(app: &AppHandle, event: &AppEvent) -> bool {
+    if event.kind == "player.external" {
+        external(app, event);
+    }
     if !is_asleep() {
         return false;
     }

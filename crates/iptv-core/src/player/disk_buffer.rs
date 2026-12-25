@@ -5,7 +5,9 @@
 //! [`watch`] ends it for a channel left on for hours or a disk that fills up:
 //! mpv then goes on in memory with the limits it had before this existed.
 
+use super::args::is_local_file;
 use super::ipc::MpvClient;
+use crate::model::PlayerSource;
 use crate::recording::engine::free_bytes;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -57,6 +59,17 @@ impl DiskBuffer {
     /// The disk has room for another item. Unknown free space counts as none.
     pub fn has_room(&self) -> bool {
         free_bytes(&self.dir).is_some_and(|free| free >= START_FREE)
+    }
+}
+
+/// Turns the disk cache of a separate mpv on for a film from the network
+/// (298 to 94 MB with a 25 Mbit/s stream). The file goes to mpv's own cache
+/// folder and away with mpv. Not for live: nothing here can end the file of a
+/// channel left on for days. First of the arguments, so the user's own win.
+pub fn for_external(args: &mut Vec<String>, source: &PlayerSource, data_dir: &Path) {
+    let film = !source.is_live && !source.is_radio && !is_local_file(&source.url);
+    if cfg!(windows) && film && free_bytes(data_dir).is_some_and(|f| f >= START_FREE) {
+        args.insert(0, "--cache-on-disk=yes".into());
     }
 }
 

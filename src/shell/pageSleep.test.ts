@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { currentPlace, mustStay, restoreScroll } from './pageSleep';
+import { currentPlace, mustStay, restoreBack, restoreScroll } from './pageSleep';
 
 const hidden = (state: DocumentVisibilityState) => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
 
@@ -37,6 +37,17 @@ describe('page sleep', () => {
     expect(place.session).not.toHaveProperty('tsrust.woken');
   });
 
+  it('gives Back its steps again, with the full window as a step of its own', () => {
+    const before = window.history.length;
+    sessionStorage.setItem('tsrust.sleepBack', JSON.stringify(['/dashboard', '/epg']));
+    window.history.replaceState({ key: 'k', idx: 2, playerWindow: true }, '', '/s/a/live?q=x');
+    restoreBack();
+    expect(window.history.length).toBe(before + 3);
+    expect(window.location.pathname + window.location.search).toBe('/s/a/live?q=x');
+    expect(window.history.state).toMatchObject({ key: 'k', playerWindow: true });
+    expect(sessionStorage.length).toBe(0);
+  });
+
   it('scrolls a list back once it exists again', async () => {
     document.body.innerHTML = '<main><p></p><ul></ul></main>';
     document.querySelector('ul')!.scrollTop = 600;
@@ -47,6 +58,6 @@ describe('page sleep', () => {
     await new Promise((r) => setTimeout(r, 40));
     document.body.innerHTML = '<main><p></p><ul></ul></main>';
     await vi.waitFor(() => expect(document.querySelector('ul')!.scrollTop).toBe(600));
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStorage.getItem('tsrust.sleepScroll')).toBeNull();
   });
 });

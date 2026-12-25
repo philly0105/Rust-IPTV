@@ -69,9 +69,44 @@ export function restoreScroll(): void {
   requestAnimationFrame(step);
 }
 
+/** Steps Back offers in the page that comes back. */
+const MAX_BACK = 20;
+
+/** The addresses Back would go through, oldest first (an entry's own history state cannot be read from here). */
+function backPaths(): string[] {
+  const nav = (window as { navigation?: { entries(): { url: string | null }[]; currentEntry: { index: number } | null } }).navigation;
+  const entries = nav?.entries().slice(0, nav.currentEntry?.index ?? 0) ?? [];
+  // The full window's second entry (features/player/windowHistory.ts) is added again on its own.
+  const marked = (window.history.state as { playerWindow?: boolean } | null)?.playerWindow === true;
+  return (marked ? entries.slice(0, -1) : entries).slice(-MAX_BACK).flatMap(({ url }) => (url ? [url.slice(window.location.origin.length)] : []));
+}
+
+/** sessionStorage entry with the addresses of {@link backPaths}. */
+const BACK_KEY = 'tsrust.sleepBack';
+
+/**
+ * Gives a page that came back the entries Back goes through, and its own a second time when the
+ * player filled the window (features/player/windowHistory.ts keeps one then). Before the router
+ * exists, and not in Rust's script: entries added before the page has arrived are dropped.
+ */
+export function restoreBack(): void {
+  const raw = sessionStorage.getItem(BACK_KEY);
+  sessionStorage.removeItem(BACK_KEY);
+  if (!raw) return;
+  const here = window.location.pathname + window.location.search + window.location.hash;
+  const state = window.history.state as ({ playerWindow?: boolean } & Record<string, unknown>) | null;
+  const entries: [state: unknown, path: string][] = (JSON.parse(raw) as string[]).map((path, idx) => [{ idx, key: `woken${idx}` }, path]);
+  if (state?.playerWindow) {
+    const { playerWindow: _second, ...own } = state;
+    entries.push([own, here]);
+  }
+  entries.push([state, here]);
+  entries.forEach(([s, path], i) => (i === 0 ? window.history.replaceState(s, '', path) : window.history.pushState(s, '', path)));
+}
+
 /** Where the page is, for the page that takes its place. */
 export function currentPlace(): { path: string; state: unknown; session: Record<string, string> } {
-  const session: Record<string, string> = { [SCROLL_KEY]: JSON.stringify(scrolledLists()) };
+  const session: Record<string, string> = { [SCROLL_KEY]: JSON.stringify(scrolledLists()), [BACK_KEY]: JSON.stringify(backPaths()) };
   for (let i = 0; i < sessionStorage.length; i++) {
     const key = sessionStorage.key(i);
     if (key && key !== 'tsrust.woken') session[key] = sessionStorage.getItem(key) ?? '';

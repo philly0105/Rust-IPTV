@@ -24,7 +24,7 @@ import { formatCount, formatFileSize } from '@/lib/numbers';
 import { dismissToast, toast } from '@/ui';
 
 import { bindRailEmptySync } from './dashboard/railEmpty';
-import { noteImport } from './pageSleep';
+import { noteImport } from './pageWake';
 
 /** Query prefixes invalidated per event type. */
 export const EVENT_INVALIDATION: Record<string, string[]> = {

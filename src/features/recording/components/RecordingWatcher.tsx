@@ -19,7 +19,8 @@ import { invalidate } from '@/api/query';
 import { isDesktop, rpc } from '@/api/transport';
 import type { ReminderFiredEvent } from '@/api/types';
 import { playItem, playSource, usePlayerStore } from '@/features/player';
-import { announceListening, playbackBack } from '@/shell/pageSleep';
+import { announceListening } from '@/shell/pageSleep';
+import { playbackBack } from '@/shell/pageWake';
 import { toast } from '@/ui';
 import { intlLocale } from '@/lib/intl';
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { arriving, closePage, currentPlace, mustStay, noteImport, noteTyping, picturesDue, restoreBack, restoreScroll } from './pageSleep';
+import { arriving, closePage, currentPlace, mustStay, noteTyping, picturesDue, restoreScroll } from './pageSleep';
+import { noteImport, restoreBack } from './pageWake';
 
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, convertFileSrc: (path: string) => path }));

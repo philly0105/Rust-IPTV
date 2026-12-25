@@ -9,6 +9,8 @@ import { callsUnanswered, isDesktop } from '@/api/transport';
 import type { ImportProgressEvent } from '@/api/types';
 import { runQuitSavers } from '@/api/window';
 
+import { BACK_KEY, EVENTS_KEY, importOf } from './pageWake';
+
 /** The player's resume record (RESUME_KEY in features/player/store.ts): there while anything plays or is paused. */
 const PLAYER_RESUME_KEY = 'player.resume';
 
@@ -32,17 +34,7 @@ function unsaved(el: Element | null): boolean {
 /** A field the user is in the middle of, or left half filled. */
 const typing = (): boolean => unsaved(document.activeElement) || [...typedIn].some(unsaved);
 
-/** What each import said last (`import.progress`), for the notice of it that is still up. */
-const imports = new Map<string, ImportProgressEvent>();
-
-export function noteImport(p: ImportProgressEvent): void {
-  imports.set(p.sourceId, p);
-}
-
 const noticeIds = (): string[] => [...document.querySelectorAll<HTMLElement>('[data-toast-id]')].map((e) => e.dataset['toastId'] ?? '');
-/** The import a notice is about (its id in shell/effects.ts). */
-const importOf = (id: string): ImportProgressEvent | undefined => (id.startsWith('import-') ? imports.get(id.slice('import-'.length)) : undefined);
-
 /**
  * A notice on screen that only this page can show: its buttons (Undo) work here alone. One about an
  * import does not keep the page, or a long import, or a failed one nobody has seen, would for as
@@ -204,42 +196,6 @@ function backPaths(): string[] {
   return (marked ? entries.slice(0, -1) : entries).slice(-MAX_BACK).flatMap(({ url }) => (url ? [url.slice(window.location.origin.length)] : []));
 }
 
-/** The video this page takes over fills the window (`Adoption` in features/player/handover.ts). */
-function playerCovers(): boolean {
-  const adopt = JSON.parse(sessionStorage.getItem('player.adopt') ?? 'null') as { filled?: boolean; fullscreen?: boolean } | null;
-  return !!adopt && (adopt.filled === true || adopt.fullscreen === true);
-}
-
-/** sessionStorage entry with the addresses of {@link backPaths}. */
-const BACK_KEY = 'tsrust.sleepBack';
-
-/**
- * Gives a page that came back the entries Back goes through, and its own a second time when the
- * player filled the window (features/player/windowHistory.ts keeps one then). Before the router
- * exists, and not in Rust's script: entries added before the page has arrived are dropped.
- */
-export function restoreBack(): void {
-  const raw = sessionStorage.getItem(BACK_KEY);
-  sessionStorage.removeItem(BACK_KEY);
-  if (!raw) return;
-  const here = window.location.pathname + window.location.search + window.location.hash;
-  const state = window.history.state as ({ playerWindow?: boolean } & Record<string, unknown>) | null;
-  const entries: [state: unknown, path: string][] = (JSON.parse(raw) as string[]).map((path, idx) => [{ idx, key: `woken${idx}` }, path]);
-  if (state?.playerWindow && !playerCovers()) {
-    // The user left the full window on the native bar.
-    const { playerWindow: _gone, ...own } = state;
-    entries.push([own, here]);
-    entries.forEach(([s, path], i) => (i === 0 ? window.history.replaceState(s, '', path) : window.history.pushState(s, '', path)));
-    return;
-  }
-  if (state?.playerWindow) {
-    const { playerWindow: _second, ...own } = state;
-    entries.push([own, here]);
-  }
-  entries.push([state, here]);
-  entries.forEach(([s, path], i) => (i === 0 ? window.history.replaceState(s, '', path) : window.history.pushState(s, '', path)));
-}
-
 /** Where the page is, for the page that takes its place. */
 export function currentPlace(): { path: string; state: unknown; notices: ImportProgressEvent[]; session: Record<string, string> } {
   const session: Record<string, string> = { [SCROLL_KEY]: JSON.stringify(scrolledLists()), [BACK_KEY]: JSON.stringify(backPaths()) };
@@ -278,19 +234,6 @@ async function sleep(): Promise<void> {
   if (sessionStorage.getItem(PLAYER_RESUME_KEY) !== null) window.dispatchEvent(new Event('tsrust:handover'));
   else await closePage({ stay: mustStay });
 }
-
-/** sessionStorage: events wait for this page (Rust `page_sleep.rs`), most of them for its player. */
-export const EVENTS_KEY = 'tsrust.events';
-
-let restoring: Promise<unknown> = Promise.resolve();
-
-/** The playback the last page left is on its way back: what the shell sends next has to find it there. */
-export function noteRestoring(playback: Promise<unknown>): void {
-  restoring = playback.catch(() => undefined);
-}
-
-/** Settles once the playback of the page before is back (at once when there was none). */
-export const playbackBack = (): Promise<unknown> => restoring;
 
 /** Tells the shell that everything here listens, so it delivers the events it held. */
 export async function announceListening(): Promise<void> {

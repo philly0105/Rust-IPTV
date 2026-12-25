@@ -10,8 +10,7 @@ import { rpcRaw } from '@/api/transport';
 import { bindWindowFullscreen } from '@/api/window';
 import { resolveStartup, type StartupDecision } from '@/shell/StartupRedirect';
 import { captureMpegtsArchiveTrace } from '@/features/player/timeshiftDiagnostics';
-import { bindIdleMemory } from '@/shell/idleMemory';
-import { bindPageSleep, restoreBack } from '@/shell/pageSleep';
+import { restoreBack } from '@/shell/pageWake';
 import { App, appRouter, appRouterReady } from './App';
 import { isKnownPath, preloadRoute } from './routes';
 
@@ -107,8 +106,11 @@ function firstRenderReady(): Promise<void> | undefined {
 }
 
 bindWindowFullscreen();
-bindPageSleep();
-bindIdleMemory();
+// What saves the desktop app memory once it is up: not needed for the first render.
+if ('__TAURI_INTERNALS__' in window) {
+  void import('@/shell/pageSleep').then((m) => m.bindPageSleep()).catch(() => undefined);
+  void import('@/shell/idleMemory').then((m) => m.bindIdleMemory()).catch(() => undefined);
+}
 if (!('__TAURI_INTERNALS__' in window) && import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
 
 /**

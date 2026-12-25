@@ -24,7 +24,7 @@ import { DocumentTitle, PageHead } from './PageHead';
 import { SecureContextNotice } from './SecureContextNotice';
 import { useOutletScrollMemory } from './scrollMemory';
 import { bufferPaletteKeys } from './paletteKeys';
-import { EVENTS_KEY, noteRestoring } from './pageSleep';
+import { EVENTS_KEY, noteRestoring } from './pageWake';
 import { modalOpen, pageCovered, PageKeys, useShortcut, type ShortcutOptions } from './shortcuts';
 import { PLAYER_PREFETCH_DELAY_MS, scheduleIdleLoad, schedulePlayerLoad } from './idleLoad';
 import { ShellSkeleton } from './ShellSkeleton';

@@ -43,6 +43,24 @@ pub struct AppState {
     background_writes: Arc<AtomicUsize>,
 }
 
+/// How long the database is quiet before its page caches are emptied: longer
+/// than the pauses of someone browsing.
+const RELEASE_CACHES_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Empties the pooled connections' page caches each time the database has gone
+/// quiet, for the life of `state`. They were seen to hold up to 42 MB that
+/// nothing reads until the next page opens, and what that page needs is still
+/// in the system's file cache.
+async fn release_caches_when_quiet(state: std::sync::Weak<AppState>) {
+    loop {
+        db::used_then_quiet(RELEASE_CACHES_AFTER).await;
+        let Some(pool) = state.upgrade().map(|s| s.db.clone()) else {
+            return;
+        };
+        let _ = tokio::task::spawn_blocking(move || db::release_caches(&pool)).await;
+    }
+}
+
 /// Runs best-effort writes after their caller has returned: the cache rows a
 /// read fills (TMDB lookups, listed Stalker rows). They pass the gate of
 /// [`AppState::db_write`] like user writes, so while an import holds the
@@ -203,7 +221,7 @@ impl AppState {
         .await??;
 
         tracing::info!(data_dir = %data_dir.display(), is_desktop, version = Self::version(), "app state ready");
-        Ok(Arc::new(Self {
+        let state = Arc::new(Self {
             data_dir,
             db,
             http: crate::http::client(None),
@@ -214,7 +232,9 @@ impl AppState {
             write_gate: Arc::new(tokio::sync::Semaphore::new(1)),
             background_gate: Arc::new(tokio::sync::Semaphore::new(1)),
             background_writes: Arc::new(AtomicUsize::new(0)),
-        }))
+        });
+        tokio::spawn(release_caches_when_quiet(Arc::downgrade(&state)));
+        Ok(state)
     }
 
     /// App version (`CARGO_PKG_VERSION` of iptv-core).

@@ -8,7 +8,8 @@
 #
 # nextest starts tests by priority, highest first, and holds the queue while the next one does not
 # fit, so each kind below runs mostly among itself. The computing tests, which no rule here names,
-# come last and fill the machine.
+# have priority 0 and go first: on CI the disk is still busy with the build then, and the downloads
+# need it. For each setting, the first rule that names a test wins.
 
 [profile.default]
 test-threads = 16
@@ -17,45 +18,18 @@ threads-required = 2
 fail-fast = false
 slow-timeout = "120s"
 
-# The longest test. It writes 1.3 GB, which stalls the disk under every other download test, and it
-# needs its connections to keep pace. So it starts once those are done, beside three computing tests.
-[[profile.default.overrides]]
-filter = 'test(=a_retest_near_a_segment_end_never_records_more_than_the_panel_holds)'
-priority = 10
-threads-required = 10
-
-# Download tests on Windows: four at once, as many as `cargo test` ran, or its CI disk stalls them.
-[[profile.default.overrides]]
-platform = 'cfg(windows)'
-filter = 'binary(/^downloads/) | binary(=regression_props_b1_downloads)'
-threads-required = 4
-
-[[profile.default.overrides]]
-filter = 'test(=a_split_download_makes_room_for_playback_during_a_slow_plan_save)'
-priority = 100
-threads-required = 4
-
-# Two long ones that only wait.
-[[profile.default.overrides]]
-filter = '''
-test(=a_download_waiting_on_the_write_lock_lets_its_connection_go)
-| test(=the_mirror_search_runs_again_while_no_mirror_serves)
-'''
-priority = 95
-threads-required = 1
-
 # Tests with a time budget run alone: beside one other, a 100 ms query took 140 ms on Linux CI. A
 # new one belongs in a `*_perf` or `*_bench` file, or in the second list below.
 [[profile.default.overrides]]
 filter = 'binary(/_(perf|bench)$/)'
-priority = 80
+priority = -10
 threads-required = "num-test-threads"
 
 # Downloads that must reach a speed: four at once and nothing else, or Windows CI starves them. The
 # tests that run alone, on either side of these, keep the rest away.
 [[profile.default.overrides]]
 filter = 'binary(=downloads_speed)'
-priority = 70
+priority = -20
 threads-required = 4
 
 [[profile.default.overrides]]
@@ -69,17 +43,46 @@ binary(=b8_epg_long_write)
 | test(=searches_200k_programmes_quickly)
 | test(=edits_keep_lists_and_search_fast_on_50k_channels_with_english_only)
 '''
-priority = 60
+priority = -30
 threads-required = "num-test-threads"
 
-# Files whose tests mostly wait: throttled downloads, silent portals, lockouts.
+# The longest test. It writes 1.3 GB, so it starts once the other downloads are done, beside the
+# tests of the last rule.
+[[profile.default.overrides]]
+filter = 'test(=a_retest_near_a_segment_end_never_records_more_than_the_panel_holds)'
+priority = -50
+threads-required = 8
+
+# The other downloads, the long ones first. Windows runs four at once, as many as `cargo test` did.
+[[profile.default.overrides]]
+filter = 'test(=a_split_download_makes_room_for_playback_during_a_slow_plan_save)'
+priority = -39
+threads-required = 4
+
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = 'binary(/^downloads/) | binary(=regression_props_b1_downloads)'
+threads-required = 4
+
 [[profile.default.overrides]]
 filter = '''
-binary(/^downloads/)
-| binary(=regression_props_b1_downloads)
-| binary(=regression_props_parental)
+test(=a_download_waiting_on_the_write_lock_lets_its_connection_go)
+| test(=the_mirror_search_runs_again_while_no_mirror_serves)
+'''
+priority = -39
+threads-required = 1
+
+[[profile.default.overrides]]
+filter = 'binary(/^downloads/) | binary(=regression_props_b1_downloads)'
+priority = -40
+threads-required = 1
+
+# Tests that wait on a silent portal or a lockout.
+[[profile.default.overrides]]
+filter = '''
+binary(=regression_props_parental)
 | binary(=fix3_stalker_epg)
 | binary(=stalker_fixes)
 '''
-priority = 90
+priority = -60
 threads-required = 1

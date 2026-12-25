@@ -2,7 +2,8 @@
 # The desktop crate (iptv-tauri) builds on Windows and macOS, so the full Rust pass runs on both;
 # Linux tests the crates that do not depend on Tauri. No secrets are used.
 #
-# Every push and pull request: frontend, frontend-test, rust-windows, rust-linux and cargo-deny.
+# Every push and pull request: frontend, frontend-test, rust-windows, rust-windows-test, rust-linux
+# and cargo-deny.
 # Pull requests and pushes to master also run the slower jobs: msrv (cargo check with the
 # rust-version from Cargo.toml), docker (builds and starts the server image, no push),
 # tauri-build (the Windows release build without the installer) and macos (clippy, tests and
@@ -79,7 +80,7 @@ jobs:
       - run: pnpm test --shard=${{ matrix.shard }}/3
 
   rust-windows:
-    name: Rust on Windows (fmt, clippy, test)
+    name: Rust on Windows (fmt, clippy)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -95,10 +96,27 @@ jobs:
         run: mkdir -p dist && echo '<!doctype html><title>Tsrust IPTV</title>' > dist/index.html
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  # The slowest job, so each half of the tests gets its own.
+  rust-windows-test:
+    name: Rust tests on Windows (${{ matrix.part }}/2)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Placeholder frontend for iptv-tauri
+        shell: bash
+        run: mkdir -p dist && echo '<!doctype html><title>Tsrust IPTV</title>' > dist/index.html
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
-      - run: cargo nextest run --workspace
+      - run: cargo nextest run --workspace --partition slice:${{ matrix.part }}/2
 
   rust-linux:
     name: Rust on Linux (core, server, mock)

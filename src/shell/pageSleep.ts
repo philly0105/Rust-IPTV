@@ -27,6 +27,9 @@ const SCROLL_WAIT_MS = 4000;
 
 type Scrolled = [path: number[], top: number, left: number];
 
+/** Lists are still on their way to where they were ({@link restoreScroll}). */
+let scrolling = false;
+
 /** An element as child indexes from the body: the page that comes back renders the same tree. */
 function pathOf(el: Element): number[] {
   const path: number[] = [];
@@ -49,8 +52,10 @@ export function restoreScroll(): void {
   let left = JSON.parse(raw) as Scrolled[];
   const until = performance.now() + SCROLL_WAIT_MS;
   const inputs = ['wheel', 'pointerdown', 'keydown'] as const;
+  scrolling = true;
   const stop = (): void => {
     left = [];
+    scrolling = false;
     for (const type of inputs) window.removeEventListener(type, stop, true);
   };
   for (const type of inputs) window.addEventListener(type, stop, { capture: true, passive: true });
@@ -65,6 +70,62 @@ export function restoreScroll(): void {
     });
     if (left.length === 0 || performance.now() > until) stop();
     else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/** How long a page that came back may take to look as it did; the shell shows it then as it is. */
+const PAINTED_WAIT_MS = 2500;
+/** Pictures get this much of it once all else is there: one that no longer loads must not hold the page up. */
+const PICTURES_WAIT_MS = 500;
+const CALM_FRAMES = 4;
+/** Transitions longer than this are part of the page (a slow zoom), not of its arrival. */
+const ARRIVAL_MS = 1000;
+
+function onScreen(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth;
+}
+
+/** Something on screen is still a placeholder, or a list not where it was. */
+export function arriving(): boolean {
+  if (scrolling || document.querySelector('[data-boot-splash]')) return true;
+  if ((document as { fonts?: FontFaceSet }).fonts?.status === 'loading') return true;
+  // Not the ones under a poster: those are pictures (picturesDue).
+  return [...document.querySelectorAll('.skeleton-surface:not([data-poster-placeholder])')].some(onScreen);
+}
+
+/** A picture on screen is loading, or waits for its turn to (it has no `src` until then, src/ui/imageGate.ts). */
+export function picturesDue(): boolean {
+  return [...document.images].some((img) => (!img.complete || !img.hasAttribute('src')) && onScreen(img));
+}
+
+/** Nobody sees things fade in under the picture: they are there at once. True when there were any. */
+function skipFades(): boolean {
+  const fades = (document.getAnimations?.() ?? []).filter((a) => a.playState === 'running' && Number(a.effect?.getComputedTiming().endTime) <= ARRIVAL_MS);
+  for (const fade of fades) fade.finish();
+  return fades.length > 0;
+}
+
+/**
+ * Tells the shell that this page, opened in place of a closed one, looks like the picture that
+ * covers it (Rust `page_picture.rs`), so the picture goes.
+ */
+function reportPainted(): void {
+  if (sessionStorage.getItem('tsrust.woken') === null) return;
+  const until = performance.now() + PAINTED_WAIT_MS;
+  let calm = 0;
+  let there = Infinity;
+  const step = (): void => {
+    const now = performance.now();
+    // Decoded apart, as they ask for, they would be missing from the first frames that have them.
+    for (const img of document.images) if (img.decoding !== 'sync') img.decoding = 'sync';
+    const moving = skipFades() || arriving();
+    if (!moving) there = Math.min(there, now);
+    calm = moving || (now - there < PICTURES_WAIT_MS && picturesDue()) ? 0 : calm + 1;
+    // The changes of the first calm frame are on the screen for certain two frames on.
+    if (calm < CALM_FRAMES && now < until) requestAnimationFrame(step);
+    else void import('@tauri-apps/api/core').then(({ invoke }) => invoke('page_painted')).catch(() => undefined);
   };
   requestAnimationFrame(step);
 }
@@ -150,5 +211,6 @@ async function sleep(): Promise<void> {
 export function bindPageSleep(): () => void {
   if (!isDesktop) return () => {};
   restoreScroll();
+  reportPainted();
   return onAppEvent('app.sleep', () => void sleep().catch((err: unknown) => console.warn('[sleep] page stays', err)));
 }

@@ -24,6 +24,8 @@ mod mpv_window;
 #[cfg(target_os = "macos")]
 mod mpv_window_mac;
 #[cfg(windows)]
+mod page_picture;
+#[cfg(windows)]
 mod page_sleep;
 mod pip_state;
 #[cfg(windows)]
@@ -1058,6 +1060,8 @@ pub fn run() {
             pip_aspect,
             tray_labels,
             reveal_window,
+            #[cfg(windows)]
+            page_picture::page_painted,
             #[cfg(windows)]
             page_sleep::page_sleep,
             #[cfg(windows)]

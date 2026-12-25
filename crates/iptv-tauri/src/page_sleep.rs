@@ -21,6 +21,7 @@ use std::time::Duration;
 use tauri::webview::WebviewBuilder;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, PhysicalSize};
 
+use crate::page_picture;
 use crate::pip_state::MAIN_WINDOW;
 use crate::watch;
 
@@ -204,6 +205,7 @@ pub fn shown(app: &AppHandle) {
     else {
         return;
     };
+    page_picture::seen(app, size);
     let reopened = {
         let mut state = STATE.lock();
         state.size = Some(size);
@@ -224,6 +226,11 @@ pub fn shown(app: &AppHandle) {
 pub fn page_sleep(app: AppHandle, place: Value, play: Option<watch::Play>) {
     // Not from inside the page's own call.
     tauri::async_runtime::spawn(async move {
+        // A video that fills the window stays in view; nothing to picture.
+        let pictured = !play.as_ref().is_some_and(watch::Play::fills_window);
+        if pictured && !is_asleep() {
+            page_picture::take(&app).await;
+        }
         let minimized = app
             .get_window(MAIN_WINDOW)
             .is_some_and(|w| w.is_minimized().unwrap_or(false));
@@ -232,6 +239,10 @@ pub fn page_sleep(app: AppHandle, place: Value, play: Option<watch::Play>) {
             None => unseen(&app),
         };
         let Some(page) = app.get_webview(MAIN_WINDOW).filter(|_| may) else {
+            page_picture::page_stays(&app);
+            if unseen(&app) {
+                show_page(&app, false);
+            }
             return;
         };
         {
@@ -241,7 +252,11 @@ pub fn page_sleep(app: AppHandle, place: Value, play: Option<watch::Play>) {
             }
             state.page = Page::Asleep(place);
         }
+        if pictured {
+            page_picture::hang(&app);
+        }
         if let Err(err) = page.close() {
+            page_picture::remove(&app);
             tracing::warn!(%err, "could not close the page of the minimized window");
             STATE.lock().page = Page::Awake;
             return;
@@ -266,6 +281,7 @@ pub fn wake(app: &AppHandle) {
         state.page = Page::Waking;
         place
     };
+    page_picture::opening(app);
     let app = app.clone();
     // `add_child` waits for the main thread, which may be the caller.
     std::thread::spawn(move || {

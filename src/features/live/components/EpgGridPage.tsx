@@ -67,6 +67,7 @@ import { GuideRowMenu, ProgrammeLinkDialog, type GuideMenuRequest, type Programm
 import { GuideRuler } from '../guide/GuideRuler';
 import { GuideMore, GuideTools, GuideWindowAnnouncer, GuideWindowContext } from '../guide/GuideTools';
 import { GuideTop } from '../guide/GuideTop';
+import { leftTopChoice, useKeepTopChoice } from '../guide/topMemory';
 import { createGuideHydrator } from '../guide/hydration';
 import { attachGuideDragPan } from '../guide/dragPan';
 import {
@@ -1481,6 +1482,9 @@ export function EpgGridPage() {
   const [picked, setPicked] = useState<(GuideSubject & { live: boolean }) | null>(null);
   /** Until something is chosen: the first row on screen with something on. Kept while its list is up. */
   const [lead, setLead] = useState<{ list: string; channel: Channel; row: number } | null>(null);
+  useKeepTopChoice(listKey, { picked, lead });
+  /** Of the page this one took the place of, until its list is known. */
+  const [leftTop, setLeftTop] = useState(leftTopChoice);
   const choose = useStable((channel: Channel, program: EpgProgram | undefined) =>
     setPicked((was) => {
       const live = !program || programWhen(program, now) === 'now';
@@ -1489,7 +1493,11 @@ export function EpgGridPage() {
   );
   const onAir = (channel: Channel) => programsFor(channel)?.find((p) => programWhen(p, now) === 'now');
   const playingRowChannel = playingHere && playingSource?.isLive ? (paged.loaded.find((l) => itemKey(l.channel.ref) === playingKey)?.channel ?? playingChannel) : undefined;
-  if (pageMeasured && gridMounted && !picked && !playingRowChannel && lead?.list !== listKey) {
+  if (leftTop?.list === listKey) {
+    setLeftTop(null);
+    setPicked(leftTop.picked);
+    setLead(leftTop.lead);
+  } else if (pageMeasured && gridMounted && !picked && !playingRowChannel && lead?.list !== listKey) {
     // Once every row on screen has its guide, or as soon as one above the rest has something on.
     let found: { channel: Channel; row: number } | null = null;
     let firstChannel: { channel: Channel; row: number } | null = null;
@@ -1510,7 +1518,10 @@ export function EpgGridPage() {
       }
     }
     const next = found ?? (waiting ? null : firstChannel);
-    if (next) setLead({ list: listKey, ...next });
+    if (next) {
+      setLead({ list: listKey, ...next });
+      setLeftTop(null);
+    }
   }
   // The first Tab into the grid lands on what the top shows.
   const cursorMoved = useRef(false);

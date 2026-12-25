@@ -332,7 +332,7 @@ impl<T> Handoff<T> {
 /// The main window's HWND and scale factor (main thread).
 fn main_window(app: &AppHandle) -> CoreResult<(HWND, f64)> {
     let window = app
-        .get_webview_window(MAIN_WINDOW)
+        .get_window(MAIN_WINDOW)
         .ok_or_else(|| CoreError::NotFound("the main window is not open".into()))?;
     let raw = window
         .hwnd()

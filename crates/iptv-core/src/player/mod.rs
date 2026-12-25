@@ -20,6 +20,7 @@
 
 pub mod args;
 pub mod detect;
+pub mod disk_buffer;
 pub mod embedded;
 pub mod external;
 pub mod ipc;

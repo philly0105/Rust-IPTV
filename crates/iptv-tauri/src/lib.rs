@@ -23,6 +23,8 @@ mod memory;
 mod mpv_window;
 #[cfg(target_os = "macos")]
 mod mpv_window_mac;
+#[cfg(windows)]
+mod page_sleep;
 mod pip_state;
 #[cfg(windows)]
 mod pip_window;
@@ -82,6 +84,10 @@ impl EventSink for TauriSink {
             && event.payload.get("action").and_then(|v| v.as_str()) == Some("switch")
         {
             show_main(&self.0);
+        }
+        #[cfg(windows)]
+        if page_sleep::hold(&self.0, &event) {
+            return;
         }
         if let Err(err) = self.0.emit(APP_EVENT, &event) {
             tracing::warn!(kind = %event.kind, %err, "failed to emit app event");
@@ -557,6 +563,8 @@ const PAGE_REVEAL_FALLBACK: std::time::Duration = std::time::Duration::from_mill
 /// render; the webview paints while the window is still hidden.
 #[tauri::command]
 fn reveal_window(app: AppHandle) {
+    #[cfg(windows)]
+    page_sleep::rendered(&app);
     reveal_main(&app);
 }
 
@@ -579,7 +587,7 @@ fn reveal_main(app: &AppHandle) {
         if start == Some(iptv_core::model::WindowStart::Maximized) {
             let _ = w.maximize();
         }
-        clear_hidden_maximize(&w);
+        clear_hidden_maximize(&w.as_ref().window());
         let _ = w.show();
         if start == Some(iptv_core::model::WindowStart::Fullscreen) {
             let _ = w.set_fullscreen(true);
@@ -613,7 +621,7 @@ fn apply_late_start(app: &AppHandle, state: &AppState) {
 /// Lets a maximize done while the window was hidden take effect when it is
 /// shown (`geometry::style_before_show`). Runs on the event-loop thread, ahead
 /// of the `show` queued after it, so no style write from tao lands between.
-fn clear_hidden_maximize(w: &tauri::WebviewWindow) {
+fn clear_hidden_maximize(w: &tauri::Window) {
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::HWND;
@@ -644,10 +652,19 @@ fn clear_hidden_maximize(w: &tauri::WebviewWindow) {
     let _ = w;
 }
 
+/// The main window, also while it has no page (`page_sleep`).
+pub(crate) fn main_window(app: &AppHandle) -> Option<tauri::Window> {
+    #[cfg(windows)]
+    return app.get_window(pip_state::MAIN_WINDOW);
+    #[cfg(not(windows))]
+    app.get_webview_window(pip_state::MAIN_WINDOW)
+        .map(|w| w.as_ref().window())
+}
+
 /// Brings the main window to the front (tray, second launch).
 fn show_main(app: &AppHandle) {
     WINDOW.mark_shown();
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = main_window(app) {
         clear_hidden_maximize(&w);
         let _ = w.unminimize();
         let _ = w.show();
@@ -944,11 +961,18 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
     #[cfg(windows)]
     {
+        let main = window.label() == pip_state::MAIN_WINDOW;
+        let minimized = || window.is_minimized().unwrap_or(false);
+        if main {
+            match memory::visibility_after(event, minimized) {
+                Some(true) => page_sleep::shown(window.app_handle()),
+                Some(false) => page_sleep::minimized(window.app_handle()),
+                None => {}
+            }
+        }
         let Some(webview) = window.app_handle().get_webview_window(window.label()) else {
             return;
         };
-        let main = window.label() == pip_state::MAIN_WINDOW;
-        let minimized = || window.is_minimized().unwrap_or(false);
         if let Some(low) = memory::memory_low_after(event, minimized) {
             memory::set_webview_memory_low(&webview, low);
             if low {
@@ -1028,6 +1052,8 @@ pub fn run() {
             pip_aspect,
             tray_labels,
             reveal_window,
+            #[cfg(windows)]
+            page_sleep::page_sleep,
             quit_flush::flush_done,
             // recording:
             native_notify

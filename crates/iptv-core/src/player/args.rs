@@ -391,6 +391,35 @@ pub const VOD_BUFFER_OPTIONS: &[(&str, &str)] = &[
     ("demuxer-max-bytes", "500MiB"),
 ];
 
+/// What a live stream keeps for rewinding when its buffer is on disk: mpv
+/// counts only its packet index against the limit then (about
+/// 270 bytes a packet), so this is some 20 minutes whatever the bitrate.
+pub const DISK_LIVE_BACK_INDEX: &str = "32MiB";
+
+/// Puts the demuxer cache of a network stream in a file: mpv held up to
+/// 650 MB for a movie and 510 MB for a live channel in memory, and about
+/// 95 MB with the same buffer on disk (measured with a 25 Mbit/s stream).
+pub fn buffer_on_disk(opts: &mut serde_json::Map<String, serde_json::Value>, is_live: bool) {
+    opts.insert("cache-on-disk".into(), "yes".into());
+    if is_live {
+        opts.insert("demuxer-max-back-bytes".into(), DISK_LIVE_BACK_INDEX.into());
+    }
+}
+
+/// Read-ahead for a file on this PC. It is already on a disk, so neither the
+/// two minutes of [`VOD_BUFFER_OPTIONS`] in memory nor a second copy helps;
+/// a few seconds cover a drive that has to spin up or a network share.
+const LOCAL_BUFFER_OPTIONS: &[(&str, &str)] = &[
+    ("demuxer-readahead-secs", "20"),
+    ("demuxer-max-bytes", "64MiB"),
+];
+
+/// The URL is a path or `file:` address rather than a stream.
+pub fn is_local_file(url: &str) -> bool {
+    url.split_once("://")
+        .is_none_or(|(scheme, _)| scheme.eq_ignore_ascii_case("file"))
+}
+
 /// Per-file options for `loadfile` in embedded mode: `force-media-title`,
 /// `user-agent`, `referrer`, `http-header-fields`, and `start=+<seconds>`
 /// for a resume position (live sources never seek). `user` is what the
@@ -449,6 +478,11 @@ pub fn loadfile_options(
         for (k, v) in VOD_BUFFER_OPTIONS {
             opts.insert((*k).into(), Value::String((*v).to_string()));
         }
+        if is_local_file(&source.url) {
+            for (k, v) in LOCAL_BUFFER_OPTIONS {
+                opts.insert((*k).into(), Value::String((*v).to_string()));
+            }
+        }
     }
     opts
 }
@@ -505,6 +539,31 @@ mod loadfile_tests {
         assert_eq!(options(false)["cache-pause-wait"], json!("5"));
         assert_eq!(options(false)["demuxer-readahead-secs"], json!("120"));
         assert!(!options(true).contains_key("demuxer-readahead-secs"));
+    }
+
+    #[test]
+    fn a_disk_buffer_keeps_the_read_ahead_and_a_small_live_index() {
+        let mut vod = options(false);
+        super::buffer_on_disk(&mut vod, false);
+        assert_eq!(vod["cache-on-disk"], json!("yes"));
+        assert_eq!(vod["demuxer-readahead-secs"], json!("120"));
+        assert!(!vod.contains_key("demuxer-max-back-bytes"));
+        let mut live = options(true);
+        super::buffer_on_disk(&mut live, true);
+        assert_eq!(live["demuxer-max-back-bytes"], json!("32MiB"));
+        assert_eq!(live["force-seekable"], json!("yes"));
+    }
+
+    #[test]
+    fn a_file_on_this_pc_reads_only_a_little_ahead() {
+        for url in [r"C:\Videos\a.mkv", r"\\nas\v\a.mkv", "file:///C:/a.mkv"] {
+            let mut s = source(false);
+            s.url = url.into();
+            let o = loadfile_options(&s, UserProbeOptions::default());
+            assert_eq!(o["demuxer-max-bytes"], json!("64MiB"), "{url}");
+        }
+        assert!(!super::is_local_file("http://h/x.mkv"));
+        assert_eq!(options(false)["demuxer-max-bytes"], json!("500MiB"));
     }
 
     /// Live starts and resumes only with a few seconds cached, so a delivery

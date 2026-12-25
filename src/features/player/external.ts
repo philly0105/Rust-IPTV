@@ -26,9 +26,11 @@ interface ExternalSession {
 
 function remember(): void {
   const runs = useMediaStore.getState().externalRuns;
-  const { mode, source, externalPlayer } = usePlayerStore.getState();
+  const { mode, source, status, externalPlayer } = usePlayerStore.getState();
+  // A film clicked while this module still loads starts before its event is heard: no run, but it plays.
+  const playing = mode === 'external' && !!source && status === 'playing';
   try {
-    if (runs.length === 0) sessionStorage.removeItem(EXTERNAL_KEY);
+    if (runs.length === 0 && !playing) sessionStorage.removeItem(EXTERNAL_KEY);
     else sessionStorage.setItem(EXTERNAL_KEY, JSON.stringify({ runs, ...(mode === 'external' ? { source, player: externalPlayer } : {}) } satisfies ExternalSession));
   } catch {
     // storage unavailable: a reload forgets the player, as before
@@ -55,11 +57,12 @@ export function bindExternalEvents(): void {
   bound = true;
   if (isDesktop) {
     recall();
+    remember();
     useMediaStore.subscribe((s, before) => {
       if (s.externalRuns !== before.externalRuns) remember();
     });
     usePlayerStore.subscribe((s, before) => {
-      if (s.source !== before.source || s.mode !== before.mode) remember();
+      if (s.source !== before.source || s.mode !== before.mode || (s.status !== before.status && s.mode === 'external')) remember();
     });
   }
   onAppEvent('player.external', (ev) => {

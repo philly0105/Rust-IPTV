@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { currentPlace, mustStay, restoreBack, restoreScroll } from './pageSleep';
+import { closePage, currentPlace, mustStay, restoreBack, restoreScroll } from './pageSleep';
+
+const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('@tauri-apps/api/core', () => ({ invoke, convertFileSrc: (path: string) => path }));
 
 const hidden = (state: DocumentVisibilityState) => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
 
@@ -26,6 +29,25 @@ describe('page sleep', () => {
     document.body.innerHTML = '';
     window.history.replaceState(null, '', '/multiview');
     expect(mustStay()).toBe(true);
+  });
+
+  it('keeps a page with a half-typed field, but not for the words in a search field', () => {
+    document.body.innerHTML = '<input value="http://list" /><input type="search" value="news" />';
+    const [field, search] = document.querySelectorAll('input');
+    field!.focus();
+    expect(mustStay()).toBe(true);
+    search!.focus();
+    expect(mustStay()).toBe(false);
+  });
+
+  it('closes only once no notice is up', async () => {
+    invoke.mockClear();
+    document.body.innerHTML = '<li data-toast-id="import-a"></li>';
+    await closePage({ stay: () => false });
+    expect(invoke).not.toHaveBeenCalled();
+    document.body.innerHTML = '';
+    await closePage({ stay: () => false });
+    expect(invoke).toHaveBeenCalledWith('page_sleep', expect.objectContaining({ play: null }));
   });
 
   it('describes the place with its query, history state and session', () => {

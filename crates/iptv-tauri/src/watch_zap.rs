@@ -361,7 +361,7 @@ impl Zapper {
         watch::show_channel(&self.app, self.bar.on_channel(&passing));
         if from.source_id != channel.item_ref.source_id {
             // Downloads holding the connection it needs let go first.
-            watch::hold_downloads(&self.app, &channel.item_ref.source_id).await;
+            crate::page_sleep::playing_from(&self.app, &channel.item_ref.source_id).await;
         }
         let loaded = watch::tune(&self.app, &source).await;
         self.landed = Some(source);

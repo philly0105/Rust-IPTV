@@ -19,6 +19,7 @@ import { invalidate } from '@/api/query';
 import { isDesktop, rpc } from '@/api/transport';
 import type { ReminderFiredEvent } from '@/api/types';
 import { playItem, playSource, usePlayerStore } from '@/features/player';
+import { announceListening, playbackBack } from '@/shell/pageSleep';
 import { toast } from '@/ui';
 import { intlLocale } from '@/lib/intl';
 
@@ -82,10 +83,17 @@ export function RecordingWatcher() {
       onAppEvent('recordings.progress', setRecordingProgress),
       onAppEvent('reminders.fire', fire),
     ];
-    rpc('reminders.unhandled')
+    // A reminder that switches channels comes after the playback a closed page left, not under it.
+    let live = true;
+    void playbackBack()
+      .then(() => (live ? rpc('reminders.unhandled') : []))
       .then((list) => list.forEach(fire))
-      .catch(() => undefined);
-    return () => offs.forEach((off) => off());
+      .catch(() => undefined)
+      .then(() => (live ? announceListening() : undefined));
+    return () => {
+      live = false;
+      offs.forEach((off) => off());
+    };
   }, [t, i18n.language]);
 
   return <DownloadWatcher />;

@@ -211,6 +211,12 @@ impl Bar {
             .collect()
     }
 
+    /// The title of the programme on air at `now` (Unix seconds).
+    pub fn on_air(&self, now: f64) -> Option<&str> {
+        let on_air = self.guide.iter().find(|p| p.start <= now && now < p.end);
+        on_air.map(|p| p.title.as_str())
+    }
+
     /// The bar at `now` (Unix seconds): on live TV with the programme on air.
     pub fn info(&self, now: f64) -> BarInfo {
         let on_air = self.guide.iter().find(|p| p.start <= now && now < p.end);

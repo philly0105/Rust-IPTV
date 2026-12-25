@@ -3,11 +3,12 @@
 # waiting on a throttled download or a deadline. nextest runs tests of every binary side by side.
 #
 # The 16 slots are not CPUs. A test takes as many as it needs room for: 1 if it mostly waits, 2 if
-# it computes, 4 if it needs throttled connections to keep their pace, all of them if it has a time budget.
-# That holds on a 4-core CI runner and leaves a bigger machine room to spare.
+# it computes, 4 if it needs throttled connections to keep their pace, all of them if it has a time
+# budget. That holds on a 4-core CI runner and leaves a bigger machine room to spare.
 #
-# nextest starts tests by priority and holds the queue while the next one does not fit, so each
-# kind below runs mostly among itself.
+# nextest starts tests by priority, highest first, and holds the queue while the next one does not
+# fit, so each kind below runs mostly among itself. The computing tests, which no rule here names,
+# come last and fill the machine.
 
 [profile.default]
 test-threads = 16
@@ -16,29 +17,52 @@ threads-required = 2
 fail-fast = false
 slow-timeout = "120s"
 
-# Downloads that must reach a speed or a number of connections: four at once and nothing else, or a
-# slow runner (Windows CI) starves them. The longest test of all is here too, so these go first.
+# The two longest tests. They need their connections to keep pace, so they run beside tests that
+# wait and never beside ones that compute.
 [[profile.default.overrides]]
 filter = '''
-binary(=downloads_speed)
+test(=a_retest_near_a_segment_end_never_records_more_than_the_panel_holds)
 | test(=a_split_download_makes_room_for_playback_during_a_slow_plan_save)
 '''
-priority = 90
-threads-required = 4
-
-[[profile.default.overrides]]
-filter = 'test(=a_retest_near_a_segment_end_never_records_more_than_the_panel_holds)'
 priority = 100
 threads-required = 4
 
-# Two long ones that mostly wait.
+# Two more long ones, which only wait.
 [[profile.default.overrides]]
 filter = '''
 test(=a_download_waiting_on_the_write_lock_lets_its_connection_go)
 | test(=the_mirror_search_runs_again_while_no_mirror_serves)
 '''
-priority = 80
+priority = 95
 threads-required = 1
+
+# Tests with a time budget run alone: beside one other, a 100 ms query took 140 ms on Linux CI. A
+# new one belongs in a `*_perf` or `*_bench` file, or in the second list below.
+[[profile.default.overrides]]
+filter = 'binary(/_(perf|bench)$/)'
+priority = 80
+threads-required = "num-test-threads"
+
+# Downloads that must reach a speed: four at once and nothing else, or Windows CI starves them. The
+# tests that run alone, on either side of these, keep the rest away.
+[[profile.default.overrides]]
+filter = 'binary(=downloads_speed)'
+priority = 70
+threads-required = 4
+
+[[profile.default.overrides]]
+filter = '''
+binary(=b8_epg_long_write)
+| binary(=services_writers)
+| test(=lookup_on_three_50k_sources_stays_fast)
+| test(=guide_search_on_large_sources_stays_inside_the_budget)
+| test(=guide_search_on_a_large_source_is_fast_and_exact)
+| test(=hide_mode_queries_on_50k_channels_stay_fast)
+| test(=searches_200k_programmes_quickly)
+| test(=edits_keep_lists_and_search_fast_on_50k_channels_with_english_only)
+'''
+priority = 60
+threads-required = "num-test-threads"
 
 # Files whose tests mostly wait: throttled downloads, silent portals, lockouts.
 [[profile.default.overrides]]
@@ -49,22 +73,5 @@ binary(/^downloads/)
 | binary(=fix3_stalker_epg)
 | binary(=stalker_fixes)
 '''
-priority = 70
+priority = 90
 threads-required = 1
-
-# Tests with a time budget run alone: beside one other, a 100 ms query took 140 ms on Linux CI. A
-# new one belongs in a `*_perf` or `*_bench` file, or here by name.
-[[profile.default.overrides]]
-filter = '''
-binary(/_(perf|bench)$/)
-| binary(=b8_epg_long_write)
-| binary(=services_writers)
-| test(=lookup_on_three_50k_sources_stays_fast)
-| test(=guide_search_on_large_sources_stays_inside_the_budget)
-| test(=guide_search_on_a_large_source_is_fast_and_exact)
-| test(=hide_mode_queries_on_50k_channels_stay_fast)
-| test(=searches_200k_programmes_quickly)
-| test(=edits_keep_lists_and_search_fast_on_50k_channels_with_english_only)
-'''
-priority = 50
-threads-required = "num-test-threads"

@@ -271,8 +271,12 @@ pub fn wake(app: &AppHandle) {
     std::thread::spawn(move || {
         let mut place = place;
         let filled = watch::fills_window();
-        if let Some(at) = tauri::async_runtime::block_on(watch::stop(&app)) {
-            set_resume(&mut place, at);
+        if let Some(left) = tauri::async_runtime::block_on(watch::stop(&app)) {
+            set_resume(&mut place, left.time);
+            set_adoption(&mut place, left.fullscreen);
+            if !left.ask.is_null() {
+                place["session"]["player.ask"] = left.ask.to_string().into();
+            }
         }
         if let Err(err) = open(&app, &place.to_string()) {
             tracing::error!(%err, "could not open the page again");
@@ -289,15 +293,26 @@ pub fn wake(app: &AppHandle) {
 /// Moves the player's resume record (`ResumeRecord` in
 /// features/player/store.ts, JSON in the page's sessionStorage) to `at`.
 fn set_resume(place: &mut Value, at: f64) {
-    let Some(record) = place.pointer_mut("/session/player.resume") else {
+    edit(place, "player.resume", "positionSeconds", at.into());
+}
+
+/// Tells the page (`Adoption` in features/player/handover.ts) whether the
+/// window is fullscreen now; it may have changed without the page.
+fn set_adoption(place: &mut Value, fullscreen: bool) {
+    edit(place, "player.adopt", "fullscreen", fullscreen.into());
+}
+
+/// Sets `field` of a record the page keeps as JSON text in sessionStorage.
+fn edit(place: &mut Value, key: &str, field: &str, value: Value) {
+    let Some(record) = place.get_mut("session").and_then(|s| s.get_mut(key)) else {
         return;
     };
     let parsed = record
         .as_str()
         .and_then(|text| serde_json::from_str::<Value>(text).ok());
-    if let Some(mut resume) = parsed.filter(Value::is_object) {
-        resume["positionSeconds"] = at.into();
-        *record = resume.to_string().into();
+    if let Some(mut object) = parsed.filter(Value::is_object) {
+        object[field] = value;
+        *record = object.to_string().into();
     }
 }
 
@@ -397,6 +412,11 @@ pub fn hold(app: &AppHandle, event: &AppEvent) -> bool {
     }
     if !is_asleep() {
         return false;
+    }
+    if event.kind == "mpv.state" {
+        watch::on_state(app, &event.payload);
+    } else if watch::on_video(&event.kind, &event.payload) {
+        return true;
     }
     if WAKES.contains(&event.kind.as_str()) {
         STATE.lock().queued.push(event.clone());

@@ -34,6 +34,8 @@ mod proxy;
 mod quit_flush;
 #[cfg(windows)]
 mod watch;
+#[cfg(windows)]
+mod watch_bar;
 
 use iptv_core::events::{AppEvent, EventSink};
 use iptv_core::logging::LogGuard;
@@ -1060,6 +1062,8 @@ pub fn run() {
             page_sleep::page_sleep,
             #[cfg(windows)]
             page_sleep::page_gesture,
+            #[cfg(windows)]
+            watch::page_took_over,
             quit_flush::flush_done,
             // recording:
             native_notify

@@ -40,12 +40,13 @@ describe('page sleep', () => {
   it('gives Back its steps again, with the full window as a step of its own', () => {
     const before = window.history.length;
     sessionStorage.setItem('tsrust.sleepBack', JSON.stringify(['/dashboard', '/epg']));
+    sessionStorage.setItem('player.adopt', JSON.stringify({ filled: true }));
     window.history.replaceState({ key: 'k', idx: 2, playerWindow: true }, '', '/s/a/live?q=x');
     restoreBack();
     expect(window.history.length).toBe(before + 3);
     expect(window.location.pathname + window.location.search).toBe('/s/a/live?q=x');
     expect(window.history.state).toMatchObject({ key: 'k', playerWindow: true });
-    expect(sessionStorage.length).toBe(0);
+    expect(sessionStorage.getItem('tsrust.sleepBack')).toBeNull();
   });
 
   it('scrolls a list back once it exists again', async () => {

@@ -659,6 +659,8 @@ export function MpvSurface({ className }: { className?: string }) {
     const room = reportAnswered(src);
     if (!request && adoptsLoad(loadKey, useMediaStore.getState().mpv?.loaded === true)) {
       loadedKey.current = loadKey;
+      // The page's own controls are up: the native ones go.
+      void import('@tauri-apps/api/core').then(({ invoke }) => invoke('page_took_over')).catch(() => undefined);
       void rpc('mpv.state').then(
         (st) => {
           if (!stale && run === archiveRun.current && st) applyNow.current(st);

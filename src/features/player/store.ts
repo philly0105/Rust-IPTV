@@ -1812,10 +1812,21 @@ export function isBroughtBack(source: PlayerSource | null | undefined): boolean 
 const GESTURE_EVENT = 'tsrust:gesture';
 
 /** Goes fullscreen again in a page that took over a fullscreen video. */
-async function regainFullscreen(): Promise<void> {
-  window.addEventListener(GESTURE_EVENT, () => usePlayerStore.setState({ isFullscreen: true }), { once: true });
+async function regainFullscreen(filled: boolean): Promise<void> {
+  const back = new Promise<void>((resolve) => {
+    window.addEventListener(
+      GESTURE_EVENT,
+      () => {
+        usePlayerStore.setState({ isFullscreen: true, isWindowFilled: filled });
+        resolve();
+      },
+      { once: true },
+    );
+    setTimeout(resolve, 2000);
+  });
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('page_gesture');
+  await back;
 }
 
 /** Boot hook: replay `sessionStorage['player.resume']` (SC12). */
@@ -1832,11 +1843,14 @@ export async function restorePlayback(): Promise<boolean> {
   if (!source.isLive && rec.positionSeconds > 0) source.resumeSeconds = rec.positionSeconds;
   else delete source.resumeSeconds;
   broughtBack = source;
-  if (adopt) usePlayerStore.setState({ isWindowFilled: adopt.filled, zapContext: adopt.zapContext });
+  // Until it is fullscreen again it fills the window, so the picture keeps its size.
+  if (adopt) usePlayerStore.setState({ isWindowFilled: adopt.filled || adopt.fullscreen, zapContext: adopt.zapContext });
   await usePlayerStore.getState().play(source, { mode: rec.mode, ...(adopt ? { queue: adopt.queue } : {}) });
   if (adopt) {
     if (adopt.durationSeconds && !source.durationSeconds) usePlayerStore.setState({ durationSeconds: adopt.durationSeconds });
-    if (adopt.fullscreen) await regainFullscreen();
+    if (adopt.fullscreen) await regainFullscreen(adopt.filled);
+    const { runAsk } = await import('./nativeBar');
+    runAsk();
   }
   return true;
 }

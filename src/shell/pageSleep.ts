@@ -81,6 +81,12 @@ function backPaths(): string[] {
   return (marked ? entries.slice(0, -1) : entries).slice(-MAX_BACK).flatMap(({ url }) => (url ? [url.slice(window.location.origin.length)] : []));
 }
 
+/** The video this page takes over fills the window (`Adoption` in features/player/handover.ts). */
+function playerCovers(): boolean {
+  const adopt = JSON.parse(sessionStorage.getItem('player.adopt') ?? 'null') as { filled?: boolean; fullscreen?: boolean } | null;
+  return !!adopt && (adopt.filled === true || adopt.fullscreen === true);
+}
+
 /** sessionStorage entry with the addresses of {@link backPaths}. */
 const BACK_KEY = 'tsrust.sleepBack';
 
@@ -96,6 +102,13 @@ export function restoreBack(): void {
   const here = window.location.pathname + window.location.search + window.location.hash;
   const state = window.history.state as ({ playerWindow?: boolean } & Record<string, unknown>) | null;
   const entries: [state: unknown, path: string][] = (JSON.parse(raw) as string[]).map((path, idx) => [{ idx, key: `woken${idx}` }, path]);
+  if (state?.playerWindow && !playerCovers()) {
+    // The user left the full window on the native bar.
+    const { playerWindow: _gone, ...own } = state;
+    entries.push([own, here]);
+    entries.forEach(([s, path], i) => (i === 0 ? window.history.replaceState(s, '', path) : window.history.pushState(s, '', path)));
+    return;
+  }
   if (state?.playerWindow) {
     const { playerWindow: _second, ...own } = state;
     entries.push([own, here]);

@@ -657,7 +657,6 @@ fn cursor_moved(hwnd: HWND) {
         *last = Some((p.x, p.y));
     }
     show_cursor(hwnd);
-    crate::watch::mouse_moved();
 }
 
 /// Shows the cursor again and restarts the rest timer.

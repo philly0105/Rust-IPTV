@@ -2,10 +2,11 @@
 //!
 //! The page hands a playing item over and closes (`page_sleep`,
 //! src/features/player/handover.ts); mpv and its window stay. This keeps the
-//! video over the whole window, saves the position and the watch time as the
-//! page did, and opens the page again when the user asks for something it
-//! does not do, when playback fails or stops, and at `wakeAt`, shortly before
-//! a film ends. The new page takes the running mpv over (`player.adopt`).
+//! video over the whole window under the native controls (`player_bar`), saves
+//! the position and the watch time as the page did, and opens the page again
+//! when the user asks for something only the page does, when playback fails or
+//! stops, and at `wakeAt`, shortly before a film ends. The new page takes the
+//! running mpv over (`player.adopt`) and does what was asked (`player.ask`).
 #![cfg(windows)]
 
 use iptv_core::model::MpvState;
@@ -19,43 +20,57 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SetFocus, VK_CONTROL, VK_LWIN, VK_MEDIA_PLAY_PAUSE, VK_MENU, VK_RWIN, VK_SHIFT, VK_SPACE,
+    GetKeyState, SetFocus, VK_CONTROL, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, WM_KEYDOWN, WM_NCDESTROY, WM_SYSKEYDOWN,
+    GetForegroundWindow, WM_KEYDOWN, WM_NCDESTROY, WM_SYSKEYDOWN,
 };
 
 use crate::pip_state::MAIN_WINDOW;
+use crate::player_bar::{self, BarAction, BarState, KeyResult};
+use crate::watch_bar::{page_ask, page_key, Bar};
 
 const TICK: Duration = Duration::from_secs(1);
 /// Seconds of playback between two saves of the position, as in the page.
 const SAVE_EVERY: u32 = 5;
 /// Seconds watched between two entries in the watch log.
 const LOG_EVERY: u32 = 60;
-/// Mouse travel in px that counts as the user, not a nudged desk.
-const MOUSE_SLACK: i32 = 4;
+/// How long the native controls wait for the page's own before they go.
+const BAR_LINGER: Duration = Duration::from_secs(4);
+/// Volume change per wheel notch, in percent, as over the page's player.
+const WHEEL_STEP: f64 = 5.0;
 const SUBCLASS_ID: usize = 0x7773;
 
 /// What the page left: see `Handover` in handover.ts.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Play {
+    /// Fullscreen, or over the whole window.
     filled: bool,
+    #[serde(default)]
+    window_filled: bool,
     #[serde(default)]
     position: Option<Map<String, Value>>,
     #[serde(default)]
     stats: Option<Map<String, Value>>,
     #[serde(default)]
     wake_at: Option<f64>,
+    #[serde(default)]
+    bar: Option<Bar>,
 }
 
 impl Play {
     /// The video filled the window.
     pub fn fills_window(&self) -> bool {
         self.filled
+    }
+
+    /// It did so without fullscreen as well.
+    fn window_filled(&self) -> bool {
+        self.window_filled
     }
 }
 
@@ -65,7 +80,17 @@ struct Watch {
     saved: i64,
     /// Seconds watched and not yet in the watch log.
     watched: u32,
-    cursor: Option<(i32, i32)>,
+    /// The window as the page has to find it.
+    fullscreen: bool,
+    /// What only the page can do, for the one that opens.
+    ask: Value,
+}
+
+/// How the page that opens finds the player.
+pub struct Left {
+    pub time: f64,
+    pub fullscreen: bool,
+    pub ask: Value,
 }
 
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
@@ -101,10 +126,12 @@ pub fn start(app: &AppHandle, play: Play) {
         play,
         saved: -1,
         watched: 0,
-        cursor: cursor(),
+        fullscreen: is_fullscreen(app),
+        ask: Value::Null,
     });
     fill(app);
     take_keys(app);
+    show_bar(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut played = 0;
@@ -113,6 +140,7 @@ pub fn start(app: &AppHandle, play: Play) {
             let Some(wake_at) = WATCH.lock().as_ref().map(|w| w.play.wake_at) else {
                 return;
             };
+            next_programme(&app);
             let Some((state, _)) = core(&app) else {
                 return;
             };
@@ -180,16 +208,241 @@ fn due(w: &mut Watch, at: f64, log: bool) -> Vec<(&'static str, Value)> {
     calls
 }
 
-/// Ends the stand-in after a last save; the position for the page's resume
-/// record, when something played.
-pub async fn stop(app: &AppHandle) -> Option<f64> {
+/// Ends the stand-in after a last save, for the page that opens. `None` when
+/// nothing played. The controls stay until that page shows its own
+/// ([`page_took_over`]).
+pub async fn stop(app: &AppHandle) -> Option<Left> {
     if WATCH.lock().is_none() {
         return None;
     }
     save(app, true).await;
     KEYS.store(false, Ordering::SeqCst);
-    WATCH.lock().take()?;
-    core(app).map(|(state, _)| embedded::state(&state).time_pos)
+    let w = WATCH.lock().take()?;
+    let late = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(BAR_LINGER).await;
+        if WATCH.lock().is_none() {
+            hide_bar(&late);
+        }
+    });
+    let (state, _) = core(app)?;
+    Some(Left {
+        time: embedded::state(&state).time_pos,
+        fullscreen: w.fullscreen,
+        ask: w.ask,
+    })
+}
+
+/// `invoke('page_took_over')`: the page plays the video now.
+#[tauri::command]
+pub fn page_took_over(app: AppHandle) {
+    hide_bar(&app);
+}
+
+fn hide_bar(app: &AppHandle) {
+    let _ = app.run_on_main_thread(player_bar::hide);
+}
+
+fn is_fullscreen(app: &AppHandle) -> bool {
+    app.get_window(MAIN_WINDOW)
+        .is_some_and(|w| w.is_fullscreen().unwrap_or(false))
+}
+
+fn now() -> f64 {
+    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+}
+
+fn bar_state(st: &MpvState, fullscreen: bool) -> BarState {
+    BarState {
+        paused: st.paused,
+        buffering: st.buffering == Some(true),
+        time: st.time_pos,
+        duration: st.duration,
+        seekable: st.seekable.map(|r| (r.start, r.end)),
+        volume: st.volume,
+        muted: st.muted,
+        fullscreen,
+    }
+}
+
+fn show_bar(app: &AppHandle) {
+    let Some((info, fullscreen)) = WATCH.lock().as_ref().and_then(|w| {
+        let bar = w.play.bar.as_ref().filter(|_| w.play.filled)?;
+        Some((bar.info(now()), w.fullscreen))
+    }) else {
+        return;
+    };
+    let Some((state, _)) = core(app) else {
+        return;
+    };
+    let Some(Ok(hwnd)) = app.get_window(MAIN_WINDOW).map(|w| w.hwnd()) else {
+        return;
+    };
+    let hwnd = hwnd.0 as isize;
+    let _ = app.run_on_main_thread(move || {
+        let st = bar_state(&embedded::state(&state), fullscreen);
+        if let Err(err) = player_bar::show(hwnd, info, st, Box::new(act)) {
+            // Without controls of its own the video needs the page's.
+            tracing::warn!(err, "native player controls unavailable");
+            wake();
+        }
+    });
+}
+
+/// mpv reported something (four times a second).
+pub fn on_state(app: &AppHandle, payload: &Value) {
+    let Some(fullscreen) = WATCH.lock().as_ref().map(|w| w.fullscreen) else {
+        return;
+    };
+    if let Ok(st) = serde_json::from_value::<MpvState>(payload.clone()) {
+        let _ = app.run_on_main_thread(move || player_bar::update(bar_state(&st, fullscreen)));
+    }
+}
+
+/// The controls name the programme on air; the next one may have begun.
+fn next_programme(app: &AppHandle) {
+    let info = WATCH
+        .lock()
+        .as_ref()
+        .and_then(|w| w.play.bar.as_ref().map(|b| b.info(now())));
+    if let Some(info) = info {
+        let _ = app.run_on_main_thread(move || {
+            if player_bar::is_shown() {
+                player_bar::set_info(info);
+            }
+        });
+    }
+}
+
+/// Mouse over the video itself, as the page's player takes it. True when it
+/// was dealt with; a right click opens the page's menu.
+pub fn on_video(kind: &str, payload: &Value) -> bool {
+    if !fills_window() {
+        return false;
+    }
+    match kind {
+        "mpv.click" => act(BarAction::TogglePause),
+        // The two clicks of it have paused and played.
+        "mpv.dblclick" => act(BarAction::ToggleFullscreen),
+        "mpv.wheel" => {
+            let delta = payload.get("delta").and_then(Value::as_f64).unwrap_or(0.0);
+            let volume = APP.get().and_then(core).map(|(s, _)| embedded::state(&s));
+            if let Some(st) = volume {
+                act(BarAction::SetVolume(
+                    (st.volume + delta.clamp(-4.0, 4.0) * WHEEL_STEP).clamp(0.0, 100.0),
+                ));
+            }
+        }
+        _ => return false,
+    }
+    poke();
+    true
+}
+
+fn poke() {
+    if let Some(app) = APP.get() {
+        let _ = app.run_on_main_thread(player_bar::poke);
+    }
+}
+
+/// Does what was pressed, natively or by opening the page for it.
+fn act(action: BarAction) {
+    if WATCH.lock().is_none() {
+        return;
+    }
+    let set = |name: &'static str, value: Value| property(vec![(name, value)]);
+    match action {
+        BarAction::TogglePause => {
+            if let Some((state, _)) = APP.get().and_then(core) {
+                set("pause", json!(!embedded::state(&state).paused));
+            }
+        }
+        BarAction::SeekTo(at) => seek(at, "absolute"),
+        BarAction::SeekBy(by) => seek(by, "relative"),
+        BarAction::GoLive => {
+            let edge = APP
+                .get()
+                .and_then(core)
+                .and_then(|(state, _)| embedded::state(&state).seekable);
+            if let Some(range) = edge {
+                seek(range.end - 1.0, "absolute");
+            }
+        }
+        BarAction::SetVolume(v) if v > 0.0 => {
+            property(vec![("volume", json!(v)), ("mute", json!(false))]);
+        }
+        BarAction::SetVolume(v) => set("volume", json!(v)),
+        BarAction::ToggleMute => {
+            if let Some((state, _)) = APP.get().and_then(core) {
+                set("mute", json!(!embedded::state(&state).muted));
+            }
+        }
+        BarAction::ToggleFullscreen => toggle_fullscreen(),
+        BarAction::ChannelUp => wake_for(json!({"ctl": "channel-up"})),
+        BarAction::ChannelDown => wake_for(json!({"ctl": "channel-down"})),
+        BarAction::Page(ask) => wake_for(page_ask(ask)),
+        BarAction::Back => {
+            if let Some(app) = APP.get().filter(|a| is_fullscreen(a)) {
+                set_fullscreen(app, false);
+            }
+            wake_for(json!({"ctl": "leave"}));
+        }
+    }
+}
+
+fn property(values: Vec<(&'static str, Value)>) {
+    let Some((state, _)) = APP.get().and_then(core) else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        for (name, value) in values {
+            if let Err(err) = embedded::set_property(&state, name, value).await {
+                tracing::debug!(%err, name, "mpv did not take a property");
+            }
+        }
+    });
+}
+
+fn seek(to: f64, how: &'static str) {
+    let Some((state, _)) = APP.get().and_then(core) else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        let _ = embedded::command(&state, vec![json!("seek"), json!(to), json!(how)]).await;
+    });
+}
+
+/// Out of fullscreen it is the full window again; a video that was small in
+/// its page before goes back there.
+fn toggle_fullscreen() {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let on = !is_fullscreen(app);
+    set_fullscreen(app, on);
+    let was_small = WATCH
+        .lock()
+        .as_ref()
+        .is_some_and(|w| !w.play.window_filled());
+    if !on && was_small {
+        wake();
+    }
+}
+
+fn set_fullscreen(app: &AppHandle, on: bool) {
+    if let Some(w) = WATCH.lock().as_mut() {
+        w.fullscreen = on;
+    }
+    if let Some(window) = app.get_window(MAIN_WINDOW) {
+        let _ = window.set_fullscreen(on);
+    }
+}
+
+fn wake_for(ask: Value) {
+    if let Some(w) = WATCH.lock().as_mut() {
+        w.ask = ask;
+    }
+    wake();
 }
 
 /// Puts the video over the whole window, above a page that just opened too.
@@ -212,29 +465,6 @@ pub fn fill(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         let _ = embedded::set_bounds(&state, bounds, Vec::new()).await;
     });
-}
-
-fn cursor() -> Option<(i32, i32)> {
-    let mut p = POINT::default();
-    // SAFETY: GetCursorPos writes into `p`.
-    unsafe { GetCursorPos(&mut p) }.ok()?;
-    Some((p.x, p.y))
-}
-
-/// The mouse moved over the video: its controls are in the page.
-pub fn mouse_moved() {
-    let away = {
-        let watch = WATCH.lock();
-        let Some(from) = watch.as_ref().and_then(|w| w.cursor) else {
-            return;
-        };
-        cursor().is_some_and(|(x, y)| {
-            (x - from.0).abs() > MOUSE_SLACK || (y - from.1).abs() > MOUSE_SLACK
-        })
-    };
-    if away {
-        wake();
-    }
 }
 
 fn wake() {
@@ -276,14 +506,30 @@ unsafe extern "system" fn keys_proc(
 ) -> LRESULT {
     match msg {
         WM_KEYDOWN | WM_SYSKEYDOWN if KEYS.load(Ordering::SeqCst) => {
-            let vk = wparam.0 as u16;
-            if vk == VK_SPACE.0 || vk == VK_MEDIA_PLAY_PAUSE.0 {
-                toggle_pause();
-                return LRESULT(0);
-            }
-            let modifier = [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN];
-            if !modifier.iter().any(|m| m.0 == vk) && msg == WM_KEYDOWN {
-                wake();
+            let vk = wparam.0 as u32;
+            // SAFETY: reads this thread's key state.
+            let down = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;
+            let (ctrl, shift, alt) = (down(VK_CONTROL.0), down(VK_SHIFT.0), down(VK_MENU.0));
+            // Bit 30: the key was down already, so this is a repeat.
+            let repeat = lparam.0 & (1 << 30) != 0;
+            let result = if fills_window() {
+                player_bar::action_for_key(vk, ctrl, shift, alt)
+            } else {
+                KeyResult::WakePage(None)
+            };
+            if result != KeyResult::Ignore && (!repeat || result.repeats()) {
+                match result {
+                    KeyResult::Action(action) => {
+                        act(action);
+                        player_bar::poke();
+                    }
+                    KeyResult::WakePage(Some(ask)) => wake_for(page_ask(ask)),
+                    KeyResult::WakePage(None) => match page_key(vk, ctrl, shift, alt) {
+                        Value::Null => {}
+                        key => wake_for(key),
+                    },
+                    KeyResult::Ignore => {}
+                }
                 return LRESULT(0);
             }
         }
@@ -299,17 +545,6 @@ unsafe extern "system" fn keys_proc(
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
-/// Pauses or plays without the page.
-pub fn toggle_pause() {
-    let Some((state, _)) = APP.get().and_then(core) else {
-        return;
-    };
-    tauri::async_runtime::spawn(async move {
-        let paused = embedded::state(&state).paused;
-        let _ = embedded::set_property(&state, "pause", json!(!paused)).await;
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,7 +554,8 @@ mod tests {
             play: serde_json::from_value(play).unwrap(),
             saved: -1,
             watched: 60,
-            cursor: None,
+            fullscreen: false,
+            ask: Value::Null,
         }
     }
 

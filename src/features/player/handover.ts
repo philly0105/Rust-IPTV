@@ -12,6 +12,7 @@ import type { PlayerSource } from '@/api/types';
 
 import { archiveRequest } from './archiveRequest';
 import { useMediaStore } from './media';
+import { nativeBar, noteControls, type NativeBar } from './nativeBar';
 import { usePipStore } from './pip';
 import { useSleepTimer } from './sleepTimer';
 import { snapshotOf, tracksPosition, usePlayerStore, type PlayerState, type ZapContext } from './store';
@@ -37,13 +38,17 @@ export interface Adoption {
 
 /** What the shell needs to stand in for the page. */
 export interface Handover {
+  /** Fullscreen, or over the whole window. */
   filled: boolean;
+  windowFilled: boolean;
   /** `positions.set` arguments without the position; absent when the item keeps none. */
   position?: Record<string, unknown>;
   /** `stats.record` arguments without the seconds and the day. */
   stats?: Record<string, unknown>;
   /** Open the page again at this position. */
   wakeAt?: number;
+  /** The controls to show over a video that fills the window. */
+  bar?: NativeBar;
 }
 
 /** Something plays or is set up that only a page can go on with. */
@@ -75,14 +80,14 @@ export function handoverOf(key: string | null): { play: Handover; adopt: Adoptio
   const { durationSeconds } = s;
   const vod = !source.isLive;
   if (vod && !(durationSeconds && durationSeconds - s.positionSeconds > END_MARGIN_SECONDS * 1.5)) return null;
-  const play: Handover = { filled: s.isFullscreen || s.isWindowFilled };
+  const play: Handover = { filled: s.isFullscreen || s.isWindowFilled, windowFilled: s.isWindowFilled };
   if (vod && durationSeconds) play.wakeAt = durationSeconds - END_MARGIN_SECONDS;
   if (tracksPosition(source)) {
     play.position = { ref: source.ref, snapshot: snapshotOf(source), ...(source.episodeId ? { episodeId: source.episodeId } : {}) };
     if (durationSeconds) play.position['durationSeconds'] = Math.floor(durationSeconds);
   }
   if (source.ref) play.stats = { ref: source.ref, title: source.title, ...(source.posterUrl ? { posterUrl: source.posterUrl } : {}) };
-  const adopt: Adoption = { key, filled: s.isWindowFilled || s.isFullscreen, fullscreen: s.isFullscreen, queue: s.queue };
+  const adopt: Adoption = { key, filled: s.isWindowFilled, fullscreen: s.isFullscreen, queue: s.queue };
   if (s.zapContext) adopt.zapContext = s.zapContext;
   if (durationSeconds) adopt.durationSeconds = durationSeconds;
   return { play, adopt };
@@ -91,7 +96,10 @@ export function handoverOf(key: string | null): { play: Handover; adopt: Adoptio
 /** Closes the page over the playing video. False when it had to stay. */
 export async function handOver(key: string | null): Promise<boolean> {
   const h = handoverOf(key);
-  if (!h) return false;
+  const { source } = usePlayerStore.getState();
+  if (!h || !source) return false;
+  if (h.play.filled) h.play.bar = await nativeBar(source);
+  if (handoverOf(key)?.adopt.key !== h.adopt.key) return false;
   sessionStorage.setItem(ADOPT_KEY, JSON.stringify(h.adopt));
   try {
     await closePage({ play: h.play, stay: () => handoverOf(key) === null });
@@ -106,6 +114,7 @@ export async function handOver(key: string | null): Promise<boolean> {
 export function bindHandover(key: () => string | null): () => void {
   let quietSince = 0;
   const timer = setInterval(() => {
+    noteControls();
     const quiet = document.querySelector('[data-testid="mpv-player"][data-cinema][data-chrome="hidden"]') !== null && document.querySelector('[role="dialog"], [role="alertdialog"]') === null;
     if (!quiet) {
       quietSince = 0;

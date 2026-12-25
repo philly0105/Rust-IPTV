@@ -4,6 +4,7 @@
 #![cfg(windows)]
 
 use crate::player_bar::{BarInfo, BarLabels, PageAsk};
+use iptv_core::model::EpgProgram;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -126,7 +127,90 @@ pub fn page_key(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Value {
     json!({"key": key, "code": code, "shift": shift, "ctrl": ctrl, "alt": alt})
 }
 
+/// A channel the shell goes to by itself (`watch_zap`).
+#[derive(Debug, Clone, Default)]
+pub struct OnChannel {
+    pub name: String,
+    pub number: Option<i64>,
+    /// What it airs from now on.
+    pub guide: Vec<EpgProgram>,
+    /// Only its name so far.
+    pub passing: bool,
+    /// Parental controls lock it.
+    pub locked: bool,
+    pub favorite: bool,
+    /// Its programmes can be played from their start.
+    pub catch_up: bool,
+    /// A channel was watched before it.
+    pub last_channel: bool,
+}
+
 impl Bar {
+    /// The same controls over another channel.
+    pub fn on_channel(&self, on: &OnChannel) -> Bar {
+        let label = |key: &str| self.labels.get(key).cloned().unwrap_or_default();
+        let number = |n: i64| label("channelNumber").replace("{number}", &n.to_string());
+        let mut bar = self.clone();
+        bar.title.clone_from(&on.name);
+        bar.subtitle = None;
+        bar.channel = Some(on.name.clone());
+        bar.number = on.number.map(number).filter(|n| !n.is_empty());
+        bar.no_guide = match on {
+            OnChannel { locked: true, .. } => Some(label("zapLocked")),
+            OnChannel { passing: true, .. } => None,
+            _ => self.no_guide.clone(),
+        };
+        bar.guide = self.programmes(&on.guide);
+        // The channel's own: subtitles are known once it plays.
+        bar.controls
+            .retain(|c| !["captions", "start-over", "last-channel"].contains(&c.id.as_str()));
+        for c in &mut bar.controls {
+            if c.id == "favorite" {
+                c.on = on.favorite;
+            }
+        }
+        for (id, name, has) in [
+            (
+                "start-over",
+                "startOver",
+                on.catch_up && !on.guide.is_empty(),
+            ),
+            ("last-channel", "lastChannel", on.last_channel),
+        ] {
+            if has {
+                bar.controls.push(Control {
+                    id: id.into(),
+                    label: label(name),
+                    on: false,
+                    disabled: false,
+                });
+            }
+        }
+        bar
+    }
+
+    /// `guideOf` in nativeBar.ts.
+    fn programmes(&self, guide: &[EpgProgram]) -> Vec<Programme> {
+        let at =
+            |t: &str| chrono::DateTime::parse_from_rfc3339(t).map_or(0.0, |t| t.timestamp() as f64);
+        let template = self.labels.get("nextAt");
+        let next = |p: &EpgProgram| {
+            let time = crate::player_bar::clock_text(at(&p.start), &self.locale);
+            template.map(|t| t.replace("{time}", &time).replace("{title}", &p.title))
+        };
+        guide
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Programme {
+                start: at(&p.start),
+                end: at(&p.end),
+                title: p.title.clone(),
+                subtitle: p.description.clone().filter(|d| !d.trim().is_empty()),
+                next: guide.get(i + 1).and_then(next),
+            })
+            .collect()
+    }
+
     /// The bar at `now` (Unix seconds): on live TV with the programme on air.
     pub fn info(&self, now: f64) -> BarInfo {
         let on_air = self.guide.iter().find(|p| p.start <= now && now < p.end);
@@ -253,6 +337,56 @@ mod tests {
             after.channel, None,
             "a channel without a programme is its own headline"
         );
+    }
+
+    #[test]
+    fn another_channel_takes_over_the_controls() {
+        let mut b = bar(true);
+        for (key, text) in [
+            ("channelNumber", "Kanal {number}"),
+            ("lastChannel", "Letzter"),
+            ("zapLocked", "Gesperrt"),
+            ("nextAt", "Um {time}: {title}"),
+        ] {
+            b.labels.insert(key.into(), text.into());
+        }
+        let programme = |start: &str, end: &str, title: &str| -> EpgProgram {
+            serde_json::from_value(
+                json!({"channelId": "x", "start": start, "end": end, "title": title}),
+            )
+            .unwrap()
+        };
+        let mut on = OnChannel {
+            name: "Arte".into(),
+            number: Some(7),
+            passing: true,
+            last_channel: true,
+            ..OnChannel::default()
+        };
+        let passing = b.on_channel(&on).info(150.0);
+        assert_eq!((passing.title.as_str(), passing.next), ("Arte", None));
+        assert_eq!(passing.number.as_deref(), Some("Kanal 7"));
+        assert_eq!(passing.pages, [PageAsk::Next, PageAsk::LastChannel]);
+        on.locked = true;
+        assert_eq!(
+            b.on_channel(&on).info(150.0).next.as_deref(),
+            Some("Gesperrt")
+        );
+        (on.locked, on.passing) = (false, false);
+        assert_eq!(
+            b.on_channel(&on).info(150.0).next.as_deref(),
+            Some("No guide")
+        );
+        on.guide = vec![
+            programme("1970-01-01T00:01:40Z", "1970-01-01T00:03:20Z", "News"),
+            programme("1970-01-01T00:03:20Z", "1970-01-01T00:05:00Z", "Film"),
+        ];
+        let tuned = b.on_channel(&on).info(150.0);
+        assert_eq!(
+            (tuned.title.as_str(), tuned.channel.as_deref()),
+            ("News", Some("Arte"))
+        );
+        assert!(tuned.next.unwrap().ends_with(": Film"));
     }
 
     #[test]

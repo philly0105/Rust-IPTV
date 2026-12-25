@@ -929,6 +929,11 @@ fn unix_now() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
+/// [`clock`] for text made outside the bar.
+pub fn clock_text(unix: f64, locale: &str) -> String {
+    clock(unix, &HSTRING::from(locale))
+}
+
 /// Clock time in the app's language: "8:30 PM", "20:30".
 fn clock(unix: f64, locale: &HSTRING) -> String {
     const TO_1601: f64 = 11_644_473_600.0;

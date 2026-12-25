@@ -36,6 +36,8 @@ mod quit_flush;
 mod watch;
 #[cfg(windows)]
 mod watch_bar;
+#[cfg(windows)]
+mod watch_zap;
 
 use iptv_core::events::{AppEvent, EventSink};
 use iptv_core::logging::LogGuard;

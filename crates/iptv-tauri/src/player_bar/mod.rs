@@ -26,7 +26,7 @@ mod scene;
 mod window;
 
 pub use keys::{action_for_key, KeyResult};
-pub use window::{hide, is_shown, poke, set_info, show, update};
+pub use window::{clock_text, hide, is_shown, poke, set_info, show, update};
 
 /// Something only the page can do or show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

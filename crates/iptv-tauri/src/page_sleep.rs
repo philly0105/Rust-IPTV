@@ -272,6 +272,9 @@ pub fn wake(app: &AppHandle) {
         let mut place = place;
         let filled = watch::fills_window();
         if let Some(left) = tauri::async_runtime::block_on(watch::stop(&app)) {
+            if let Some((channel, opening)) = left.channel {
+                channel.put(&mut place, opening);
+            }
             set_resume(&mut place, left.time);
             set_adoption(&mut place, left.fullscreen);
             if !left.ask.is_null() {
@@ -303,7 +306,7 @@ fn set_adoption(place: &mut Value, fullscreen: bool) {
 }
 
 /// Sets `field` of a record the page keeps as JSON text in sessionStorage.
-fn edit(place: &mut Value, key: &str, field: &str, value: Value) {
+pub fn edit(place: &mut Value, key: &str, field: &str, value: Value) {
     let Some(record) = place.get_mut("session").and_then(|s| s.get_mut(key)) else {
         return;
     };

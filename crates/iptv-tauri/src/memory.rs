@@ -18,7 +18,9 @@
 //! 564k-item library:
 //!
 //! - `--js-flags=--memory-saver-mode`: V8 collects sooner instead of letting
-//!   the heap grow. About 90 MB less in the renderer on every page.
+//!   the heap grow. 90 to 120 MB less in the renderer on every page. With
+//!   `--min-semi-space-size=8` (MB) a page being drawn is collected less
+//!   often, which halves the 10 to 20 ms this mode adds to opening one.
 //! - `--force-gpu-mem-discardable-limit-mb=16`: artwork uploaded to the GPU
 //!   and no longer on screen is dropped past 16 MB. Without it the GPU
 //!   process grew with every page visited (72, 80, 89 MB after each of three

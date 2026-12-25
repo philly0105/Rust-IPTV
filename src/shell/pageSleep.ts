@@ -51,6 +51,9 @@ export function mustStay(): boolean {
 const SCROLL_KEY = 'tsrust.sleepScroll';
 /** How long a list may take to load before its scroll position is given up. */
 const SCROLL_WAIT_MS = 4000;
+/** How long at least it is kept where it was, against what the page still adds above it. */
+const SCROLL_HOLD_MS = 1500;
+const HELD_FRAMES = 6;
 
 type Scrolled = [path: number[], top: number, left: number];
 
@@ -64,8 +67,11 @@ function pathOf(el: Element): number[] {
   return path;
 }
 
+/** A list whose sideways position is in the address (the guide's time) comes back by that alone. */
+const ownsLeft = (e: Element): boolean => e.hasAttribute('data-owns-scroll-left');
+
 function scrolledLists(): Scrolled[] {
-  return [...document.body.querySelectorAll('*')].filter((e) => e.scrollTop > 0 || e.scrollLeft > 0).map((e) => [pathOf(e), e.scrollTop, e.scrollLeft]);
+  return [...document.body.querySelectorAll('*')].filter((e) => e.scrollTop > 0 || (e.scrollLeft > 0 && !ownsLeft(e))).map((e) => [pathOf(e), e.scrollTop, e.scrollLeft]);
 }
 
 /**
@@ -76,26 +82,37 @@ export function restoreScroll(): void {
   const raw = sessionStorage.getItem(SCROLL_KEY);
   sessionStorage.removeItem(SCROLL_KEY);
   if (!raw) return;
-  let left = JSON.parse(raw) as Scrolled[];
-  const until = performance.now() + SCROLL_WAIT_MS;
+  const lists = JSON.parse(raw) as Scrolled[];
+  const from = performance.now();
+  /** Frames in a row that found every list in its place. */
+  let held = 0;
+  let over = lists.length === 0;
   const inputs = ['wheel', 'pointerdown', 'keydown'] as const;
   scrolling = true;
   const stop = (): void => {
-    left = [];
+    over = true;
     scrolling = false;
     for (const type of inputs) window.removeEventListener(type, stop, true);
   };
   for (const type of inputs) window.addEventListener(type, stop, { capture: true, passive: true });
   const step = (): void => {
-    left = left.filter(([path, top, x]) => {
+    if (over) return;
+    let moved = false;
+    for (const [path, top, x] of lists) {
       let el: Element | undefined = document.body;
       for (const i of path) el = el?.children[i];
-      if (!el) return true;
+      const near = (at: number, to: number): boolean => Math.abs(at - to) <= 1;
+      if (el && near(el.scrollTop, top) && (ownsLeft(el) || near(el.scrollLeft, x))) continue;
+      moved = true;
+      if (!el) continue;
       el.scrollTop = top;
-      el.scrollLeft = x;
-      return Math.abs(el.scrollTop - top) > 1 || Math.abs(el.scrollLeft - x) > 1;
-    });
-    if (left.length === 0 || performance.now() > until) stop();
+      if (!ownsLeft(el)) el.scrollLeft = x;
+    }
+    held = moved ? 0 : held + 1;
+    if (held >= HELD_FRAMES) scrolling = false;
+    const now = performance.now() - from;
+    // What a page adds above a list a moment later would push it on (Home's rows): it is held for a while.
+    if (now > SCROLL_WAIT_MS || (now > SCROLL_HOLD_MS && held >= HELD_FRAMES)) stop();
     else requestAnimationFrame(step);
   };
   requestAnimationFrame(step);

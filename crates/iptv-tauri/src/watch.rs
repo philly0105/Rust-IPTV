@@ -26,7 +26,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, WM_KEYDOWN, WM_NCDESTROY, WM_SYSKEYDOWN,
+    FindWindowExW, GetForegroundWindow, GetWindow, KillTimer, PostMessageW, SetTimer, SetWindowPos,
+    GW_HWNDPREV, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_APP, WM_CREATE, WM_KEYDOWN,
+    WM_NCDESTROY, WM_PARENTNOTIFY, WM_SYSKEYDOWN, WM_TIMER,
 };
 
 use crate::pip_state::MAIN_WINDOW;
@@ -116,6 +118,15 @@ pub struct Left {
 }
 
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
+/// The last click on the video: when, and whether it was paused before.
+static CLICKED: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+/// How long the double click that follows it may take.
+const DOUBLE_CLICK: Duration = Duration::from_millis(600);
+/// A page opens over the video: until it takes over, the video stays on top.
+static ON_TOP: AtomicBool = AtomicBool::new(false);
+/// Main window message: lift the video ([`ON_TOP`]).
+const LIFT: u32 = WM_APP + 0x51;
+const LIFT_TIMER: usize = 0x7774;
 /// The main window's keys come here only while there is no page.
 static KEYS: AtomicBool = AtomicBool::new(false);
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
@@ -365,6 +376,7 @@ pub async fn stop(app: &AppHandle, wait: Duration) -> Option<Left> {
 /// `invoke('page_took_over')`: the page plays the video now.
 #[tauri::command]
 pub fn page_took_over(app: AppHandle) {
+    ON_TOP.store(false, Ordering::SeqCst);
     hide_bar(&app);
 }
 
@@ -522,9 +534,22 @@ pub fn on_video(kind: &str, payload: &Value) -> bool {
         return false;
     }
     match kind {
-        "mpv.click" => act(BarAction::TogglePause),
-        // The two clicks of it have paused and played.
-        "mpv.dblclick" => act(BarAction::ToggleFullscreen),
+        "mpv.click" => {
+            let paused = APP
+                .get()
+                .and_then(core)
+                .map(|(s, _)| embedded::state(&s).paused);
+            *CLICKED.lock() = paused.map(|paused| (Instant::now(), paused));
+            act(BarAction::TogglePause);
+        }
+        "mpv.dblclick" => {
+            // Its first click came alone and changed the play state: put it back.
+            let first = CLICKED.lock().take();
+            if let Some((_, paused)) = first.filter(|(at, _)| at.elapsed() < DOUBLE_CLICK) {
+                property(vec![("pause", json!(paused))]);
+            }
+            act(BarAction::ToggleFullscreen);
+        }
         "mpv.wheel" => {
             let delta = payload.get("delta").and_then(Value::as_f64).unwrap_or(0.0);
             let volume = APP.get().and_then(core).map(|(s, _)| embedded::state(&s));
@@ -700,6 +725,43 @@ fn take_keys(app: &AppHandle) {
     });
 }
 
+/// Keeps the video above a page that opens now, until the page takes over (or
+/// for a few seconds).
+pub fn stay_on_top(app: &AppHandle) {
+    let Some(Ok(hwnd)) = app.get_window(MAIN_WINDOW).map(|w| w.hwnd()) else {
+        return;
+    };
+    let raw = hwnd.0 as isize;
+    ON_TOP.store(true, Ordering::SeqCst);
+    let _ = app.run_on_main_thread(move || {
+        // SAFETY: a timer on the main window, on its own thread.
+        unsafe { SetTimer(Some(HWND(raw as *mut _)), LIFT_TIMER, 10, None) };
+    });
+    tauri::async_runtime::spawn(async {
+        tokio::time::sleep(BAR_LINGER).await;
+        ON_TOP.store(false, Ordering::SeqCst);
+    });
+}
+
+fn lift(main: HWND, again: bool) {
+    if !ON_TOP.load(Ordering::SeqCst) {
+        return;
+    }
+    // SAFETY: plain window calls on the thread that owns both windows.
+    unsafe {
+        let video = FindWindowExW(Some(main), None, crate::mpv_window::CLASS_NAME, None);
+        if let Ok(video) = video {
+            if GetWindow(video, GW_HWNDPREV).is_ok() {
+                let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                let _ = SetWindowPos(video, Some(HWND_TOP), 0, 0, 0, 0, keep);
+            }
+        }
+        if again {
+            let _ = PostMessageW(Some(main), LIFT, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
 unsafe extern "system" fn keys_proc(
     hwnd: HWND,
     msg: u32,
@@ -709,6 +771,20 @@ unsafe extern "system" fn keys_proc(
     _data: usize,
 ) -> LRESULT {
     match msg {
+        // The new page's window appears above the video, and is put there once
+        // more right after: lift the video now, and before anything is painted.
+        WM_PARENTNOTIFY if (wparam.0 & 0xffff) as u32 == WM_CREATE => lift(hwnd, true),
+        LIFT => lift(hwnd, false),
+        WM_TIMER if wparam.0 == LIFT_TIMER => {
+            lift(hwnd, false);
+            if !ON_TOP.load(Ordering::SeqCst) {
+                // SAFETY: our own timer on this window.
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), LIFT_TIMER);
+                }
+            }
+            return LRESULT(0);
+        }
         WM_KEYDOWN | WM_SYSKEYDOWN if KEYS.load(Ordering::SeqCst) => {
             let vk = wparam.0 as u32;
             // SAFETY: reads this thread's key state.

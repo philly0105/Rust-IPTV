@@ -58,8 +58,23 @@ export interface NativeBar {
 const GUIDE_HOURS = 8;
 const text = (selector: string): string | undefined => document.querySelector(selector)?.textContent?.trim() || undefined;
 
-let controls: BarControl[] = [];
-let shown: { url: string; title?: string; subtitle?: string; number?: string } | null = null;
+interface Seen {
+  controls: BarControl[];
+  shown: { url: string; title?: string; subtitle?: string; number?: string } | null;
+}
+
+/** sessionStorage: {@link Seen}, for a page opened again that never shows its controls before it closes. */
+const SEEN_KEY = 'player.controls';
+
+function seenBefore(): Seen {
+  try {
+    return JSON.parse(sessionStorage.getItem(SEEN_KEY) ?? 'null') as Seen | null ?? { controls: [], shown: null };
+  } catch {
+    return { controls: [], shown: null };
+  }
+}
+
+let { controls, shown } = seenBefore();
 
 /** Remembers the controls while they show; hidden ones are not in the page to be read. */
 export function noteControls(): void {
@@ -76,6 +91,7 @@ export function noteControls(): void {
   const subtitle = text('[data-testid="player-subtitle"]');
   const title = text('[data-testid="player-title"]');
   shown = { url, ...(title ? { title } : {}), ...(subtitle ? { subtitle } : {}), ...(number ? { number } : {}) };
+  sessionStorage.setItem(SEEN_KEY, JSON.stringify({ controls, shown } satisfies Seen));
 }
 
 /** `--color-accent-solid`, whatever notation the theme writes it in. */

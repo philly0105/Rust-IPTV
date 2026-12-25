@@ -458,6 +458,9 @@ pub fn wake(app: &AppHandle) {
     std::thread::spawn(move || {
         let mut place = place;
         let filled = watch::fills_window();
+        if filled {
+            watch::stay_on_top(&app);
+        }
         keep_volume(&app, &mut place);
         if !STATE.lock().queued.is_empty() {
             // The page loads its player, which most events are for, at once.

@@ -2357,6 +2357,7 @@ export function EpgGridPage() {
             <DigitOsd state={osd} />
             <div
               ref={scroller}
+              data-owns-scroll-left=""
               role="grid"
               aria-label={title}
               aria-rowcount={count + 1}

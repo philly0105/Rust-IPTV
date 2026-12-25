@@ -103,3 +103,55 @@ describe('Tooltip props (84ab291a: a shown tooltip with JSX content re-rendered 
     fc.assert(fc.property(fc.array(fc.string({ minLength: 1, maxLength: 8 }).filter((s) => s.trim() === s && s !== ''), { minLength: 1, maxLength: 5 }), run), { numRuns: 30 });
   });
 });
+
+describe('Tooltip on a control that a press opened under the pointer', () => {
+  const at = (x: number, y: number) => ({ clientX: x, clientY: y });
+  const wait = () => act(() => new Promise((r) => setTimeout(r, 5)));
+
+  /** Presses at 111,327, then opens a layer whose button has a tooltip, and tells what Escape reached. */
+  const open = async () => {
+    const onLayer = vi.fn();
+    fireEvent(document.body, new MouseEvent('pointerdown', { bubbles: true, ...at(111, 327) }));
+    await wait();
+    render(
+      <div onKeyDown={(e) => e.key === 'Escape' && onLayer()}>
+        <Tooltip content="Add to favorites" delay={0}>
+          <button type="button">Favorite</button>
+        </Tooltip>
+      </div>,
+    );
+    return { btn: screen.getByRole('button', { name: 'Favorite' }), onLayer };
+  };
+
+  it('stays away while the pointer rests, so the first Escape goes to the layer', async () => {
+    const { btn, onLayer } = await open();
+    fireEvent.mouseEnter(btn, at(111, 327));
+    await wait();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.keyDown(btn, { key: 'Escape' });
+    expect(onLayer).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows once the pointer moves on it, and not after the pointer has left', async () => {
+    const { btn } = await open();
+    fireEvent.mouseEnter(btn, at(111, 327));
+    fireEvent.mouseMove(btn, at(111, 327));
+    await wait();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.mouseMove(btn, at(112, 327));
+    await wait();
+    expect(screen.getByRole('tooltip').textContent).toBe('Add to favorites');
+    fireEvent.keyDown(btn, { key: 'Escape' });
+    fireEvent.mouseLeave(btn);
+    fireEvent.mouseMove(btn, at(113, 327));
+    await wait();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('shows at once when the pointer came to it from elsewhere', async () => {
+    const { btn } = await open();
+    fireEvent.mouseEnter(btn, at(140, 340));
+    await wait();
+    expect(screen.getByRole('tooltip').textContent).toBe('Add to favorites');
+  });
+});

@@ -76,6 +76,23 @@ let leaving: (() => void) | null = null;
  * that follows a touch is ignored.
  */
 let lastPointerType = '';
+/**
+ * The last press. What it opens can put a control under the pointer (the player over the page whose
+ * Watch was pressed), and the browser sends that control a mouseenter although nobody pointed at it.
+ * Its tooltip waits until the pointer moves: it would cover what was just opened, and take the
+ * Escape meant to close it.
+ */
+let press: { x: number; y: number; at: number } | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      press = { x: e.clientX, y: e.clientY, at: performance.now() };
+    },
+    { capture: true, passive: true },
+  );
+}
+const atPress = (e: { clientX: number; clientY: number }) => press !== null && e.clientX === press.x && e.clientY === press.y;
 
 interface Size {
   width: number;
@@ -161,7 +178,8 @@ export interface TooltipTriggerProps {
 }
 
 /**
- * Tooltip behaviour for any trigger: shown on hover (after `delay`) and on keyboard focus;
+ * Tooltip behaviour for any trigger: shown on hover (after `delay`; on one that came up under a
+ * resting pointer, once the pointer moves) and on keyboard focus;
  * Escape, a pointer press, blur, or scrolling hides it. It stays while the pointer is on the
  * trigger or on the tooltip, and closes a moment after it leaves both (TOOLTIP_CLOSE_MS).
  * Returns the props for the trigger and the tooltip node (portaled, so it can sit anywhere in the
@@ -186,6 +204,10 @@ export function useTooltip({
   const tipRef = useRef<HTMLDivElement>(null);
   /** Shown because keyboard focus reached the trigger (it then follows focus), not by the pointer. */
   const viaFocus = useRef(false);
+  /** When the trigger came onto the page, to tell whether the last press opened it. */
+  const attachedAt = useRef(0);
+  /** Stops waiting for the pointer to move on a trigger that came up under it. */
+  const stopWaiting = useRef<(() => void) | null>(null);
   /** The pointer has left the trigger and the tooltip: `timer` closes it after TOOLTIP_CLOSE_MS. */
   const closing = useRef(false);
 
@@ -194,6 +216,7 @@ export function useTooltip({
   const hide = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    stopWaiting.current?.();
     viaFocus.current = false;
     closing.current = false;
     if (leaving === hide) leaving = null;
@@ -224,6 +247,7 @@ export function useTooltip({
     timer.current = setTimeout(hide, TOOLTIP_CLOSE_MS);
   };
   const show = (immediate: boolean) => {
+    stopWaiting.current?.();
     if (!enabled) return;
     stay();
     if (timer.current) clearTimeout(timer.current);
@@ -236,10 +260,23 @@ export function useTooltip({
     if (immediate || Date.now() - lastHiddenAt < WARM_MS) run();
     else timer.current = setTimeout(run, delay);
   };
+  /** Shows once the pointer moves on `trigger`. */
+  const showOnMove = (trigger: HTMLElement) => {
+    stopWaiting.current?.();
+    const onMove = (e: globalThis.MouseEvent) => {
+      if (!atPress(e)) show(false);
+    };
+    trigger.addEventListener('mousemove', onMove);
+    stopWaiting.current = () => {
+      trigger.removeEventListener('mousemove', onMove);
+      stopWaiting.current = null;
+    };
+  };
 
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
+      stopWaiting.current?.();
       if (leaving === hide) leaving = null;
     },
     [hide],
@@ -306,6 +343,7 @@ export function useTooltip({
   // Stable, so a trigger's merged ref (useMergedRef) stays the same between renders.
   const setAnchor = useCallback((el: HTMLElement | null) => {
     anchor.current = el;
+    if (el) attachedAt.current = performance.now();
   }, []);
   const shown = enabled && rect !== null;
   const triggerProps: TooltipTriggerProps = {
@@ -314,11 +352,12 @@ export function useTooltip({
     onPointerEnter: (e) => {
       lastPointerType = e.pointerType;
     },
-    onMouseEnter: () => {
+    onMouseEnter: (e) => {
       if (lastPointerType === 'touch') return;
       // The pointer passing over a tooltip that already follows focus leaves it a focus one.
       if (!(viaFocus.current && rect)) viaFocus.current = false;
-      show(false);
+      if (!rect && press && attachedAt.current > press.at && atPress(e)) showOnMove(e.currentTarget);
+      else show(false);
     },
     onMouseLeave: leave,
     onPointerDown: hide,

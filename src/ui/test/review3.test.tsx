@@ -176,7 +176,8 @@ describe('keyboard-tooltip-blocks-back: one Escape goes Back from a keyboard-foc
         <Page onBack={back} />
       </MemoryRouter>,
     );
-    fireEvent.mouseEnter(screen.getByRole('link', { name: 'Guide' }));
+    // From elsewhere: the last press of the tests before was at 0,0, and the link came after it.
+    fireEvent.mouseEnter(screen.getByRole('link', { name: 'Guide' }), { clientX: 40, clientY: 20 });
     expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toBeTruthy();
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(screen.queryByRole('tooltip')).toBeNull();

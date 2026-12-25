@@ -5,16 +5,19 @@
     <string name="home_rail_resume">Continue watching</string>
     <string name="home_rail_fav_channels">Favorite channels</string>
     <string name="home_rail_recent_channels">Recently watched channels</string>
+    <string name="home_rail_up_next">Up next</string>
+    <string name="home_rail_on_now">On now</string>
     <string name="home_rail_my_list">My List</string>
-    <string name="home_rail_recent_movies">Recently added movies</string>
-    <string name="home_rail_recent_series">Recently added series</string>
-    <string name="home_kicker_resume">CONTINUE WATCHING</string>
-    <string name="home_kicker_new">RECENTLY ADDED</string>
+    <string name="home_rail_recent_movies">New movies</string>
+    <string name="home_rail_recent_series">New shows</string>
+    <string name="home_kicker_resume">Continue watching</string>
+    <string name="home_kicker_new">Recently added</string>
+    <string name="home_kicker_saved">From My List</string>
     <string name="home_left">%1$s left</string>
     <string name="home_resume_at">Resume at %1$s</string>
     <string name="home_empty_title">Your Home fills up as you watch</string>
     <string name="home_empty_body">Channels you watch, titles you start and anything you add to My List show up here.</string>
-    <string name="home_browse_live">Browse Live TV</string>
+    <string name="home_browse_live">Browse live channels</string>
     <string name="home_preparing">Getting your lists ready…</string>
     <string name="home_preparing_stage">%1$s: %2$s</string>
     <string name="home_preparing_count">%1$s: %2$s %3$d of %4$d</string>
@@ -58,7 +61,7 @@
     <string name="home_search_no_results_body">Check the spelling or try fewer words. A new title shows up after its source refreshes.</string>
     <string name="home_search_channels">Channels</string>
     <string name="home_search_movies">Movies</string>
-    <string name="home_search_series">Series</string>
+    <string name="home_search_series">Shows</string>
     <string name="home_search_section">%1$s %2$d</string>
     <string name="home_search_recent">Recent searches</string>
     <string name="home_search_full_keyboard">Full keyboard</string>
@@ -91,9 +94,4 @@
     <string name="home_library_clear_body">This removes everything in %1$s. It can\'t be undone.</string>
     <string name="home_library_clear_confirm">Clear</string>
     <string name="home_hint_top">Top</string>
-    <string name="home_rail_library">Your library</string>
-    <string name="home_tile_favorites">Channels and titles</string>
-    <string name="home_tile_mylist">Saved to watch later</string>
-    <string name="home_tile_resume">Everything you started</string>
-    <string name="home_tile_recent">Channels, newest first</string>
 </resources>

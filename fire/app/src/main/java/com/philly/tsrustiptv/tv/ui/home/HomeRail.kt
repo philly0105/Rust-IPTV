@@ -1,25 +1,19 @@
-// A titled row of cards that scrolls sideways, and its two cards (a port of the Roku HomeRail and
-// HomeCard): a 2:3 poster with a resume bar, a watched tick, and title and subtitle under it; or a
-// channel tile with the logo plate, quality, name, what's on and its progress. A focused card grows
-// (Tsr.layout.focusScale) inside its accent ring.
+// A titled row of cards that scrolls sideways, and its cards: a 2:3 poster with a resume bar and a
+// watched tick, whose title shows under it with focus; or a 16:9 card, of a half-watched title or of
+// a channel, with two lines under it. A focused card grows (Tsr.layout.focusScale) inside its ring.
 //
 // Left and Right move along the row (Right stops at the last card; Left from the first card
 // leaves the row), Rewind and Fast forward jump a page, Select, Play and Menu go to the screen.
 // The screen moves between rows itself, so each row keeps its own place.
 package com.philly.tsrustiptv.tv.ui.home
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,38 +21,33 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.philly.tsrustiptv.core.Home
 import com.philly.tsrustiptv.core.HomeCard
+import com.philly.tsrustiptv.core.Kind
 import com.philly.tsrustiptv.core.NowPatch
-import com.philly.tsrustiptv.core.qualityLabel
 import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.isChannelDownKey
@@ -70,33 +59,24 @@ import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.isRewKey
 import com.philly.tsrustiptv.tv.ui.isRightKey
 import com.philly.tsrustiptv.tv.ui.onKeys
+import com.philly.tsrustiptv.tv.ui.widgets.CardLines
+import com.philly.tsrustiptv.tv.ui.widgets.CardProgress
 import com.philly.tsrustiptv.tv.ui.widgets.CellPicture
-import com.philly.tsrustiptv.tv.ui.widgets.LogoPlate
-import com.philly.tsrustiptv.tv.ui.widgets.ProgressBar
-import com.philly.tsrustiptv.tv.ui.widgets.TsrShape
+import com.philly.tsrustiptv.tv.ui.widgets.ChannelCard
+import com.philly.tsrustiptv.tv.ui.widgets.MediaCard
+import com.philly.tsrustiptv.tv.ui.widgets.Still
+import com.philly.tsrustiptv.tv.ui.widgets.WatchedMark
 import com.philly.tsrustiptv.tv.ui.widgets.defaultFocus
-import com.philly.tsrustiptv.tv.ui.widgets.focusRing
 import kotlinx.coroutines.launch
 
 /** Gap between a rail and the next row, in dp. */
 const val RAIL_GAP = 20
 
 /**
- * How far a rail's cards may draw left of the rail, in dp: the first card grows on focus, and a
- * scrolling row clips what it draws along its length.
+ * How far a rail's cards may draw left of the rail, in dp: the first card grows on focus and has
+ * its ring around it, and a scrolling row clips what it draws along its length.
  */
-private val BLEED = 8.dp
-
-/** The element grows to `Tsr.layout.focusScale` while `focused`, animated. */
-@Composable
-fun Modifier.focusGrow(focused: Boolean): Modifier {
-    val layout = Tsr.layout
-    val scale by animateFloatAsState(if (focused) layout.focusScale else 1f, tween(layout.focusMs), label = "grow")
-    return graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
-}
+private val BLEED = 12.dp
 
 /** Focus on `requester`, false when it isn't on screen (yet). */
 fun tryFocus(requester: FocusRequester): Boolean = try {
@@ -233,8 +213,8 @@ fun HomeRailRow(
             itemsIndexed(cards, key = { _, card -> card.key }) { index, card ->
                 val place = Modifier.focusRequester(state.requester(card.key)).defaultFocus(defaultFocus && index == 0)
                 val onFocus = { focused: Boolean -> if (focused) state.focusIndex = index }
-                if (cardType == HomeCard.CHANNEL) {
-                    ChannelTile(card, now[card.key], place, { onSelect(card) }, { onMenu(card) }, onFocus)
+                if (cardType != HomeCard.POSTER) {
+                    WideTile(card, now[card.key], cardType, place, { onSelect(card) }, { onMenu(card) }, onFocus)
                 } else {
                     PosterTile(card, place, { onSelect(card) }, { onMenu(card) }, onFocus)
                 }
@@ -243,78 +223,60 @@ fun HomeRailRow(
     }
 }
 
+/** A poster carries no words of its own: the focused one shows its title, year and the like under it. */
 @Composable
 private fun PosterTile(card: HomeCard, modifier: Modifier, onClick: () -> Unit, onMenu: () -> Unit, onFocus: (Boolean) -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val colors = Tsr.colors
     val metrics = Home.cardMetrics(HomeCard.POSTER)
-    Column(Modifier.width(metrics.w.dp).focusGrow(focused)) {
-        Box(
-            modifier
-                .size(metrics.w.dp, metrics.h.dp)
-                .focusRing(onClick, onMenu, onFocus = {
-                    focused = it
-                    onFocus(it)
-                })
-                .clip(TsrShape)
-                .background(colors.surface2),
-            contentAlignment = Alignment.Center,
-        ) {
+    MediaCard(
+        metrics.w.dp, metrics.h.dp, onClick, modifier, onMenu, onFocus,
+        caption = { focused ->
+            if (focused) {
+                Text(
+                    if (card.subtitle.isEmpty()) card.title else card.title + " · " + card.subtitle, Modifier.padding(top = 8.dp),
+                    style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxSize().background(colors.surface2), contentAlignment = Alignment.Center) {
             Text(
                 card.title, Modifier.padding(6.dp), style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = colors.fgSubtle,
                 textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
-            if (card.image.isNotEmpty()) {
-                AsyncImage(model = CellPicture(card.image), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-            if (card.watched) {
-                Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(18.dp).clip(CircleShape).background(colors.success), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(12.dp), tint = colors.bg)
-                }
-            }
-            if (card.progress > 0) {
-                ProgressBar(card.progress.toFloat(), Modifier.align(Alignment.BottomCenter).fillMaxWidth(), trackColor = colors.scrim)
-            }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(card.title, style = Tsr.type.caption, fontWeight = FontWeight.Medium, color = if (focused) colors.fg else colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(card.subtitle, style = Tsr.type.caption, color = colors.fgSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (card.image.isNotEmpty()) {
+            AsyncImage(model = CellPicture(card.image), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        if (card.watched) WatchedMark(Modifier.align(Alignment.TopEnd))
+        if (card.progress > 0) CardProgress(card.progress.toFloat())
     }
 }
 
+/**
+ * A 16:9 card with two lines under it: a half-watched title (its picture, its name, "Resume" and
+ * what is left) or a channel (its own card, what is on, and its name beside the red dot). A channel
+ * whose guide says nothing shows its name and group.
+ */
 @Composable
-private fun ChannelTile(card: HomeCard, now: NowPatch?, modifier: Modifier, onClick: () -> Unit, onMenu: () -> Unit, onFocus: (Boolean) -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val colors = Tsr.colors
-    val progress = now?.progress ?: card.progress
-    val metrics = Home.cardMetrics(HomeCard.CHANNEL)
-    Box(
-        modifier
-            .focusGrow(focused)
-            .size(metrics.w.dp, metrics.h.dp)
-            .focusRing(onClick, onMenu, onFocus = {
-                focused = it
-                onFocus(it)
-            })
-            .clip(TsrShape)
-            .background(if (focused) colors.selected else colors.surface2),
+private fun WideTile(card: HomeCard, now: NowPatch?, cardType: String, modifier: Modifier, onClick: () -> Unit, onMenu: () -> Unit, onFocus: (Boolean) -> Unit) {
+    val metrics = Home.cardMetrics(cardType)
+    if (card.kind == Kind.LIVE) {
+        ChannelCard(
+            card.title, card.image, onClick, modifier, metrics.w.dp, metrics.h.dp, onMenu, onFocus,
+            now = now?.subtitle ?: "", progress = (now?.progress ?: 0.0).toFloat(), group = card.subtitle, quality = card.quality,
+        )
+        return
+    }
+    MediaCard(
+        metrics.w.dp, metrics.h.dp, onClick, modifier, onMenu, onFocus,
+        caption = {
+            // "Resume at 4:05", for a title of unknown length, says it already.
+            val line = if (card.duration <= 0 || card.subtitle.isEmpty()) card.subtitle else stringResource(R.string.home_action_resume) + " · " + card.subtitle
+            CardLines(card.title, line)
+        },
     ) {
-        Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 9.dp)) {
-            Row {
-                LogoPlate(card.image, card.title)
-                Spacer(Modifier.weight(1f))
-                val quality = qualityLabel(card.quality)
-                if (quality.isNotEmpty()) Text(quality, style = Tsr.type.caption, fontWeight = FontWeight.Bold, color = colors.fgSubtle)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(card.title, style = Tsr.type.body, fontWeight = FontWeight.Medium, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                now?.subtitle ?: card.subtitle, style = Tsr.type.caption, color = if (focused) colors.fg else colors.fgMuted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (progress > 0) {
-            ProgressBar(progress.toFloat(), Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = 5.dp).fillMaxWidth(), height = 2.dp)
-        }
+        Still(card.image, card.title, Modifier.fillMaxSize(), poster = true)
+        if (card.progress > 0) CardProgress(card.progress.toFloat())
     }
 }

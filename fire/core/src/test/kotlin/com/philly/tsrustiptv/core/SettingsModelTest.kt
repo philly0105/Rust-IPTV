@@ -20,10 +20,7 @@ class SettingsModelTest {
     private val store = Store(storeDir, async = false)
     private val par = Parental(store)
     private val accents = listOf("Amber", "Teal", "Violet", "Rose", "Lime", "Sky", "Coral").map { AccentName(it.lowercase(), it) }
-    private val themes = listOf(
-        ThemeName("midnight", "Midnight"), ThemeName("oled", "OLED Black"), ThemeName("graphite", "Graphite"), ThemeName("cinema", "Cinema"),
-        ThemeName("nord", "Nord"), ThemeName("evergreen", "Evergreen"), ThemeName("daylight", "Daylight"),
-    )
+    private val themes = listOf(ThemeName("dark", "Dark"), ThemeName("light", "Light"), ThemeName("oled", "OLED Black"))
     private val set = SettingsModel(store, par, AppWords, accents, themes)
 
     /** The app's string resources, by the name [settingsResourceName] gives a key. */
@@ -92,11 +89,11 @@ class SettingsModelTest {
         assertEquals("Clock", set.choiceTitle("timeFormat"))
 
         val themeChoices = set.choices("theme")
-        assertEquals(7, themeChoices.size)
-        assertEquals("OLED Black", themeChoices[1].label)
-        assertEquals("True black for OLED screens and dark rooms.", themeChoices[1].desc)
-        assertEquals("", themeChoices[1].swatch)
-        assertEquals("Daylight", set.choiceLabel("theme", "daylight"))
+        assertEquals(3, themeChoices.size)
+        assertEquals("OLED Black", themeChoices[2].label)
+        assertEquals("True black for OLED screens and dark rooms.", themeChoices[2].desc)
+        assertEquals("", themeChoices[2].swatch)
+        assertEquals("Light", set.choiceLabel("theme", "light"))
     }
 
     @Test fun playback() {
@@ -189,28 +186,33 @@ class SettingsModelTest {
         var rows = set.rows("appearance")
         assertEquals("theme,accent,timeFormat", rows.ids())
         assertEquals("picker", rows.row("theme").kind)
-        assertEquals("Midnight", rows.row("theme").value)
-        assertEquals("midnight", set.themeId())
+        assertEquals("Dark", rows.row("theme").value)
+        assertEquals("dark", set.themeId())
         assertEquals("picker", rows.row("accent").kind)
         assertEquals("Amber", rows.row("accent").value)
         assertEquals("amber", rows.row("accent").swatch)
         assertEquals("choice", rows.row("timeFormat").kind)
-        store.setSetting("theme", "daylight")
+        store.setSetting("theme", "light")
         store.setSetting("accent", "sky")
         store.setSetting("timeFormat", "24h")
         rows = set.rows("appearance")
-        assertEquals("Daylight", rows.row("theme").value)
-        assertEquals("daylight", set.themeId())
+        assertEquals("Light", rows.row("theme").value)
+        assertEquals("light", set.themeId())
         assertEquals("Sky", rows.row("accent").value)
         assertEquals("sky", rows.row("accent").swatch)
         assertEquals("24-hour (21:30)", rows.row("timeFormat").value)
         // A theme or accent the app doesn't know shows as the first, which is what the app draws.
         store.setSetting("theme", "sepia")
         store.setSetting("accent", "mauve")
-        assertEquals("Midnight", set.rows("appearance").row("theme").value)
-        assertEquals("midnight", set.themeId())
+        assertEquals("Dark", set.rows("appearance").row("theme").value)
+        assertEquals("dark", set.themeId())
         assertEquals("Amber", set.rows("appearance").row("accent").value)
         assertEquals("amber", set.rows("appearance").row("accent").swatch)
+        // One an earlier version saved shows as the theme it is drawn in.
+        for ((old, now) in listOf("daylight" to "light", "midnight" to "dark", "nord" to "dark", "oled" to "oled")) {
+            store.setSetting("theme", old)
+            assertEquals(old, now, set.themeId())
+        }
     }
 
     @Test fun filters() {

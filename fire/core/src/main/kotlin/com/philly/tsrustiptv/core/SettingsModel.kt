@@ -232,15 +232,15 @@ class SettingsModel(
 
     fun choiceTitle(key: String): String = t("set.choose.$key")
 
-    /** The id of the accent in use (amber for an unknown one, as the theme does). */
+    /** The id of the accent in use (the first, which follows the picture, for an unknown one). */
     fun accentId(): String {
         val id = store.str("accent")
         return if (accents.any { it.id == id }) id else accents.firstOrNull()?.id ?: ""
     }
 
-    /** The id of the theme in use (Midnight, the first, for an unknown one, as the app does). */
+    /** The id of the theme in use (one saved by an earlier version, or unknown, is read as the app reads it). */
     fun themeId(): String {
-        val id = store.str("theme")
+        val id = RoomTheme.of(store.str("theme")).id
         return if (themes.any { it.id == id }) id else themes.firstOrNull()?.id ?: ""
     }
 

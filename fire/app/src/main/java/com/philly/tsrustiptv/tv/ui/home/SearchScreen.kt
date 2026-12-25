@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -564,10 +565,11 @@ private fun SearchField(text: String, onClick: () -> Unit, modifier: Modifier, o
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(FIELD_H.dp),
         onMenu = onClick,
-        background = colors.surface2,
+        shape = RoundedCornerShape(50),
+        background = colors.deep,
         onFocus = onFocus,
     ) { focused ->
-        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(20.dp),
                 tint = if (focused || text.isNotEmpty()) colors.accentText else colors.fgSubtle,

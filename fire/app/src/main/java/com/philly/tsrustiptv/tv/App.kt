@@ -42,9 +42,11 @@ import com.philly.tsrustiptv.core.isStale
 import com.philly.tsrustiptv.core.nowSec
 import com.philly.tsrustiptv.tv.debug.DebugSources
 import com.philly.tsrustiptv.tv.player.PlayerEngine
+import com.philly.tsrustiptv.tv.ui.RoomLight
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.errorText
 import com.philly.tsrustiptv.tv.ui.syncDoneText
+import com.philly.tsrustiptv.tv.ui.warmFaces
 import com.philly.tsrustiptv.tv.ui.widgets.CellPictures
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -210,6 +212,9 @@ class App : Application() {
                 streaming = DebugSources.queries(streamingIndex)
                 featured = DebugSources.featured(FeaturedDetails(catalog, cache, parental, store))
                 epg = EpgService(catalog, cache, store, http)
+                // The room the last run ended in, and the typeface, before the first screen draws.
+                launch { RoomLight.restore(this@App) }
+                launch { warmFaces(this@App) }
                 importSources()
             }
             ready.complete(Unit)

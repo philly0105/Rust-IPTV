@@ -21,11 +21,31 @@ What differs:
 - Gzipped playlists and XMLTV guides are read.
 - Up to 20 sources.
 - A Streaming tab (below).
+- The look of the desktop app (below).
+
+## The interface
+
+It is the desktop app's: the places in a bar along the top (Home, Live, Guide, Movies, Shows,
+Streaming, Library, Search, and Settings at the end), a picture at the head of the page, and the app
+in the colour of that picture. **Settings > Appearance** keeps one of six colours instead, and has
+three themes: Dark, Light (the same room, brighter) and OLED Black.
+
+- **Home** opens on up to six picks: what you left half-watched, a favourite channel, My List, new
+  titles. Rest on one of the small stills to open it at the top; it stays until you pick another.
+  Under them are Up next, On now, New movies, New shows and My List.
+- **Live** has the channel you are on at the top, with its preview, over the groups and a wall of
+  channel cards that show what is on. The **Guide** shows the programme you are on over a grid as
+  wide as the screen.
+- **Movies** and **Shows** are walls of posters under one row of categories. A title's page is its
+  picture with the words and buttons over it.
+
+The desktop app's Game Day page is not here: it needs scores from ESPN, a service this app does not
+use.
 
 ## Streaming
 
 Many playlists sort their movies and series into categories named after a streaming service
-(`NETFLIX MOVIES`, `DISNEY+ SERIES`, `APPLE+ KIDS`). The Streaming tab, between Series and Search,
+(`NETFLIX MOVIES`, `DISNEY+ SERIES`, `APPLE+ KIDS`). The Streaming tab, between Shows and Library,
 gathers them for twelve services: Netflix, Disney+, Apple TV+, Prime Video, HBO Max, Hulu,
 Paramount+, Peacock, Showtime, Discovery+, Crunchyroll and Viaplay. It opens on a wall with a tile
 for each service your sources name, the one with most titles first. A service none of your
@@ -72,20 +92,20 @@ services' own fonts or logos; **Settings > About > Fonts** shows their licences.
 
 ## On the remote
 
-- **Left** from the leftmost column opens the menu; **Right** or **Back** closes it.
-- **Back** goes back a screen, to Home from another menu screen, and asks before leaving on Home.
-- On Home, **Up** from the top row goes to the tabs; **Back** from a lower row returns to the top,
-  and from the top row to the tabs. The Your library tiles under the hero open Library on
-  Favorites, My List, Continue watching or Recently watched; **Back** there returns Home.
+- **Up** from the top of a page goes to the bar; **Left/Right** there open the place you rest on,
+  and **Down** or **Select** goes into it.
+- **Back** goes back a screen, to Home from another place in the bar, and asks before leaving on Home.
+- On Home, **Down** from the buttons goes to the picks and on to the rows; **Back** from a lower row
+  returns to the top, and from the top row to the bar.
 - **Menu** (or holding **Select**) opens a menu for whatever is focused: favorite, My List, hide,
   lock, mark watched, refresh.
 - **Rewind / Fast forward** jump a page in lists and grids.
-- Movies and Series open again on the category and the poster you left them on, until the app is
+- Movies and Shows open again on the category and the poster you left them on, until the app is
   closed.
-- In Live TV: **Right** or **Select** on a group opens its channels, **Left** or **Back** goes
-  back to the groups, and **Back** from the groups goes to the tabs. **Select** on a channel
-  previews it, **Select** again (or **Play**) goes full screen. With several sources, **Up** from
-  the first group reaches the source button.
+- In Live and the Guide: **Left/Right** walk the groups, **Down** or **Select** goes into the
+  channels, **Up** from their first row or **Back** returns to the groups, and **Up** or **Back**
+  from there to the bar. In Live, **Select** on a channel previews it and **Select** again (or
+  **Play**) goes full screen. With several sources, the source button is left of the first group.
 - In the live player: **Up/Down** (or Channel Up/Down) zap, **Select** shows the banner, **Left**
   the channel list, **Right** the mini guide, **Menu** audio, subtitles, sleep timer, stream info
   and last channel.
@@ -93,10 +113,9 @@ services' own fonts or logos; **Settings > About > Fonts** shows their licences.
   or **Play/Pause** pause, **Menu** tracks, sleep timer, playback speed (0.5x to 2x, back to
   Normal for each new title; catch-up too), picture shape (remembered for each movie or episode),
   mark watched and start over. **Back** saves where you are.
-- In **Settings** (the gear tab), **Appearance** has seven themes (Midnight, OLED Black, Graphite,
-  Cinema, Nord, Evergreen and the light Daylight) shown as previews, and seven accent colors:
-  **Select** on one applies it at once. **Sources**, no longer a tab, is the second section: it
-  lists your sources, and **Select** opens them to add, edit, refresh or remove one.
+- In **Settings** (the gear at the end of the bar), **Appearance** has the three themes, shown as
+  previews, and the colours: **Select** on one applies it at once. **Sources** is the second
+  section: it lists your sources, and **Select** opens them to add, edit, refresh or remove one.
 - In Search: type on the keys (or a paired keyboard; **Select** on the search field or **Menu** on
   the keys opens the full keyboard). **Right** from the keys' right edge goes to the results, or
   before anything is typed to the recent searches; **Back** returns to the keys. Punctuation can be

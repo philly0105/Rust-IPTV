@@ -12,6 +12,7 @@
 #![cfg(windows)]
 
 use iptv_core::model::Theme;
+use iptv_core::player::Bounds;
 use iptv_core::AppState;
 use parking_lot::Mutex;
 use std::cell::RefCell;
@@ -90,6 +91,8 @@ struct Seen {
 
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 static PICTURE: Mutex<Option<Picture>> = Mutex::new(None);
+/// Where the new page wants the video, for when the picture goes.
+static VIDEO: Mutex<Option<(isize, Bounds)>> = Mutex::new(None);
 /// Bumped whenever a picture is taken or goes: an older time limit is void.
 static ROUND: AtomicU64 = AtomicU64::new(0);
 
@@ -324,6 +327,17 @@ pub fn page_painted(app: AppHandle) {
     remove(&app);
 }
 
+/// The video stays where the picture has it while that is up: the new page
+/// measures its player while it still slides into place. True when `bounds`
+/// wait for the end of it (main thread).
+pub fn hold_video(video: isize, bounds: Bounds) -> bool {
+    let up = VIEW.with_borrow(Option::is_some);
+    if up {
+        *VIDEO.lock() = Some((video, bounds));
+    }
+    up
+}
+
 fn remove_view() {
     PIXELS.with_borrow_mut(|p| *p = None);
     let Some(view) = VIEW.with_borrow_mut(Option::take) else {
@@ -334,6 +348,10 @@ fn remove_view() {
     unsafe {
         if let Ok(parent) = GetParent(view) {
             let _ = RemoveWindowSubclass(parent, Some(parent_proc), SUBCLASS_ID);
+            if let Some((video, bounds)) = VIDEO.lock().take() {
+                let scale = f64::from(GetDpiForWindow(parent)) / 96.0;
+                let _ = crate::mpv_window::place(parent, scale, video, bounds);
+            }
         }
         let _ = DestroyWindow(view);
     }
@@ -585,5 +603,26 @@ fn decode() -> windows::core::Result<Pixels> {
             w: w as i32,
             h: h as i32,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep;
+
+    #[test]
+    fn the_file_is_nobody_elses_and_goes_with_its_handle() {
+        let ours = format!("tsrust-page-{}-", std::process::id());
+        let find = || {
+            std::fs::read_dir(std::env::temp_dir())
+                .unwrap()
+                .filter_map(Result::ok)
+                .find(|e| e.file_name().to_string_lossy().starts_with(&ours))
+        };
+        let file = keep(b"png").unwrap();
+        let path = find().expect("kept in the temporary folder").path();
+        assert!(std::fs::File::open(&path).is_err());
+        drop(file);
+        assert!(find().is_none());
     }
 }

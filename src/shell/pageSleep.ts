@@ -95,6 +95,11 @@ export function arriving(): boolean {
   return [...document.querySelectorAll('.skeleton-surface:not([data-poster-placeholder])')].some(onScreen);
 }
 
+/** The player has yet to take over the video the page before left playing (features/player/handover.ts). */
+function playerDue(): boolean {
+  return document.querySelector('[data-mpv-surface]') === null || document.querySelector('[data-testid="mpv-connecting"]') !== null;
+}
+
 /** A picture on screen is loading, or waits for its turn to (it has no `src` until then, src/ui/imageGate.ts). */
 export function picturesDue(): boolean {
   return [...document.images].some((img) => (!img.complete || !img.hasAttribute('src')) && onScreen(img));
@@ -114,13 +119,14 @@ function skipFades(): boolean {
 function reportPainted(): void {
   if (sessionStorage.getItem('tsrust.woken') === null) return;
   const until = performance.now() + PAINTED_WAIT_MS;
+  const takesOver = sessionStorage.getItem('player.adopt') !== null;
   let calm = 0;
   let there = Infinity;
   const step = (): void => {
     const now = performance.now();
     // Decoded apart, as they ask for, they would be missing from the first frames that have them.
     for (const img of document.images) if (img.decoding !== 'sync') img.decoding = 'sync';
-    const moving = skipFades() || arriving();
+    const moving = skipFades() || arriving() || (takesOver && playerDue());
     if (!moving) there = Math.min(there, now);
     calm = moving || (now - there < PICTURES_WAIT_MS && picturesDue()) ? 0 : calm + 1;
     // The changes of the first calm frame are on the screen for certain two frames on.

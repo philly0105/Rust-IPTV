@@ -92,7 +92,8 @@ if (typeof window !== 'undefined') {
     { capture: true, passive: true },
   );
 }
-const atPress = (e: { clientX: number; clientY: number }) => press !== null && e.clientX === press.x && e.clientY === press.y;
+/** Pointer events tell parts of a pixel and mouse events do not. */
+const atPress = (e: { clientX: number; clientY: number }) => press !== null && Math.abs(e.clientX - press.x) < 1 && Math.abs(e.clientY - press.y) < 1;
 
 interface Size {
   width: number;

@@ -108,10 +108,15 @@ describe('Tooltip on a control that a press opened under the pointer', () => {
   const at = (x: number, y: number) => ({ clientX: x, clientY: y });
   const wait = () => act(() => new Promise((r) => setTimeout(r, 5)));
 
-  /** Presses at 111,327, then opens a layer whose button has a tooltip, and tells what Escape reached. */
+  /**
+   * Presses at 111.4,327.5 (a mouse event there says 111,327), then opens a layer whose button has a
+   * tooltip, and tells what Escape reached.
+   */
   const open = async () => {
     const onLayer = vi.fn();
-    fireEvent(document.body, new MouseEvent('pointerdown', { bubbles: true, ...at(111, 327) }));
+    const down = new MouseEvent('pointerdown', { bubbles: true });
+    Object.defineProperties(down, { clientX: { value: 111.4 }, clientY: { value: 327.5 } });
+    fireEvent(document.body, down);
     await wait();
     render(
       <div onKeyDown={(e) => e.key === 'Escape' && onLayer()}>
@@ -138,12 +143,12 @@ describe('Tooltip on a control that a press opened under the pointer', () => {
     fireEvent.mouseMove(btn, at(111, 327));
     await wait();
     expect(screen.queryByRole('tooltip')).toBeNull();
-    fireEvent.mouseMove(btn, at(112, 327));
+    fireEvent.mouseMove(btn, at(113, 327));
     await wait();
     expect(screen.getByRole('tooltip').textContent).toBe('Add to favorites');
     fireEvent.keyDown(btn, { key: 'Escape' });
     fireEvent.mouseLeave(btn);
-    fireEvent.mouseMove(btn, at(113, 327));
+    fireEvent.mouseMove(btn, at(115, 327));
     await wait();
     expect(screen.queryByRole('tooltip')).toBeNull();
   });

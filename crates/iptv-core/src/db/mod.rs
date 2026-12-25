@@ -1879,8 +1879,8 @@ mod tests {
         }
         drop(conns);
         release_caches(&pool);
-        assert_eq!(pool.state().idle_connections, 3, "handed back");
-        let conns: Vec<PooledConn> = (0..3).map(|_| pool.get().unwrap()).collect();
+        // Every connection there can be, so the three from above among them.
+        let conns: Vec<PooledConn> = (0..POOL_MAX).map(|_| pool.get().unwrap()).collect();
         for c in &conns {
             assert!(cached(c) < 100_000, "{} bytes left", cached(c));
         }

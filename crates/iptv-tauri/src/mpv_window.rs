@@ -166,37 +166,10 @@ impl ChildWindowFactory for MpvWindowFactory {
         self.on_main(
             "move mpv window",
             move |parent, scale| {
-                let hwnd = HWND(hwnd as *mut core::ffi::c_void);
-                // SAFETY: IsWindow accepts any value.
-                if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-                    return Err(CoreError::NotFound(
-                        "the mpv window no longer exists".into(),
-                    ));
+                if crate::page_picture::hold_video(hwnd, bounds) {
+                    return Ok(());
                 }
-                let on_screen = bounds.x + bounds.width > 0 && bounds.y + bounds.height > 0;
-                let (x, y, w, h) = if on_screen && crate::pip_window::is_on() {
-                    // PiP sizes the video natively on every WM_SIZE; a measurement
-                    // the webview took a frame ago would make it jump back.
-                    let mut r = RECT::default();
-                    // SAFETY: `parent` is the live main window.
-                    let _ = unsafe { GetClientRect(parent, &mut r) };
-                    (0, 0, r.right.max(1), r.bottom.max(1))
-                } else {
-                    scaled(bounds, scale)
-                };
-                // SAFETY: `hwnd` is a live window owned by this (main) thread.
-                unsafe {
-                    SetWindowPos(
-                        hwnd,
-                        Some(HWND_TOP),
-                        x,
-                        y,
-                        w,
-                        h,
-                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    )
-                }
-                .map_err(|e| win_err("SetWindowPos", e))
+                place(parent, scale, hwnd, bounds)
             },
             |()| (),
         )
@@ -257,6 +230,41 @@ impl ChildWindowFactory for MpvWindowFactory {
             |()| (),
         )
     }
+}
+
+/// Moves mpv's window, above the webview (main thread).
+pub(crate) fn place(parent: HWND, scale: f64, hwnd: isize, bounds: Bounds) -> CoreResult<()> {
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: IsWindow accepts any value.
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return Err(CoreError::NotFound(
+            "the mpv window no longer exists".into(),
+        ));
+    }
+    let on_screen = bounds.x + bounds.width > 0 && bounds.y + bounds.height > 0;
+    let (x, y, w, h) = if on_screen && crate::pip_window::is_on() {
+        // PiP sizes the video natively on every WM_SIZE; a measurement
+        // the webview took a frame ago would make it jump back.
+        let mut r = RECT::default();
+        // SAFETY: `parent` is the live main window.
+        let _ = unsafe { GetClientRect(parent, &mut r) };
+        (0, 0, r.right.max(1), r.bottom.max(1))
+    } else {
+        scaled(bounds, scale)
+    };
+    // SAFETY: `hwnd` is a live window owned by this (main) thread.
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOP),
+            x,
+            y,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+    }
+    .map_err(|e| win_err("SetWindowPos", e))
 }
 
 /// Destroys a child window this thread created, if it still exists (main

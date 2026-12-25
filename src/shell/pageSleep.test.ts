@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { closePage, currentPlace, mustStay, restoreBack, restoreScroll } from './pageSleep';
+import { arriving, closePage, currentPlace, mustStay, picturesDue, restoreBack, restoreScroll } from './pageSleep';
 
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, convertFileSrc: (path: string) => path }));
@@ -48,6 +48,23 @@ describe('page sleep', () => {
     document.body.innerHTML = '';
     await closePage({ stay: () => false });
     expect(invoke).toHaveBeenCalledWith('page_sleep', expect.objectContaining({ play: null }));
+  });
+
+  it('is still arriving while a placeholder is on screen, and waits for pictures that have not started', () => {
+    const rect = (top: number) => ({ width: 10, height: 10, top, bottom: top + 10, left: 0, right: 10 }) as DOMRect;
+    document.body.innerHTML = '<div class="skeleton-surface"></div>';
+    const placeholder = vi.spyOn(document.body.firstElementChild!, 'getBoundingClientRect').mockReturnValue(rect(0));
+    expect(arriving()).toBe(true);
+    placeholder.mockReturnValue(rect(window.innerHeight + 50));
+    expect(arriving()).toBe(false);
+    // The one under a poster counts as its picture.
+    document.body.innerHTML = '<div class="skeleton-surface" data-poster-placeholder></div><img>';
+    for (const el of document.body.children) vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect(0));
+    expect(arriving()).toBe(false);
+    expect(picturesDue()).toBe(true);
+    document.querySelector('img')!.setAttribute('src', 'data:,');
+    vi.spyOn(document.querySelector('img')!, 'complete', 'get').mockReturnValue(true);
+    expect(picturesDue()).toBe(false);
   });
 
   it('describes the place with its query, history state and session', () => {

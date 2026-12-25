@@ -582,8 +582,10 @@ fn checked_recently(path: &Path) -> bool {
 /// "news" and "zzzz" (p50 25-30 -> 12-17 ms) for about 40 MB more peak
 /// memory in `l3_search_perf`; 16 MiB gave almost nothing and 64 MiB little
 /// more. The cache is private to each connection and fills only as pages are
-/// read, so the pool's [`POOL_MAX`] connections hold at most 256 MiB, and only
-/// until the database goes quiet ([`release_caches`]).
+/// read, and goes when the database is quiet ([`release_caches`]). Someone who
+/// browses without a pause leaves it no quiet: all [`POOL_MAX`] caches filled
+/// up, and the app held over 300 MB. `soft_heap_limit` is one for the process:
+/// past [`HEAP_SOFT_LIMIT`] a cache reuses its oldest pages instead of growing.
 /// `mmap_size` (pages shared through the OS cache) measured no gain.
 ///
 /// Each connection caches [`STATEMENT_CACHE`] prepared statements instead of
@@ -597,8 +599,13 @@ pub fn configure(conn: &mut Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA journal_size_limit=67108864; PRAGMA cache_size=-32768;",
     )?;
+    conn.pragma_update(None, "soft_heap_limit", HEAP_SOFT_LIMIT)?;
     Ok(())
 }
+
+/// SQLite memory of the whole process from which page caches stop growing
+/// (see [`configure`]): one connection still gets its 32 MiB.
+pub const HEAP_SOFT_LIMIT: i64 = 48 * 1024 * 1024;
 
 /// Prepared statements cached per connection (see [`configure`]).
 pub const STATEMENT_CACHE: usize = 64;

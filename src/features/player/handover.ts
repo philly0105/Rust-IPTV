@@ -173,6 +173,9 @@ export function takeAdoption(): Adoption | null {
   return adopted;
 }
 
+/** This page is about to take a running video over. */
+export const adoptionDue = (): boolean => adopted !== null;
+
 /** mpv already plays (or opens) `key` for this page: no load. Asked once per wake. */
 export function adoptsLoad(key: string, loaded: boolean): boolean {
   const mine = adopted?.key === key && (loaded || adopted.loading === true);

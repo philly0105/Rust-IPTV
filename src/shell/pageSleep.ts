@@ -12,13 +12,25 @@ import { runQuitSavers } from '@/api/window';
 /** The player's resume record (RESUME_KEY in features/player/store.ts): there while anything plays or is paused. */
 const PLAYER_RESUME_KEY = 'player.resume';
 
-/** A field the user is in the middle of. A search field's words are in the address or quickly typed again. */
-function typing(): boolean {
-  const el = document.activeElement;
+/** Fields the user has typed in and this page still shows. */
+const typedIn = new Set<Element>();
+
+/** The page's `input` listener: a field stays in question after the user has left it. */
+export function noteTyping(e: Event): void {
+  for (const el of typedIn) if (!el.isConnected) typedIn.delete(el);
+  if (e.target instanceof Element) typedIn.add(e.target);
+}
+
+/** Words that would be lost. A search field's are in the address or quickly typed again. */
+function unsaved(el: Element | null): boolean {
+  if (!el?.isConnected) return false;
   if (el instanceof HTMLTextAreaElement) return el.value !== '';
   if (!(el instanceof HTMLInputElement) || el.value === '') return false;
   return ['text', 'url', 'password', 'email', 'number', 'tel'].includes(el.type) && !el.matches('[data-page-search], [data-shell-search]');
 }
+
+/** A field the user is in the middle of, or left half filled. */
+const typing = (): boolean => unsaved(document.activeElement) || [...typedIn].some(unsaved);
 
 /** What each import said last (`import.progress`), for the notice of it that is still up. */
 const imports = new Map<string, ImportProgressEvent>();
@@ -293,5 +305,6 @@ export function bindPageSleep(): () => void {
   if (!isDesktop) return () => {};
   restoreScroll();
   reportPainted();
+  document.addEventListener('input', noteTyping, true);
   return onAppEvent('app.sleep', () => void sleep().catch((err: unknown) => console.warn('[sleep] page stays', err)));
 }

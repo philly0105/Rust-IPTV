@@ -396,6 +396,12 @@ pub const VOD_BUFFER_OPTIONS: &[(&str, &str)] = &[
 /// 270 bytes a packet), so this is some 20 minutes whatever the bitrate.
 pub const DISK_LIVE_BACK_INDEX: &str = "32MiB";
 
+/// How far ahead a film is read when its buffer is on disk. The byte limit of
+/// [`VOD_BUFFER_OPTIONS`] counts the packet index alone then, and mpv's own
+/// `cache-secs` is 1000 hours: without this the whole film came down at full
+/// speed. 500 MiB, the limit in memory, are ten minutes at 7 Mbit/s.
+pub const DISK_AHEAD_SECS: &str = "600";
+
 /// Puts the demuxer cache of a network stream in a file: mpv held up to
 /// 650 MB for a movie and 510 MB for a live channel in memory, and about
 /// 95 MB with the same buffer on disk (measured with a 25 Mbit/s stream).
@@ -403,6 +409,8 @@ pub fn buffer_on_disk(opts: &mut serde_json::Map<String, serde_json::Value>, is_
     opts.insert("cache-on-disk".into(), "yes".into());
     if is_live {
         opts.insert("demuxer-max-back-bytes".into(), DISK_LIVE_BACK_INDEX.into());
+    } else {
+        opts.insert("cache-secs".into(), DISK_AHEAD_SECS.into());
     }
 }
 
@@ -547,6 +555,7 @@ mod loadfile_tests {
         super::buffer_on_disk(&mut vod, false);
         assert_eq!(vod["cache-on-disk"], json!("yes"));
         assert_eq!(vod["demuxer-readahead-secs"], json!("120"));
+        assert_eq!(vod["cache-secs"], json!("600"), "not the whole film");
         assert!(!vod.contains_key("demuxer-max-back-bytes"));
         let mut live = options(true);
         super::buffer_on_disk(&mut live, true);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { arriving, closePage, currentPlace, mustStay, noteImport, picturesDue, restoreBack, restoreScroll } from './pageSleep';
+import { arriving, closePage, currentPlace, mustStay, noteImport, noteTyping, picturesDue, restoreBack, restoreScroll } from './pageSleep';
 
 const invoke = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('@tauri-apps/api/core', () => ({ invoke, convertFileSrc: (path: string) => path }));
@@ -37,6 +37,13 @@ describe('page sleep', () => {
     field!.focus();
     expect(mustStay()).toBe(true);
     search!.focus();
+    expect(mustStay()).toBe(false);
+    // Typed in, then left with a click beside it.
+    document.addEventListener('input', noteTyping, { capture: true, once: true });
+    field!.dispatchEvent(new Event('input', { bubbles: true }));
+    field!.blur();
+    expect(mustStay()).toBe(true);
+    field!.value = '';
     expect(mustStay()).toBe(false);
   });
 

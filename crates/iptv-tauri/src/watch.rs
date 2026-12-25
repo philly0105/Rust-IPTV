@@ -98,6 +98,8 @@ enum Opening {
 struct Watch {
     play: Play,
     opening: Opening,
+    /// Where the item was when mpv last played it: one that has died says 0.
+    at: f64,
     /// Whole second last saved.
     saved: i64,
     /// Seconds watched and not yet in the watch log.
@@ -166,6 +168,7 @@ pub fn start(app: &AppHandle, mut play: Play) {
     *WATCH.lock() = Some(Watch {
         play,
         opening: Opening::No,
+        at: core(app).map_or(0.0, |(state, _)| embedded::state(&state).time_pos),
         saved: -1,
         watched: 0,
         fullscreen: is_fullscreen(app),
@@ -201,6 +204,9 @@ pub fn start(app: &AppHandle, mut play: Play) {
                 crate::page_sleep::wake(&app);
                 return;
             }
+            if let Some(w) = WATCH.lock().as_mut() {
+                w.at = st.time_pos;
+            }
             still = if st.paused || st.time_pos != still.1 {
                 (0, st.time_pos)
             } else {
@@ -232,9 +238,10 @@ async fn save(app: &AppHandle, log: bool) {
     let Some((state, router)) = core(app) else {
         return;
     };
-    let at = embedded::state(&state).time_pos;
+    let st = embedded::state(&state);
     let mut calls = Vec::new();
     if let Some(w) = WATCH.lock().as_mut() {
+        let at = w.position(&st);
         calls = due(w, at, log);
     }
     send(&state, &router, calls).await;
@@ -244,6 +251,16 @@ async fn send(state: &Arc<AppState>, router: &RpcRouter, calls: Vec<(&'static st
     for (cmd, args) in calls {
         if let Err(err) = router.dispatch(Arc::clone(state), cmd, args).await {
             tracing::warn!(cmd, code = ?err.code, "could not save playback without the page");
+        }
+    }
+}
+
+impl Watch {
+    fn position(&self, st: &MpvState) -> f64 {
+        if running(st) {
+            st.time_pos
+        } else {
+            self.at
         }
     }
 }
@@ -349,7 +366,8 @@ pub async fn stop(app: &AppHandle, wait: Duration) -> Option<Left> {
     let mut w = WATCH.lock().take()?;
     KEYS.store(false, Ordering::SeqCst);
     if let Some((state, router)) = core(app) {
-        let calls = due(&mut w, embedded::state(&state).time_pos, true);
+        let at = w.position(&embedded::state(&state));
+        let calls = due(&mut w, at, true);
         let saving = tauri::async_runtime::spawn(async move {
             send(&state, &router, calls).await;
         });
@@ -366,7 +384,7 @@ pub async fn stop(app: &AppHandle, wait: Duration) -> Option<Left> {
     let st = embedded::state(&state);
     let opening = st.attached && !st.loaded && st.error.is_none();
     Some(Left {
-        time: st.time_pos,
+        time: w.position(&st),
         fullscreen: w.fullscreen,
         ask: if w.ask.is_null() { zapped.ask } else { w.ask },
         channel: zapped.landed.map(|l| (l, opening)),
@@ -839,6 +857,7 @@ mod tests {
         Watch {
             play: serde_json::from_value(play).unwrap(),
             opening: Opening::No,
+            at: 0.0,
             saved: -1,
             watched: 60,
             fullscreen: false,
@@ -877,6 +896,21 @@ mod tests {
         assert_eq!(level(run("setVolume", Some(30.0), 0.0)), 30.0);
         assert_eq!(run("channelUp", None, 50.0), Some(BarAction::ChannelUp));
         assert!(run("stop", None, 50.0).is_none(), "the page's");
+    }
+
+    #[test]
+    fn an_mpv_that_died_does_not_send_the_film_back_to_its_start() {
+        let mut w = watch(json!({"filled": true}));
+        w.at = 304.0;
+        let mut st = MpvState {
+            attached: true,
+            loaded: true,
+            time_pos: 305.0,
+            ..Default::default()
+        };
+        assert_eq!(w.position(&st), 305.0);
+        (st.attached, st.loaded, st.time_pos) = (false, false, 0.0);
+        assert_eq!(w.position(&st), 304.0);
     }
 
     #[test]

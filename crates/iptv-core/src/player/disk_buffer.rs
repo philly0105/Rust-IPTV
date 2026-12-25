@@ -19,6 +19,13 @@ const GIB: u64 = 1024 * 1024 * 1024;
 /// Free space an item needs to start buffering on disk.
 const START_FREE: u64 = 20 * GIB;
 
+/// Free space for a film in a separate mpv: nothing here can end its file, so
+/// the longest film in the highest quality has to fit.
+const EXTERNAL_FREE: u64 = 100 * GIB;
+
+/// How far ahead a separate mpv reads: about its 150 MiB in memory at 4 Mbit/s.
+const EXTERNAL_AHEAD_SECS: u32 = 300;
+
 /// Below this much free space a buffer on disk stops growing.
 const KEEP_FREE: u64 = 10 * GIB;
 
@@ -68,8 +75,9 @@ impl DiskBuffer {
 /// channel left on for days. First of the arguments, so the user's own win.
 pub fn for_external(args: &mut Vec<String>, source: &PlayerSource, data_dir: &Path) {
     let film = !source.is_live && !source.is_radio && !is_local_file(&source.url);
-    if cfg!(windows) && film && free_bytes(data_dir).is_some_and(|f| f >= START_FREE) {
+    if cfg!(windows) && film && free_bytes(data_dir).is_some_and(|f| f >= EXTERNAL_FREE) {
         args.insert(0, "--cache-on-disk=yes".into());
+        args.insert(1, format!("--cache-secs={EXTERNAL_AHEAD_SECS}"));
     }
 }
 

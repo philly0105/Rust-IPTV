@@ -67,7 +67,7 @@ import { GuideRowMenu, ProgrammeLinkDialog, type GuideMenuRequest, type Programm
 import { GuideRuler } from '../guide/GuideRuler';
 import { GuideMore, GuideTools, GuideWindowAnnouncer, GuideWindowContext } from '../guide/GuideTools';
 import { GuideTop } from '../guide/GuideTop';
-import { leftTopChoice, useKeepTopChoice } from '../guide/topMemory';
+import { leftTopChoice, takeLeftTime, useKeepTime, useKeepTopChoice } from '../guide/topMemory';
 import { createGuideHydrator } from '../guide/hydration';
 import { attachGuideDragPan } from '../guide/dragPan';
 import {
@@ -415,10 +415,12 @@ export function EpgGridPage() {
   // This anchor changes only for an explicit jump outside the canvas. URL updates from scrolling
   // and guide data responses cannot move the native track underneath an ongoing gesture.
   const [trackBase, setTrackBase] = useState(atParam ?? nowStart);
-  const [requestedView, setRequestedView] = useState<{ id: number; time: number; live: boolean } | null>(null);
-  const requestId = useRef(0);
+  /** Where the user had moved the page this one took the place of. */
+  const [leftTime] = useState(takeLeftTime);
+  const [requestedView, setRequestedView] = useState<{ id: number; time: number; live: boolean } | null>(() => (leftTime === null ? null : { id: 1, time: leftTime, live: false }));
+  const requestId = useRef(leftTime === null ? 0 : 1);
   const viewAtRef = useRef(atParam ?? nowStart);
-  const manualView = useRef(false);
+  const manualView = useRef(leftTime !== null);
   const navigationAt = useRef(atParam ?? nowStart);
   // A URL change that is not the echo of a write (back, forward, a link) moves the window.
   const [urlSeen, setUrlSeen] = useState(atParam);
@@ -972,7 +974,8 @@ export function EpgGridPage() {
   });
   /** Keep the URL near the visible time without making router renders part of a wheel gesture. */
   const settleScrollUrl = (time: number) => {
-    const slot = floorLocal(time, GRID_SLOT_MIN);
+    // The scroll position, and so the time, has fractions on a scaled screen; the address takes none.
+    const slot = floorLocal(Math.round(time), GRID_SLOT_MIN);
     navigationAt.current = time;
     window.clearTimeout(urlTimer.current);
     const base = latestParams.current.toString();
@@ -998,6 +1001,7 @@ export function EpgGridPage() {
   });
   // Back to an entry without `at` (or a link without it): the window follows now again.
   const followsNow = winAt === null && !manualView.current;
+  useKeepTime(() => (manualView.current || winAt !== null ? viewAtRef.current : null));
   useEffect(() => {
     if (followsNow) setNowStart(defaultStart(Date.now()));
   }, [followsNow]);

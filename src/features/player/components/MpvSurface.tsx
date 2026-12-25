@@ -13,7 +13,7 @@ import { trackLanguageName, type EngineTracks, type TrackOption } from '../engin
 import { classifyStreamError, rpcErrorCode } from '../errors';
 import { PLAYER_SETTINGS_PATH } from '../external';
 import { followUpPending } from '../followUp';
-import { adoptsLoad, bindHandover } from '../handover';
+import { adoptionDue, adoptsLoad, bindHandover } from '../handover';
 import { useAlternatesStore } from '../failover';
 import { setMediaCommands, useMediaStore } from '../media';
 import { bindMpvExtras, clearMpvUnavailable, markMpvUnavailable, mpvUnavailable, sendSubtitleStyle } from '../mpvExtras';
@@ -467,7 +467,8 @@ export function MpvSurface({ className }: { className?: string }) {
         lastSent = null;
         lastHoles = '[]';
       }
-      const initial = surfaceBounds(el!);
+      // A video taken over is on screen: it never hides for the first layout pass.
+      const initial = adoptionDue() ? surfaceLayout(el!).bounds : surfaceBounds(el!);
       const { volume, muted } = usePlayerStore.getState();
       // The session starts at the saved volume instead of mpv's 100 %.
       rpc('mpv.attach', { bounds: initial, volume: Math.round(volume * 100), muted })

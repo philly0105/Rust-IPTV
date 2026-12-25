@@ -1,0 +1,65 @@
+# Temporary: why the player does not close at 800x600.
+name: E2E look (temporary)
+
+on:
+  push:
+    branches: [claude/fire-tv-marquee-speed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2elook-${{ github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+
+jobs:
+  playwright:
+    name: Look
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Enable corepack
+        run: corepack enable
+      - name: Locate the pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # Built one at a time, the way the config's `cargo run -p ...` builds them, so those
+      # commands only start the binaries and stay inside the config's web-server timeout.
+      - name: Build iptv-mock and iptv-server
+        run: |
+          cargo build -p iptv-mock
+          cargo build -p iptv-server
+      - run: pnpm build
+      - run: pnpm typecheck && pnpm exec vitest run src/ui
+        continue-on-error: true
+
+      # Edge is normally on the runner image; install it only if the image ever drops it.
+      # Playwright's ffmpeg build records the videos of failed tests.
+      - name: Browser and video recorder
+        run: |
+          if [ ! -x /opt/microsoft/msedge/msedge ]; then
+            pnpm exec playwright install --with-deps msedge
+          fi
+          pnpm exec playwright install ffmpeg
+
+      - run: pnpm e2e e2e/shortcuts.spec.ts
+        env:
+          PW_CHANNEL: msedge
+

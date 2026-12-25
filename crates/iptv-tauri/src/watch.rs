@@ -9,16 +9,16 @@
 //! running mpv over (`player.adopt`) and does what was asked (`player.ask`).
 #![cfg(windows)]
 
-use iptv_core::model::MpvState;
+use iptv_core::model::{MpvState, MpvTrackType, PlayerSource};
 use iptv_core::player::{embedded, Bounds};
 use iptv_core::rpc::RpcRouter;
-use iptv_core::AppState;
+use iptv_core::{AppState, CoreResult};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -30,14 +30,20 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::pip_state::MAIN_WINDOW;
-use crate::player_bar::{self, BarAction, BarState, KeyResult};
+use crate::player_bar::{self, BarAction, BarState, KeyResult, PageAsk};
 use crate::watch_bar::{page_ask, page_key, Bar};
+use crate::watch_zap::{self, Step};
 
 const TICK: Duration = Duration::from_secs(1);
 /// Seconds of playback between two saves of the position, as in the page.
 const SAVE_EVERY: u32 = 5;
 /// Seconds watched between two entries in the watch log.
 const LOG_EVERY: u32 = 60;
+/// Seconds between two reports of what plays (`RENEW_MS` in playbackReport.ts).
+const REPORT_EVERY: u32 = 30;
+/// A channel that takes longer to open gets the page, which says so and offers
+/// another copy (`SLOW_START_MS` in reconnect.ts).
+const SLOW_START: Duration = Duration::from_secs(4);
 /// How long the native controls wait for the page's own before they go.
 const BAR_LINGER: Duration = Duration::from_secs(4);
 /// Volume change per wheel notch, in percent, as over the page's player.
@@ -60,6 +66,9 @@ pub struct Play {
     wake_at: Option<f64>,
     #[serde(default)]
     bar: Option<Bar>,
+    /// Channel up and down can be done here.
+    #[serde(default)]
+    zap: Option<watch_zap::Zap>,
 }
 
 impl Play {
@@ -74,8 +83,18 @@ impl Play {
     }
 }
 
+/// A channel tuned without the page, until mpv has opened it.
+#[derive(Clone, Copy, PartialEq)]
+enum Opening {
+    No,
+    /// mpv is being told.
+    Asked,
+    Since(Instant),
+}
+
 struct Watch {
     play: Play,
+    opening: Opening,
     /// Whole second last saved.
     saved: i64,
     /// Seconds watched and not yet in the watch log.
@@ -91,6 +110,8 @@ pub struct Left {
     pub time: f64,
     pub fullscreen: bool,
     pub ask: Value,
+    /// The channel tuned meanwhile, and whether mpv is still opening it.
+    pub channel: Option<(watch_zap::Landed, bool)>,
 }
 
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
@@ -103,7 +124,7 @@ pub fn fills_window() -> bool {
     WATCH.lock().as_ref().is_some_and(|w| w.play.filled)
 }
 
-fn core(app: &AppHandle) -> Option<(Arc<AppState>, Arc<RpcRouter>)> {
+pub fn core(app: &AppHandle) -> Option<(Arc<AppState>, Arc<RpcRouter>)> {
     Some((
         Arc::clone(app.try_state::<Arc<AppState>>()?.inner()),
         Arc::clone(app.try_state::<Arc<RpcRouter>>()?.inner()),
@@ -120,10 +141,12 @@ fn running(st: &MpvState) -> bool {
 }
 
 /// The page has closed: takes over until [`stop`].
-pub fn start(app: &AppHandle, play: Play) {
+pub fn start(app: &AppHandle, mut play: Play) {
     let _ = APP.set(app.clone());
+    let zap = play.zap.take().zip(play.bar.clone());
     *WATCH.lock() = Some(Watch {
         play,
+        opening: Opening::No,
         saved: -1,
         watched: 0,
         fullscreen: is_fullscreen(app),
@@ -132,10 +155,20 @@ pub fn start(app: &AppHandle, play: Play) {
     fill(app);
     take_keys(app);
     show_bar(app);
+    if let Some((zap, bar)) =
+        zap.filter(|_| core(app).is_some_and(|(s, _)| watch_zap::can_tune(&s)))
+    {
+        watch_zap::start(app, zap, bar);
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut played = 0;
+        let mut ticks = 0;
         loop {
+            if ticks % REPORT_EVERY == 0 {
+                report_playing(&app);
+            }
+            ticks += 1;
             tokio::time::sleep(TICK).await;
             let Some(wake_at) = WATCH.lock().as_ref().map(|w| w.play.wake_at) else {
                 return;
@@ -145,6 +178,9 @@ pub fn start(app: &AppHandle, play: Play) {
                 return;
             };
             let st = embedded::state(&state);
+            if opening(&state, &st) {
+                continue;
+            }
             if !running(&st) || wake_at.is_some_and(|at| st.time_pos >= at) {
                 tracing::info!("opening the page again for the player");
                 crate::page_sleep::wake(&app);
@@ -174,8 +210,12 @@ async fn save(app: &AppHandle, log: bool) {
     if let Some(w) = WATCH.lock().as_mut() {
         calls = due(w, at, log);
     }
+    send(&state, &router, calls).await;
+}
+
+async fn send(state: &Arc<AppState>, router: &RpcRouter, calls: Vec<(&'static str, Value)>) {
     for (cmd, args) in calls {
-        if let Err(err) = router.dispatch(Arc::clone(&state), cmd, args).await {
+        if let Err(err) = router.dispatch(Arc::clone(state), cmd, args).await {
             tracing::warn!(cmd, code = ?err.code, "could not save playback without the page");
         }
     }
@@ -208,6 +248,89 @@ fn due(w: &mut Watch, at: f64, log: bool) -> Vec<(&'static str, Value)> {
     calls
 }
 
+/// A channel tuned here is still opening. Once it is open its subtitles go on
+/// where the settings ask for them, as in the page.
+fn opening(state: &Arc<AppState>, st: &MpvState) -> bool {
+    let since = match WATCH.lock().as_mut() {
+        Some(w) if w.opening == Opening::Asked => return true,
+        Some(w) => match std::mem::replace(&mut w.opening, Opening::No) {
+            Opening::Since(t) if !st.loaded => {
+                w.opening = Opening::Since(t);
+                t
+            }
+            Opening::Since(_) => {
+                let mut subs = st
+                    .tracks
+                    .iter()
+                    .filter(|t| t.track_type == MpvTrackType::Sub);
+                let first = subs.clone().next().map(|t| t.id);
+                let id = first.filter(|_| !subs.any(|t| t.selected));
+                if let Some(id) = id.filter(|_| state.settings.read().show_captions) {
+                    property(vec![("sid", json!(id))]);
+                }
+                return false;
+            }
+            _ => return false,
+        },
+        None => return false,
+    };
+    st.attached && st.error.is_none() && since.elapsed() < SLOW_START
+}
+
+/// Plays another channel. What was watched until now goes to the one before.
+pub async fn tune(app: &AppHandle, source: &PlayerSource) -> CoreResult<()> {
+    let Some((state, router)) = core(app) else {
+        return Ok(());
+    };
+    let at = embedded::state(&state).time_pos;
+    let mut calls = Vec::new();
+    if let Some(w) = WATCH.lock().as_mut() {
+        calls = due(w, at, true);
+        w.play.stats = watch_zap::Landed::stats(source).as_object().cloned();
+        w.opening = Opening::Asked;
+    }
+    let loaded = embedded::load(&state, source).await;
+    if let Some(w) = WATCH.lock().as_mut() {
+        w.opening = Opening::Since(Instant::now());
+    }
+    // Not waited for: an import may keep the database for a while.
+    tauri::async_runtime::spawn(async move { send(&state, &router, calls).await });
+    loaded
+}
+
+/// The controls name another channel, and show for it.
+pub fn show_channel(app: &AppHandle, bar: Bar) {
+    let info = bar.info(now());
+    if let Some(w) = WATCH.lock().as_mut() {
+        w.play.bar = Some(bar);
+    }
+    let _ = app.run_on_main_thread(move || {
+        player_bar::set_info(info);
+        player_bar::poke();
+    });
+}
+
+/// The page reported what plays (playbackReport.ts), which keeps downloads off
+/// the connection it needs; that lapses after 90 s.
+fn report_playing(app: &AppHandle) {
+    let source = WATCH.lock().as_ref().and_then(|w| {
+        let id = w.play.stats.as_ref()?.get("ref")?.get("sourceId")?;
+        Some(id.as_str()?.to_string())
+    });
+    if let Some(source) = source {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { hold_downloads(&app, &source).await });
+    }
+}
+
+/// Returns once downloads from `source_id` have made room.
+pub async fn hold_downloads(app: &AppHandle, source_id: &str) {
+    if let Some((state, router)) = core(app) {
+        let args = json!({"clientId": "watch", "sourceIds": [source_id]});
+        send(&state, &router, vec![("downloads.playback", args)]).await;
+    }
+}
+
 /// Ends the stand-in after a last save, for the page that opens. `None` when
 /// nothing played. The controls stay until that page shows its own
 /// ([`page_took_over`]).
@@ -215,6 +338,7 @@ pub async fn stop(app: &AppHandle) -> Option<Left> {
     if WATCH.lock().is_none() {
         return None;
     }
+    let zapped = watch_zap::finish().await;
     save(app, true).await;
     KEYS.store(false, Ordering::SeqCst);
     let w = WATCH.lock().take()?;
@@ -226,10 +350,13 @@ pub async fn stop(app: &AppHandle) -> Option<Left> {
         }
     });
     let (state, _) = core(app)?;
+    let st = embedded::state(&state);
+    let opening = st.attached && !st.loaded && st.error.is_none();
     Some(Left {
-        time: embedded::state(&state).time_pos,
+        time: st.time_pos,
         fullscreen: w.fullscreen,
-        ask: w.ask,
+        ask: if w.ask.is_null() { zapped.ask } else { w.ask },
+        channel: zapped.landed.map(|l| (l, opening)),
     })
 }
 
@@ -255,7 +382,7 @@ fn now() -> f64 {
 fn bar_state(st: &MpvState, fullscreen: bool) -> BarState {
     BarState {
         paused: st.paused,
-        buffering: st.buffering == Some(true),
+        buffering: st.buffering == Some(true) || !st.loaded,
         time: st.time_pos,
         duration: st.duration,
         seekable: st.seekable.map(|r| (r.start, r.end)),
@@ -378,8 +505,11 @@ fn act(action: BarAction) {
             }
         }
         BarAction::ToggleFullscreen => toggle_fullscreen(),
+        BarAction::ChannelUp if watch_zap::press(Step::Up, false) => {}
+        BarAction::ChannelDown if watch_zap::press(Step::Down, false) => {}
         BarAction::ChannelUp => wake_for(json!({"ctl": "channel-up"})),
         BarAction::ChannelDown => wake_for(json!({"ctl": "channel-down"})),
+        BarAction::Page(PageAsk::LastChannel) if watch_zap::last_channel() => {}
         BarAction::Page(ask) => wake_for(page_ask(ask)),
         BarAction::Back => {
             if let Some(app) = APP.get().filter(|a| is_fullscreen(a)) {
@@ -467,7 +597,7 @@ pub fn fill(app: &AppHandle) {
     });
 }
 
-fn wake() {
+pub fn wake() {
     if let Some(app) = APP.get() {
         crate::page_sleep::wake(app);
     }
@@ -519,11 +649,17 @@ unsafe extern "system" fn keys_proc(
             };
             if result != KeyResult::Ignore && (!repeat || result.repeats()) {
                 match result {
+                    KeyResult::Action(BarAction::ChannelUp) if repeat => {
+                        watch_zap::press(Step::Up, true);
+                    }
+                    KeyResult::Action(BarAction::ChannelDown) if repeat => {
+                        watch_zap::press(Step::Down, true);
+                    }
                     KeyResult::Action(action) => {
                         act(action);
                         player_bar::poke();
                     }
-                    KeyResult::WakePage(Some(ask)) => wake_for(page_ask(ask)),
+                    KeyResult::WakePage(Some(ask)) => act(BarAction::Page(ask)),
                     KeyResult::WakePage(None) => match page_key(vk, ctrl, shift, alt) {
                         Value::Null => {}
                         key => wake_for(key),
@@ -552,6 +688,7 @@ mod tests {
     fn watch(play: Value) -> Watch {
         Watch {
             play: serde_json::from_value(play).unwrap(),
+            opening: Opening::No,
             saved: -1,
             watched: 60,
             fullscreen: false,

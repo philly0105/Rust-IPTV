@@ -17,7 +17,7 @@ import { useScaleStore } from '@/ui/scale';
 
 import { SEEK_STEP_JL } from './format';
 import { fetchDescription } from './nowNext';
-import { canZap, peekSettings, usePlayerStore } from './store';
+import { canZap, peekSettings, usePlayerStore, zap } from './store';
 
 /** One of the page's controls, by its `data-ctl`. */
 interface BarControl {
@@ -119,6 +119,10 @@ function labels(): Record<string, string> {
     startOver: i18next.t('vod:startOver'),
     live: t('live'),
     goLive: t('goLive'),
+    lastChannel: t('lastChannel'),
+    channelNumber: t('channelNumber', { number: '{number}' }),
+    nextAt: t('nextAt', { time: '{time}', title: '{title}' }),
+    zapLocked: t('zapLocked'),
     buffering: t('buffering'),
     hoursMinutesLeft: leftTemplate(11 * 60 + 22, { h: 11, m: 22 }),
     hoursLeft: leftTemplate(11 * 60, { h: 11 }),
@@ -186,6 +190,9 @@ interface Ask {
   shift?: boolean;
   ctrl?: boolean;
   alt?: boolean;
+  /** Or a channel change only the page can make, pressed this often. */
+  zap?: 'up' | 'down';
+  times?: number;
 }
 
 /** Does in this page what was pressed on the native bar before it opened. */
@@ -194,6 +201,10 @@ export function runAsk(): void {
   sessionStorage.removeItem(ASK_KEY);
   if (!raw) return;
   const ask = JSON.parse(raw) as Ask;
+  if (ask.zap) {
+    for (let i = 0; i < (ask.times ?? 1); i++) void zap(ask.zap).catch(() => undefined);
+    return;
+  }
   const until = Date.now() + ASK_WAIT_MS;
   const attempt = (): void => {
     const root = document.querySelector<HTMLElement>('[data-testid="mpv-player"]');

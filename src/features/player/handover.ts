@@ -8,9 +8,11 @@
  */
 
 import { closePage } from '@/shell/pageSleep';
-import type { PlayerSource } from '@/api/types';
+import type { ItemRef, PlayerSource } from '@/api/types';
 
 import { archiveRequest } from './archiveRequest';
+import { useHistoryStore, type HistoryEntry } from './history';
+import { livePinSources } from './livePins';
 import { useMediaStore } from './media';
 import { nativeBar, noteControls, type NativeBar } from './nativeBar';
 import { usePipStore } from './pip';
@@ -34,6 +36,18 @@ export interface Adoption {
   queue: PlayerSource[];
   zapContext?: ZapContext;
   durationSeconds?: number;
+  /** The channels watched before, for the last-channel button. */
+  history: HistoryEntry[];
+  /** The shell tuned this channel just now and mpv is still opening it. */
+  loading?: boolean;
+}
+
+/** What the shell needs to change channels by itself (Rust `watch_zap.rs`). */
+export interface NativeZap {
+  ref: ItemRef;
+  context?: ZapContext;
+  history: HistoryEntry[];
+  pins: Record<string, string>;
 }
 
 /** What the shell needs to stand in for the page. */
@@ -49,6 +63,7 @@ export interface Handover {
   wakeAt?: number;
   /** The controls to show over a video that fills the window. */
   bar?: NativeBar;
+  zap?: NativeZap;
 }
 
 /** Something plays or is set up that only a page can go on with. */
@@ -87,7 +102,11 @@ export function handoverOf(key: string | null): { play: Handover; adopt: Adoptio
     if (durationSeconds) play.position['durationSeconds'] = Math.floor(durationSeconds);
   }
   if (source.ref) play.stats = { ref: source.ref, title: source.title, ...(source.posterUrl ? { posterUrl: source.posterUrl } : {}) };
-  const adopt: Adoption = { key, filled: s.isWindowFilled, fullscreen: s.isFullscreen, queue: s.queue };
+  const history = useHistoryStore.getState().entries;
+  if (source.isLive && !source.isRadio && source.ref?.contentType === 'live') {
+    play.zap = { ref: source.ref, history, pins: livePinSources(), ...(s.zapContext ? { context: s.zapContext } : {}) };
+  }
+  const adopt: Adoption = { key, filled: s.isWindowFilled, fullscreen: s.isFullscreen, queue: s.queue, history };
   if (s.zapContext) adopt.zapContext = s.zapContext;
   if (durationSeconds) adopt.durationSeconds = durationSeconds;
   return { play, adopt };
@@ -148,12 +167,13 @@ export function takeAdoption(): Adoption | null {
   } catch {
     adopted = null;
   }
+  if (adopted?.history?.length) useHistoryStore.setState({ entries: adopted.history });
   return adopted;
 }
 
-/** mpv already plays `key` for this page: no load. Asked once per wake. */
+/** mpv already plays (or opens) `key` for this page: no load. Asked once per wake. */
 export function adoptsLoad(key: string, loaded: boolean): boolean {
-  const mine = adopted?.key === key && loaded;
+  const mine = adopted?.key === key && (loaded || adopted.loading === true);
   adopted = null;
   return mine;
 }

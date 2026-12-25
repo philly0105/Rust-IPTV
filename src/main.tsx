@@ -10,6 +10,7 @@ import { rpcRaw } from '@/api/transport';
 import { bindWindowFullscreen } from '@/api/window';
 import { resolveStartup, type StartupDecision } from '@/shell/StartupRedirect';
 import { captureMpegtsArchiveTrace } from '@/features/player/timeshiftDiagnostics';
+import { bindIdleMemory } from '@/shell/idleMemory';
 import { bindPageSleep } from '@/shell/pageSleep';
 import { App, appRouter, appRouterReady } from './App';
 import { isKnownPath, preloadRoute } from './routes';
@@ -106,6 +107,7 @@ function firstRenderReady(): Promise<void> | undefined {
 
 bindWindowFullscreen();
 bindPageSleep();
+bindIdleMemory();
 if (!('__TAURI_INTERNALS__' in window) && import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
 
 /**

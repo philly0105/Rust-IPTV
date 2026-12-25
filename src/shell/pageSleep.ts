@@ -5,18 +5,29 @@
  */
 
 import { onAppEvent } from '@/api/events';
-import { isDesktop } from '@/api/transport';
+import { callsUnanswered, isDesktop } from '@/api/transport';
 import { runQuitSavers } from '@/api/window';
 
 /** The player's resume record (RESUME_KEY in features/player/store.ts): there while anything plays or is paused. */
 const PLAYER_RESUME_KEY = 'player.resume';
+
+/** A field the user is in the middle of. A search field's words are in the address or quickly typed again. */
+function typing(): boolean {
+  const el = document.activeElement;
+  if (el instanceof HTMLTextAreaElement) return el.value !== '';
+  if (!(el instanceof HTMLInputElement) || el.value === '') return false;
+  return ['text', 'url', 'password', 'email', 'number', 'tel'].includes(el.type) && !el.matches('[data-page-search], [data-shell-search]');
+}
+
+/** A notice on screen: some stay until the user has read them, and their buttons only work here. */
+const noticeUp = (): boolean => document.querySelector('[data-toast-id]') !== null;
 
 /** Something a closed page would cut off or lose. */
 export function mustStay(): boolean {
   if (document.visibilityState !== 'hidden') return true;
   if (sessionStorage.getItem(PLAYER_RESUME_KEY) !== null) return true;
   if ([...document.querySelectorAll<HTMLMediaElement>('video, audio')].some((m) => !m.paused)) return true;
-  if (window.location.pathname.startsWith('/multiview')) return true;
+  if (window.location.pathname.startsWith('/multiview') || typing()) return true;
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
@@ -128,14 +139,24 @@ export function currentPlace(): { path: string; state: unknown; session: Record<
   return { path: pathname + search + hash, state: window.history.state as unknown, session };
 }
 
+/** How long calls to the core may take to be answered before the page stays for them. */
+const ANSWER_WAIT_MS = 2000;
+
+/** False while the page waits for an answer it goes on with: an import started here loads the guide next. */
+async function answered(): Promise<boolean> {
+  for (let waited = 0; callsUnanswered() && waited < ANSWER_WAIT_MS; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+  return !callsUnanswered();
+}
+
 /**
  * Saves what is pending, then lets the shell close this page. `play`: the playback the shell goes
  * on with (features/player/handover.ts). `stay` is asked again after the saves.
  */
 export async function closePage({ play, stay }: { play?: object; stay(): boolean }): Promise<void> {
-  if (stay()) return;
+  const wanted = (): boolean => stay() || noticeUp();
+  if (wanted() || !(await answered())) return;
   await runQuitSavers();
-  if (stay()) return;
+  if (wanted() || callsUnanswered()) return;
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('page_sleep', { place: currentPlace(), play: play ?? null });
 }
@@ -144,6 +165,27 @@ async function sleep(): Promise<void> {
   // Embedded mpv plays on without the page: the player hands it over if it can.
   if (sessionStorage.getItem(PLAYER_RESUME_KEY) !== null) window.dispatchEvent(new Event('tsrust:handover'));
   else await closePage({ stay: mustStay });
+}
+
+/** sessionStorage: events wait for this page (Rust `page_sleep.rs`), most of them for its player. */
+export const EVENTS_KEY = 'tsrust.events';
+
+let restoring: Promise<unknown> = Promise.resolve();
+
+/** The playback the last page left is on its way back: what the shell sends next has to find it there. */
+export function noteRestoring(playback: Promise<unknown>): void {
+  restoring = playback.catch(() => undefined);
+}
+
+/** Settles once the playback of the page before is back (at once when there was none). */
+export const playbackBack = (): Promise<unknown> => restoring;
+
+/** Tells the shell that everything here listens, so it delivers the events it held. */
+export async function announceListening(): Promise<void> {
+  if (!isDesktop) return;
+  sessionStorage.removeItem(EVENTS_KEY);
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('page_listening').catch(() => undefined);
 }
 
 /** Answers `app.sleep`. Returns an unsubscribe function. */

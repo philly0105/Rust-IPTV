@@ -9,7 +9,7 @@
 //! running mpv over (`player.adopt`) and does what was asked (`player.ask`).
 #![cfg(windows)]
 
-use iptv_core::model::MpvState;
+use iptv_core::model::{ItemRef, MpvState};
 use iptv_core::player::{embedded, Bounds};
 use iptv_core::rpc::RpcRouter;
 use iptv_core::AppState;
@@ -38,6 +38,9 @@ const TICK: Duration = Duration::from_secs(1);
 const SAVE_EVERY: u32 = 5;
 /// Seconds watched between two entries in the watch log.
 const LOG_EVERY: u32 = 60;
+/// Seconds a playing video may stand still before the page looks after it
+/// (its stall detection, features/player/reconnect.ts, needs a few more).
+const STALLED: u32 = 6;
 /// How long the native controls wait for the page's own before they go.
 const BAR_LINGER: Duration = Duration::from_secs(4);
 /// Volume change per wheel notch, in percent, as over the page's player.
@@ -119,6 +122,13 @@ fn running(st: &MpvState) -> bool {
     st.attached && st.loaded && st.error.is_none()
 }
 
+/// The catalog item that plays without a page.
+pub fn item() -> Option<ItemRef> {
+    let watch = WATCH.lock();
+    let stats = watch.as_ref()?.play.stats.as_ref()?;
+    serde_json::from_value(stats.get("ref")?.clone()).ok()
+}
+
 /// The page has closed: takes over until [`stop`].
 pub fn start(app: &AppHandle, play: Play) {
     let _ = APP.set(app.clone());
@@ -135,6 +145,7 @@ pub fn start(app: &AppHandle, play: Play) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut played = 0;
+        let mut still = (0, -1.0);
         loop {
             tokio::time::sleep(TICK).await;
             let Some(wake_at) = WATCH.lock().as_ref().map(|w| w.play.wake_at) else {
@@ -150,6 +161,16 @@ pub fn start(app: &AppHandle, play: Play) {
                 crate::page_sleep::wake(&app);
                 return;
             }
+            still = if st.paused || st.time_pos != still.1 {
+                (0, st.time_pos)
+            } else {
+                (still.0 + 1, still.1)
+            };
+            if still.0 >= STALLED {
+                tracing::info!("the video stands still; opening the page again");
+                crate::page_sleep::wake(&app);
+                return;
+            }
             if st.paused || st.buffering == Some(true) {
                 continue;
             }
@@ -158,7 +179,9 @@ pub fn start(app: &AppHandle, play: Play) {
                 w.watched += 1;
             }
             if played % SAVE_EVERY == 0 {
-                save(&app, played % LOG_EVERY == 0).await;
+                // Not waited for: an import can hold the database for a while.
+                let (app, log) = (app.clone(), played % LOG_EVERY == 0);
+                tauri::async_runtime::spawn(async move { save(&app, log).await });
             }
         }
     });
@@ -174,8 +197,12 @@ async fn save(app: &AppHandle, log: bool) {
     if let Some(w) = WATCH.lock().as_mut() {
         calls = due(w, at, log);
     }
+    send(&state, &router, calls).await;
+}
+
+async fn send(state: &Arc<AppState>, router: &RpcRouter, calls: Vec<(&'static str, Value)>) {
     for (cmd, args) in calls {
-        if let Err(err) = router.dispatch(Arc::clone(&state), cmd, args).await {
+        if let Err(err) = router.dispatch(Arc::clone(state), cmd, args).await {
             tracing::warn!(cmd, code = ?err.code, "could not save playback without the page");
         }
     }
@@ -210,14 +237,18 @@ fn due(w: &mut Watch, at: f64, log: bool) -> Vec<(&'static str, Value)> {
 
 /// Ends the stand-in after a last save, for the page that opens. `None` when
 /// nothing played. The controls stay until that page shows its own
-/// ([`page_took_over`]).
-pub async fn stop(app: &AppHandle) -> Option<Left> {
-    if WATCH.lock().is_none() {
-        return None;
-    }
-    save(app, true).await;
+/// ([`page_took_over`]). The save is waited for up to `wait` and goes on after
+/// that: an import can hold the database for half a minute.
+pub async fn stop(app: &AppHandle, wait: Duration) -> Option<Left> {
+    let mut w = WATCH.lock().take()?;
     KEYS.store(false, Ordering::SeqCst);
-    let w = WATCH.lock().take()?;
+    if let Some((state, router)) = core(app) {
+        let calls = due(&mut w, embedded::state(&state).time_pos, true);
+        let saving = tauri::async_runtime::spawn(async move {
+            send(&state, &router, calls).await;
+        });
+        let _ = tokio::time::timeout(wait, saving).await;
+    }
     let late = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(BAR_LINGER).await;
@@ -295,8 +326,73 @@ pub fn on_state(app: &AppHandle, payload: &Value) {
         return;
     };
     if let Ok(st) = serde_json::from_value::<MpvState>(payload.clone()) {
+        tell_remote(app, &st);
         let _ = app.run_on_main_thread(move || player_bar::update(bar_state(&st, fullscreen)));
     }
+}
+
+/// Keeps what the phone remote shows right, as the page's reports did
+/// (features/player/remote.ts, useRemoteBridge.ts).
+fn tell_remote(app: &AppHandle, st: &MpvState) {
+    let Some((state, _)) = core(app) else {
+        return;
+    };
+    let hub = iptv_core::remote::hub(&state);
+    let Some((before, _)) = hub.status() else {
+        return;
+    };
+    let mut status = before.clone();
+    status.volume = Some(st.volume.round());
+    status.muted = Some(st.muted);
+    let on_air = WATCH
+        .lock()
+        .as_ref()
+        .and_then(|w| w.play.bar.as_ref()?.on_air(now()).map(str::to_owned));
+    status.epg_now = on_air.or(status.epg_now);
+    if status != before {
+        hub.set_status(status);
+    }
+}
+
+/// A command from the phone (`remote.command`) that needs no page. False for
+/// the others: channels and Stop.
+pub fn remote(payload: &Value) -> bool {
+    if WATCH.lock().is_none() {
+        return false;
+    }
+    let number = |key: &str| payload.get(key).and_then(Value::as_f64);
+    let volume = || {
+        let (state, _) = APP.get().and_then(core)?;
+        Some(embedded::state(&state).volume)
+    };
+    let command = payload.get("command").and_then(Value::as_str);
+    let Some(action) = remote_action(command.unwrap_or(""), number, volume) else {
+        return false;
+    };
+    act(action);
+    poke();
+    true
+}
+
+/// As `bindRemote` (features/player/remote.ts) does it.
+fn remote_action(
+    command: &str,
+    number: impl Fn(&str) -> Option<f64>,
+    volume: impl Fn() -> Option<f64>,
+) -> Option<BarAction> {
+    let level = |v: f64| BarAction::SetVolume(v.clamp(0.0, 100.0));
+    Some(match command {
+        "volumeUp" => level(volume()? + WHEEL_STEP),
+        "volumeDown" => level(volume()? - WHEEL_STEP),
+        "setVolume" => {
+            let to = number("level")?;
+            level(if to > 1.0 { to } else { to * 100.0 })
+        }
+        "mute" => BarAction::ToggleMute,
+        "togglePlay" => BarAction::TogglePause,
+        "seekBy" => BarAction::SeekBy(number("seconds")?),
+        _ => return None,
+    })
 }
 
 /// The controls name the programme on air; the next one may have begun.
@@ -573,6 +669,23 @@ mod tests {
         assert_eq!(calls[1].0, "stats.record");
         assert_eq!(calls[1].1["seconds"], json!(60));
         assert!(due(&mut w, 12.9, true).is_empty(), "nothing new");
+    }
+
+    #[test]
+    fn the_phone_sets_the_volume_as_in_the_page() {
+        let run = |command: &str, value: Option<f64>, volume: f64| {
+            remote_action(command, |_| value, || Some(volume))
+        };
+        let level = |action: Option<BarAction>| match action {
+            Some(BarAction::SetVolume(v)) => v,
+            _ => -1.0,
+        };
+        assert_eq!(level(run("volumeUp", None, 98.0)), 100.0);
+        assert_eq!(level(run("volumeDown", None, 40.0)), 35.0);
+        assert_eq!(level(run("setVolume", Some(0.5), 0.0)), 50.0);
+        assert_eq!(level(run("setVolume", Some(30.0), 0.0)), 30.0);
+        assert!(run("channelUp", None, 50.0).is_none(), "the page's");
+        assert!(run("stop", None, 50.0).is_none(), "the page's");
     }
 
     #[test]

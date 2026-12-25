@@ -64,6 +64,8 @@ function busy(s: PlayerState): boolean {
     audioMs !== 0 ||
     subMs !== 0 ||
     s.pendingSeek !== undefined ||
+    // Waiting for data: only the page can tell a stall and reconnect (reconnect.ts).
+    media.waiting ||
     usePipStore.getState().active ||
     useStreamInfoStore.getState().open ||
     useSleepTimer.getState().target !== null

@@ -12,7 +12,7 @@
  * media proxy does not need to, since the proxy makes room on its own.
  */
 
-import { rpc } from '@/api/transport';
+import { isDesktop, rpc } from '@/api/transport';
 import type { PlayerSource } from '@/api/types';
 
 import { usePlayerStore, type PlayerState } from './store';
@@ -22,11 +22,27 @@ export const RENEW_MS = 30_000;
 /** Longest wait for the core's answer before a player connects anyway (the core waits up to about 2.3 s). */
 export const REPORT_WAIT_MS = 3_000;
 
+/**
+ * sessionStorage (desktop): the last report. The shell renews it while this page is closed (Rust
+ * `page_sleep.rs`), and the page that opens next goes on under the same name.
+ */
+const REPORT_KEY = 'player.report';
+
+function reportedBefore(): string | undefined {
+  if (!isDesktop) return undefined;
+  try {
+    return (JSON.parse(sessionStorage.getItem(REPORT_KEY) ?? 'null') as { clientId?: string } | null)?.clientId;
+  } catch {
+    return undefined;
+  }
+}
+
 /** This window's player: the core keeps one report per player. */
 const clientId =
-  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+  reportedBefore() ??
+  (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
-    : `p${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+    : `p${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`);
 
 /** The last report that named a source, until the core has answered it. */
 let unanswered: { sourceId: string; answered: Promise<void> } | null = null;
@@ -60,7 +76,9 @@ export function bindPlaybackReport(): () => void {
   let sent: string | undefined;
   let renew: ReturnType<typeof setInterval> | null = null;
   const send = (sourceId: string | undefined): void => {
-    const answered = rpc('downloads.playback', { clientId, sourceIds: sourceId ? [sourceId] : [] }).then(
+    const report = { clientId, sourceIds: sourceId ? [sourceId] : [] };
+    if (isDesktop) sessionStorage.setItem(REPORT_KEY, JSON.stringify(report));
+    const answered = rpc('downloads.playback', report).then(
       () => undefined,
       () => undefined,
     );

@@ -13,7 +13,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useRpcQuery } from '@/api/query';
-import { rpc } from '@/api/transport';
+import { isDesktop, rpc } from '@/api/transport';
 import type { Download, DownloadStatus } from '@/api/types';
 import { toast } from '@/ui';
 
@@ -46,10 +46,26 @@ const nameOf = (d: Download) => {
  */
 const FILTER_SETTLE_MS = 2_000;
 
+/**
+ * sessionStorage (desktop): the list as last seen, for the page that opens after this one was
+ * closed (`shell/pageSleep.ts`). What finished in between is told then.
+ */
+const SEEN_KEY = 'library.downloadsSeen';
+
+function seenBefore(): Map<number, DownloadStatus> | null {
+  if (!isDesktop) return null;
+  try {
+    const raw = sessionStorage.getItem(SEEN_KEY);
+    return raw ? new Map(JSON.parse(raw) as [number, DownloadStatus][]) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function DownloadWatcher() {
   const { t } = useTranslation('library');
   const list = useRpcQuery('downloads.list', undefined, { staleTime: 10_000 });
-  const seen = useRef<Map<number, DownloadStatus> | null>(null);
+  const seen = useRef<Map<number, DownloadStatus> | null>(seenBefore());
   const answeredAt = useRef(Number.NEGATIVE_INFINITY);
 
   useEffect(() => {
@@ -62,6 +78,7 @@ export function DownloadWatcher() {
     // Those join the baseline quietly; the rows already seen still report their changes.
     const letBackIn = changedAt > answeredAt.current || now - changedAt < FILTER_SETTLE_MS;
     seen.current = new Map(data.map((d) => [d.id, d.status]));
+    if (isDesktop) sessionStorage.setItem(SEEN_KEY, JSON.stringify([...seen.current]));
     answeredAt.current = now;
     if (!before) return;
     const { finished, failed } = downloadTransitions(before, letBackIn ? data.filter((d) => before.has(d.id)) : data);

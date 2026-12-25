@@ -63,7 +63,7 @@ pub fn quit(app: &AppHandle) {
     if crate::page_sleep::is_asleep() {
         let app = app.clone();
         std::thread::spawn(move || {
-            tauri::async_runtime::block_on(crate::watch::stop(&app));
+            tauri::async_runtime::block_on(crate::watch::stop(&app, FLUSH_DEADLINE));
             app.exit(0);
         });
         return;

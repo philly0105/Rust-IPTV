@@ -1063,6 +1063,8 @@ pub fn run() {
             #[cfg(windows)]
             page_sleep::page_gesture,
             #[cfg(windows)]
+            page_sleep::page_listening,
+            #[cfg(windows)]
             watch::page_took_over,
             quit_flush::flush_done,
             // recording:

@@ -657,6 +657,7 @@ fn cursor_moved(hwnd: HWND) {
         *last = Some((p.x, p.y));
     }
     show_cursor(hwnd);
+    crate::watch::mouse_moved();
 }
 
 /// Shows the cursor again and restarts the rest timer.
@@ -716,7 +717,10 @@ fn emit(kind: &str) {
 /// Sends an app event with a payload to the webview.
 fn emit_with(kind: &str, payload: serde_json::Value) {
     if let Some(app) = APP.get() {
-        let _ = app.emit(crate::APP_EVENT, AppEvent::new(kind, payload));
+        let event = AppEvent::new(kind, payload);
+        if !crate::page_sleep::hold(app, &event) {
+            let _ = app.emit(crate::APP_EVENT, event);
+        }
     }
 }
 

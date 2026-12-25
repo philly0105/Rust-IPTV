@@ -1808,17 +1808,36 @@ export function isBroughtBack(source: PlayerSource | null | undefined): boolean 
   return !!source && source === broughtBack;
 }
 
+/** Raised by the shell with a user gesture, which a page needs to go fullscreen. */
+const GESTURE_EVENT = 'tsrust:gesture';
+
+/** Goes fullscreen again in a page that took over a fullscreen video. */
+async function regainFullscreen(): Promise<void> {
+  window.addEventListener(GESTURE_EVENT, () => usePlayerStore.setState({ isFullscreen: true }), { once: true });
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('page_gesture');
+}
+
 /** Boot hook: replay `sessionStorage['player.resume']` (SC12). */
 export async function restorePlayback(): Promise<boolean> {
   const rec = readResume();
   if (!rec || rec.mode === 'external') return false;
+  // The page before this one closed while mpv plays on: take that over as it is.
+  const { takeAdoption } = await import('./handover');
+  const adopt = rec.mode === 'embedded-mpv' ? takeAdoption() : null;
+  if (adopt && rec.source.ref) allowedRefKey = itemKey(rec.source.ref);
   // A locked item from the last session asks again (its unlock did not survive the restart).
-  if (rec.source.ref && !(await passGate({ ref: rec.source.ref, title: rec.source.title }))) return false;
+  if (!adopt && rec.source.ref && !(await passGate({ ref: rec.source.ref, title: rec.source.title }))) return false;
   const source: PlayerSource = { ...rec.source };
   if (!source.isLive && rec.positionSeconds > 0) source.resumeSeconds = rec.positionSeconds;
   else delete source.resumeSeconds;
   broughtBack = source;
-  await usePlayerStore.getState().play(source, { mode: rec.mode });
+  if (adopt) usePlayerStore.setState({ isWindowFilled: adopt.filled, zapContext: adopt.zapContext });
+  await usePlayerStore.getState().play(source, { mode: rec.mode, ...(adopt ? { queue: adopt.queue } : {}) });
+  if (adopt) {
+    if (adopt.durationSeconds && !source.durationSeconds) usePlayerStore.setState({ durationSeconds: adopt.durationSeconds });
+    if (adopt.fullscreen) await regainFullscreen();
+  }
   return true;
 }
 

@@ -80,12 +80,22 @@ export function currentPlace(): { path: string; state: unknown; session: Record<
   return { path: pathname + search + hash, state: window.history.state as unknown, session };
 }
 
-async function sleep(): Promise<void> {
-  if (mustStay()) return;
+/**
+ * Saves what is pending, then lets the shell close this page. `play`: the playback the shell goes
+ * on with (features/player/handover.ts). `stay` is asked again after the saves.
+ */
+export async function closePage({ play, stay }: { play?: object; stay(): boolean }): Promise<void> {
+  if (stay()) return;
   await runQuitSavers();
-  if (mustStay()) return;
+  if (stay()) return;
   const { invoke } = await import('@tauri-apps/api/core');
-  await invoke('page_sleep', { place: currentPlace() });
+  await invoke('page_sleep', { place: currentPlace(), play: play ?? null });
+}
+
+async function sleep(): Promise<void> {
+  // Embedded mpv plays on without the page: the player hands it over if it can.
+  if (sessionStorage.getItem(PLAYER_RESUME_KEY) !== null) window.dispatchEvent(new Event('tsrust:handover'));
+  else await closePage({ stay: mustStay });
 }
 
 /** Answers `app.sleep`. Returns an unsubscribe function. */

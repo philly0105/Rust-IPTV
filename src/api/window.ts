@@ -77,6 +77,15 @@ export async function leaveBareWindowFullscreen(): Promise<boolean> {
   return true;
 }
 
+/** The page before this one left a fullscreen video playing (`player.adopt`, features/player/handover.ts). */
+function adoptsFullscreen(): boolean {
+  try {
+    return (JSON.parse(sessionStorage.getItem('player.adopt') ?? 'null') as { fullscreen?: boolean } | null)?.fullscreen === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Mirrors element fullscreen (player `requestFullscreen`) onto the desktop
  * window. Call once at startup; returns an unsubscribe function. It also repairs the window
@@ -108,7 +117,10 @@ export function bindWindowFullscreen(): () => void {
     void setWindowFullscreen(true);
   };
   document.addEventListener('fullscreenchange', sync);
-  sync();
+  // A page that takes over a fullscreen video goes fullscreen itself in a moment (PlayerDock);
+  // the window stays as it is until then.
+  if (adoptsFullscreen()) pageFullscreen = true;
+  else sync();
   void recoverPipWindow().catch(() => undefined);
   const unTray = bindTrayLabels();
   const unFlush = onAppEvent('app.flush', () => void flushBeforeQuit());

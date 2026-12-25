@@ -15,12 +15,14 @@
 
 use iptv_core::events::AppEvent;
 use parking_lot::Mutex;
+use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::webview::WebviewBuilder;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, PhysicalSize};
 
 use crate::pip_state::MAIN_WINDOW;
+use crate::watch;
 
 /// How long the window stays minimized before the page is asked to close
 /// (shorter in debug builds, for testing).
@@ -35,14 +37,22 @@ const SETTLE: Duration = Duration::from_millis(600);
 
 /// Events nothing but the page handles. Reminders and links are also picked
 /// up by a page that starts, so losing the replay would not lose them.
-const WAKES: [&str; 3] = ["reminders.fire", "remote.command", "deeplink.open"];
+const WAKES: [&str; 7] = [
+    "reminders.fire",
+    "remote.command",
+    "deeplink.open",
+    "mpv.click",
+    "mpv.dblclick",
+    "mpv.wheel",
+    "mpv.contextmenu",
+];
 
 #[derive(Default)]
 enum Page {
     #[default]
     Awake,
     /// Closed, with the place to open it at.
-    Asleep(String),
+    Asleep(Value),
     /// Opening; events to deliver once it has rendered.
     Waking,
 }
@@ -88,10 +98,15 @@ pub fn minimized(app: &AppHandle) {
 }
 
 /// The main window shows (restored, focused, resized): the page opens again
-/// if it was closed, and one opened by [`wake`] fills the window.
+/// if it was closed, and one opened by [`wake`] fills the window. A video that
+/// fills the window goes on without the page.
 pub fn shown(app: &AppHandle) {
     ROUND.fetch_add(1, Ordering::SeqCst);
-    wake(app);
+    if watch::fills_window() {
+        watch::fill(app);
+    } else {
+        wake(app);
+    }
     let Some(size) = app
         .get_window(MAIN_WINDOW)
         .and_then(|w| w.inner_size().ok())
@@ -111,16 +126,22 @@ pub fn shown(app: &AppHandle) {
     }
 }
 
-/// `invoke('page_sleep', { place })`: the page has saved and may close.
+/// `invoke('page_sleep', { place, play })`: the page has saved and may close.
 /// `place` is JSON the page made; it only ever goes back into the page.
+/// `play`: embedded mpv goes on without the page (`watch`), also in a window
+/// that shows when the video fills it.
 #[tauri::command]
-pub fn page_sleep(app: AppHandle, place: serde_json::Value) {
+pub fn page_sleep(app: AppHandle, place: Value, play: Option<watch::Play>) {
     // Not from inside the page's own call.
     tauri::async_runtime::spawn(async move {
         let minimized = app
             .get_window(MAIN_WINDOW)
             .is_some_and(|w| w.is_minimized().unwrap_or(false));
-        let Some(page) = app.get_webview(MAIN_WINDOW).filter(|_| minimized) else {
+        let may = match &play {
+            Some(play) => (minimized || play.fills_window()) && watch::can_start(&app),
+            None => minimized,
+        };
+        let Some(page) = app.get_webview(MAIN_WINDOW).filter(|_| may) else {
             return;
         };
         {
@@ -128,14 +149,17 @@ pub fn page_sleep(app: AppHandle, place: serde_json::Value) {
             if !matches!(state.page, Page::Awake) {
                 return;
             }
-            state.page = Page::Asleep(place.to_string());
+            state.page = Page::Asleep(place);
         }
         if let Err(err) = page.close() {
             tracing::warn!(%err, "could not close the page of the minimized window");
             STATE.lock().page = Page::Awake;
             return;
         }
-        tracing::info!("page closed while minimized");
+        tracing::info!(minimized, playing = play.is_some(), "page closed");
+        if let Some(play) = play {
+            watch::start(&app, play);
+        }
         tokio::time::sleep(Duration::from_secs(1)).await;
         crate::memory::trim_working_set();
     });
@@ -148,16 +172,68 @@ pub fn wake(app: &AppHandle) {
         let Page::Asleep(place) = &mut state.page else {
             return;
         };
-        let place = std::mem::take(place);
+        let place = place.take();
         state.page = Page::Waking;
         place
     };
     let app = app.clone();
     // `add_child` waits for the main thread, which may be the caller.
     std::thread::spawn(move || {
-        if let Err(err) = open(&app, &place) {
+        let mut place = place;
+        let filled = watch::fills_window();
+        if let Some(at) = tauri::async_runtime::block_on(watch::stop(&app)) {
+            set_resume(&mut place, at);
+        }
+        if let Err(err) = open(&app, &place.to_string()) {
             tracing::error!(%err, "could not open the page again");
             STATE.lock().page = Page::Asleep(place);
+            return;
+        }
+        if filled {
+            // The new page lies above the video until the player places it.
+            watch::fill(&app);
+        }
+    });
+}
+
+/// Moves the player's resume record (`ResumeRecord` in
+/// features/player/store.ts, JSON in the page's sessionStorage) to `at`.
+fn set_resume(place: &mut Value, at: f64) {
+    let Some(record) = place.pointer_mut("/session/player.resume") else {
+        return;
+    };
+    let parsed = record
+        .as_str()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok());
+    if let Some(mut resume) = parsed.filter(Value::is_object) {
+        resume["positionSeconds"] = at.into();
+        *record = resume.to_string().into();
+    }
+}
+
+/// `invoke('page_gesture')`: raises `tsrust:gesture` in the page as if the
+/// user had pressed something. A page may only go fullscreen then, and the one
+/// that takes over a fullscreen video has not seen the press that made it so.
+#[tauri::command]
+pub fn page_gesture(app: AppHandle) {
+    let Some(page) = app.get_webview(MAIN_WINDOW) else {
+        return;
+    };
+    let _ = page.with_webview(|wv| {
+        use windows::core::w;
+        // SAFETY: called on the webview's thread by `with_webview`; the
+        // controller is alive for the call and no handler is passed.
+        let sent = unsafe {
+            wv.controller().CoreWebView2().and_then(|core| {
+                core.CallDevToolsProtocolMethod(
+                    w!("Runtime.evaluate"),
+                    w!(r#"{"expression":"window.dispatchEvent(new Event('tsrust:gesture'))","userGesture":true}"#),
+                    None,
+                )
+            })
+        };
+        if let Err(err) = sent {
+            tracing::debug!(%err, "gesture not delivered to the page");
         }
     });
 }
@@ -237,7 +313,18 @@ pub fn hold(app: &AppHandle, event: &AppEvent) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::restore_script;
+    use super::{restore_script, set_resume};
+
+    #[test]
+    fn the_resume_record_moves_to_where_the_video_got_to() {
+        let mut place = serde_json::json!({"session": {"player.resume": r#"{"source":{"url":"u"},"positionSeconds":5}"#}});
+        set_resume(&mut place, 61.5);
+        let text = place["session"]["player.resume"].as_str().unwrap();
+        let record: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(record["positionSeconds"], 61.5);
+        assert_eq!(record["source"]["url"], "u");
+        set_resume(&mut serde_json::json!({"session": {}}), 1.0);
+    }
 
     #[test]
     fn the_place_goes_into_the_script_as_json() {

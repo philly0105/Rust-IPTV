@@ -13,6 +13,7 @@ import { trackLanguageName, type EngineTracks, type TrackOption } from '../engin
 import { classifyStreamError, rpcErrorCode } from '../errors';
 import { PLAYER_SETTINGS_PATH } from '../external';
 import { followUpPending } from '../followUp';
+import { adoptsLoad, bindHandover } from '../handover';
 import { useAlternatesStore } from '../failover';
 import { setMediaCommands, useMediaStore } from '../media';
 import { bindMpvExtras, clearMpvUnavailable, markMpvUnavailable, mpvUnavailable, sendSubtitleStyle } from '../mpvExtras';
@@ -168,6 +169,8 @@ export function MpvSurface({ className }: { className?: string }) {
   /** Re-measures the native window (set while attached): the open menu is cut out of the video. */
   const remeasure = useRef<() => void>(() => undefined);
   const closeMenu = useCallback(() => setMenuAt(null), []);
+  /** Applies mpv's state as the attach effect does (set by it), for an item taken over from a closed page. */
+  const applyNow = useRef<(st: MpvState) => void>(() => undefined);
   /** Set inside a router: the not-found notice links to Settings (it outlives this surface). */
   const navigateRef = useRef<NavigateFunction | null>(null);
   /** Embedded mpv already failed this session: this mount hands over to the built-in player at once. */
@@ -427,6 +430,7 @@ export function MpvSurface({ className }: { className?: string }) {
       if (!src.isLive && atEnd && !wasAtEnd) handleEnded();
     };
 
+    applyNow.current = applyState;
     const unCommands = setMediaCommands({
       setQuality: () => undefined,
       setAudio: (id) => void rpc('mpv.setProperty', { name: 'aid', value: Number(id) }).catch(() => undefined),
@@ -653,7 +657,15 @@ export function MpvSurface({ className }: { className?: string }) {
     // downloads: mpv connects to the provider itself, so a download holding the connection it
     // needs lets go first.
     const room = reportAnswered(src);
-    if (room) {
+    if (!request && adoptsLoad(loadKey, useMediaStore.getState().mpv?.loaded === true)) {
+      loadedKey.current = loadKey;
+      void rpc('mpv.state').then(
+        (st) => {
+          if (!stale && run === archiveRun.current && st) applyNow.current(st);
+        },
+        () => undefined,
+      );
+    } else if (room) {
       void room.then(() => {
         if (!stale) load();
       });
@@ -664,6 +676,9 @@ export function MpvSurface({ className }: { className?: string }) {
       stale = true;
     };
   }, [sessionNonce, loadKey, generation, reloadNonce, hasSource]);
+
+  // Quiet full-window playback goes on without this page (handover.ts).
+  useEffect(() => (isDesktop && !MAC_DOM_VIDEO_EVENTS ? bindHandover(() => loadedKey.current) : undefined), []);
 
   // Cut the menu out of the video as it opens, give the video back as it closes.
   useEffect(() => {

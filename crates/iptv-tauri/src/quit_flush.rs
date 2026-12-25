@@ -61,7 +61,11 @@ pub fn quit(app: &AppHandle) {
     // A closed page saved before it closed.
     #[cfg(windows)]
     if crate::page_sleep::is_asleep() {
-        app.exit(0);
+        let app = app.clone();
+        std::thread::spawn(move || {
+            tauri::async_runtime::block_on(crate::watch::stop(&app));
+            app.exit(0);
+        });
         return;
     }
     if let Err(err) = app.emit(

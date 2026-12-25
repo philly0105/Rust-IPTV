@@ -28,6 +28,8 @@ mod page_sleep;
 mod pip_state;
 #[cfg(windows)]
 mod pip_window;
+#[cfg(windows)]
+pub mod player_bar;
 mod proxy;
 mod quit_flush;
 

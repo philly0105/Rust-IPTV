@@ -4,7 +4,7 @@
 //! It is taken just before the page closes and waits as a PNG in a temporary
 //! file that goes with its handle, so a minimized app holds no pixels. The
 //! window it is drawn in is a child of the main window that exists from then
-//! on: Windows has it painted as part of the restore. It lies over the new
+//! on, and gets its image just before a restore begins. It lies over the new
 //! page, whose own background never shows, and under the video.
 //!
 //! A press on it does nothing but show the pointer as busy: what lies there
@@ -15,7 +15,7 @@ use iptv_core::model::Theme;
 use iptv_core::player::Bounds;
 use iptv_core::AppState;
 use parking_lot::Mutex;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::windows::fs::OpenOptionsExt;
@@ -29,11 +29,13 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
 };
 use windows::core::{w, Interface, PCWSTR};
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, RedrawWindow,
-    SetStretchBltMode, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-    HALFTONE, HGDIOBJ, PAINTSTRUCT, RDW_INVALIDATE, RDW_UPDATENOW, SRCCOPY,
+    CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC, DeleteObject, FillRect,
+    GetDC, ReleaseDC, SelectObject, SetStretchBltMode, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER,
+    BI_RGB, DIB_RGB_COLORS, HALFTONE, HDC, HGDIOBJ, SRCCOPY,
 };
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGR, IWICImagingFactory,
@@ -62,7 +64,7 @@ const TAKE_LIMIT: Duration = Duration::from_millis(1500);
 const LAYOUT: Duration = Duration::from_millis(400);
 /// How long the picture stays over a new page that never says it is ready.
 const SHOW_LIMIT: Duration = Duration::from_secs(4);
-/// Decoded pixels are kept this long for the next paint (a resize).
+/// Decoded pixels are kept this long for the next image (a resize).
 const PIXELS_MS: u32 = 1500;
 const T_PIXELS: usize = 1;
 /// Asks the picture to go back over a web view that has just been added.
@@ -82,13 +84,14 @@ struct Pixels {
     h: i32,
 }
 
-/// The main window's client area when it last showed.
-#[derive(Clone, Copy)]
+/// The main window's client area.
+#[derive(Clone, Copy, PartialEq)]
 struct Seen {
     size: PhysicalSize<u32>,
     dpi: u32,
 }
 
+/// When it last showed.
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
 static PICTURE: Mutex<Option<Picture>> = Mutex::new(None);
 /// Where the new page wants the video, for when the picture goes.
@@ -99,6 +102,8 @@ static ROUND: AtomicU64 = AtomicU64::new(0);
 thread_local! {
     /// The picture's window, on the main thread.
     static VIEW: RefCell<Option<HWND>> = const { RefCell::new(None) };
+    /// What its image was last made for.
+    static SHOWN: Cell<Option<Seen>> = const { Cell::new(None) };
     static PIXELS: RefCell<Option<Pixels>> = const { RefCell::new(None) };
 }
 
@@ -340,6 +345,7 @@ pub fn hold_video(video: isize, bounds: Bounds) -> bool {
 
 fn remove_view() {
     PIXELS.with_borrow_mut(|p| *p = None);
+    SHOWN.set(None);
     let Some(view) = VIEW.with_borrow_mut(Option::take) else {
         return;
     };
@@ -392,10 +398,17 @@ fn create(parent: HWND) -> windows::core::Result<HWND> {
             Some(instance),
             None,
         )?;
-        SetLayeredWindowAttributes(view, COLORREF(0), 255, LWA_ALPHA)?;
         let _ = SetWindowSubclass(parent, Some(parent_proc), SUBCLASS_ID, view.0 as usize);
         raise(view);
-        let _ = RedrawWindow(Some(view), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
+        if !IsIconic(parent).as_bool() {
+            show(
+                view,
+                Seen {
+                    size: PhysicalSize::new(r.right as u32, r.bottom as u32),
+                    dpi: GetDpiForWindow(parent),
+                },
+            );
+        }
         Ok(view)
     }
 }
@@ -416,7 +429,7 @@ fn raise(view: HWND) {
 }
 
 /// Follows the main window. Sees its messages before tao does, so the
-/// picture is painted before anything else happens in a restore.
+/// picture is there before anything else happens in a restore.
 unsafe extern "system" fn parent_proc(
     hwnd: HWND,
     msg: u32,
@@ -430,19 +443,22 @@ unsafe extern "system" fn parent_proc(
     unsafe {
         match msg {
             // About to be restored; nothing of it shows yet.
-            WM_QUERYOPEN => load(view),
+            WM_QUERYOPEN => {
+                if let Some(seen) = *SEEN.lock() {
+                    show(view, seen);
+                }
+            }
             WM_SIZE if wparam.0 as u32 != SIZE_MINIMIZED => {
-                let (w, h) = (lparam.0 & 0xffff, (lparam.0 >> 16) & 0xffff);
-                let _ = SetWindowPos(
-                    view,
-                    None,
-                    0,
-                    0,
-                    w as i32,
-                    h as i32,
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-                let _ = RedrawWindow(Some(view), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
+                let now = Seen {
+                    size: PhysicalSize::new(
+                        lparam.0 as u32 & 0xffff,
+                        (lparam.0 >> 16) as u32 & 0xffff,
+                    ),
+                    dpi: GetDpiForWindow(hwnd),
+                };
+                if SHOWN.get() != Some(now) {
+                    show(view, now);
+                }
             }
             // A child was added; it goes on top right after this.
             WM_PARENTNOTIFY if wparam.0 as u32 & 0xffff == WM_CREATE => {
@@ -464,11 +480,6 @@ unsafe extern "system" fn view_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_PAINT => {
-            paint(hwnd);
-            LRESULT(0)
-        }
         WM_RAISE => {
             raise(hwnd);
             LRESULT(0)
@@ -484,7 +495,7 @@ unsafe extern "system" fn view_proc(
     }
 }
 
-/// Has the pixels in memory for the paints to come.
+/// Has the pixels in memory.
 fn load(view: HWND) {
     let started = Instant::now();
     PIXELS.with_borrow_mut(|cache| {
@@ -499,69 +510,107 @@ fn load(view: HWND) {
     unsafe { SetTimer(Some(view), T_PIXELS, PIXELS_MS, None) };
 }
 
-fn paint(hwnd: HWND) {
-    load(hwnd);
-    let mut ps = PAINTSTRUCT::default();
-    // SAFETY: BeginPaint and EndPaint pair up on this window's thread; the
-    // pixel buffer matches the header and outlives the call.
-    unsafe {
-        let dc = BeginPaint(hwnd, &mut ps);
-        let mut client = RECT::default();
-        let _ = GetClientRect(hwnd, &mut client);
-        if client.right > 0 && client.bottom > 0 {
-            PIXELS.with_borrow(|cache| {
-                let Some(p) = cache else {
-                    let _ = ShowWindow(hwnd, SW_HIDE);
-                    return;
-                };
-                // The page is laid out from its top left; another scale
-                // (moved to another screen) resizes it.
-                let scale = PICTURE.lock().as_ref().map_or(1.0, |k| {
-                    f64::from(GetDpiForWindow(hwnd).max(1)) / f64::from(k.dpi.max(1))
-                });
-                let (w, h) = (
-                    (f64::from(p.w) * scale).round() as i32,
-                    (f64::from(p.h) * scale).round() as i32,
-                );
-                if w < client.right || h < client.bottom {
-                    let i = p.bgr.len() - 4;
-                    let edge = u32::from_le_bytes([p.bgr[i + 2], p.bgr[i + 1], p.bgr[i], 0]);
-                    let brush = CreateSolidBrush(COLORREF(edge));
-                    FillRect(dc, &client, brush);
-                    let _ = DeleteObject(HGDIOBJ(brush.0));
-                }
-                let info = BITMAPINFO {
-                    bmiHeader: BITMAPINFOHEADER {
-                        biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                        biWidth: p.w,
-                        // Negative: the first row is the top one.
-                        biHeight: -p.h,
-                        biPlanes: 1,
-                        biBitCount: 32,
-                        biCompression: BI_RGB.0,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                };
-                SetStretchBltMode(dc, HALFTONE);
-                StretchDIBits(
-                    dc,
-                    0,
-                    0,
-                    w,
-                    h,
-                    0,
-                    0,
-                    p.w,
-                    p.h,
-                    Some(p.bgr.as_ptr().cast()),
-                    &info,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                );
-            });
+/// Gives the window its image for a client area like `at`. Unlike a paint this also works
+/// while the main window is minimized, so the image is there before it opens.
+fn show(view: HWND, at: Seen) {
+    let (w, h) = (at.size.width as i32, at.size.height as i32);
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    SHOWN.set(Some(at));
+    load(view);
+    PIXELS.with_borrow(|cache| {
+        // SAFETY: plain GDI calls on this thread; the pixel buffer matches its
+        // header, and all that is made here is released here.
+        unsafe {
+            let Some(p) = cache else {
+                let _ = ShowWindow(view, SW_HIDE);
+                return;
+            };
+            let screen = GetDC(None);
+            let dc = CreateCompatibleDC(Some(screen));
+            let image = CreateCompatibleBitmap(screen, w, h);
+            let before = SelectObject(dc, HGDIOBJ(image.0));
+            draw(dc, p, at);
+            let shown = UpdateLayeredWindow(
+                view,
+                None,
+                None,
+                Some(&SIZE { cx: w, cy: h }),
+                Some(dc),
+                Some(&POINT::default()),
+                COLORREF(0),
+                None,
+                ULW_OPAQUE,
+            );
+            if let Err(err) = shown {
+                tracing::debug!(%err, "the page's picture is not shown");
+            }
+            SelectObject(dc, before);
+            let _ = DeleteObject(HGDIOBJ(image.0));
+            let _ = DeleteDC(dc);
+            ReleaseDC(None, screen);
         }
-        let _ = EndPaint(hwnd, &ps);
+    });
+}
+
+/// # Safety
+/// `dc` holds a bitmap of `at.size`.
+unsafe fn draw(dc: HDC, p: &Pixels, at: Seen) {
+    let (w, h) = (at.size.width as i32, at.size.height as i32);
+    // The page is laid out from its top left; another scale (it comes back on
+    // another screen) resizes it.
+    let scale = PICTURE.lock().as_ref().map_or(1.0, |then| {
+        f64::from(at.dpi.max(1)) / f64::from(then.dpi.max(1))
+    });
+    let (pw, ph) = (
+        (f64::from(p.w) * scale).round() as i32,
+        (f64::from(p.h) * scale).round() as i32,
+    );
+    // SAFETY: the caller's `dc`; the pixel buffer matches the header.
+    unsafe {
+        if pw < w || ph < h {
+            let i = p.bgr.len() - 4;
+            let edge = u32::from_le_bytes([p.bgr[i + 2], p.bgr[i + 1], p.bgr[i], 0]);
+            let brush = CreateSolidBrush(COLORREF(edge));
+            let all = RECT {
+                left: 0,
+                top: 0,
+                right: w,
+                bottom: h,
+            };
+            FillRect(dc, &all, brush);
+            let _ = DeleteObject(HGDIOBJ(brush.0));
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: p.w,
+                // Negative: the first row is the top one.
+                biHeight: -p.h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        SetStretchBltMode(dc, HALFTONE);
+        StretchDIBits(
+            dc,
+            0,
+            0,
+            pw,
+            ph,
+            0,
+            0,
+            p.w,
+            p.h,
+            Some(p.bgr.as_ptr().cast()),
+            &info,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        );
     }
 }
 

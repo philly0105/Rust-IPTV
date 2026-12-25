@@ -28,6 +28,11 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- The Windows app uses much less memory. Measured on a library of 564,000 items:
+  - Minimized for 20 seconds, it closes its page and keeps about 1 MB (200 MB before). Restoring the window shows the page where it was. Downloads, recordings, reminders, refreshes and the phone remote go on meanwhile.
+  - While a video plays in the full window or in full screen, the page closes too and the player's controls are drawn natively. They look and work the same. What needs the page (channel lists, subtitles, the guide, search) opens it over the running video. Catch-up keeps the page open.
+  - A movie or a live channel's rewind buffer is kept in a temporary file instead of memory (up to 650 MB before). It is deleted when playback stops, is capped at 20 GB for live TV, and is not used when the disk has less than 20 GB free. This also goes for movies in a separate mpv window.
+  - Browsing takes 20 to 30 % less, and an untouched page about half.
 - A new interface, on every page:
   - The side menu is gone. The places are in a bar along the top of the window: Home, Live, Guide, Movies, Shows, Streaming, Game Day, Library and Search, with Sources and settings at the end. In a narrow window the bar closes up to icons; on phones the places are at the bottom. My List, Favorites, Channel lists, Recently watched, Downloads, My videos, Scheduled and Watch stats are tabs of Library, and Multi-view opens from Live, Game Day, the player and the command palette.
   - Pages open on a picture of what you can watch, and the app takes its colour from it. Settings > Look keeps one of six colours instead. The light theme is a bright room with white text instead of white pages.

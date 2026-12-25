@@ -4,14 +4,14 @@
  * right after that frame, on the first key or press, or at once for a rail's own arrow keys.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import '@/i18n';
 
 import { installDomStubs } from '../../test/harness';
 import { DashboardRail } from '../DashboardRail';
-import { RailDeferContext, firstScreenCards, railLeastHeight, sectionsBelowFold, setFirstScreenDeferral } from '../firstScreen';
+import { RailDeferContext, firstScreenCards, railLeastHeight, sectionsBelowFold, setFirstScreenDeferral, useFreshFirstScreen } from '../firstScreen';
 
 beforeAll(installDomStubs);
 beforeEach(() => setFirstScreenDeferral(true));
@@ -149,6 +149,34 @@ describe('without the deferral (unit tests, a later visit)', () => {
         <RailDeferContext.Provider value>{rail()}</RailDeferContext.Provider>
       </MemoryRouter>,
     );
+    expect(cards()).toHaveLength(ITEMS.length);
+  });
+});
+
+describe('opening Home again', () => {
+  function Home() {
+    useFreshFirstScreen();
+    return rail();
+  }
+
+  it('from a link draws the first screen first again; going back to it draws every card at once', async () => {
+    const router = createMemoryRouter([
+      { path: '/', element: <Home /> },
+      { path: '/other', element: <p>other</p> },
+    ]);
+    render(<RouterProvider router={router} />);
+    await afterPaint();
+    expect(cards()).toHaveLength(ITEMS.length);
+
+    await act(() => router.navigate('/other'));
+    // The commit alone, before the frame that lets the rest mount.
+    act(() => void router.navigate('/'));
+    expect(cards()).toHaveLength(firstScreenCards(168));
+    await afterPaint();
+    expect(cards()).toHaveLength(ITEMS.length);
+
+    await act(() => router.navigate('/other'));
+    act(() => void router.navigate(-1));
     expect(cards()).toHaveLength(ITEMS.length);
   });
 });

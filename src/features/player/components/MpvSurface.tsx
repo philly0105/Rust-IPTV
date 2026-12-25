@@ -159,6 +159,8 @@ export function MpvSurface({ className }: { className?: string }) {
    * position, pause and end must not be credited to the new item.
    */
   const loadedKey = useRef<string | null>(null);
+  /** The item whose subtitle tracks `showCaptions` was last applied to (once per item). */
+  const captionsApplied = useRef<string | null>(null);
   /** Xtream archive URLs start at a programme minute; mpv's clock starts again at zero. */
   const archiveOffset = useRef(0);
   const archiveRun = useRef(0);
@@ -369,8 +371,6 @@ export function MpvSurface({ className }: { className?: string }) {
     };
     /** The item whose video shape PiP last followed (a zap in PiP reshapes the window once). */
     let aspectFollowed: string | null = null;
-    /** The item whose subtitle tracks `showCaptions` was last applied to (once per item). */
-    let captionsApplied: string | null = null;
 
     const applyState = (st: MpvState, initial = false): void => {
       const prev = useMediaStore.getState().mpv;
@@ -417,8 +417,8 @@ export function MpvSurface({ className }: { className?: string }) {
       }
       // showCaptions: once the item is loaded, its first subtitle track turns on unless mpv already
       // picked one (a default or forced track). Off leaves mpv's own choice alone.
-      if (st.loaded && captionsApplied !== loadedKey.current) {
-        captionsApplied = loadedKey.current;
+      if (st.loaded && captionsApplied.current !== loadedKey.current) {
+        captionsApplied.current = loadedKey.current;
         const sub = st.tracks.find((x) => x.type === 'sub');
         if (peekSettings()?.showCaptions && sub && !st.tracks.some((x) => x.type === 'sub' && x.selected)) {
           void rpc('mpv.setProperty', { name: 'sid', value: sub.id }).catch(() => undefined);
@@ -458,6 +458,7 @@ export function MpvSurface({ className }: { className?: string }) {
       session = mine;
       ready = false;
       loadedKey.current = null;
+      captionsApplied.current = null;
       archiveRun.current++;
       archivePending.current = null;
       archiveOffset.current = 0;
@@ -517,7 +518,7 @@ export function MpvSurface({ className }: { className?: string }) {
               const paused = archivePending.current?.paused ?? usePlayerStore.getState().status === 'paused';
               archivePending.current = { key, offset: request.offset, paused };
               loadedKey.current = null;
-              captionsApplied = null;
+              captionsApplied.current = null;
               aspectFollowed = null;
               useMediaStore.setState({ seekable: undefined, waiting: true });
               if (!paused) reportStatus('loading');
@@ -657,8 +658,11 @@ export function MpvSurface({ className }: { className?: string }) {
     // downloads: mpv connects to the provider itself, so a download holding the connection it
     // needs lets go first.
     const room = reportAnswered(src);
-    if (!request && adoptsLoad(loadKey, useMediaStore.getState().mpv?.loaded === true)) {
+    const running = useMediaStore.getState().mpv?.loaded === true;
+    if (!request && adoptsLoad(loadKey, running)) {
       loadedKey.current = loadKey;
+      // Its subtitles are as the user left them, off included.
+      if (running) captionsApplied.current = loadKey;
       // The page's own controls are up: the native ones go.
       void import('@tauri-apps/api/core').then(({ invoke }) => invoke('page_took_over')).catch(() => undefined);
       void rpc('mpv.state').then(

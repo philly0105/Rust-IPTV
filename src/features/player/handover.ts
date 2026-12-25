@@ -92,8 +92,8 @@ export function handoverOf(key: string | null): { play: Handover; adopt: Adoptio
   const s = usePlayerStore.getState();
   const { source } = s;
   if (!key || !source?.url || s.mode !== 'embedded-mpv' || s.status !== 'playing' || busy(s)) return null;
-  // Catch-up plays an archive in pieces with a clock the page keeps.
-  if (archiveRequest(source, 0)) return null;
+  // Catch-up: Watch live, Up next and the clock of an archive that comes in pieces are the page's.
+  if (source.catchupProgramStart || archiveRequest(source, 0)) return null;
   const { durationSeconds } = s;
   const vod = !source.isLive;
   if (vod && !(durationSeconds && durationSeconds - s.positionSeconds > END_MARGIN_SECONDS * 1.5)) return null;

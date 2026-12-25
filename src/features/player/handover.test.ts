@@ -56,6 +56,7 @@ describe('handing the video to the shell', () => {
     ['nothing loaded', () => undefined, null],
     ['paused', () => usePlayerStore.setState({ status: 'paused' }), 'k'],
     ['the built-in player', () => usePlayerStore.setState({ mode: 'inline' }), 'k'],
+    ['catch-up', () => usePlayerStore.setState({ source: { ...film, catchupProgramStart: '2026-01-01T09:00:00Z' } }), 'k'],
     ['close to the end', () => usePlayerStore.setState({ positionSeconds: 800 }), 'k'],
     ['a panel open', () => useMediaStore.setState({ panel: 'more' }), 'k'],
     ['another speed', () => useMediaStore.setState({ rate: 1.5 }), 'k'],

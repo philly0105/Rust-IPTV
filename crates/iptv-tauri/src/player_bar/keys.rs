@@ -90,6 +90,8 @@ fn resolve(
         (VK_K | VK_R, true, false, false) => return WakePage(None),
         (VK_F, true, false, false) => return WakePage(Some(PageAsk::Search)),
         (VK_L, true, true, false) => return WakePage(None),
+        // Parental controls lock at once.
+        (VK_L, true, false, true) => return WakePage(None),
         (VK_S, false, true, true) => return WakePage(None),
         (_, true, ..) | (.., true) => return Ignore,
         _ => {}
@@ -182,6 +184,13 @@ mod tests {
             ..Default::default()
         };
         (info, BarState::default())
+    }
+
+    #[test]
+    fn parental_controls_lock_from_the_video_too() {
+        let (info, state) = film();
+        let locked = resolve(&info, &state, VK_L, None, true, false, true);
+        assert_eq!(locked, WakePage(None));
     }
 
     fn press((info, state): &(BarInfo, BarState), vk: VIRTUAL_KEY, shift: bool) -> KeyResult {

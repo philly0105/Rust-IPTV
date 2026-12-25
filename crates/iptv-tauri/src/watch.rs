@@ -467,6 +467,11 @@ pub fn remote(payload: &Value) -> bool {
     let Some(action) = remote_action(command.unwrap_or(""), number, volume) else {
         return false;
     };
+    // Without the controls there is no native tuner: the page takes the command.
+    let zap = matches!(action, BarAction::ChannelUp | BarAction::ChannelDown);
+    if zap && !fills_window() {
+        return false;
+    }
     act(action);
     poke();
     true

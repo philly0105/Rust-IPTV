@@ -134,6 +134,7 @@ impl PipState {
     }
 
     /// The last geometry the window had as a normal framed one.
+    #[cfg(windows)]
     pub fn normal(&self) -> Option<NormalGeometry> {
         self.tracker.lock().normal
     }

@@ -106,8 +106,13 @@ beforeEach(() => {
   h['positions.forSeries'] = () => [];
   h['myvideos.playSource'] = () => ({ url: 'http://local/files/42', title: 'Dune', isLive: false });
 });
+// Noon: a programme "today at 23:00" is still to come, whatever time the tests run.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: new Date().setHours(12, 0, 0, 0) });
+});
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 afterAll(() => localStorage.clear());

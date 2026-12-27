@@ -8,6 +8,15 @@ export interface ToolsProps extends ComponentPropsWithRef<'div'> {
 }
 
 /**
+ * Tells the bar whether a row is held under it (TopBar's Backing). On <html> rather than read with
+ * `:root:has(…)`, which restyles the whole document whenever an element is added anywhere. Asked of the
+ * document, not of one row: a page can leave after the next one's row is already held.
+ */
+function tellBar(): void {
+  document.documentElement.toggleAttribute('data-tools-stuck', document.querySelector('[data-page-tools][data-stuck]') !== null);
+}
+
+/**
  * A page's row of tools: its groups or genres as chips, its filters, its search field. It stays under
  * the bar while the page scrolls, on the page's own colour once it does, so what passes under it does
  * not show through. On a phone it scrolls away and may take two lines.
@@ -36,10 +45,13 @@ export function Tools({ pinned = false, className, children, ref, ...rest }: Too
       el.style.setProperty('--tools-kept', `${kept}px`);
       io?.disconnect();
       // The mark stands where the row does until the row holds back and the mark goes on.
-      io = new IntersectionObserver(([entry]) => el.toggleAttribute('data-stuck', !!entry && !entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0) + 1), {
-        root: page,
-        rootMargin: `-${Math.round(top)}px 0px 0px 0px`,
-      });
+      io = new IntersectionObserver(
+        ([entry]) => {
+          el.toggleAttribute('data-stuck', !!entry && !entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0) + 1);
+          tellBar();
+        },
+        { root: page, rootMargin: `-${Math.round(top)}px 0px 0px 0px` },
+      );
       io.observe(edge);
     };
     const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fit);
@@ -49,6 +61,7 @@ export function Tools({ pinned = false, className, children, ref, ...rest }: Too
       ro?.disconnect();
       io?.disconnect();
       page.style.scrollPaddingTop = '';
+      tellBar();
     };
   }, []);
   return (

@@ -1634,8 +1634,12 @@
       animation: svc-hero-copy-in 640ms var(--svc-ease) 320ms both;
     }
     /* The slow drift: a gentle push-in that turns back, on the slide on show only. */
-    & :where([data-svc='hero'][data-drift]) :where([data-svc='hero-layer'][data-state='active'], [data-svc='hero-slide'][data-state='active']) :where([data-svc='hero-image']) {
+    & :where([data-svc='hero'][data-drift], [data-svc='hero'][data-drift-held]) :where([data-svc='hero-layer'][data-state='active'], [data-svc='hero-slide'][data-state='active']) :where([data-svc='hero-image']) {
       animation: svc-hero-drift var(--svc-drift-ms) ease-in-out infinite alternate;
+    }
+    /* Held, not taken away: the picture stays where it is, draws no frames, and goes on from there. */
+    & :where([data-svc='hero'][data-drift-held]) :where([data-svc='hero-image']) {
+      animation-play-state: paused;
     }
     & :where([data-svc='hero-tick-bar']) {
       transition:

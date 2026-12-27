@@ -346,7 +346,7 @@ The banner, title rows, cards, preview panel, brand tiles and title grid live in
 | `motion.hoverDelayMs` | ms, default 450 | The rest before `expand` opens its panel. |
 | `motion.heroChange` | `fade` / `slide` | The banner crossfades, or the next slide slides in from the inline end while the old one moves a third of the way out. The carousel always slides its track. |
 | `motion.heroDwellMs` | ms, default 8000 | Time per slide. |
-| `motion.heroDrift` | boolean | A slow push-in on the active art (one sweep is `--svc-drift-ms`), paused while the banner is off screen or the window is hidden. |
+| `motion.heroDrift` | boolean | A slow push-in on the active art (one sweep is `--svc-drift-ms`), held where it is while the banner is off screen, the window is hidden or unfocused, or nobody is there (the rotation rests, or 90 s without input on a slide that does not turn). |
 | `motion.pageMs`, `motion.pageEase` | ms and curve, default 450 and `[0.4, 0, 0.2, 1]` | The arrows slide the track one page (the visible cards less one, rounded to whole cards) along this curve. A second press during a slide goes on from where the track is toward the page after; a wheel, touch, pointer press or key on the track ends the slide there and takes over. Snap scrolling is off during the slide and back on at its end, on a card start. |
 
 Reduced motion (the OS setting, which the app mirrors as `html[data-reduced-motion='true']`) and the Banner motion setting both stop rotation and drift. Reduced motion also turns off trailers, the slide animation, hover transforms and the panel's growing animation. The shadows, rings and the panel itself stay.
@@ -394,7 +394,7 @@ Banner:
 
 | Hook | State attributes | What it is |
 |---|---|---|
-| `hero` | `data-variant` (`billboard`, `spotlight`, `carousel`), `data-change` (`fade`, `slide`, `none`), `data-direction` (`next`, `previous`), `data-drift`, `data-running`, `data-trailer` (a trailer is really playing), `data-art` (the active slide's art kind), `data-room` (`short`, `tight`; see "Short windows") | The region. `--color-focus` is the text colour here. The banner writes `--svc-hero-room` on it: the px from its top to the foot of the page area (or a bottom bar over it), and `--svc-hero-controls-clear` when it lifts the copy clear of the slide controls. |
+| `hero` | `data-variant` (`billboard`, `spotlight`, `carousel`), `data-change` (`fade`, `slide`, `none`), `data-direction` (`next`, `previous`), `data-drift` (the art drifts), `data-drift-held` (it holds still where it is), `data-running`, `data-trailer` (a trailer is really playing), `data-art` (the active slide's art kind), `data-room` (`short`, `tight`; see "Short windows") | The region. `--color-focus` is the text colour here. The banner writes `--svc-hero-room` on it: the px from its top to the foot of the page area (or a bottom bar over it), and `--svc-hero-controls-clear` when it lifts the copy clear of the slide controls. |
 | `hero-frame` | | Holds the layout; the slide group with the live position. |
 | `hero-stage` | | Billboard and spotlight: the art layers; a press opens the active slide. |
 | `hero-layer` | `data-state` (`active`, `leaving`, `idle`) | One slide's art layer. |

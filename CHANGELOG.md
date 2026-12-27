@@ -63,6 +63,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - A guide refresh no longer holds up other changes while it rebuilds the search index: marking a favorite or saving a setting during a rebuild waits a few hundredths of a second instead of up to two seconds.
 - A cold start opens the startup page directly, with the window frame and the page appearing together instead of one after the other.
 - The now/next lookups read less per request.
+- Guide data is read faster, most of all when several reads run at once: Game Day on a large playlist, or several people on one server. The database no longer prepares the same statements again for every channel.
 - The TV guide scrolls more smoothly: its channel column, programme titles and time labels are pinned only while the grid moves sideways.
 - Going Back to a large grid no longer freezes the window while the page renders, and Home draws its first screen before the rest on a cold start.
 - A channel change redraws far less of the player and the Live page.

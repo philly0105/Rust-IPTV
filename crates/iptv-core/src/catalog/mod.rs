@@ -1339,7 +1339,8 @@ pub(crate) const SELECT_NAMED: &str = concat!(
 /// a subquery (the category key is unique, so the same value). With the
 /// join, the item key bound to the WHERE made the bundled SQLite (built with
 /// STAT4) prepare the statement again on every call: 30-45 us of a 35-50 us
-/// lookup, paid by every stream start and `catalog.item`.
+/// lookup, paid by every stream start and `catalog.item`. `db::configure` now
+/// turns that off for every statement; this form does not depend on it.
 const GET_NAMED: &str = concat!(
     named_columns!(),
     ", (SELECT c.name FROM categories c WHERE c.source_id = i.source_id AND c.content_type = i.content_type AND c.category_id = i.category_id) FROM items i WHERE i.source_id = ?1 AND i.content_type = ?2 AND i.item_id = ?3"
@@ -3203,6 +3204,12 @@ mod tests {
         )
         .unwrap();
         c.execute_batch("ANALYZE").unwrap();
+        // Without the setting that would keep any statement prepared.
+        c.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG,
+            false,
+        )
+        .unwrap();
         for i in [7, 20, 1234, 1999, 5, 41] {
             let r = ItemRef {
                 source_id: "s".into(),

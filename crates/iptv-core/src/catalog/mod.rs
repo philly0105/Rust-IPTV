@@ -32,8 +32,9 @@ use crate::model::{
 };
 use crate::parental::{self, Hide};
 use crate::state::AppState;
-use rusqlite::types::Value as SqlValue;
+use rusqlite::types::{ToSqlOutput, Value as SqlValue, ValueRef};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -426,7 +427,126 @@ impl NamedRow {
 // Writer
 // ---------------------------------------------------------------------------
 
-const INSERT_ITEM_SQL: &str = "INSERT OR IGNORE INTO items (source_id, content_type, item_id, category_id, title, title_base, number, logo_url, poster_url, backdrop_url, rating, added, year, epg_channel_id, url, container_extension, is_radio, archive_hours, extra_json, position, non_english, quality) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)";
+/// The columns of an `items` row besides its key and its position, in the
+/// order of [`stored_values`].
+pub(crate) const VALUE_COLUMNS: [&str; 18] = [
+    "category_id",
+    "title",
+    "title_base",
+    "number",
+    "logo_url",
+    "poster_url",
+    "backdrop_url",
+    "rating",
+    "added",
+    "year",
+    "epg_channel_id",
+    "url",
+    "container_extension",
+    "is_radio",
+    "archive_hours",
+    "extra_json",
+    "non_english",
+    "quality",
+];
+
+/// The key, the position, then [`VALUE_COLUMNS`].
+const INSERT_ITEM_SQL: &str = "INSERT OR IGNORE INTO items (source_id, content_type, item_id, position, category_id, title, title_base, number, logo_url, poster_url, backdrop_url, rating, added, year, epg_channel_id, url, container_extension, is_radio, archive_hours, extra_json, non_english, quality) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)";
+
+/// What the stored columns hold beyond the importer's own fields.
+struct RowFacts<'a> {
+    title_base: Option<Cow<'a, str>>,
+    year: Option<i64>,
+    /// [`language::title_verdict`] of the title.
+    verdict: i64,
+    quality: i64,
+}
+
+impl<'a> RowFacts<'a> {
+    fn of(item: &'a ItemRow) -> Self {
+        let (title_base, year) = match (&item.title_base, item.content_type) {
+            (None, ContentType::Movie | ContentType::Series) => {
+                let (base, year) = title_base(&item.title);
+                (Some(Cow::Owned(base)), item.year.or(year))
+            }
+            (base, _) => (base.as_deref().map(Cow::Borrowed), item.year),
+        };
+        Self {
+            title_base,
+            year,
+            verdict: language::title_verdict(&item.title),
+            // Quality filter: read from the provider's name, live channels only.
+            quality: match item.content_type {
+                ContentType::Live => quality::code(crate::live::matcher::quality(&item.title)),
+                _ => quality::UNTAGGED,
+            },
+        }
+    }
+
+    /// True when the row's category has a say in its English-only verdict.
+    fn undecided(&self) -> bool {
+        matches!(
+            self.verdict,
+            language::TITLE_UNDECIDED | language::TITLE_UNDECIDED_FOREIGN
+        )
+    }
+}
+
+/// The values an `items` row stores for `item`, in [`VALUE_COLUMNS`] order.
+fn stored_values<'a>(
+    item: &'a ItemRow,
+    extra: &'a str,
+    facts: &'a RowFacts<'_>,
+    non_english: bool,
+) -> [ValueRef<'a>; VALUE_COLUMNS.len()] {
+    fn text(s: Option<&str>) -> ValueRef<'_> {
+        s.map_or(ValueRef::Null, |s| ValueRef::Text(s.as_bytes()))
+    }
+    let int = |n: Option<i64>| n.map_or(ValueRef::Null, ValueRef::Integer);
+    [
+        text(Some(&item.category_id)),
+        text(Some(&item.title)),
+        text(facts.title_base.as_deref()),
+        int(item.number),
+        text(item.logo_url.as_deref()),
+        text(item.poster_url.as_deref()),
+        text(item.backdrop_url.as_deref()),
+        item.rating
+            .filter(|r| r.is_finite())
+            .map_or(ValueRef::Null, ValueRef::Real),
+        text(item.added.as_deref()),
+        int(facts.year),
+        text(item.epg_channel_id.as_deref()),
+        text(item.url.as_deref()),
+        text(item.container_extension.as_deref()),
+        int(Some(item.is_radio.into())),
+        int(item.archive_hours),
+        text(Some(extra)),
+        int(Some(non_english.into())),
+        int(Some(facts.quality)),
+    ]
+}
+
+/// Runs [`INSERT_ITEM_SQL`]; 0 when the source has the item already.
+fn insert_item<'a>(
+    conn: &Connection,
+    source_id: &'a str,
+    content_type: ContentType,
+    item_id: &'a str,
+    position: i64,
+    values: impl Iterator<Item = ValueRef<'a>>,
+) -> rusqlite::Result<usize> {
+    let key = [
+        ValueRef::Text(source_id.as_bytes()),
+        ValueRef::Text(content_type.as_str().as_bytes()),
+        ValueRef::Text(item_id.as_bytes()),
+        ValueRef::Integer(position),
+    ];
+    conn.prepare_cached(INSERT_ITEM_SQL)?
+        .execute(rusqlite::params_from_iter(
+            key.into_iter().chain(values).map(ToSqlOutput::Borrowed),
+        ))
+}
 
 /// Rows inserted between progress callbacks / statement resets.
 pub const WRITE_BATCH: u64 = 1000;
@@ -718,19 +838,8 @@ impl<'c> CatalogWriter<'c> {
                 self.types, item.content_type
             )));
         }
-        let derived = match (&item.title_base, item.content_type) {
-            (None, ContentType::Movie | ContentType::Series) => Some(title_base(&item.title)),
-            _ => None,
-        };
-        let (tb, year) = match &derived {
-            Some((base, y)) => (Some(base.as_str()), item.year.or(*y)),
-            None => (item.title_base.as_deref(), item.year),
-        };
-        let verdict = language::title_verdict(&item.title);
-        let undecided = matches!(
-            verdict,
-            language::TITLE_UNDECIDED | language::TITLE_UNDECIDED_FOREIGN
-        );
+        let facts = RowFacts::of(item);
+        let undecided = facts.undecided();
         let category = if undecided {
             self.declared
                 .get(&item.content_type)
@@ -740,39 +849,17 @@ impl<'c> CatalogWriter<'c> {
             None
         };
         let non_english = match category {
-            Some(c) => language::combine(verdict, c),
-            None => language::title_guess(verdict),
+            Some(c) => language::combine(facts.verdict, c),
+            None => language::title_guess(facts.verdict),
         };
-        // Quality filter: read from the provider's name, live channels only.
-        let quality = match item.content_type {
-            ContentType::Live => quality::code(crate::live::matcher::quality(&item.title)),
-            _ => quality::UNTAGGED,
-        };
-        let mut stmt = self.conn.prepare_cached(INSERT_ITEM_SQL)?;
-        let n = stmt.execute(params![
-            self.source_id,
-            item.content_type.as_str(),
-            item.item_id,
-            item.category_id,
-            item.title,
-            tb,
-            item.number,
-            item.logo_url,
-            item.poster_url,
-            item.backdrop_url,
-            item.rating.filter(|r| r.is_finite()),
-            item.added,
-            year,
-            item.epg_channel_id,
-            item.url,
-            item.container_extension,
-            item.is_radio,
-            item.archive_hours,
-            extra,
+        let n = insert_item(
+            self.conn,
+            &self.source_id,
+            item.content_type,
+            &item.item_id,
             item.position,
-            non_english,
-            quality,
-        ])?;
+            stored_values(item, extra, &facts, non_english).into_iter(),
+        )?;
         if (self.total + self.duplicates + 1).is_multiple_of(WRITE_BATCH) {
             check_cancel(self.cancel.as_ref())?;
             self.maybe_go_bulk()?;
@@ -788,7 +875,7 @@ impl<'c> CatalogWriter<'c> {
                 Some(l) => l,
                 None => by_cat.entry(item.category_id.clone()).or_default(),
             };
-            if verdict == language::TITLE_UNDECIDED {
+            if facts.verdict == language::TITLE_UNDECIDED {
                 lists.0.push(rowid);
             } else {
                 lists.1.push(rowid);

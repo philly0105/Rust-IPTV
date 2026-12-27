@@ -2520,7 +2520,9 @@ fn search_groups_with(
         };
         let sql = ranked(
             &group,
-            "length(i.title), i.title COLLATE NOCASE",
+            // Equal titles in list order, whatever order the rows were
+            // written in.
+            "length(i.title), i.title COLLATE NOCASE, i.position, i.rowid",
             &format!(
                 "WHERE i.rowid IN (SELECT rowid FROM items WHERE title LIKE ?1 ESCAPE '\\' AND {ct_col} IN ({}){inner_scope}){}{filter}",
                 wanted.join(", "),
@@ -3125,6 +3127,60 @@ mod tests {
         assert_eq!(fts_query("+1 \"x").as_deref(), Some("\"1\"* \"x\"*"));
         assert_eq!(fts_query("  -- "), None);
         assert_eq!(like_pattern("50%_a"), "%50\\%\\_a%");
+    }
+
+    /// Equal titles come in list order from the substring pass, whatever
+    /// order their rows were written in.
+    #[test]
+    fn substring_ties_follow_the_list() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let rows: Vec<ItemRow> = (0..6)
+            .rev()
+            .map(|i| item(&format!("x{i}"), "a", "Nightfall", i))
+            .collect();
+        replace_catalog(&mut c, "s", ContentType::Live, &[], &mut rows.into_iter()).unwrap();
+        let found = search(&c, "ghtfa", None, &[ContentType::Live], 10).unwrap();
+        let ids: Vec<&str> = found.iter().map(|r| r.item_id.as_str()).collect();
+        assert_eq!(ids, ["x0", "x1", "x2", "x3", "x4", "x5"]);
+    }
+
+    /// The preferred copy of a service title is the first of its group at
+    /// any stored position, also past the 24 bits its rank has for the place.
+    #[test]
+    fn service_copies_rank_by_place_not_by_stored_position() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let group = CategoryRow {
+            category_id: "n".into(),
+            name: "NETFLIX MOVIES".into(),
+            position: 0,
+        };
+        let rows: Vec<ItemRow> = ["c", "b", "a"]
+            .iter()
+            .enumerate()
+            .map(|(i, id)| ItemRow {
+                content_type: ContentType::Movie,
+                ..item(id, "n", "Quillon (2001)", (1 << 26) + i as i64)
+            })
+            .collect();
+        replace_catalog(
+            &mut c,
+            "s",
+            ContentType::Movie,
+            &[group],
+            &mut rows.into_iter(),
+        )
+        .unwrap();
+        crate::services::index::refresh(&mut c).unwrap();
+        let best: String = c
+            .query_row(
+                "SELECT item_id FROM service_copies WHERE best = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(best, "c");
     }
 
     #[test]

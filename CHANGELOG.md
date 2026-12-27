@@ -59,6 +59,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - A split download starts its extra connections as soon as the provider's first answer shows that ranges work, instead of a second later, and the next queued download's link is fetched while the current one runs.
 - Faster channel changes in the built-in player: MPEG-TS and HLS streams reuse a ready worker instead of starting a new one on each zap.
 - The All channels list of a large source opens faster: its total comes from the stored group counts instead of counting every channel on each page.
+- With parental controls on, the Streaming page opens faster after you lock or unlock a single movie or show in a large library: only that title is updated instead of every title of the services its source feeds.
 - Guide search is much faster on large libraries, also right after a guide update: it reads only the channels its hits belong to and stops once the page of results is settled. The search index is rebuilt once at the first start after updating; until a rebuild finishes, searches still answer, more slowly.
 - A guide refresh no longer holds up other changes while it rebuilds the search index: marking a favorite or saving a setting during a rebuild waits a few hundredths of a second instead of up to two seconds.
 - A cold start opens the startup page directly, with the window frame and the page appearing together instead of one after the other.
@@ -94,6 +95,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - Adding a table no longer locks earlier builds out of your data. A migration that only adds a table is recorded apart from the others, so a build that predates it still opens the database; until now, the table for removed recordings' channels made earlier builds refuse it as data from a newer version.
 - serde_json is updated to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650, where crafted JSON could get past its nesting limit and overflow the stack, or come out of a RawValue as more than one value.
 - Esc closes the player at the first press right after Watch or Play opened it. A hint could come up on a player button that happened to be under the resting mouse, and took that press. A hint now waits until the mouse moves when a press has just opened the button under it.
+- If the app stopped while the Streaming page was taking in a new order of your sources, a title could keep showing its copy from the old order. The next visit now finishes the job.
 
 ## [0.3.0] - 2026-10-29
 

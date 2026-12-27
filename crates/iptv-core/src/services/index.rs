@@ -17,7 +17,8 @@
 //! change touched, and for all of them after a source removal the cascades
 //! carried out (noticed through a digest of the state rows). The same pass
 //! writes `service_keys`, one row per title with its preferred copy, which
-//! is what pages read.
+//! is what pages read. A parental item lock moves no key and no preference:
+//! it only flips flags, which are written in place.
 
 use super::catalogue::{match_group, FacetSet, ServiceFacet, ServiceId};
 use crate::catalog::language;
@@ -360,7 +361,8 @@ fn state_rows(conn: &Connection) -> CoreResult<BTreeMap<(String, ContentType), S
     Ok(out)
 }
 
-/// Digest of the state rows that year resolution depends on.
+/// Digest of the state rows the resolution pass depends on: what the copies
+/// were built from and the source order their preference holds.
 fn pairs_digest(conn: &Connection) -> CoreResult<i64> {
     let mut h = Fnv::new();
     for ((source, ct), (version, facts)) in state_rows(conn)? {
@@ -369,9 +371,16 @@ fn pairs_digest(conn: &Connection) -> CoreResult<i64> {
             .int(version)
             .int(facts.stamp.unwrap_or(i64::MIN))
             .int(i64::from(facts.stamp.is_some()))
-            .int(facts.categories);
+            .int(facts.categories)
+            .int(facts.source_position);
     }
     Ok(h.value())
+}
+
+/// True when the last resolution pass saw the copies as they are now, but for
+/// their locks: no rebuild or move committed since.
+fn keys_resolved(conn: &Connection) -> CoreResult<bool> {
+    Ok(stored_digest(conn)? == Some(pairs_digest(conn)?))
 }
 
 fn stored_digest(conn: &Connection) -> CoreResult<Option<i64>> {
@@ -461,7 +470,7 @@ fn plan(conn: &Connection) -> CoreResult<Plan> {
     }
     // A state row with no source behind it is gone with the source's
     // cascade; anything else left over means the digest decides.
-    plan.resolve = stored_digest(conn)? != Some(pairs_digest(conn)?);
+    plan.resolve = !keys_resolved(conn)?;
     Ok(plan)
 }
 
@@ -546,6 +555,15 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
             touched.all = true;
             continue;
         };
+        // Locks decide no title key and no preferred copy, and [`relock`]
+        // writes every flag that flips, so on resolved keys the pass would
+        // read and rewrite whole services to the same rows. Keys another pair
+        // left unresolved, in this run or an interrupted one, get the pass.
+        if *action == Action::Relock && keys_resolved(&tx)? {
+            relock(&tx, source, *ct)?;
+            tx.commit()?;
+            continue;
+        }
         // The services the pair fed before and feeds after.
         touched.services.extend(pair_services(&tx, source, *ct)?);
         match action {
@@ -837,7 +855,9 @@ fn write_locks(
 
 /// Flags the copies of one pair after its parental item locks changed:
 /// only copies whose flag flips are written, with the title row and the
-/// other copies of a title whose preferred copy flipped.
+/// other copies of a title whose preferred copy flipped. [`refresh`] relies on
+/// it alone when the title keys are resolved: every column that repeats a
+/// lock must be written here.
 fn relock(tx: &Transaction<'_>, source_id: &str, ct: ContentType) -> CoreResult<()> {
     write_locks(tx, source_id, ct)?;
     let flipped: Vec<(i64, i64, String, i64, i64, bool)> = {

@@ -61,6 +61,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - The All channels list of a large source opens faster: its total comes from the stored group counts instead of counting every channel on each page.
 - Guide search is much faster on large libraries, also right after a guide update: it reads only the channels its hits belong to and stops once the page of results is settled. The search index is rebuilt once at the first start after updating; until a rebuild finishes, searches still answer, more slowly.
 - Search on a very large library stays quick after you rename a channel. One renamed channel made every search read the whole catalog. Looking up a channel's copies on your other sources, once for each channel you open, reads only the channels with that name.
+- With many renamed channels, Live's Favorites and Recently watched, the channel pickers and the player's channel list get their rows faster.
 - A guide refresh no longer holds up other changes while it rebuilds the search index: marking a favorite or saving a setting during a rebuild waits a few hundredths of a second instead of up to two seconds.
 - A cold start opens the startup page directly, with the window frame and the page appearing together instead of one after the other.
 - The now/next lookups read less per request.

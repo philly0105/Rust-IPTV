@@ -326,16 +326,24 @@ fn names_for<'a>(
     Ok(out)
 }
 
-/// Applies custom names in place (one query per distinct source in the slice).
-pub fn apply_names(conn: &Connection, channels: &mut [Channel]) -> CoreResult<()> {
-    if channels.is_empty() {
+/// Applies custom names in place: one query per distinct source among
+/// `channels`, or a primary-key probe for a channel on its own.
+pub fn apply_names<'a>(
+    conn: &Connection,
+    channels: impl IntoIterator<Item = &'a mut Channel>,
+) -> CoreResult<()> {
+    let mut channels: Vec<&mut Channel> = channels.into_iter().collect();
+    if let [ch] = channels.as_mut_slice() {
+        if let Some(n) = custom_name(conn, &ch.item_ref)? {
+            ch.name = n;
+        }
         return Ok(());
     }
     let names = names_for(conn, channels.iter().map(|c| &c.item_ref))?;
     if names.is_empty() {
         return Ok(());
     }
-    for ch in channels.iter_mut() {
+    for ch in channels {
         let r = &ch.item_ref;
         if let Some(n) = names
             .get(&r.source_id)

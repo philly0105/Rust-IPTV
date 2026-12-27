@@ -359,6 +359,7 @@ async fn run(
         if let Some(rows) = kept {
             tracing::info!(source_id, "stalker portal unchanged; catalog kept");
             emit("saving", 0, None, Some(crate::sources::UNCHANGED_MESSAGE));
+            super::big_answers::free((channels, radio));
             let (movies, series) = totals(state, client, source_id).await;
             Runtime::get(state).forget_listings(source_id);
             return Ok(ImportSummary {

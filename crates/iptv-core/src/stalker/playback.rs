@@ -427,6 +427,14 @@ pub struct BulkEpg {
     at: std::time::Instant,
 }
 
+/// The last holder of an expired guide (or of a removed source's) is a call
+/// on a runtime worker.
+impl Drop for BulkEpg {
+    fn drop(&mut self) {
+        super::big_answers::free(std::mem::take(&mut self.by_channel));
+    }
+}
+
 type BulkEpgFuture = Shared<BoxFuture<'static, Arc<BulkEpg>>>;
 
 /// The bulk guide of one source, fetched once and shared by every

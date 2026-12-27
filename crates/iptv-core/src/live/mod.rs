@@ -127,8 +127,18 @@ pub fn alternates(
     }
 
     if let Some(phrase) = sig.fts_phrase() {
+        // With the plain column SQLite walks every channel of the type and tests
+        // each against the matches; `+` starts from the matches. When the cap
+        // could cut them short, the walk's order decides which channels are
+        // read, so it stays.
+        let few: bool = conn
+            .prepare_cached(&format!(
+                "SELECT count(*) <= {NAME_CANDIDATE_CAP} FROM (SELECT 1 FROM items_fts WHERE items_fts MATCH ?1 LIMIT {NAME_CANDIDATE_CAP} + 1)"
+            ))?
+            .query_row([&phrase], |r| r.get(0))?;
+        let plus = if few { "+" } else { "" };
         let sql = format!(
-            "{SELECT_NAMED} WHERE i.content_type = ?2 AND i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?1) AND COALESCE(c.hidden, 0) = 0{visible} LIMIT {NAME_CANDIDATE_CAP}"
+            "{SELECT_NAMED} WHERE {plus}i.content_type = ?2 AND i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?1) AND COALESCE(c.hidden, 0) = 0{visible} LIMIT {NAME_CANDIDATE_CAP}"
         );
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![phrase, ct], read_named)?;
@@ -316,4 +326,78 @@ fn source_infos(conn: &Connection) -> CoreResult<HashMap<String, SourceInfo>> {
 /// The live module has no background runtime.
 pub async fn init(_state: std::sync::Arc<crate::state::AppState>) -> CoreResult<()> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{replace_catalog, ItemRow};
+
+    /// `names` as the live channels of an Xtream source "s", in order; a
+    /// later one was added later.
+    fn channels(names: impl Iterator<Item = String>) -> (tempfile::TempDir, crate::db::DbPool) {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = crate::db::open_and_migrate(&dir.path().join("t.db")).unwrap();
+        let mut c = pool.get().unwrap();
+        c.execute(
+            "INSERT INTO sources(id, kind, name, config_json) VALUES ('s', 'xtream', 'S', '{}')",
+            [],
+        )
+        .unwrap();
+        let mut rows = names.enumerate().map(|(i, title)| ItemRow {
+            source_id: "s".into(),
+            item_id: i.to_string(),
+            category_id: "g".into(),
+            title,
+            position: i as i64,
+            added: Some(format!(
+                "2026-01-01T{:02}:{:02}:{:02}Z",
+                i / 3600,
+                i / 60 % 60,
+                i % 60
+            )),
+            ..Default::default()
+        });
+        replace_catalog(&mut c, "s", ContentType::Live, &[], &mut rows).unwrap();
+        drop(c);
+        (dir, pool)
+    }
+
+    fn found(c: &Connection, id: &str) -> Vec<String> {
+        let r = ItemRef::new("s", ContentType::Live, id);
+        let found = alternates(c, &r, None).unwrap().alternates;
+        found
+            .into_iter()
+            .map(|a| a.channel.item_ref.item_id)
+            .collect()
+    }
+
+    /// A lookup reads the channels that carry the name, not all of them.
+    #[test]
+    fn a_lookup_reads_the_matches_alone() {
+        let (_dir, pool) = channels((0..4000).map(|i| match i {
+            7 => "Lantern HD".into(),
+            3000 => "Lantern".into(),
+            _ => format!("Harbor {i}"),
+        }));
+        let c = pool.get().unwrap();
+        assert_eq!(found(&c, "7"), ["3000"]);
+        let n = crate::db::vm_steps(&c, || drop(found(&c, "7")));
+        assert!(n < 4000, "{n} steps");
+    }
+
+    /// Past the cap the newest channels with the word are the ones read.
+    #[test]
+    fn a_name_past_the_cap_reads_the_newest_matches() {
+        let n = NAME_CANDIDATE_CAP;
+        let (_dir, pool) = channels((0..n + 3).map(|i| match i {
+            1 | 5 => "Sport".into(),
+            i if i == n + 1 => "Sport HD".into(),
+            _ => format!("Sport Arena {i}"),
+        }));
+        let c = pool.get().unwrap();
+        // 1 is among the three oldest matches, 5 is not.
+        assert_eq!(found(&c, "5"), [(n + 1).to_string()]);
+        assert_eq!(found(&c, "1"), ["5".to_string(), (n + 1).to_string()]);
+    }
 }

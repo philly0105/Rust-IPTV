@@ -2450,7 +2450,7 @@ fn search_groups_with(
         let custom = custom_name_matches(
             conn,
             text,
-            &format!("{}{filter}", scope("")),
+            &format!("{}{filter}", scope("+")),
             &base_args,
             limit,
         )?;
@@ -2613,8 +2613,11 @@ fn has_any_names(conn: &Connection, source_id: Option<&str>) -> CoreResult<bool>
 
 /// Rows of [`search_named`] whose custom name contains `text`, under the
 /// same `filter` (its placeholders start at `?2`, as in the callers), shortest
-/// custom name first. The edits are the outer loop: a primary-key probe into
-/// `items` per renamed channel that matches.
+/// custom name first, equal ones newest first. The edits are the outer loop:
+/// a primary-key probe into `items` per renamed channel that matches. For that
+/// `filter` writes the types and the source with `+`, as the substring pass
+/// does: SQLite otherwise read every title through idx_items_added and tested
+/// each against the few renamed ones.
 fn custom_name_matches(
     conn: &Connection,
     text: &str,
@@ -2623,7 +2626,7 @@ fn custom_name_matches(
     limit: usize,
 ) -> CoreResult<Vec<NamedRow>> {
     let sql = format!(
-        "{SELECT_NAMED} WHERE i.rowid IN (SELECT h.rowid FROM channel_edits e CROSS JOIN items h ON h.source_id = e.source_id AND h.content_type = e.content_type AND h.item_id = e.item_id WHERE e.name IS NOT NULL AND e.name LIKE ?1 ESCAPE '\\'){filter}"
+        "{SELECT_NAMED} WHERE i.rowid IN (SELECT h.rowid FROM channel_edits e CROSS JOIN items h ON h.source_id = e.source_id AND h.content_type = e.content_type AND h.item_id = e.item_id WHERE e.name IS NOT NULL AND e.name LIKE ?1 ESCAPE '\\'){filter} ORDER BY +i.content_type, +i.added DESC, i.rowid"
     );
     let mut args: Vec<SqlValue> = vec![like_pattern(text).into()];
     args.extend(base_args.iter().cloned());
@@ -3223,6 +3226,62 @@ mod tests {
         assert!(get_named(&c, &missing).unwrap().is_none());
         let stmt = c.prepare_cached(GET_NAMED).unwrap();
         assert_eq!(stmt.get_status(rusqlite::StatementStatus::RePrepare), 0);
+    }
+
+    /// One renamed channel must not make every search read the whole catalog.
+    #[test]
+    fn a_search_with_a_renamed_channel_reads_the_matches_alone() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let items = (0..4000).map(|i| match i {
+            7 => item("7", "g", "Lantern", i),
+            _ => item(&i.to_string(), "g", &format!("Harbor {i}"), i),
+        });
+        replace_catalog(&mut c, "s", ContentType::Live, &[], &mut { items }).unwrap();
+        let r = ItemRef::new("s", ContentType::Live, "3000");
+        crate::channeledit::rename(&mut c, &r, Some("My lantern")).unwrap();
+        let found = |source: Option<&str>| {
+            search_named(&c, "lantern", source, &[], 50, false, None)
+                .unwrap()
+                .into_iter()
+                .map(|n| n.row.item_id)
+                .collect::<Vec<_>>()
+        };
+        for source in [None, Some("s")] {
+            assert_eq!(found(source), ["3000", "7"]);
+            let n = crate::db::vm_steps(&c, || drop(found(source)));
+            assert!(n < 4000, "{source:?}: {n} steps");
+        }
+    }
+
+    /// Channels with the same custom name and position (two sources) keep
+    /// the order they always had: newest first, one without a date last.
+    #[test]
+    fn channels_with_the_same_custom_name_stay_newest_first() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        for (source, added) in [
+            ("a", None),
+            ("b", Some("2024-01-01T00:00:00Z")),
+            ("c", Some("2026-01-01T00:00:00Z")),
+            ("d", None),
+        ] {
+            c.execute(
+                "INSERT INTO sources(id, kind, name, config_json) VALUES (?1, 'xtream', ?1, '{}')",
+                [source],
+            )
+            .unwrap();
+            let mut row = item("1", "g", "Harbor", 0);
+            row.source_id = source.into();
+            row.added = added.map(Into::into);
+            let rows = &mut std::iter::once(row);
+            replace_catalog(&mut c, source, ContentType::Live, &[], rows).unwrap();
+            let r = ItemRef::new(source, ContentType::Live, "1");
+            crate::channeledit::rename(&mut c, &r, Some("Lantern")).unwrap();
+        }
+        let found = search_named(&c, "lantern", None, &[], 50, false, None).unwrap();
+        let sources: Vec<&str> = found.iter().map(|n| n.row.source_id.as_str()).collect();
+        assert_eq!(sources, ["c", "b", "a", "d"]);
     }
 
     /// All channels and All radio take their total from the stored counts

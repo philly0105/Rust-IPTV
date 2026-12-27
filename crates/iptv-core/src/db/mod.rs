@@ -1052,6 +1052,28 @@ pub fn to_rfc3339(ts: &str) -> String {
     ts.to_string()
 }
 
+/// SQLite's virtual machine steps in `run`, over the statements `conn` has
+/// cached: work, not time. `run` goes first once, to prepare them.
+#[cfg(test)]
+pub(crate) fn vm_steps(conn: &Connection, run: impl Fn()) -> i64 {
+    use rusqlite::ffi;
+    let read = || {
+        let mut total = 0;
+        let mut stmt = unsafe { ffi::sqlite3_next_stmt(conn.handle(), std::ptr::null_mut()) };
+        while !stmt.is_null() {
+            total += i64::from(unsafe {
+                ffi::sqlite3_stmt_status(stmt, ffi::SQLITE_STMTSTATUS_VM_STEP, 1)
+            });
+            stmt = unsafe { ffi::sqlite3_next_stmt(conn.handle(), stmt) };
+        }
+        total
+    };
+    run();
+    read();
+    run();
+    read()
+}
+
 #[cfg(test)]
 mod tests {
     /// Every guide statement over `epg_programs` searches an index instead of

@@ -30,6 +30,7 @@ use super::client::XtreamClient;
 use super::meta::{self, added_to_rfc3339, year_from_date, ServerMeta};
 use super::raw::{LenientVec, RawCategory, RawLive, RawSeries, RawVod};
 use super::url::{clean_extension, is_xmltv_url_for, xmltv_url};
+use crate::catalog::diff::{is_another_list, CatalogDiff, Offered, Outcome, Spacing, SAMPLE};
 use crate::catalog::{self, CategoryRow, ItemRow};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{ContentType, EpgLinks, ImportSummary, XtreamSourceConfig};
@@ -712,6 +713,8 @@ pub(crate) struct CatalogPart {
     /// The `extra_json` of each row, worked out before the write (the rows'
     /// own `extra` is then null), or empty to take it from the rows.
     pub extras: Vec<String>,
+    /// The panel's live and radio rows are numbered in one sequence.
+    pub one_channel_list: bool,
 }
 
 impl CatalogPart {
@@ -725,6 +728,7 @@ impl CatalogPart {
             categories,
             rows,
             extras: Vec::new(),
+            one_channel_list: false,
         }
     }
 
@@ -739,6 +743,7 @@ impl CatalogPart {
             categories,
             rows,
             extras,
+            one_channel_list: true,
         }
     }
 }
@@ -760,12 +765,15 @@ impl Rows {
 }
 
 /// Replaces the catalogs of several content types of one source in ONE
-/// transaction and returns the rows written per type (duplicates excluded).
+/// transaction and returns the rows each type has (duplicates excluded). A
+/// refresh that changes little is compared with the stored rows before the
+/// transaction, and only the difference is written ([`catalog::diff`]).
 ///
 /// Any error, or a cancel of the import run (C8) seen by the writer or right
 /// before the commit, rolls the whole transaction back: the previous catalog
 /// of every type stays as it was. Types not in `parts` are not touched.
-/// `on_row` is called once per row offered to the writer.
+/// `on_row` is called once per row offered to the writer, or once per row
+/// when the difference is written.
 ///
 /// `cancel` is the run's token, taken by the caller before `db_call` (see
 /// [`catalog::CatalogWriter::begin`]); `None` falls back to the registered
@@ -816,10 +824,47 @@ pub(crate) fn replace_catalogs_with(
         return Ok(counts);
     }
     let types: Vec<ContentType> = parts.iter().map(|p| p.content_type).collect();
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let categories: Vec<_> = parts
+        .iter()
+        .map(|p| (p.content_type, p.categories.clone()))
+        .collect();
+    let compared = compare_parts(conn, source_id, &types, &parts, cancel.as_ref())?;
+    let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let spacing = match compared {
+        Outcome::Patch(patch) => {
+            check_cancel()?;
+            let applied = patch.is_current(&tx)?
+                && patch.apply(&tx, cancel.as_ref(), &categories, || {
+                    for part in &parts {
+                        part.rows.iter().for_each(|_| on_row(part.content_type));
+                    }
+                    on_finish(patch.rows());
+                    Ok(())
+                })?;
+            if applied {
+                for ct in &types {
+                    counts.insert(*ct, patch.rows_of(*ct));
+                }
+                before_commit(&tx, &counts)?;
+                // Last check: a cancelled run never commits.
+                check_cancel()?;
+                tx.commit()?;
+                return Ok(counts);
+            }
+            // Nothing of the attempt stays.
+            tx.rollback()?;
+            tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            None
+        }
+        Outcome::Rewrite(spacing) => spacing,
+    };
+    let spacing = match spacing {
+        Some(spacing) => spacing,
+        None => Spacing::stored(&tx, source_id, &types)?,
+    };
     {
         let mut w = catalog::CatalogWriter::begin(&tx, source_id, &types, cancel.clone())?;
-        let mut categories = Vec::with_capacity(parts.len());
+        w.space_positions(spacing);
         for part in &parts {
             w.declare_categories(part.content_type, &part.categories);
         }
@@ -831,7 +876,6 @@ pub(crate) fn replace_catalogs_with(
                 };
                 on_row(part.content_type);
             }
-            categories.push((part.content_type, part.categories));
         }
         for ct in &types {
             counts.insert(*ct, w.inserted_of(*ct));
@@ -844,6 +888,55 @@ pub(crate) fn replace_catalogs_with(
     check_cancel()?;
     tx.commit()?;
     Ok(counts)
+}
+
+/// Compares `parts` with the stored rows in a read transaction: no other
+/// write waits for it.
+fn compare_parts(
+    conn: &mut Connection,
+    source_id: &str,
+    types: &[ContentType],
+    parts: &[CatalogPart],
+    cancel: Option<&tokio_util::sync::CancellationToken>,
+) -> CoreResult<Outcome> {
+    let tx = conn.transaction()?;
+    // Every so manyth row of all the parts.
+    let every = (parts.iter().map(|p| p.rows.len()).sum::<usize>() / SAMPLE).max(1);
+    let sample = parts
+        .iter()
+        .flat_map(|p| {
+            let extras = p.extras.iter().map(Some).chain(std::iter::repeat(None));
+            p.rows.iter().zip(extras)
+        })
+        .step_by(every)
+        .map(|(row, extra)| {
+            let extra = extra
+                .cloned()
+                .unwrap_or_else(|| catalog::extra_json(&row.extra));
+            (row.clone(), extra)
+        });
+    if is_another_list(&tx, source_id, sample)? {
+        return Ok(Outcome::Rewrite(None));
+    }
+    let one_channel_list = parts.iter().any(|p| p.one_channel_list);
+    let Some(mut diff) = CatalogDiff::load(&tx, source_id, types, one_channel_list, cancel)? else {
+        return Ok(Outcome::Rewrite(None));
+    };
+    for part in parts {
+        diff.declare_categories(part.content_type, &part.categories);
+    }
+    for part in parts {
+        for (i, row) in part.rows.iter().enumerate() {
+            let offered = match part.extras.get(i) {
+                Some(extra) => diff.offer(row, extra)?,
+                None => diff.offer(row, &catalog::extra_json(&row.extra))?,
+            };
+            if offered == Offered::TooMany {
+                return Ok(Outcome::Rewrite(None));
+            }
+        }
+    }
+    Ok(diff.finish())
 }
 
 /// Adds the account's XMLTV URL to `epg.detectedUrls`, replacing stale

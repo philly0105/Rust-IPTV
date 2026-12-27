@@ -1613,11 +1613,22 @@ fn query_named_with(
         && quality_sql.is_empty()
         && locked.is_empty()
         && edited.is_empty();
-    let snapshot = match search.filter(|_| plain) {
+    //
+    // So has a search inside a short category, whatever its other conditions:
+    // the category's rows are fewer than a broad word's matches in the
+    // library, and those the index lists are kept ([`category_rowids`]).
+    let short_category = match (search, &q.category_id) {
+        (Some(_), Some(cat)) => {
+            category_len(conn, &q.source_id, q.content_type, cat)? <= SORTED_READ_MAX
+        }
+        _ => false,
+    };
+    let by_index = plain || short_category;
+    let snapshot = match search.filter(|_| by_index) {
         Some(_) if conn.is_autocommit() => Some(conn.unchecked_transaction()?),
         _ => None,
     };
-    let mut indexed = match search.filter(|_| plain) {
+    let mut indexed = match search.filter(|_| by_index) {
         Some(s) => indexed_rowids(conn, s, &q.source_id, q.content_type, use_index)?,
         None => None,
     };
@@ -1704,6 +1715,11 @@ fn query_named_with(
         // reads categories through its own sets.
         let matched = match broad {
             Some(s) => match indexed.take() {
+                Some(rowids) if short_category => {
+                    let list = format!("{count_where}{where_sql}");
+                    let names = named.then(|| like_pattern(s));
+                    Some(category_rowids(conn, &rowids, names, &list, &args)?)
+                }
                 Some(rowids) => Some(rowids),
                 None => {
                     let list = format!("{count_where}{where_sql}");
@@ -1859,8 +1875,8 @@ fn matched_rowids(
     Ok(rowids)
 }
 
-/// [`matched_rowids`] of a list with no condition but its source and type,
-/// from the in-memory index: the FTS read and the row probes cost 50-60 ms
+/// [`matched_rowids`] with no condition but the list's source and type, from
+/// the in-memory index: the FTS read and the row probes cost 50-60 ms
 /// for "s" over 100k channels of 300k titles. `None` when there is no
 /// current index or a word does not fold to one token.
 fn indexed_rowids(
@@ -1892,6 +1908,60 @@ fn indexed_rowids(
         None => return Ok(None),
     }
     Ok(Some(ix.rowids(&prefixes, &group_of, Some(source_id))))
+}
+
+/// Titles in a category, less its hidden channels; a category that is not
+/// stored counts as a long one.
+fn category_len(
+    conn: &Connection,
+    source_id: &str,
+    content_type: ContentType,
+    category_id: &str,
+) -> CoreResult<i64> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT item_count FROM categories WHERE source_id = ?1 AND content_type = ?2 AND category_id = ?3",
+        )?
+        .query_row(params![source_id, content_type.as_str(), category_id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .unwrap_or(i64::MAX))
+}
+
+/// [`matched_rowids`] of a category's list, given the word-prefix matches of
+/// its source (`matched`, ascending): one read of the category's index range,
+/// where the FTS read of a broad word and a row probe per match cost 10-70 ms
+/// on 350k titles. `names` is the LIKE pattern that custom names may match
+/// too, when the source has any.
+fn category_rowids(
+    conn: &Connection,
+    matched: &[i64],
+    names: Option<String>,
+    list: &str,
+    args: &[SqlValue],
+) -> CoreResult<Vec<i64>> {
+    let mut args = args.to_vec();
+    let renamed = match names {
+        Some(pattern) => {
+            args.push(pattern.into());
+            let names = channeledit::named_rowids("?1", "?2", &format!("?{}", args.len()));
+            format!("i.rowid IN ({names})")
+        }
+        None => "0".into(),
+    };
+    let sql = format!("SELECT i.rowid, {renamed} FROM items i WHERE {list}");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut rows = stmt.query(rusqlite::params_from_iter(args.iter()))?;
+    let mut rowids: Vec<i64> = Vec::new();
+    while let Some(r) = rows.next()? {
+        let rowid = r.get(0)?;
+        if matched.binary_search(&rowid).is_ok() || r.get(1)? {
+            rowids.push(rowid);
+        }
+    }
+    rowids.sort_unstable();
+    Ok(rowids)
 }
 
 /// The page at `offset` of a broad search's `matched` rowids (ascending)
@@ -3125,6 +3195,71 @@ mod tests {
             .collect();
         replace_catalog(&mut c, "o", ContentType::Live, &[], &mut fewer.into_iter()).unwrap();
         assert_eq!(check(&c), (0, big as i64, 10));
+    }
+
+    /// A broad search inside a short category does not read every match in
+    /// the library: 4,000 titles start with "Harbor", 40 of them in the group.
+    #[test]
+    fn a_category_search_reads_its_category_only() {
+        use rusqlite::ffi;
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let cats: Vec<CategoryRow> = (0..100)
+            .map(|g| CategoryRow {
+                category_id: format!("g{g}"),
+                name: format!("Group {g}"),
+                position: g,
+            })
+            .collect();
+        let mut rows = (0..4_000).map(|i| {
+            item(
+                &format!("i{i}"),
+                &format!("g{}", i / 40),
+                &format!("Harbor {i}"),
+                i,
+            )
+        });
+        replace_catalog(&mut c, "s", ContentType::Live, &cats, &mut rows).unwrap();
+        let ix = search_index::SearchIndex::build(&c, 0).unwrap().unwrap();
+        let q = CatalogQuery {
+            source_id: "s".into(),
+            content_type: ContentType::Live,
+            category_id: Some("g3".into()),
+            page: PageQuery {
+                offset: 0,
+                limit: 60,
+                search: Some("harb".into()),
+                sort: None,
+                dir: None,
+            },
+            include_hidden: false,
+            min_rating: None,
+            english_only: false,
+            quality: None,
+            vod: VodFilter::default(),
+        };
+        let total = || {
+            let u = UseIndex::This(&ix);
+            query_named_with(&c, &q, None, u, FTS_DRIVEN_MAX)
+                .unwrap()
+                .total
+        };
+        // SQLite's virtual machine steps, over every cached statement.
+        let steps = || {
+            let mut n = 0;
+            let mut stmt = unsafe { ffi::sqlite3_next_stmt(c.handle(), std::ptr::null_mut()) };
+            while !stmt.is_null() {
+                let step = ffi::SQLITE_STMTSTATUS_VM_STEP;
+                n += i64::from(unsafe { ffi::sqlite3_stmt_status(stmt, step, 1) });
+                stmt = unsafe { ffi::sqlite3_next_stmt(c.handle(), stmt) };
+            }
+            n
+        };
+        assert_eq!(total(), 40);
+        steps();
+        total();
+        let n = steps();
+        assert!(n < 8_000, "{n} steps");
     }
 
     #[test]

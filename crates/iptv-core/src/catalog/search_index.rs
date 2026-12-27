@@ -1063,6 +1063,8 @@ mod tests {
         FTS_DRIVEN_MAX,
     };
     use super::*;
+    use crate::catalog::quality::QualityFilter;
+    use crate::live::matcher::Quality;
     use crate::model::{PageQuery, SortDir, SortKey};
     use crate::parental::Hide;
     use proptest::prelude::*;
@@ -1315,9 +1317,24 @@ mod tests {
             items in items(),
             queries in queries(),
             shapes in prop::collection::vec((0..4usize, 0..7usize, 0..4i64, any::<bool>()), 8),
+            edited in any::<bool>(),
+            filtered in any::<bool>(),
         ) {
             let (_dir, pool) = catalog(&items);
             let conn = pool.get().unwrap();
+            conn.execute_batch(
+                "UPDATE items SET rating = position, year = 1990 + rowid % 5, quality = rowid % 5",
+            )
+            .unwrap();
+            if edited {
+                // Hidden channels, and names of the user's own.
+                conn.execute_batch(
+                    "INSERT INTO channel_edits(source_id, content_type, item_id, hidden, name, original_name, updated_at)
+                     SELECT source_id, content_type, item_id, rowid % 3 = 0, iif(rowid % 2 = 0, 'My skyline abc', NULL), title, ''
+                     FROM items WHERE content_type IN ('live', 'radio') AND (rowid % 3 = 0 OR rowid % 2 = 0)",
+                )
+                .unwrap();
+            }
             let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
             let sorts = [
                 (None, None),
@@ -1348,10 +1365,16 @@ mod tests {
                         dir,
                     },
                     include_hidden: false,
-                    min_rating: None,
+                    min_rating: filtered.then_some(2.0),
                     english_only: q.english_only,
-                    quality: None,
-                    vod: VodFilter::default(),
+                    quality: filtered.then_some(QualityFilter {
+                        min: Quality::Hd,
+                        hide_untagged: false,
+                    }),
+                    vod: VodFilter {
+                        year_from: filtered.then_some(1991),
+                        ..Default::default()
+                    },
                 };
                 let hide = q.hide.then_some(Hide { auto_adult: true });
                 // Few matches: SQL reads them by the FTS match (driven); the

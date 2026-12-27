@@ -399,6 +399,13 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0033_service_keys.sql"),
         additive: true,
     },
+    // guide: the download each stored guide came from.
+    Migration {
+        version: 34,
+        name: "0034_epg_bodies",
+        sql: include_str!("migrations/0034_epg_bodies.sql"),
+        additive: true,
+    },
 ];
 
 /// Message shown when the database was written by a newer build.
@@ -1266,7 +1273,12 @@ mod tests {
             service_keys.additive,
             "earlier builds never use the service keys"
         );
-        assert_eq!(latest_version(), 33);
+        let epg_bodies = MIGRATIONS
+            .iter()
+            .find(|m| m.name == "0034_epg_bodies")
+            .unwrap();
+        assert!(epg_bodies.additive, "earlier builds never use epg_bodies");
+        assert_eq!(latest_version(), 34);
         for table in [
             "service_index_state",
             "service_groups",
@@ -1275,6 +1287,7 @@ mod tests {
             "service_copies",
             "service_keys",
             "service_index_locks",
+            "epg_bodies",
         ] {
             assert!(has_table(&conn, table).unwrap(), "{table} is created");
         }

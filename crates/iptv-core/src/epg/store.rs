@@ -7,7 +7,7 @@
 //! the real url inside one transaction. Readers never see a half-imported
 //! feed, and a failed import leaves the previous data untouched.
 
-use super::xmltv::{XmltvChannel, XmltvProgramme};
+use super::xmltv::{Window, XmltvChannel, XmltvProgramme, IMPORT_VERSION};
 use crate::db::now_rfc3339;
 use crate::error::CoreResult;
 use crate::model::{EpgFetchStatus, EpgLinks, EpgOrigin, EpgSourceStatus, RequestHeaders};
@@ -249,6 +249,122 @@ pub fn mark_not_modified(conn: &Connection, url: &str) -> CoreResult<()> {
     Ok(())
 }
 
+/// How long downloads with the same bytes go without an import
+/// ([`same_body`]). A guide that stays the same for longer is imported once,
+/// which writes its rows and search index anew.
+pub const REIMPORT_AFTER_SECS: i64 = 7 * 86_400;
+
+/// Remembers that the stored guide of `url`, just committed, came from a
+/// download with the hash `sha256`, read with `window`; `next_start` is the
+/// earliest start past it. [`commit_staging`] forgets the download before.
+pub fn remember_body(
+    conn: &Connection,
+    url: &str,
+    sha256: &str,
+    window: Window,
+    next_start: Option<i64>,
+) -> CoreResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO epg_bodies(url, sha256, version, fetched_at, import_min_stop, min_stop, next_start)
+         SELECT url, ?2, ?3, last_fetch_at, ?4, ?4, ?5 FROM epg_sources WHERE url = ?1",
+        params![url, sha256, IMPORT_VERSION, window.min_stop, next_start],
+    )?;
+    Ok(())
+}
+
+/// Whether the stored guide of `url` came from a download with the hash
+/// `sha256` and importing it with `window` would store the same guide, but
+/// for programmes that ended ([`trim_ended`]). False when:
+/// - another build imported it ([`IMPORT_VERSION`]), or one that knows
+///   nothing of `epg_bodies` refreshed it since (`fetched_at`);
+/// - a programme past the end of the window then lies in it now, or the
+///   clock went back and one already left out is wanted again;
+/// - the guide was cleared, or rows of it are missing;
+/// - the import is older than [`REIMPORT_AFTER_SECS`].
+pub fn same_body(conn: &Connection, url: &str, sha256: &str, window: Window) -> CoreResult<bool> {
+    let Some(row) = source_row(conn, url)?.filter(|r| r.program_count > 0) else {
+        return Ok(false);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM epg_bodies
+             WHERE url = ?1 AND sha256 = ?2 AND version = ?3 AND fetched_at = ?4
+               AND min_stop <= ?5 AND import_min_stop > ?5 - ?6
+               AND (next_start IS NULL OR next_start > ?7)
+               AND (SELECT count(*) FROM epg_programs WHERE epg_url = ?1) = ?8
+               AND (SELECT count(*) FROM epg_channels WHERE epg_url = ?1) = ?9",
+            params![
+                url,
+                sha256,
+                IMPORT_VERSION,
+                row.last_fetch_at,
+                window.min_stop,
+                REIMPORT_AFTER_SECS,
+                window.max_start,
+                row.program_count,
+                row.channel_count
+            ],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Deletes the programmes of `url` with `stop <= min_stop`, as an import
+/// leaves them out, in transactions of [`BATCH`] rows that keep the guide
+/// search index in step. False when there is no current index: only an
+/// import rebuilds one, so the rest is left to it.
+pub fn trim_ended(conn: &mut Connection, url: &str, min_stop: i64) -> CoreResult<bool> {
+    let feed: i64 = conn.query_row("SELECT rowid FROM epg_sources WHERE url = ?1", [url], |r| {
+        r.get(0)
+    })?;
+    let _handing = crate::db::handing_over();
+    loop {
+        let began = std::time::Instant::now();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(ended) = super::search::unindex_ended(&tx, feed, min_stop, BATCH)? else {
+            return Ok(false);
+        };
+        {
+            let mut del = tx.prepare_cached("DELETE FROM epg_programs WHERE rowid = ?1")?;
+            for rowid in &ended {
+                del.execute([rowid])?;
+            }
+        }
+        tx.execute(
+            "UPDATE epg_sources SET program_count = program_count - ?2 WHERE url = ?1",
+            params![url, ended.len() as i64],
+        )?;
+        tx.commit()?;
+        if ended.len() < BATCH {
+            return Ok(true);
+        }
+        crate::db::hand_over(began);
+    }
+}
+
+/// Marks a download equal to the stored guide's: as after an import, but the
+/// data is kept.
+pub fn mark_same_body(
+    conn: &mut Connection,
+    url: &str,
+    window: Window,
+    etag: Option<&str>,
+) -> CoreResult<()> {
+    let now = now_rfc3339();
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "UPDATE epg_sources SET status = 'ok', error = NULL, last_fetch_at = ?2, etag = ?3 WHERE url = ?1",
+        params![url, now, etag],
+    )?;
+    tx.execute(
+        "UPDATE epg_bodies SET fetched_at = ?2, min_stop = ?3 WHERE url = ?1",
+        params![url, now, window.min_stop],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Removes staging rows of `url` (cascade deletes its staged channels and
 /// programmes) and this connection's [`STAGE_TABLE`].
 pub fn discard_staging(conn: &Connection, url: &str) -> CoreResult<()> {
@@ -412,6 +528,7 @@ pub fn commit_staging(
         params![url, key],
     )?;
     tx.execute("DELETE FROM epg_sources WHERE url = ?1", [&key])?;
+    tx.execute("DELETE FROM epg_bodies WHERE url = ?1", [url])?;
     // The guide search index no longer matches (rebuilt after the swap, C5).
     super::search::invalidate_index(&tx)?;
     tx.execute(

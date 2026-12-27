@@ -1692,10 +1692,11 @@ fn query_named_with(
         where_sql.push_str(&locked);
         where_sql.push_str(&edited);
         // A broad search reads its matches and then its page by those rowids
-        // alone, so both read one snapshot: a refresh committed in between
+        // alone, as a substring search does its candidates, so both read one
+        // snapshot: a refresh committed in between
         // gives the old rowids to new rows, which need not match or be
         // visible. Rolled back when the attempt ends; reads only.
-        let _snapshot = match broad {
+        let _snapshot = match broad.or(search.filter(|_| *m == Match::Like)) {
             Some(_) if conn.is_autocommit() => Some(conn.unchecked_transaction()?),
             _ => None,
         };
@@ -1710,7 +1711,13 @@ fn query_named_with(
                     Some(matched_rowids(conn, s, named, &list, &args)?)
                 }
             },
-            None => None,
+            None => match search.filter(|_| *m == Match::Like) {
+                Some(s) => {
+                    let list = format!("{count_where}{where_sql}");
+                    substring_rowids(conn, s, q, named, &list, &args, use_index)?
+                }
+                None => None,
+            },
         };
         let total: i64 = if let Some(rowids) = &matched {
             rowids.len() as i64
@@ -1768,15 +1775,7 @@ fn query_named_with(
             let walk = (rowids.len() as i64 > SORTED_READ_MAX && index_ordered(&q.page)).then(
                 || format!("SELECT i.rowid FROM items i WHERE {page_where}{where_sql} ORDER BY {order}"),
             );
-            let items = matched_page(
-                conn,
-                rowids,
-                walk.as_deref(),
-                &page_args,
-                &order,
-                offset,
-                limit,
-            )?;
+            let items = matched_page(conn, rowids, walk.as_deref(), &args, &order, offset, limit)?;
             return Ok(Page {
                 items,
                 total,
@@ -1952,6 +1951,83 @@ fn matched_page(
         .query_map(params![serde_json::to_string(&rowids)?, skip], read_named)?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(items)
+}
+
+/// The rows of a list that a substring search `s` matches, as ascending
+/// rowids: the titles the in-memory index names ([`substring_candidates`]), each
+/// tested by `list`, every condition of the list with the `LIKE` among them,
+/// on `items i` only and bound to `args`. `named`: custom names match too.
+/// `None` when there is no current index or it names none (see there).
+fn substring_rowids(
+    conn: &Connection,
+    s: &str,
+    q: &CatalogQuery,
+    named: bool,
+    list: &str,
+    args: &[SqlValue],
+    use_index: UseIndex<'_>,
+) -> CoreResult<Option<Vec<i64>>> {
+    let current = match use_index {
+        UseIndex::Current => search_index::current(conn)?,
+        _ => None,
+    };
+    let ix = match use_index {
+        UseIndex::This(ix) => ix,
+        _ => match current.as_deref() {
+            Some(ix) => ix,
+            None => return Ok(None),
+        },
+    };
+    let types = [q.content_type];
+    let Some(mut rowids) = substring_candidates(ix, s, &types, Some(&q.source_id))? else {
+        return Ok(None);
+    };
+    if named {
+        let names = channeledit::named_rowids("?1", "?2", "?3");
+        let scope = params![q.source_id, q.content_type.as_str(), like_pattern(s)];
+        let mut stmt = conn.prepare_cached(&names)?;
+        for rowid in stmt.query_map(scope, |r| r.get(0))? {
+            rowids.push(rowid?);
+        }
+        rowids.sort_unstable();
+        rowids.dedup();
+    }
+    if rowids.is_empty() {
+        return Ok(Some(rowids));
+    }
+    let mut args = args.to_vec();
+    args.push(serde_json::to_string(&rowids)?.into());
+    let sql = format!(
+        "SELECT i.rowid FROM json_each(?{}) j CROSS JOIN items i ON i.rowid = j.value WHERE {list}",
+        args.len()
+    );
+    let rowids = conn
+        .prepare_cached(&sql)?
+        .query_map(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(Some(rowids))
+}
+
+/// The rowids of the titles that may hold `text`, ascending, from the
+/// in-memory index. A title that holds it holds each word of it inside one
+/// of its own words, and those the index has: every match is among them.
+/// `None`, for a scan of the titles, when that does not follow (a text
+/// without a word, a word that does not fold to one term, or a NUL, which
+/// ends the LIKE pattern where the words go on) or when they are so many
+/// that the scan is the cheaper way.
+fn substring_candidates(
+    ix: &search_index::SearchIndex,
+    text: &str,
+    types: &[ContentType],
+    source_id: Option<&str>,
+) -> CoreResult<Option<Vec<i64>>> {
+    if text.contains('\0') {
+        return Ok(None);
+    }
+    let words = fts_words(text);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let folded = ix.fold(&words)?.filter(|w| !w.is_empty());
+    Ok(folded.and_then(|words| ix.containing(&words, types, source_id)))
 }
 
 /// True when an index holds `page`'s order ([`order_clause`]) exactly
@@ -2316,9 +2392,14 @@ fn search_groups_with(
             "{cols}, g.search_group FROM (SELECT i.rowid AS rid, {group} AS search_group, ROW_NUMBER() OVER (PARTITION BY {group} ORDER BY {order}) AS search_rank FROM items i{inner_join} {body}) g CROSS JOIN items i ON i.rowid = g.rid{join} WHERE g.search_rank <= {limit} ORDER BY g.search_group, g.search_rank"
         )
     };
-    let run = |sql: String, first: SqlValue, out: &mut Vec<Vec<NamedRow>>| -> CoreResult<()> {
+    let run = |sql: String,
+               first: SqlValue,
+               last: Option<SqlValue>,
+               out: &mut Vec<Vec<NamedRow>>|
+     -> CoreResult<()> {
         let mut args: Vec<SqlValue> = vec![first];
         args.extend(base_args.iter().cloned());
+        args.extend(last);
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| {
             Ok((r.get::<_, i64>(21)?, read_named(r)?))
@@ -2360,6 +2441,11 @@ fn search_groups_with(
 
     // Large catalogs answer from the in-memory index when it describes the
     // catalog this connection sees (the same rows in the same order).
+    // Both read one snapshot, so the index's rowids are this catalog's.
+    let _snapshot = match conn.is_autocommit() {
+        true => Some(conn.unchecked_transaction()?),
+        false => None,
+    };
     let current = match (&fts, ranking_join, use_index) {
         (Some(_), false, UseIndex::Current) => search_index::current(conn)?,
         _ => None,
@@ -2400,7 +2486,7 @@ fn search_groups_with(
         } else {
             ranked_fts(&format!("{}{filter}", scope("")))
         };
-        run(sql, fq.clone().into(), &mut out)?;
+        run(sql, fq.clone().into(), None, &mut out)?;
     }
     // The substring pass is for text that starts no word anywhere (inside
     // a word, "mber atl"): it runs only when every list came back empty.
@@ -2420,27 +2506,50 @@ fn search_groups_with(
             .iter()
             .flat_map(|g| groups[*g].iter().map(|t| format!("'{}'", t.as_str())))
             .collect();
-        // Substring matches are found by scanning idx_items_title (covering
-        // for this subquery) instead of every table row. Without a source
-        // the `+` keeps SQLite off idx_items_added, which it otherwise took
-        // for the type and then read every row of it (300-800 ms on 100k
-        // movies against about 12 ms for the index scan). The outer scope
-        // is `+` for the same reason: the matched rowids drive the outer
-        // pass, not an index on the type or source (twice as fast).
-        let (inner_scope, ct_col) = match &source_param {
-            Some(p) => (format!(" AND source_id = {p}"), "content_type"),
-            None => (String::new(), "+content_type"),
-        };
+        // The best of the title matches, `found` below. The outer scope is `+`
+        // so that they drive it, not an index on the type or source (twice as
+        // fast).
         let sql = ranked(
             &group,
             "length(i.title), i.title COLLATE NOCASE",
             &format!(
-                "WHERE i.rowid IN (SELECT rowid FROM items WHERE title LIKE ?1 ESCAPE '\\' AND {ct_col} IN ({}){inner_scope}){}{filter}",
-                wanted.join(", "),
+                "WHERE i.rowid IN (SELECT rid FROM found){}{filter}",
                 scope("+")
             ),
         );
-        run(sql, like_pattern(text).into(), &mut out)?;
+        // The index names the titles that may match.
+        let candidates = match index {
+            Some(ix) => substring_candidates(ix, text, &types, source_id)?,
+            None => None,
+        };
+        // Otherwise they are found by scanning idx_items_title (covering for
+        // this subquery) instead of every table row. Without a source the `+`
+        // keeps SQLite off idx_items_added, which it otherwise took for the
+        // type and then read every row of it (300-800 ms on 100k movies
+        // against about 12 ms for the index scan).
+        let (inner_scope, ct_col) = match &source_param {
+            Some(p) => (format!(" AND source_id = {p}"), "content_type"),
+            None => (String::new(), "+content_type"),
+        };
+        let found = match &candidates {
+            Some(_) => format!(
+                "SELECT t.rowid AS rid FROM json_each(?{}) j CROSS JOIN items t ON t.rowid = j.value WHERE t.title LIKE ?1 ESCAPE '\\'",
+                base_args.len() + 2
+            ),
+            None => format!(
+                "SELECT rowid AS rid FROM items WHERE title LIKE ?1 ESCAPE '\\' AND {ct_col} IN ({}){inner_scope}",
+                wanted.join(", ")
+            ),
+        };
+        if candidates.as_ref().is_none_or(|c| !c.is_empty()) {
+            let candidates = candidates.map(|c| serde_json::to_string(&c)).transpose()?;
+            run(
+                format!("WITH found AS ({found}) {sql}"),
+                like_pattern(text).into(),
+                candidates.map(Into::into),
+                &mut out,
+            )?;
+        }
     }
 
     // C2: channels whose custom name contains the text come first (the

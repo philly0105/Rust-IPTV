@@ -44,6 +44,10 @@ const B: f64 = 0.75;
 /// `ctype` of a document without an `items_rank` row (or of an unknown
 /// type): never in a result, as in the SQL join.
 const NO_TYPE: u8 = u8::MAX;
+/// Most titles [`SearchIndex::containing`] names: one in this many of its
+/// scope. Reading a title by its rowid costs up to about as much as testing
+/// this many in a scan of the title index (a library with wide rows).
+const TITLES_PER_CANDIDATE: usize = 48;
 /// Folded query words kept per index.
 const FOLD_CACHE: usize = 4096;
 
@@ -138,6 +142,8 @@ pub(crate) struct SearchIndex {
     docs: Vec<Doc>,
     order: Vec<Order>,
     sources: Vec<String>,
+    /// Documents by source and content type (as in [`Doc`]).
+    titles: HashMap<(u16, u8), usize>,
     folder: Mutex<Folder>,
 }
 
@@ -579,6 +585,99 @@ impl SearchIndex {
             .collect()
     }
 
+    /// The terms that hold `word` anywhere, ascending.
+    fn terms_holding(&self, word: &[u8]) -> Vec<usize> {
+        let find = memchr::memmem::Finder::new(word);
+        let mut found = Vec::new();
+        let (mut from, mut t) = (0, 0);
+        while let Some(at) = find.find(&self.terms[from..]) {
+            let at = from + at;
+            while self.term_end[t] as usize <= at {
+                t += 1;
+            }
+            let end = self.term_end[t] as usize;
+            if at + word.len() <= end {
+                found.push(t);
+                from = end;
+            } else {
+                // It runs from one term into the next.
+                from = at + 1;
+            }
+        }
+        found
+    }
+
+    /// The rowids, ascending, of the titles of `types` (in one source with
+    /// `source`) in which each of `words` (folded, not empty) lies inside some
+    /// word: every title that holds a text of those words, and some that do
+    /// not. `None` when they, or the postings of the rarest word, are too many
+    /// for this to be less work than a scan of the titles.
+    pub(crate) fn containing(
+        &self,
+        words: &[Vec<u8>],
+        types: &[ContentType],
+        source: Option<&str>,
+    ) -> Option<Vec<i64>> {
+        let source = match source {
+            Some(s) => match self.sources.iter().position(|x| x == s) {
+                Some(i) => Some(i as u16),
+                None => return Some(Vec::new()),
+            },
+            None => None,
+        };
+        // The terms of each word with the size of their postings.
+        let mut found: Vec<(usize, Vec<usize>)> = Vec::with_capacity(words.len());
+        for word in words {
+            let terms = self.terms_holding(word);
+            if terms.is_empty() {
+                return Some(Vec::new());
+            }
+            let size = terms.iter().map(|&t| self.postings(t).bytes.len()).sum();
+            found.push((size, terms));
+        }
+        found.sort_unstable_by_key(|f| f.0);
+        let in_scope = |s: u16, ctype: u8| {
+            source.is_none_or(|x| x == s)
+                && ContentType::ALL
+                    .get(usize::from(ctype))
+                    .is_some_and(|t| types.contains(t))
+        };
+        let titles: usize = self
+            .titles
+            .iter()
+            .filter(|((s, ctype), _)| in_scope(*s, *ctype))
+            .map(|(_, n)| n)
+            .sum();
+        // One or two bytes a posting: a word in more titles than this names
+        // too many, or is in other lists than the ones in scope.
+        let most_bytes = (titles / 8).max(1024);
+        let mut docs: Option<Vec<u32>> = None;
+        for (size, terms) in found {
+            // The words left only narrow what the rarer ones found.
+            if size > most_bytes {
+                break;
+            }
+            let mut holding: Vec<u32> = terms
+                .iter()
+                .flat_map(|&t| self.postings(t).map(|(d, _)| d))
+                .collect();
+            holding.sort_unstable();
+            holding.dedup();
+            if let Some(before) = &docs {
+                holding.retain(|d| before.binary_search(d).is_ok());
+            }
+            docs = Some(holding);
+        }
+        // Documents are in rowid order.
+        let rowids: Vec<i64> = docs?
+            .into_iter()
+            .map(|d| d as usize)
+            .filter(|&d| in_scope(self.docs[d].source, self.docs[d].ctype))
+            .map(|d| self.order[d].rowid.into())
+            .collect();
+        (rowids.len() <= (titles / TITLES_PER_CANDIDATE).max(64)).then_some(rowids)
+    }
+
     /// The `n` best matches per group in order, with the group's number of
     /// matches (see [`Self::each_hit`]).
     pub(crate) fn best(
@@ -844,6 +943,10 @@ impl SearchIndex {
         let norms = (0..=longest)
             .map(|t| 1.0 - B + B * f64::from(t) / avgdl)
             .collect();
+        let mut titles = HashMap::new();
+        for d in &docs {
+            *titles.entry((d.source, d.ctype)).or_default() += 1;
+        }
         // Kept for as long as the catalog stays: without the room they grew into.
         terms.shrink_to_fit();
         term_end.shrink_to_fit();
@@ -862,6 +965,7 @@ impl SearchIndex {
             docs,
             order,
             sources,
+            titles,
             folder: Mutex::new(Folder::new()?),
         };
         // Checked in a read transaction of its own: the catalog may have
@@ -1063,9 +1167,12 @@ mod tests {
         FTS_DRIVEN_MAX,
     };
     use super::*;
+    use crate::catalog::quality::QualityFilter;
+    use crate::live::matcher::Quality;
     use crate::model::{PageQuery, SortDir, SortKey};
     use crate::parental::Hide;
     use proptest::prelude::*;
+    use rusqlite::ffi;
 
     /// Title words: case and diacritic variants that fold together, prefixes
     /// of each other, several scripts, digits.
@@ -1364,6 +1471,319 @@ mod tests {
                     prop_assert_eq!(&mem, &sql, "query {:?} driven_max {}", cq, driven_max);
                 }
             }
+        }
+    }
+
+    /// Text a title may hold or be searched for: words that lie inside each
+    /// other, accents (composed and not), several scripts, LIKE wildcards,
+    /// quotes and punctuation.
+    const PIECES: &[&str] = &[
+        "harbor",
+        "Harbour",
+        "ARBOR",
+        "bor",
+        "o",
+        "or",
+        "éclair",
+        "e\u{301}clair",
+        "ECLAIR",
+        "ß",
+        "strasse",
+        "Straße",
+        "первый",
+        "Канал",
+        "анал",
+        "中央电视台",
+        "电视",
+        "हिन्दी",
+        "الجزيرة",
+        "Σκάι",
+        "İstanbul",
+        "100%",
+        "a_b",
+        "%",
+        "_",
+        "\\",
+        "'",
+        "\"",
+        "it's",
+        "R&B",
+        "(1)",
+        "[HD]",
+        "4K",
+        "FHD",
+        "SD",
+        "1",
+        "12",
+        "²",
+        "Ⅳ",
+        "🎬",
+        "-",
+        ":",
+        "  ",
+        " ",
+        " ",
+        " ",
+        " | ",
+        ".",
+    ];
+
+    fn pieces(n: std::ops::Range<usize>) -> impl Strategy<Value = String> {
+        prop::collection::vec(0..PIECES.len(), n)
+            .prop_map(|p| p.into_iter().map(|i| PIECES[i]).collect())
+    }
+
+    /// (piece of a title or text of its own, title, from, length, case)
+    type Text = (Option<String>, usize, usize, usize, u8);
+
+    fn texts() -> impl Strategy<Value = Vec<Text>> {
+        let text = (
+            prop::option::weighted(0.3, pieces(1..4)),
+            any::<prop::sample::Index>().prop_map(|i| i.index(1 << 20)),
+            0..24usize,
+            1..9usize,
+            0..4u8,
+        );
+        prop::collection::vec(text, 12)
+    }
+
+    /// The searched text: its own, or a cut from the middle of a title.
+    fn cut(titles: &[String], (own, title, from, len, case): &Text) -> String {
+        let text = own.clone().unwrap_or_else(|| {
+            let t: Vec<char> = titles[title % titles.len()].chars().collect();
+            let from = from % t.len().max(1);
+            t.iter().skip(from).take(*len).collect()
+        });
+        match case {
+            0 => text.to_uppercase(),
+            1 => text.to_lowercase(),
+            _ => text,
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        /// Text inside words: the index's candidates give the rows, order,
+        /// pages and totals of the title scan, in the search of everything
+        /// and in a list, under every filter.
+        #[test]
+        fn substrings_match_sql(
+            titles in prop::collection::vec(pieces(1..5), 40..260),
+            texts in texts(),
+            limit in 1..8usize,
+            offset in 0..9i64,
+            flags in any::<[bool; 6]>(),
+            sort in 0..6usize,
+        ) {
+            let [hidden_category, english_only, hide, edits, quality, in_category] = flags;
+            let items: Vec<Item> = titles
+                .iter()
+                .enumerate()
+                .map(|(i, _)| Item {
+                    source: i % 2,
+                    ct: [0, 2, 0, 3, 1, 2, 0][i % 7],
+                    cat: i % 3,
+                    words: Vec::new(),
+                    position: i as i64,
+                })
+                .collect();
+            let (_dir, pool) = catalog(&items);
+            let conn = pool.get().unwrap();
+            for (i, t) in titles.iter().enumerate() {
+                conn.execute(
+                    "UPDATE items SET title = ?2, number = ?3, rating = ?4, year = ?5, added = ?6, quality = ?7 WHERE item_id = ?1",
+                    rusqlite::params![
+                        format!("i{i}"), t, (i % 9) as i64, (i % 11) as f64, 1990 + (i % 13) as i64,
+                        format!("2026-01-{:02}", 1 + i % 28), (i % 5) as i64,
+                    ],
+                )
+                .unwrap();
+            }
+            if edits {
+                conn.execute_batch(
+                    "INSERT INTO channel_edits(source_id, content_type, item_id, hidden, name, original_name, updated_at)
+                     SELECT source_id, content_type, item_id, position % 5 = 0, iif(position % 4 = 0, 'My ' || title || ' harbor', NULL), title, ''
+                     FROM items WHERE content_type IN ('live', 'radio') AND (position % 5 = 0 OR position % 4 = 0)",
+                )
+                .unwrap();
+            }
+            if hidden_category {
+                set_category_hidden(&conn, "s0", ContentType::Live, "c1", true).unwrap();
+                set_category_hidden(&conn, "s1", ContentType::Movie, "c2", true).unwrap();
+            }
+            let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
+            let quality = quality.then_some(QualityFilter { min: Quality::Hd, hide_untagged: false });
+            let hide = hide.then_some(Hide { auto_adult: true });
+            let live_radio = [ContentType::Live, ContentType::Radio];
+            let groups: [&[ContentType]; 3] = [&live_radio, &[ContentType::Movie], &[ContentType::Series]];
+            let (sort, dir) = [
+                (None, None),
+                (Some(SortKey::Name), None),
+                (Some(SortKey::Name), Some(SortDir::Desc)),
+                (Some(SortKey::Number), None),
+                (Some(SortKey::Added), None),
+                (Some(SortKey::Year), Some(SortDir::Asc)),
+            ][sort];
+            for (i, text) in texts.iter().enumerate() {
+                let text = cut(&titles, text);
+                let source = [None, Some("s0"), Some("s1")][i % 3];
+                let search = |u: UseIndex<'_>| {
+                    search_groups_with(&conn, &text, source, &groups, limit, english_only, quality, hide, u).unwrap()
+                };
+                prop_assert_eq!(search(UseIndex::This(&ix)), search(UseIndex::Never), "search {:?}", &text);
+                let list = CatalogQuery {
+                    source_id: source.unwrap_or("s0").into(),
+                    content_type: ContentType::ALL[i % 4],
+                    category_id: in_category.then(|| format!("c{}", i % 3)),
+                    page: PageQuery { offset, limit: limit as i64, search: Some(text), sort, dir },
+                    include_hidden: i % 5 == 0,
+                    min_rating: (i % 4 == 1).then_some(3.0),
+                    english_only,
+                    quality,
+                    vod: VodFilter { year_from: (i % 4 == 2).then_some(1995), ..Default::default() },
+                };
+                for driven_max in [FTS_DRIVEN_MAX, 0] {
+                    let page = |u: UseIndex<'_>| query_named_with(&conn, &list, hide, u, driven_max).unwrap();
+                    prop_assert_eq!(page(UseIndex::This(&ix)), page(UseIndex::Never), "list {:?}", &list);
+                }
+            }
+        }
+    }
+
+    /// SQLite's virtual machine steps in `run`, over every cached statement.
+    fn steps(conn: &Connection, run: impl Fn()) -> i64 {
+        let read = |reset: bool| {
+            let mut total = 0;
+            let mut stmt = unsafe { ffi::sqlite3_next_stmt(conn.handle(), std::ptr::null_mut()) };
+            while !stmt.is_null() {
+                total += i64::from(unsafe {
+                    ffi::sqlite3_stmt_status(stmt, ffi::SQLITE_STMTSTATUS_VM_STEP, reset.into())
+                });
+                stmt = unsafe { ffi::sqlite3_next_stmt(conn.handle(), stmt) };
+            }
+            total
+        };
+        run();
+        read(true);
+        run();
+        read(false)
+    }
+
+    /// 4,000 channels called "Harbor <n>", 20 of them "Lantern", 40 a group.
+    fn harbors() -> (tempfile::TempDir, crate::db::DbPool) {
+        let items: Vec<Item> = (0..4_000)
+            .map(|i| Item {
+                source: 0,
+                ct: 0,
+                cat: 0,
+                words: Vec::new(),
+                position: i,
+            })
+            .collect();
+        let (dir, pool) = catalog(&items);
+        let conn = pool.get().unwrap();
+        conn.execute_batch(
+            "UPDATE items SET title = iif(position % 200 = 0, 'Lantern ', 'Harbor ') || position, category_id = 'g' || (position / 40);
+             INSERT INTO categories(source_id, content_type, category_id, name, position, item_count)
+             SELECT source_id, content_type, category_id, category_id, 0, count(*) FROM items GROUP BY category_id;",
+        )
+        .unwrap();
+        drop(conn);
+        (dir, pool)
+    }
+
+    fn list(search: &str, category_id: Option<&str>) -> CatalogQuery {
+        CatalogQuery {
+            source_id: "s0".into(),
+            content_type: ContentType::Live,
+            category_id: category_id.map(Into::into),
+            page: PageQuery {
+                offset: 0,
+                limit: 60,
+                search: Some(search.into()),
+                sort: None,
+                dir: None,
+            },
+            include_hidden: false,
+            min_rating: None,
+            english_only: false,
+            quality: None,
+            vod: VodFilter::default(),
+        }
+    }
+
+    /// What [`SearchIndex::containing`] rests on, for every character a search
+    /// word can be made of: the token it folds to on its own lies inside the
+    /// token of a word that holds it, whatever stands around it.
+    #[test]
+    fn a_character_folds_the_same_inside_a_word() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE VIRTUAL TABLE w USING fts5(t, tokenize='unicode61');
+             CREATE VIRTUAL TABLE v USING fts5vocab(w, instance);
+             BEGIN;",
+        )
+        .unwrap();
+        let mut add = db
+            .prepare("INSERT INTO w (rowid, t) VALUES (?1, ?2)")
+            .unwrap();
+        let chars = (0..=u32::from(char::MAX)).filter_map(char::from_u32);
+        for c in chars.filter(|c| c.is_alphanumeric()) {
+            let at = i64::from(u32::from(c)) * 4;
+            let words = [
+                format!("{c}"),
+                format!("x{c}y"),
+                format!("\u{301}{c}\u{301}é"),
+                format!("я{c}{c}"),
+            ];
+            for (i, w) in (0..).zip(words) {
+                add.execute(rusqlite::params![at + i, w]).unwrap();
+            }
+        }
+        let mut terms: HashMap<i64, Vec<String>> = HashMap::new();
+        let mut read = db.prepare("SELECT doc, term FROM v").unwrap();
+        let rows = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        for row in rows {
+            let (doc, term) = row.unwrap();
+            terms.entry(doc).or_default().push(term);
+        }
+        let mut checked = 0;
+        for (doc, alone) in terms.iter().filter(|(d, t)| *d % 4 == 0 && t.len() == 1) {
+            for i in 1..4 {
+                let inside = terms.get(&(doc + i)).into_iter().flatten();
+                assert!(
+                    inside.clone().any(|t| t.contains(&alone[0])),
+                    "U+{:04X} {alone:?} is not in {inside:?}",
+                    doc / 4
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked > 90_000, "{checked}");
+    }
+
+    /// A substring search does not look at every title.
+    #[test]
+    fn a_substring_search_reads_its_candidates_only() {
+        let (_dir, pool) = harbors();
+        let conn = pool.get().unwrap();
+        let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
+        for (text, found) in [("zzqx", 0), ("antern", 20)] {
+            let n = steps(&conn, || {
+                let all = [ContentType::Live];
+                let u = UseIndex::This(&ix);
+                let hits = search_groups_with(&conn, text, None, &[&all], 60, false, None, None, u)
+                    .unwrap();
+                assert_eq!(hits[0].len(), found);
+            });
+            assert!(n < 4_000, "search {text:?}: {n} steps");
+            let n = steps(&conn, || {
+                let u = UseIndex::This(&ix);
+                let page = query_named_with(&conn, &list(text, None), None, u, FTS_DRIVEN_MAX);
+                assert_eq!(page.unwrap().total, found as i64);
+            });
+            assert!(n < 4_000, "list {text:?}: {n} steps");
         }
     }
 

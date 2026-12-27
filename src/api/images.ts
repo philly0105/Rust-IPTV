@@ -21,9 +21,9 @@
  * still fetching a slow host's picture (a sized request answers 504 after
  * 4 s), so the cache URL is tried once more, at an address of its own
  * (`retry=1`), before giving up: `imageCandidates` lists all three, in that
- * order. A URL that failed is remembered for a few minutes
- * (`markImageFailed`), so a remounted row skips it instead of asking the cache
- * and the provider again.
+ * order. A URL that failed is remembered (`markImageFailed`), the original for
+ * a few minutes and a cache URL for 30 s, so a remounted row skips it instead
+ * of asking the cache and the provider again.
  *
  * Cache responses are kept by the browser for a week. Clearing the cache bumps
  * a generation (`bumpImageCacheGeneration`) that every later cache URL
@@ -123,8 +123,13 @@ export function bumpImageCacheGeneration(): number {
   return generation;
 }
 
-/** How long a failed picture URL is skipped (the core remembers an upstream failure for 10 min). */
+/** How long a provider's own picture URL is skipped after it failed. */
 export const IMAGE_FAILURE_TTL_MS = 5 * 60_000;
+/**
+ * The same for a cache URL. Asking again costs one local request: the core remembers what failed
+ * and decides when the provider is asked again, which after a dropped connection is about 30 s.
+ */
+export const IMAGE_CACHE_FAILURE_TTL_MS = 30_000;
 const FAILURES_MAX = 1000;
 /** URL -> when it last failed; insertion order is age order, so the oldest entry goes first when full. */
 const failedAt = new Map<string, number>();
@@ -139,11 +144,11 @@ export function markImageFailed(url: string): void {
   failedAt.set(url, Date.now());
 }
 
-/** True when `url` failed within the last `IMAGE_FAILURE_TTL_MS`. */
+/** True when `url` failed within the last `IMAGE_FAILURE_TTL_MS` (a cache URL: `IMAGE_CACHE_FAILURE_TTL_MS`). */
 export function imageFailedRecently(url: string): boolean {
   const at = failedAt.get(url);
   if (at === undefined) return false;
-  if (Date.now() - at < IMAGE_FAILURE_TTL_MS) return true;
+  if (Date.now() - at < (isImageCacheUrl(url) ? IMAGE_CACHE_FAILURE_TTL_MS : IMAGE_FAILURE_TTL_MS)) return true;
   failedAt.delete(url);
   return false;
 }

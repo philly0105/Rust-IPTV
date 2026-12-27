@@ -28,8 +28,10 @@
 //!    Until the row commits, lookups serve the file from its pending entry
 //!    and the writer keeps it from eviction and clear. Failures are
 //!    remembered per URL and scope for [`FAILURE_TTL`], so a broken poster
-//!    wall does not refetch on every scroll. A host that stops answering
-//!    altogether is skipped for a while, per scope too ([`breaker`]).
+//!    wall does not refetch on every scroll; after a dropped connection or
+//!    a 502 to 504, one fetch at a time finds out sooner whether the host
+//!    is back ([`failures`]). A host that stops answering altogether is
+//!    skipped for a while, per scope too ([`breaker`]).
 //!
 //! Width hints (`fetch_sized`, `/api/img?...&w=<px>`): a request with a
 //! hint gets a copy no wider than the hint's bucket ([`resize::bucket`]),
@@ -53,6 +55,7 @@
 pub mod rpc;
 
 mod breaker;
+mod failures;
 mod fetch;
 pub mod resize;
 mod store;
@@ -63,7 +66,8 @@ use crate::http::{self, Authority, TargetError};
 use crate::logging::redact_url;
 use crate::model::{RequestHeaders, Settings};
 use crate::state::AppState;
-use breaker::{Admit, Breakers};
+use breaker::{Admit, Breakers, HostKey};
+use failures::{Failures, Verdict};
 use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::{Mutex, RwLock};
 use rusqlite::{Connection, OptionalExtension};
@@ -83,12 +87,17 @@ use url::Url;
 pub const DIR_NAME: &str = "image-cache";
 /// Largest image body accepted (10 MB); a bigger one is refused as Invalid.
 pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
-/// How long a failed fetch is remembered per URL (and [`flight_scope`]).
+/// How long a failed fetch is remembered per URL (and [`flight_scope`]). A
+/// [`ImageErrorKind::Broken`] one is retried sooner ([`failures`]).
 pub const FAILURE_TTL: Duration = Duration::from_secs(10 * 60);
 /// Minimum seconds between two `last_access` writes of one key.
 pub const TOUCH_INTERVAL_SECS: i64 = 60;
 /// Eviction stops once the total is at most this share of the cap.
 pub const EVICT_TARGET_PERCENT: u64 = 90;
+/// How long a request whose image failed waits for the fetch that tries its
+/// host again ([`failures`]). It holds one of the browser's few connections
+/// meanwhile, so not for long.
+const TRY_WAIT: Duration = Duration::from_secs(2);
 /// Longest image URL accepted.
 pub const MAX_URL_LEN: usize = 8 * 1024;
 /// Deadline for one upstream fetch, response head and body together.
@@ -103,8 +112,8 @@ pub const FETCH_DEADLINE: Duration = Duration::from_secs(60);
 pub const HEAD_TIMEOUT: Duration = Duration::from_secs(8);
 /// [`set_head_timeout_for_tests`]'s value in ms; 0 means [`HEAD_TIMEOUT`].
 static HEAD_TIMEOUT_MS: AtomicU64 = AtomicU64::new(0);
-/// Remembered failures kept at most (expired ones are pruned first).
-const MAX_FAILURES: usize = 4096;
+/// Queued `last_access` writes remembered at most.
+const MAX_TOUCHED: usize = 4096;
 /// Variant keys remembered as "serve the original" at most.
 const MAX_KEPT: usize = 65_536;
 /// Extension key of the runtime singleton.
@@ -154,7 +163,11 @@ pub enum ImageErrorKind {
     NotImage,
     /// The body is larger than [`MAX_IMAGE_BYTES`] (502).
     TooLarge,
-    /// Any other upstream failure: status, connection, a stalled body (502).
+    /// The connection was refused or broke off, or the upstream answered 502,
+    /// 503 or 504 (502): it may well work again in a moment, so it is
+    /// retried sooner than the others (`failures.rs`).
+    Broken,
+    /// Any other upstream failure: another status, a stalled body (502).
     Upstream,
     /// The host did not take the connection or send a response head in time
     /// (502). Counts toward its host's breaker (`breaker.rs`).
@@ -235,6 +248,7 @@ impl ImageError {
             ImageErrorKind::NotFound => 404,
             ImageErrorKind::NotImage => 415,
             ImageErrorKind::TooLarge
+            | ImageErrorKind::Broken
             | ImageErrorKind::Upstream
             | ImageErrorKind::NoAnswer
             | ImageErrorKind::HostDown => 502,
@@ -263,9 +277,10 @@ impl From<ImageError> for CoreError {
             }
             ImageErrorKind::NotFound => CoreError::NotFound(e.message),
             ImageErrorKind::NotImage => CoreError::Unsupported(e.message),
-            ImageErrorKind::Upstream | ImageErrorKind::NoAnswer | ImageErrorKind::HostDown => {
-                CoreError::Network(e.message)
-            }
+            ImageErrorKind::Broken
+            | ImageErrorKind::Upstream
+            | ImageErrorKind::NoAnswer
+            | ImageErrorKind::HostDown => CoreError::Network(e.message),
             ImageErrorKind::Pending => CoreError::Timeout(e.message),
             ImageErrorKind::Local => CoreError::Io(std::io::Error::other(e.message)),
         }
@@ -442,10 +457,13 @@ struct Done {
 
 type FlightResult = Result<Done, ImageError>;
 
+/// A flight's outcome, awaited by every caller that joined it.
+type FlightFuture = Shared<BoxFuture<'static, FlightResult>>;
+
 /// One in-progress fetch.
 struct Flight {
     id: u64,
-    fut: Shared<BoxFuture<'static, FlightResult>>,
+    fut: FlightFuture,
 }
 
 /// Flights by `"<key>|<scope>"` ([`flight_scope`]); shared with the writer,
@@ -480,6 +498,13 @@ struct Job {
     client: reqwest::Client,
 }
 
+impl Job {
+    /// What the breaker and the failure memory track the host by.
+    fn host_key(&self) -> Option<HostKey> {
+        Authority::of(&self.url).map(|a| (a, self.scope.clone()))
+    }
+}
+
 /// The runtime singleton (stored in `AppState::extensions`). It holds no
 /// `Arc<AppState>`, so it never keeps the state alive; dropping the state
 /// drops the writer's sender, and the writer exits once its queue drains.
@@ -496,7 +521,7 @@ struct ImageCache {
     ready: OnceCell<()>,
     flights: Flights,
     pending: PendingRows,
-    failures: Mutex<HashMap<String, (Instant, ImageError)>>,
+    failures: Mutex<Failures>,
     /// Keys whose `last_access` write was queued, with the time it was.
     touched: Mutex<HashMap<String, i64>>,
     /// Variant keys (first 64 bits) whose image the resizer leaves alone:
@@ -671,7 +696,7 @@ impl ImageCache {
             {
                 return;
             }
-            if touched.len() >= MAX_FAILURES {
+            if touched.len() >= MAX_TOUCHED {
                 touched.retain(|_, at| now - *at < TOUCH_INTERVAL_SECS);
             }
             touched.insert(key.to_owned(), now);
@@ -680,36 +705,6 @@ impl ImageCache {
             key: key.to_owned(),
             at: now,
         });
-    }
-
-    /// A failure of `flight_key` remembered less than [`FAILURE_TTL`] ago.
-    fn remembered(&self, flight_key: &str) -> Option<ImageError> {
-        let mut failures = self.failures.lock();
-        match failures.get(flight_key) {
-            Some((at, err)) if at.elapsed() < FAILURE_TTL => Some(err.clone()),
-            Some(_) => {
-                failures.remove(flight_key);
-                None
-            }
-            None => None,
-        }
-    }
-
-    fn remember(&self, flight_key: &str, err: &ImageError) {
-        let mut failures = self.failures.lock();
-        if failures.len() >= MAX_FAILURES {
-            failures.retain(|_, (at, _)| at.elapsed() < FAILURE_TTL);
-        }
-        if failures.len() >= MAX_FAILURES {
-            if let Some(oldest) = failures
-                .iter()
-                .min_by_key(|(_, (at, _))| *at)
-                .map(|(k, _)| k.clone())
-            {
-                failures.remove(&oldest);
-            }
-        }
-        failures.insert(flight_key.to_owned(), (Instant::now(), err.clone()));
     }
 
     /// True when the variant `key` is known to be served by the original.
@@ -729,14 +724,18 @@ impl ImageCache {
     /// Joins the flight for `job` (same URL and scope) or starts one.
     async fn join_or_start(self: &Arc<Self>, job: Job) -> Result<CachedImage, ImageError> {
         let flight_key = format!("{}|{}", job.key, job.scope);
+        self.wait_for_try(&flight_key).await;
         let (fut, resolved) = {
             let mut flights = self.flights.lock();
             match flights.get(&flight_key) {
                 Some(flight) => (flight.fut.clone(), flight.fut.peek().is_some()),
                 None => {
-                    if let Some(err) = self.remembered(&flight_key) {
-                        return Err(err);
-                    }
+                    let mut failures = self.failures.lock();
+                    let trying = match failures.check(&flight_key, Instant::now()) {
+                        Verdict::Fetch => None,
+                        Verdict::Try(host) => Some(host),
+                        Verdict::Refuse(err) => return Err(err),
+                    };
                     let id = self.next_flight.fetch_add(1, Ordering::Relaxed);
                     let (tx, rx) = oneshot::channel::<FlightResult>();
                     let fut = rx
@@ -750,6 +749,10 @@ impl ImageCache {
                         })
                         .boxed()
                         .shared();
+                    if let Some(host) = trying {
+                        failures.trying(&host, fut.clone());
+                    }
+                    drop(failures);
                     flights.insert(
                         flight_key.clone(),
                         Flight {
@@ -770,6 +773,18 @@ impl ImageCache {
         })
     }
 
+    /// Waits while another image finds out whether this one's host is back
+    /// ([`failures`]), at most [`TRY_WAIT`].
+    async fn wait_for_try(&self, flight_key: &str) {
+        let trying = self
+            .failures
+            .lock()
+            .try_in_flight(flight_key, Instant::now());
+        if let Some(fut) = trying {
+            let _ = tokio::time::timeout(TRY_WAIT, fut).await;
+        }
+    }
+
     /// The detached body of one flight: it runs to the end even when every
     /// caller went away, so the next request finds the image stored.
     async fn run_flight(
@@ -781,6 +796,7 @@ impl ImageCache {
     ) {
         match self.download(&job, id).await {
             Ok(done) => {
+                self.failures.lock().loaded(&flight_key);
                 // The file is in place; its row may still wait for the write
                 // lock. A request arriving before it commits finds the
                 // pending entry instead of fetching again.
@@ -794,7 +810,7 @@ impl ImageCache {
                     error = %err,
                     "image fetch failed"
                 );
-                self.end_flight(&flight_key, id, Some(&err));
+                self.end_flight(&flight_key, id, Some((&err, job.host_key())));
                 let _ = tx.send(Err(err));
             }
         }
@@ -803,12 +819,19 @@ impl ImageCache {
     /// Removes the flight (and remembers its failure, unless it was local or
     /// a breaker's refusal) under the flights lock, so a new caller sees
     /// either the flight or the failure.
-    fn end_flight(&self, flight_key: &str, id: u64, failure: Option<&ImageError>) {
+    fn end_flight(
+        &self,
+        flight_key: &str,
+        id: u64,
+        failure: Option<(&ImageError, Option<HostKey>)>,
+    ) {
         let mut flights = self.flights.lock();
-        if let Some(err) =
-            failure.filter(|e| !matches!(e.kind, ImageErrorKind::Local | ImageErrorKind::HostDown))
+        if let Some((err, host)) = failure
+            .filter(|(e, _)| !matches!(e.kind, ImageErrorKind::Local | ImageErrorKind::HostDown))
         {
-            self.remember(flight_key, err);
+            self.failures
+                .lock()
+                .remember(flight_key, host, err, Instant::now());
         }
         if flights.get(flight_key).is_some_and(|f| f.id == id) {
             flights.remove(flight_key);
@@ -850,7 +873,7 @@ impl ImageCache {
         let host = job.url.host_str().unwrap_or("the image server").to_owned();
         // Asked only now, so disk hits and variants made from a cached
         // original never wait on a host's breaker.
-        let host_key = Authority::of(&job.url).map(|a| (a, job.scope.clone()));
+        let host_key = job.host_key();
         let started = Instant::now();
         let admitted = host_key
             .as_ref()
@@ -877,6 +900,11 @@ impl ImageCache {
                 started,
                 fetched.as_ref().err(),
             );
+            // Before the flight's outcome is sent: whoever waited for it
+            // looks here next.
+            if fetched.as_ref().err().is_none_or(answers) {
+                self.failures.lock().answered(host_key, Instant::now());
+            }
         }
         let (content_type, body) = fetched?;
         let label = job.url.to_string();
@@ -1087,11 +1115,31 @@ pub fn set_breaker_open_for_tests(open_for: Duration) {
     breaker::OPEN_FOR_MS.store(ms, Ordering::Relaxed);
 }
 
+/// Shortens the first delay before a broken-off fetch is tried again
+/// (`failures::RETRY_FIRST`) for the whole process. Test hook, like
+/// [`set_head_timeout_for_tests`].
+#[doc(hidden)]
+pub fn set_retry_first_for_tests(first: Duration) {
+    let ms = u64::try_from(first.as_millis()).unwrap_or(u64::MAX).max(1);
+    failures::RETRY_FIRST_MS.store(ms, Ordering::Relaxed);
+}
+
 fn head_timeout() -> Duration {
     match HEAD_TIMEOUT_MS.load(Ordering::Relaxed) {
         0 => HEAD_TIMEOUT,
         ms => Duration::from_millis(ms),
     }
+}
+
+/// True for a failure that shows the host at work: only this image is at fault.
+fn answers(err: &ImageError) -> bool {
+    matches!(
+        err.kind,
+        ImageErrorKind::NotFound
+            | ImageErrorKind::NotImage
+            | ImageErrorKind::TooLarge
+            | ImageErrorKind::Upstream
+    )
 }
 
 /// The first 64 bits of a cache key (the in-memory "kept" set).
@@ -1198,7 +1246,7 @@ pub async fn fetch_sized_within(
 /// source's `host:port` only for an image on exactly it.
 /// Non-image content type -> Unsupported; body over [`MAX_IMAGE_BYTES`] ->
 /// Invalid; upstream 404 -> NotFound; other failures -> Network.
-/// Failures are remembered in memory for 10 min (no refetch storm).
+/// Failures are remembered in memory for up to 10 min (no refetch storm).
 pub async fn get(
     state: &Arc<AppState>,
     url: &str,

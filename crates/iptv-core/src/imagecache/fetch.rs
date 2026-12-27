@@ -2,6 +2,7 @@
 //! cap. Nothing here touches the disk or the index.
 
 use super::{core_message, head_timeout, ImageError, ImageErrorKind, MAX_IMAGE_BYTES};
+use crate::error::CoreError;
 use crate::http::{self, BODY_IDLE_TIMEOUT};
 use crate::model::RequestHeaders;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
@@ -44,10 +45,21 @@ pub(super) async fn download(
         ));
     }
     if !status.is_success() {
-        return Err(ImageError::upstream(format!(
-            "{host} answered HTTP {} instead of the image.",
-            status.as_u16()
-        )));
+        // What a proxy answers while the host behind it is away. A 500 is
+        // mostly one image that always fails on a host that works.
+        let kind = match status {
+            StatusCode::BAD_GATEWAY
+            | StatusCode::SERVICE_UNAVAILABLE
+            | StatusCode::GATEWAY_TIMEOUT => ImageErrorKind::Broken,
+            _ => ImageErrorKind::Upstream,
+        };
+        return Err(ImageError::new(
+            kind,
+            format!(
+                "{host} answered HTTP {} instead of the image.",
+                status.as_u16()
+            ),
+        ));
     }
     let declared = resp
         .headers()
@@ -84,7 +96,7 @@ pub(super) async fn download(
 }
 
 /// A transport failure before the head: the guard's refusal is Forbidden, a
-/// connect timeout NoAnswer, the rest Upstream.
+/// connect timeout NoAnswer, the rest Broken.
 fn transport(host: &str, err: reqwest::Error) -> ImageError {
     if let Some(blocked) = http::find_blocked(&err) {
         return ImageError::new(ImageErrorKind::Forbidden, blocked.0);
@@ -92,7 +104,7 @@ fn transport(host: &str, err: reqwest::Error) -> ImageError {
     let kind = if err.is_timeout() {
         ImageErrorKind::NoAnswer
     } else {
-        ImageErrorKind::Upstream
+        ImageErrorKind::Broken
     };
     ImageError::new(kind, core_message(http::transport_error(host, err)))
 }
@@ -104,7 +116,15 @@ async fn read_body(resp: reqwest::Response, host: &str) -> Result<Vec<u8>, Image
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = http::next_body_chunk(&mut stream, host, BODY_IDLE_TIMEOUT)
         .await
-        .map_err(|e| ImageError::upstream(core_message(e)))?
+        .map_err(|e| {
+            // A stall already took its time; a connection that broke off may
+            // work the next time.
+            let kind = match e {
+                CoreError::Timeout(_) => ImageErrorKind::Upstream,
+                _ => ImageErrorKind::Broken,
+            };
+            ImageError::new(kind, core_message(e))
+        })?
     {
         if (body.len() + chunk.len()) as u64 > MAX_IMAGE_BYTES {
             return Err(ImageError::too_large());

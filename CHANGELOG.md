@@ -81,6 +81,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- Posters and logos come back about half a minute after their host had a short outage (dropped or refused connections, or a 502, 503 or 504 answer). The app kept refusing them for 10 minutes, also after a reload, which left a wall of name tiles where the browser cannot load a picture itself, such as an `https` page with `http` artwork. A host that stays down is asked with one picture at a time, ever less often, up to every 10 minutes.
 - Live channels in mpv (embedded or external) freeze far less often. mpv now keeps about 3 seconds of the stream buffered, before it starts and after a stall, instead of playing right at the live edge, where every delivery hiccup froze the picture. A live stream that is refilling that buffer is no longer reloaded after 5 seconds, which threw away what had arrived.
 - Live tiles in Multiview freeze less: an MPEG-TS tile waits for about 3 seconds of stream before it starts and after a stall, and each stall is written to the app log.
 - The search box no longer drops letters typed quickly on a slow machine.

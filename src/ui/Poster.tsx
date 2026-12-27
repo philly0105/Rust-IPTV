@@ -1,11 +1,11 @@
-import { createContext, useCallback, useContext, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 
 import { sizedImageUrl } from '@/api/images';
 
 import { cn } from './cn';
 import { useImageChain } from './image';
 import { gateImage, imageLoadedBefore, noteImageLoaded, resetImageGate } from './imageGate';
-import { pauseWhenOffscreen, releaseOffscreen } from './offscreen';
+import { onceSeenFor, pauseWhenOffscreen, releaseOffscreen } from './offscreen';
 import { TINT, tintVars } from './tint';
 
 export type PosterAspect = 'poster' | 'wide' | 'square';
@@ -51,6 +51,11 @@ export interface PosterProps {
   fallbackSrc?: string | null;
   /** Drawn instead of the initials tile when there is no picture to show (a channel's own card). */
   fallback?: ReactNode;
+  /**
+   * For a card that nothing else names: the fallback shows already while the picture is slow
+   * ({@link NAME_AFTER_MS}) or after its first address failed. The picture loads on and takes its place.
+   */
+  nameWhileLoading?: boolean;
   rounded?: 'sm' | 'md' | 'lg';
 }
 
@@ -153,6 +158,14 @@ export function usePosterWidthBox(px: number): { readonly current: number } {
 /** A load this soon after the picture mounted came from a cache: it shows at once, without the fade. */
 export const INSTANT_REVEAL_MS = 120;
 
+/**
+ * How long a picture may keep a `nameWhileLoading` card in view without a name. The browser sets no
+ * useful limit of its own: a host that drops packets held a card for over two minutes, one that
+ * accepts and never answers for good. The request is not given up, because from here a dead host
+ * looks like a slow one, or like a picture queued behind others on a slow line.
+ */
+export const NAME_AFTER_MS = 2000;
+
 /** Test hook: forget which pictures already loaded (imageGate.ts keeps the list). */
 export function forgetRevealedPosters(): void {
   resetImageGate();
@@ -184,7 +197,8 @@ function reveal(img: HTMLImageElement, url: string, instant: boolean): void {
  *
  * Remote artwork loads through the image cache (`imageUrl`). When the cache
  * route errors, the original URL is tried once and then the cache once more,
- * then `fallbackSrc` the same way, and only then the initials tile. The
+ * then `fallbackSrc` the same way, and only then the initials tile (with
+ * `nameWhileLoading`, under a slow picture too, until it loads). The
  * reveal animates opacity only: a blur or scale transition on every card of a
  * grid costs a filter pass per card per frame (C5, src/perf-budget.test.ts).
  * Only a slow network load fades (150 ms): a picture that is already decoded,
@@ -209,6 +223,7 @@ export function Poster({
   sourceId,
   fallbackSrc,
   fallback,
+  nameWhileLoading = false,
   rounded = 'lg',
   width,
 }: PosterProps) {
@@ -217,6 +232,11 @@ export function Poster({
   const drawnWidth = width ?? (priority ? undefined : railWidth);
   const image = useImageChain([src, fallbackSrc], sourceId, drawnWidth);
   const url = image.url;
+  const { source, retry } = image;
+  // The picture whose name shows while it loads: through all its attempts, and not for another
+  // picture's when a grid reuses the card.
+  const [namedSource, setNamedSource] = useState<string>();
+  const named = source !== undefined && namedSource === source;
   // One element per URL (key below), so this runs once per attempt. React renders no `src`:
   // the gate sets it when the picture may start, and holds it while the page scrolls.
   const imgRef = useCallback(
@@ -228,21 +248,64 @@ export function Poster({
       const sized = priority || drawnWidth !== undefined ? url : sizedImageUrl(url, cellWidth?.current ?? el.clientWidth);
       const mountedAt = performance.now();
       const before = imageLoadedBefore(sized);
-      const onLoad = () => reveal(el, sized, before || performance.now() - mountedAt < INSTANT_REVEAL_MS);
+      const ph = el.previousElementSibling;
+      let unwatch: (() => void) | undefined;
+      const onLoad = () => {
+        unwatch?.();
+        // Over a name it shows at once: a fade would start from an empty frame.
+        reveal(el, sized, before || !!ph?.firstChild || performance.now() - mountedAt < INSTANT_REVEAL_MS);
+        setNamedSource(undefined);
+      };
       el.addEventListener('load', onLoad);
+      if (nameWhileLoading && ph) {
+        const name = () => setNamedSource(source);
+        if (retry && !before) name();
+        else unwatch = onceSeenFor(ph, NAME_AFTER_MS, name);
+      }
       const cancel = gateImage(el, sized, priority || eager);
       // Already decoded (memory cache): shown before the first paint.
-      if (el.complete && el.naturalWidth > 0) reveal(el, sized, true);
+      if (el.complete && el.naturalWidth > 0) onLoad();
       return () => {
+        unwatch?.();
         el.removeEventListener('load', onLoad);
         cancel();
       };
     },
-    [url, priority, eager, drawnWidth, cellWidth],
+    [url, priority, eager, drawnWidth, cellWidth, nameWhileLoading, source, retry],
   );
 
   const fallbackText = label ?? alt;
   const radius = { sm: 'rounded-sm', md: 'rounded-md', lg: 'rounded-lg' }[rounded];
+  const tile = () =>
+    fallback !== undefined ? (
+      fallback
+    ) : (
+      // A size container: the letters scale with the tile's shorter side, from a 36 px row
+      // thumbnail (which still fits "WM") to a 135 px On now card, where fixed 22 px letters
+      // floated in an empty field and read as a loading placeholder. No type glyph under them:
+      // in a 44 px tile it pushed the letters to the top edge, and the caption or row beside
+      // every tile says what the item is.
+      <div
+        aria-hidden
+        data-poster-fallback=""
+        className={cn('absolute inset-0 flex items-center justify-center [container-type:size]', TINT)}
+        style={tintVars(fallbackText)}
+      >
+        <span
+          className={cn(
+            'font-display leading-none font-semibold tracking-tight',
+            // About a quarter of a poster's width, a third of a wide tile's height, capped (28 and
+            // 34 px at 100 %, so a row of fallbacks does not shout over its titles); under
+            // about 60 px the floor (40% of the side, up to 0.9rem) keeps small tiles legible.
+            aspect === 'poster'
+              ? 'text-[length:max(min(40cqmin,0.9rem),min(24cqmin,1.875rem))]'
+              : 'text-[length:max(min(40cqmin,1rem),min(30cqmin,2.25rem))]',
+          )}
+        >
+          {initialsOf(fallbackText)}
+        </span>
+      </div>
+    );
 
   return (
     <div
@@ -256,42 +319,19 @@ export function Poster({
       )}
     >
       {url ? (
-        // Keyed with the <img>: each attempt starts with a shimmering placeholder, which reveal() hides.
+        // Keyed with the <img>: each attempt starts with a shimmering placeholder, or the name of a
+        // slow one, which reveal() hides.
         <div
           key={`placeholder:${url}`}
           aria-hidden
           data-poster-placeholder=""
-          className="skeleton-surface absolute inset-0 motion-safe:animate-shimmer"
+          className={cn('absolute inset-0', !named && 'skeleton-surface motion-safe:animate-shimmer')}
           ref={pauseWhenOffscreen}
-        />
-      ) : fallback !== undefined ? (
-        fallback
-      ) : (
-        // A size container: the letters scale with the tile's shorter side, from a 36 px row
-        // thumbnail (which still fits "WM") to a 135 px On now card, where fixed 22 px letters
-        // floated in an empty field and read as a loading placeholder. No type glyph under them:
-        // in a 44 px tile it pushed the letters to the top edge, and the caption or row beside
-        // every tile says what the item is.
-        <div
-          aria-hidden
-          data-poster-fallback=""
-          className={cn('absolute inset-0 flex items-center justify-center [container-type:size]', TINT)}
-          style={tintVars(fallbackText)}
         >
-          <span
-            className={cn(
-              'font-display leading-none font-semibold tracking-tight',
-              // About a quarter of a poster's width, a third of a wide tile's height, capped (28 and
-              // 34 px at 100 %, so a row of fallbacks does not shout over its titles); under
-              // about 60 px the floor (40% of the side, up to 0.9rem) keeps small tiles legible.
-              aspect === 'poster'
-                ? 'text-[length:max(min(40cqmin,0.9rem),min(24cqmin,1.875rem))]'
-                : 'text-[length:max(min(40cqmin,1rem),min(30cqmin,2.25rem))]',
-            )}
-          >
-            {initialsOf(fallbackText)}
-          </span>
+          {named && tile()}
         </div>
+      ) : (
+        tile()
       )}
       {url && (
         <img

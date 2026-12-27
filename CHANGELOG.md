@@ -94,6 +94,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - Adding a table no longer locks earlier builds out of your data. A migration that only adds a table is recorded apart from the others, so a build that predates it still opens the database; until now, the table for removed recordings' channels made earlier builds refuse it as data from a newer version.
 - serde_json is updated to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650, where crafted JSON could get past its nesting limit and overflow the stack, or come out of a RawValue as more than one value.
 - Esc closes the player at the first press right after Watch or Play opened it. A hint could come up on a player button that happened to be under the resting mouse, and took that press. A hint now waits until the mouse moves when a press has just opened the button under it.
+- Movie, series and Streaming cards show their title after 2 seconds, or at once when a picture's first address fails, while the picture is still loading. When a provider's image host was dead they stayed blank and nameless for over two minutes. A slow picture still arrives and takes the title's place.
 
 ## [0.3.0] - 2026-10-29
 

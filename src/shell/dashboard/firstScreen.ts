@@ -23,6 +23,8 @@ let enabled = import.meta.env.MODE !== 'test';
 let settled = !enabled;
 const listeners = new Set<() => void>();
 let scheduled = false;
+/** Home was opened by going back to it. */
+let returned = false;
 let detach: (() => void) | null = null;
 
 const INTENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
@@ -76,11 +78,18 @@ function schedule(): void {
 export function useFreshFirstScreen(): void {
   const opened = useNavigationType() === 'PUSH';
   useState(() => {
+    returned = !opened && settled;
     if (!opened || !enabled || !settled) return;
     settled = false;
     scheduled = false;
   });
 }
+
+/**
+ * Whether Home was opened by Back or Forward: its rows then draw every card at once, wherever they
+ * are, because the scroll and focus memory may need any of them (waitingRails.ts).
+ */
+export const homeReturned = () => returned;
 
 /**
  * False while Home's first screen is still on its way: the caller draws only what the window
@@ -161,5 +170,6 @@ export function setFirstScreenDeferral(on: boolean): void {
   enabled = on;
   settled = !on;
   scheduled = false;
+  returned = false;
   listeners.clear();
 }

@@ -65,6 +65,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - The now/next lookups read less per request.
 - The TV guide scrolls more smoothly: its channel column, programme titles and time labels are pinned only while the grid moves sideways.
 - Going Back to a large grid no longer freezes the window while the page renders, and Home draws its first screen before the rest on a cold start.
+- Home with many channel lists opens faster: a list's cards are drawn when its row is on screen or close to it, instead of all at once.
 - A channel change redraws far less of the player and the Live page.
 - Xtream syncs decode their lists in one pass and use less memory, and a large catalog refresh rebuilds the title search index in one go.
 - The web UI shows Home sooner on a cold load: the command palette, the shortcut overlay and Home's card menus load on first use, and the settings and sources are requested while the app's code downloads.

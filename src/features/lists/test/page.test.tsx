@@ -855,6 +855,87 @@ describe('Home rails', () => {
     expect((await within(sports).findByRole('button', { name: named(/^Play Arte/) })).textContent).not.toContain('Locked');
   });
 
+  // Below the window a row is its heading and its room; no key may notice (it skipped rows in a first version).
+  describe('far below the window', () => {
+    /** Tells no row that it is near, until a test does. */
+    const seen = { report: (_: Element) => undefined as void };
+    beforeEach(() => {
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(cb: (records: { target: Element; isIntersecting: boolean }[]) => void) {
+            const watched = new Set<Element>();
+            const before = seen.report;
+            Object.assign(this, { observe: (el: Element) => watched.add(el), unobserve: (el: Element) => watched.delete(el), disconnect: () => watched.clear() });
+            seen.report = (el) => {
+              before(el);
+              if (watched.has(el)) cb([{ target: el, isIntersecting: true }]);
+            };
+          }
+        },
+      );
+    });
+    afterEach(() => {
+      seen.report = () => undefined;
+      vi.unstubAllGlobals();
+    });
+    const IDS = ['L1', 'L2', 'L3', 'L4', 'L5', 'L6'];
+    const rail = (id: string) => screen.getByTestId(`dashboard-rail-list-${id}`);
+    const cardsOf = (id: string) => rail(id).querySelectorAll<HTMLElement>('[data-rail-card]');
+    /** The row that holds the focus, on a card. */
+    const at = () => document.activeElement!.closest('[data-rail-card]') && document.activeElement!.closest('[data-dash-rail]')!.getAttribute('data-dash-rail');
+    /** Six rows; the fourth has nothing that can be watched, so it draws nothing. */
+    const openHome = async () => {
+      h.installCore(
+        rpc,
+        IDS.map((id) => h.coreList(id, `List ${id}`, id === 'L4' ? [] : [BBC, CNN], { onDashboard: true })),
+      );
+      h.renderAt('/dashboard', [{ path: '/dashboard', element: <CustomListRails /> }]);
+      await waitFor(() => expect(document.querySelectorAll('[data-rail-room]')).toHaveLength(5));
+      act(() => seen.report(rail('L1')));
+      cardsOf('L1')[1]!.focus();
+      expect(at()).toBe('list-L1');
+    };
+    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+
+    it('a row has its heading, its count and its link from the start, and its cards once it is near', async () => {
+      await openHome();
+      expect(screen.getByRole('region', { name: 'List L6' })).toBe(rail('L6'));
+      expect(within(rail('L6')).getByText('2 channels')).toBeTruthy();
+      expect(within(rail('L6')).getByRole('link', { name: 'See all' })).toBeTruthy();
+      expect(cardsOf('L6')).toHaveLength(0);
+      act(() => seen.report(rail('L6')));
+      expect(cardsOf('L6')).toHaveLength(2);
+      expect(cardsOf('L5')).toHaveLength(0);
+    });
+
+    it('Down and Up go through every row, card by card in the same place', async () => {
+      await openHome();
+      const down = IDS.slice(1).map(() => (press('ArrowDown'), at()));
+      expect(down).toEqual(['list-L2', 'list-L3', 'list-L5', 'list-L6', 'list-L6']);
+      expect(document.activeElement).toBe(cardsOf('L6')[1]);
+      expect(['', '', ''].map(() => (press('ArrowUp'), at()))).toEqual(['list-L5', 'list-L3', 'list-L2']);
+    });
+
+    it('Tab finds the cards of the rows beside the focus in place, forward and back', async () => {
+      await openHome();
+      press('Tab');
+      expect(cardsOf('L2')).toHaveLength(2);
+      // On the link of a row further on: its own cards come next, and those of the row before it on the way back.
+      within(rail('L5')).getByRole('link', { name: 'See all' }).focus();
+      press('Tab');
+      expect(IDS.filter((id) => id !== 'L4').map((id) => cardsOf(id).length)).toEqual([2, 2, 2, 2, 2]);
+    });
+
+    it("the browser's search (F3) finds every row drawn; typing draws none", async () => {
+      await openHome();
+      press('a');
+      expect(cardsOf('L3')).toHaveLength(0);
+      press('F3');
+      for (const id of ['L2', 'L3', 'L5', 'L6']) expect(cardsOf(id)).toHaveLength(2);
+    });
+  });
+
   // v-shell-home-08: with one source, its name under a card with nothing on air read like a programme.
   it('names the source under a card with nothing on only when there are two or more sources', async () => {
     h.installCore(rpc, [h.coreList('L1', 'Sports', [CNN], { onDashboard: true })]);

@@ -5,7 +5,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '@/i18n';
 
@@ -22,12 +22,13 @@ afterEach(() => {
 
 const ITEMS = Array.from({ length: 20 }, (_, i) => `t${i}`);
 
-function rail(id = 'r', items: readonly string[] = ITEMS) {
+function rail(id = 'r', items: readonly string[] = ITEMS, drawWhenNear = false) {
   return (
     <DashboardRail<string>
       id={id}
       title={`Rail ${id}`}
       items={items}
+      drawWhenNear={drawWhenNear}
       getKey={(s) => s}
       cardWidth={168}
       skeletonAspect={2 / 3}
@@ -178,5 +179,32 @@ describe('opening Home again', () => {
     await act(() => router.navigate('/other'));
     act(() => void router.navigate(-1));
     expect(cards()).toHaveLength(ITEMS.length);
+  });
+
+  it('from a link leaves a row far below the window for later; going back to it draws that row too, for the focus it may hold', async () => {
+    // An observer that never finds anything near.
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+    try {
+      function Lists() {
+        useFreshFirstScreen();
+        return rail('far', ITEMS, true);
+      }
+      const router = createMemoryRouter([
+        { path: '/', element: <Lists /> },
+        { path: '/other', element: <p>other</p> },
+      ]);
+      render(<RouterProvider router={router} />);
+      await afterPaint();
+      expect(cards('far')).toHaveLength(0);
+      await act(() => router.navigate('/other'));
+      await act(() => router.navigate('/'));
+      await afterPaint();
+      expect(cards('far')).toHaveLength(0);
+      await act(() => router.navigate('/other'));
+      act(() => void router.navigate(-1));
+      expect(cards('far')).toHaveLength(ITEMS.length);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

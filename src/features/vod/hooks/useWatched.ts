@@ -156,9 +156,7 @@ export function useToggleWatched(): (ref: ItemRef) => Promise<void> {
                       onClick: () => {
                         const failed = () => toast({ title: t('undoFailed', { ns: 'library' }), variant: 'error' });
                         void undoWatched(target, before)
-                          .then((ok) => {
-                            if (!ok) failed();
-                          }, failed)
+                          .catch(failed)
                           .finally(() => invalidateWatched(qc));
                       },
                     },

@@ -323,7 +323,7 @@ describe('U4-fix3: watched state', () => {
   });
 
   it('ticks watched episodes, marks one from its menu, and marks a season', async () => {
-    rpcMock.handlers['userstate.setWatched'] = () => null;
+    rpcMock.handlers['userstate.setWatchedMany'] = () => null;
     rpcMock.handlers['positions.forSeries'] = () => [
       { ref: sref, episodeId: 'e11', positionSeconds: 3000, durationSeconds: 3000, updatedAt: '2026-10-10T00:00:00Z', watched: true },
     ];
@@ -341,16 +341,13 @@ describe('U4-fix3: watched state', () => {
     menu = await openEpisodeMenu('S01E02');
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Mark as watched' }));
     // L1-vod-1: e12 is the last unwatched episode, so the series row is marked too.
-    await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(2));
-    expect(callsOf('userstate.setWatched').map((c) => c.args)).toEqual([
-      { ref: sref, episodeId: 'e12', watched: true },
-      { ref: sref, watched: true },
-    ]);
+    await waitFor(() => expect(callsOf('userstate.setWatchedMany')).toHaveLength(1));
+    expect(callsOf('userstate.setWatchedMany')[0]!.args).toEqual({ ref: sref, episodeIds: ['e12'], series: true, watched: true });
 
     fireEvent.click(screen.getByRole('button', { name: 'Season actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark season watched' }));
-    await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(5));
-    expect(callsOf('userstate.setWatched').slice(2).map((c) => (c.args as { episodeId?: string }).episodeId)).toEqual(['e11', 'e12', undefined]);
+    await waitFor(() => expect(callsOf('userstate.setWatchedMany')).toHaveLength(2));
+    expect(callsOf('userstate.setWatchedMany')[1]!.args).toEqual({ ref: sref, episodeIds: ['e11', 'e12'], series: true, watched: true });
   });
 });
 

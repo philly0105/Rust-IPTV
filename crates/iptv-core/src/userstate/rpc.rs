@@ -77,6 +77,15 @@ struct RecentListArgs {
 struct SetPositionArgs {
     #[serde(rename = "ref")]
     item_ref: ItemRef,
+    #[serde(flatten)]
+    row: PositionRow,
+}
+
+/// One position row of an item, as `positions.set` and `positions.restore`
+/// take it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PositionRow {
     #[serde(default)]
     episode_id: Option<String>,
     position_seconds: f64,
@@ -92,6 +101,42 @@ struct SetPositionArgs {
     watched: bool,
 }
 
+impl PositionRow {
+    /// `updated_at`: the row's own time, read as its command needs it.
+    fn into_input(
+        self,
+        item_ref: ItemRef,
+        updated_at: Option<String>,
+    ) -> Result<PositionInput, RpcError> {
+        Ok(PositionInput {
+            item_ref,
+            episode_id: self.episode_id,
+            position_seconds: secs(self.position_seconds)?,
+            duration_seconds: self.duration_seconds.map(secs).transpose()?,
+            snapshot_json: self
+                .snapshot
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+            updated_at,
+            watched: self.watched,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RestoreArgs {
+    #[serde(rename = "ref")]
+    item_ref: ItemRef,
+    #[serde(default)]
+    episode_ids: Vec<String>,
+    /// Also the item's own row (a movie, a series' mark).
+    #[serde(default)]
+    item: bool,
+    rows: Vec<PositionRow>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SetWatchedArgs {
@@ -99,6 +144,18 @@ struct SetWatchedArgs {
     item_ref: ItemRef,
     #[serde(default)]
     episode_id: Option<String>,
+    watched: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetWatchedManyArgs {
+    #[serde(rename = "ref")]
+    item_ref: ItemRef,
+    episode_ids: Vec<String>,
+    /// Also the series' own row, after its episodes.
+    #[serde(default)]
+    series: bool,
     watched: bool,
 }
 
@@ -122,8 +179,8 @@ fn secs(v: f64) -> Result<i64, RpcError> {
     Ok(v.floor() as i64)
 }
 
-/// Registers every `favorites.*`, `recent.*`, `positions.*` command and
-/// `userstate.setWatched`.
+/// Registers every `favorites.*`, `recent.*`, `positions.*` and `userstate.*`
+/// command.
 pub fn register(r: &mut RpcRouter) {
     // favorites
     r.add("favorites.list", |state, a: SourceFilter| async move {
@@ -205,20 +262,13 @@ pub fn register(r: &mut RpcRouter) {
         Ok::<Option<PlaybackPosition>, RpcError>(v)
     });
     r.add("positions.set", |state, a: SetPositionArgs| async move {
-        let snapshot_json = a.snapshot.as_ref().map(serde_json::to_string).transpose()?;
-        let input = PositionInput {
-            item_ref: a.item_ref,
-            episode_id: a.episode_id,
-            position_seconds: secs(a.position_seconds)?,
-            duration_seconds: a.duration_seconds.map(secs).transpose()?,
-            snapshot_json,
-            updated_at: a
-                .updated_at
-                .as_deref()
-                .map(|t| super::parse_viewed_at(t, "updatedAt"))
-                .transpose()?,
-            watched: a.watched,
-        };
+        let updated_at = a
+            .row
+            .updated_at
+            .as_deref()
+            .map(|t| super::parse_viewed_at(t, "updatedAt"))
+            .transpose()?;
+        let input = a.row.into_input(a.item_ref, updated_at)?;
         let live = input.updated_at.is_none();
         let item_ref = input.item_ref.clone();
         let episode_id = input.episode_id.clone().unwrap_or_default();
@@ -308,6 +358,52 @@ pub fn register(r: &mut RpcRouter) {
             Ok::<(), RpcError>(())
         },
     );
+    // Commands of their own rather than fields on the single ones: a core that
+    // does not know them refuses, where it would ignore an unknown field and
+    // mark or clear the whole series.
+    r.add(
+        "userstate.setWatchedMany",
+        |state, a: SetWatchedManyArgs| async move {
+            let item_ref = a.item_ref.clone();
+            // With the series' own row written there is nothing left to work
+            // out; otherwise these episodes may have been its last ones.
+            let last = (a.watched && !a.series)
+                .then(|| a.episode_ids.last().cloned())
+                .flatten();
+            state
+                .db_write(move |c| {
+                    super::set_watched_many(c, &a.item_ref, &a.episode_ids, a.series, a.watched)
+                })
+                .await?;
+            if let Some(ep) = last {
+                let mark = super::watched::EpisodeMark::Watched;
+                super::watched::sync_series_mark(&state, &item_ref, &ep, mark).await?;
+            }
+            Ok::<(), RpcError>(())
+        },
+    );
+    r.add("positions.restore", |state, a: RestoreArgs| async move {
+        let rows = a
+            .rows
+            .into_iter()
+            .map(|row| {
+                // These times were stored before, so one the clock has since
+                // been set back behind is taken too. An undated row would
+                // count as a live save of now.
+                let updated_at = row.updated_at.as_deref().and_then(super::normalize_ts_str);
+                if updated_at.is_none() {
+                    return Err(RpcError::invalid("rows need their updatedAt"));
+                }
+                row.into_input(a.item_ref.clone(), updated_at)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        state
+            .db_write(move |c| {
+                super::positions_restore(c, &a.item_ref, &a.episode_ids, a.item, &rows)
+            })
+            .await?;
+        Ok::<(), RpcError>(())
+    });
     // vod: `positions.watchedContains` (Run 2 C4) is registered by the
     // watched module, which owns its handler.
     super::watched::register(r);

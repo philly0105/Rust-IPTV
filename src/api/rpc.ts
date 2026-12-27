@@ -475,6 +475,13 @@ export interface RpcMap {
   'positions.watchedContains': Cmd<{ refs: ItemRef[] }, ItemRef[]>;
   /** Watched: row kept with watched = true (position = duration when known). Unwatched: row cleared. */
   'userstate.setWatched': Cmd<{ ref: ItemRef; episodeId?: string; watched: boolean }, void>;
+  /** Several episodes and, with `series`, the series' own row: all or none of them. */
+  'userstate.setWatchedMany': Cmd<{ ref: ItemRef; episodeIds: string[]; series?: boolean; watched: boolean }, void>;
+  /**
+   * Undo of a watched mark: drops the rows of `episodeIds` and, with `item`, the item's own row, then puts
+   * `rows` (as they were before the mark) back with their times. All or nothing.
+   */
+  'positions.restore': Cmd<{ ref: ItemRef; episodeIds?: string[]; item?: boolean; rows: Omit<PlaybackPosition, 'ref'>[] }, void>;
   // vod: preferred-source pins ("Other sources"), one per title match key (`vod_source_pins`, C3).
   /** matchKey blank or over 512 bytes -> invalid. */
   'sourcePins.get': Cmd<{ matchKey: string }, SourcePin | null>;
@@ -890,8 +897,10 @@ export const RPC_COMMANDS = [
   'positions.forSeries',
   'positions.continueWatching',
   'positions.remove',
+  'positions.restore',
   'positions.watchedContains',
   'userstate.setWatched',
+  'userstate.setWatchedMany',
   'sourcePins.get',
   'sourcePins.set',
   'sourcePins.clear',

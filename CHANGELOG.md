@@ -63,6 +63,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - A guide refresh no longer holds up other changes while it rebuilds the search index: marking a favorite or saving a setting during a rebuild waits a few hundredths of a second instead of up to two seconds.
 - A cold start opens the startup page directly, with the window frame and the page appearing together instead of one after the other.
 - The now/next lookups read less per request.
+- Marking a season or a whole show watched or unwatched, and its Undo, is one request instead of one per episode, so it no longer takes seconds in a browser far from the server. All of it is saved or none of it: a lost connection no longer leaves a show half marked, or half undone.
 - The TV guide scrolls more smoothly: its channel column, programme titles and time labels are pinned only while the grid moves sideways.
 - Going Back to a large grid no longer freezes the window while the page renders, and Home draws its first screen before the rest on a cold start.
 - A channel change redraws far less of the player and the Live page.

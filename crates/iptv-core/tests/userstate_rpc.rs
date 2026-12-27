@@ -85,7 +85,9 @@ async fn registers_every_command() {
         "positions.forSeries",
         "positions.continueWatching",
         "positions.remove",
+        "positions.restore",
         "userstate.setWatched",
+        "userstate.setWatchedMany",
     ] {
         assert!(r.contains(name), "{name} not registered");
     }
@@ -506,6 +508,286 @@ async fn set_watched_marks_clears_and_hides_from_continue_watching() {
         .await
         .unwrap_err();
     assert_eq!(err.code, RpcErrorCode::NotFound);
+}
+
+/// The rows of a series without their times and ref, newest first.
+async fn rows_of(r: &RpcRouter, s: &Arc<AppState>, show: &Value) -> Vec<Value> {
+    let v = call(r, s, "positions.forSeries", json!({"ref": show})).await;
+    let mut rows = v.as_array().unwrap().clone();
+    for row in &mut rows {
+        let row = row.as_object_mut().unwrap();
+        row.remove("updatedAt");
+        row.remove("ref");
+    }
+    rows
+}
+
+/// A half-watched, a watched and an untouched episode, and one that no mark
+/// below names.
+async fn seed_series(r: &RpcRouter, s: &Arc<AppState>, show: &Value) {
+    for (ep, at) in [("e1", 120), ("e2", 1500), ("other", 700)] {
+        call(
+            r,
+            s,
+            "positions.set",
+            json!({"ref": show, "episodeId": ep, "positionSeconds": at, "durationSeconds": 1500,
+                   "snapshot": snap("Show", "series")}),
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn set_watched_many_leaves_the_rows_the_single_calls_leave() {
+    let (_d, s) = app().await;
+    let r = router();
+    // The same history on two sources: one marked call by call, one at once.
+    let (one, many) = (rf("s1", "series", "301"), rf("s2", "series", "301"));
+    seed_series(&r, &s, &one).await;
+    seed_series(&r, &s, &many).await;
+
+    // A season, then the series, then the way back for both.
+    for (episodes, series, watched) in [
+        (vec!["e1", "e2", "e3"], false, true),
+        (vec!["e4", "e5"], true, true),
+        (vec!["e2"], false, false),
+        (vec!["e4"], true, true),
+        (vec!["e1", "e3", "e4", "e5"], true, false),
+    ] {
+        for ep in &episodes {
+            call(
+                &r,
+                &s,
+                "userstate.setWatched",
+                json!({"ref": one, "episodeId": ep, "watched": watched}),
+            )
+            .await;
+        }
+        if series {
+            call(
+                &r,
+                &s,
+                "userstate.setWatched",
+                json!({"ref": one, "watched": watched}),
+            )
+            .await;
+        }
+        call(
+            &r,
+            &s,
+            "userstate.setWatchedMany",
+            json!({"ref": many, "episodeIds": episodes, "series": series, "watched": watched}),
+        )
+        .await;
+        assert_eq!(
+            rows_of(&r, &s, &many).await,
+            rows_of(&r, &s, &one).await,
+            "{episodes:?} series {series} watched {watched}"
+        );
+        let cw = call(&r, &s, "positions.continueWatching", json!({"limit": 10})).await;
+        assert!(matches!(cw.as_array().unwrap().len(), 0 | 2), "{cw}");
+    }
+}
+
+#[tokio::test]
+async fn set_watched_many_and_its_undo_are_all_or_nothing() {
+    let (_d, s) = app().await;
+    let r = router();
+    let show = rf("s1", "series", "301");
+    seed_series(&r, &s, &show).await;
+    let forseries = json!({"ref": show});
+    let before = call(&r, &s, "positions.forSeries", forseries.clone()).await;
+    // The disk fails at the last episode.
+    s.db_call(|c| {
+        c.execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON playback_positions
+             WHEN NEW.episode_id = 'bad' BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    for ids in [
+        json!(["e1", "e3", "bad"]),
+        // A blank id would name the series' own row.
+        json!(["e1", " "]),
+    ] {
+        r.dispatch(
+            s.clone(),
+            "userstate.setWatchedMany",
+            json!({"ref": show, "episodeIds": ids, "series": true, "watched": true}),
+        )
+        .await
+        .unwrap_err();
+        let now = call(&r, &s, "positions.forSeries", forseries.clone()).await;
+        assert_eq!(now, before);
+    }
+
+    let ids = json!(["e1", "e2", "e3"]);
+    call(
+        &r,
+        &s,
+        "userstate.setWatchedMany",
+        json!({"ref": show, "episodeIds": ids, "series": true, "watched": true}),
+    )
+    .await;
+    let marked = call(&r, &s, "positions.forSeries", forseries.clone()).await;
+    assert_eq!(marked.as_array().unwrap().len(), 5);
+
+    // Undo with one row the core refuses (no readable time) leaves the mark
+    // whole.
+    let rows: Vec<Value> = before
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["episodeId"] != "other")
+        .cloned()
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for updated_at in [json!("soon"), Value::Null] {
+        let mut bad = rows.clone();
+        bad[1]["updatedAt"] = updated_at;
+        let err = r
+            .dispatch(
+                s.clone(),
+                "positions.restore",
+                json!({"ref": show, "episodeIds": ids, "item": true, "rows": bad}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, RpcErrorCode::Invalid);
+        let now = call(&r, &s, "positions.forSeries", forseries.clone()).await;
+        assert_eq!(now, marked);
+    }
+
+    // The rows go back exactly: times, flags, resume point; e3 and the
+    // series' own row, which had none, are gone.
+    call(
+        &r,
+        &s,
+        "positions.restore",
+        json!({"ref": show, "episodeIds": ids, "item": true, "rows": rows}),
+    )
+    .await;
+    let now = call(&r, &s, "positions.forSeries", forseries).await;
+    assert_eq!(now, before);
+}
+
+/// Undo when the rows changed after the mark: the rows the mark named go back
+/// to what they were, whatever was saved to them since, and no other row moves.
+#[tokio::test]
+async fn undo_after_later_changes_touches_only_the_rows_of_the_mark() {
+    let (_d, s) = app().await;
+    let r = router();
+    let show = rf("s1", "series", "301");
+    seed_series(&r, &s, &show).await;
+    // A row from before the clock was set back: its time is in the future.
+    s.db_call(|c| {
+        c.execute(
+            "UPDATE playback_positions SET updated_at = '2999-01-01T00:00:00.000Z' WHERE episode_id = 'e1'",
+            [],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let before = call(&r, &s, "positions.forSeries", json!({"ref": show})).await;
+    let rows: Vec<Value> = before
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["episodeId"] != "other")
+        .cloned()
+        .collect();
+    let ids = json!(["e1", "e2", "e3"]);
+    call(
+        &r,
+        &s,
+        "userstate.setWatchedMany",
+        json!({"ref": show, "episodeIds": ids, "watched": true}),
+    )
+    .await;
+
+    // Then e3 is played, e2 unmarked, and an episode outside the mark played.
+    for (ep, at) in [("e3", 400), ("other", 900)] {
+        call(
+            &r,
+            &s,
+            "positions.set",
+            json!({"ref": show, "episodeId": ep, "positionSeconds": at, "durationSeconds": 1500}),
+        )
+        .await;
+    }
+    call(
+        &r,
+        &s,
+        "userstate.setWatched",
+        json!({"ref": show, "episodeId": "e2", "watched": false}),
+    )
+    .await;
+    call(
+        &r,
+        &s,
+        "positions.restore",
+        json!({"ref": show, "episodeIds": ids, "rows": rows}),
+    )
+    .await;
+
+    let at = |list: &Value, ep: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["episodeId"] == ep)
+            .cloned()
+    };
+    let now = call(&r, &s, "positions.forSeries", json!({"ref": show})).await;
+    assert_eq!(at(&now, "e1"), at(&before, "e1"));
+    assert_eq!(at(&now, "e2"), at(&before, "e2"));
+    assert_eq!(at(&now, "e3"), None);
+    assert_eq!(at(&now, "other").unwrap()["positionSeconds"], 900);
+}
+
+#[tokio::test]
+async fn undo_of_a_movie_mark_restores_its_row() {
+    let (_d, s) = app().await;
+    let r = router();
+    let movie = rf("s1", "movie", "201");
+    call(
+        &r,
+        &s,
+        "positions.set",
+        json!({"ref": movie, "positionSeconds": 600, "durationSeconds": 6000, "snapshot": snap("Film", "movie")}),
+    )
+    .await;
+    let before = call(&r, &s, "positions.get", json!({"ref": movie})).await;
+    for watched in [true, false] {
+        call(
+            &r,
+            &s,
+            "userstate.setWatched",
+            json!({"ref": movie, "watched": watched}),
+        )
+        .await;
+        call(
+            &r,
+            &s,
+            "positions.restore",
+            json!({"ref": movie, "item": true, "rows": [before]}),
+        )
+        .await;
+        let now = call(&r, &s, "positions.get", json!({"ref": movie})).await;
+        assert_eq!(now, before);
+    }
+    // It had no row before the mark: none is left.
+    call(
+        &r,
+        &s,
+        "positions.restore",
+        json!({"ref": movie, "item": true, "rows": []}),
+    )
+    .await;
+    let now = call(&r, &s, "positions.get", json!({"ref": movie})).await;
+    assert!(now.is_null());
 }
 
 /// B9: a save without a duration (the player has none) still completes the

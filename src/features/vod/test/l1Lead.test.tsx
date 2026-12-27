@@ -85,7 +85,7 @@ beforeEach(() => {
   h['positions.forSeries'] = () => [];
   h['xtream.vodDetail'] = () => movieDetail;
   h['xtream.seriesDetail'] = () => seriesDetail;
-  h['userstate.setWatched'] = () => null;
+  h['userstate.setWatchedMany'] = () => null;
   useToastStore.setState({ toasts: [] });
   localStorage.clear();
 });
@@ -110,16 +110,11 @@ describe('seriesWatchedWrite (L1-vod-1)', () => {
 });
 
 describe('SeriesDetailPage watched marks (L1-vod-1, L1-vod-14)', () => {
-  it('Mark series watched also marks every episode, and names the series in one toast', async () => {
+  it('Mark series watched also marks every episode, in one request, and names the series in one toast', async () => {
     rpcMock.handlers['positions.forSeries'] = () => [pos('e11', true)];
     renderAt('/s/src1/series/s1', seriesRoute);
     await pickHeroAction('Mark show watched');
-    await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(3));
-    expect(callsOf('userstate.setWatched')).toEqual([
-      { ref: sref, episodeId: 'e12', watched: true },
-      { ref: sref, episodeId: 'e21', watched: true },
-      { ref: sref, watched: true },
-    ]);
+    await waitFor(() => expect(callsOf('userstate.setWatchedMany')).toEqual([{ ref: sref, episodeIds: ['e12', 'e21'], series: true, watched: true }]));
     await waitFor(() => expect(useToastStore.getState().toasts.map((t) => t.title)).toEqual(['Severance marked watched']));
   });
 
@@ -140,11 +135,7 @@ describe('SeriesDetailPage watched marks (L1-vod-1, L1-vod-14)', () => {
     rpcMock.handlers['positions.forSeries'] = () => [pos(undefined, true), pos('e11', true), pos('e12', true), pos('e21', true)];
     renderAt('/s/src1/series/s1', seriesRoute);
     fireEvent.click(within(await openEpisodeMenu('S01E01')).getByRole('menuitem', { name: 'Mark as unwatched' }));
-    await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(2));
-    expect(callsOf('userstate.setWatched')).toEqual([
-      { ref: sref, episodeId: 'e11', watched: false },
-      { ref: sref, watched: false },
-    ]);
+    await waitFor(() => expect(callsOf('userstate.setWatchedMany')).toEqual([{ ref: sref, episodeIds: ['e11'], series: true, watched: false }]));
   });
 });
 

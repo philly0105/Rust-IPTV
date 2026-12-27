@@ -68,6 +68,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - A channel change redraws far less of the player and the Live page.
 - Xtream syncs decode their lists in one pass and use less memory, and a large catalog refresh rebuilds the title search index in one go.
 - The web UI shows Home sooner on a cold load: the command palette, the shortcut overlay and Home's card menus load on first use, and the settings and sources are requested while the app's code downloads.
+- The channel logos on the Scheduled page and on the recordings in My Videos come in one request instead of one per channel, so they show sooner over a slow connection.
 - Typing in search stays responsive while results narrow, and Live's group list, the guide toolbar and Sports cards no longer redraw when nothing in them changed.
 - Release builds compile the core and its parsing, compression and image code for speed; the server binary grows from about 18.4 MB to 21.1 MB.
 - CI and release workflows use the Node 24 versions of their GitHub actions, so their runs no longer warn that Node 20 is deprecated.

@@ -7,9 +7,10 @@ import { ErrorState, PosterWidthContext, SectionHeader, ShelfArrows, Skeleton, c
 import { goUp, HERO_MAIN } from '../arrowFlow';
 import { PHONE_QUERY } from '../navigation';
 import { useMediaQuery } from '../useMediaQuery';
-import { RailDeferContext, firstScreenCards, settleFirstScreen, useFirstScreenSettled } from './firstScreen';
+import { RailDeferContext, firstScreenCards, homeReturned, settleFirstScreen, useFirstScreenSettled } from './firstScreen';
 import { useKeepFocus } from './keepFocus';
 import { readRailEmpty, writeRailEmpty } from './railEmpty';
+import { canWait, waitForNear } from './waitingRails';
 
 /**
  * Which step buttons a rail shows. `scrollLeft` runs 0..max in LTR and
@@ -80,6 +81,8 @@ export interface DashboardRailProps<T> {
   errorHint?: string;
   onRetry?: () => void;
   seeAll?: { to: string; label?: string };
+  /** Draws the cards once the row is on screen or close to it (waitingRails.ts); until then room as tall as they are. */
+  drawWhenNear?: boolean;
   /** Rendered next to the title (counts, badges). */
   meta?: ReactNode;
 }
@@ -89,6 +92,16 @@ export interface DashboardRailProps<T> {
  * stands where its heading leaves it.
  */
 const TRACK = '-my-1.5 flex py-1.5 px-(--page-gutter)';
+
+/** The room of one wide card, with nothing in it: its picture, then its two caption lines. */
+function CardRoom({ width, aspect }: { width: number; aspect: number }) {
+  return (
+    <div style={{ width }}>
+      <div style={{ aspectRatio: aspect }} />
+      <div className="mt-3 h-11" />
+    </div>
+  );
+}
 
 /** One placeholder card, as tall as the cards it stands in for: their art, then their two caption lines. */
 function SkeletonCard({ width, aspect, bare }: { width: number; aspect: number; bare: boolean }) {
@@ -174,6 +187,7 @@ export function DashboardRail<T>({
   onRetry,
   seeAll,
   meta,
+  drawWhenNear = false,
 }: DashboardRailProps<T>) {
   const { t } = useTranslation('shell');
   const phone = useMediaQuery(PHONE_QUERY);
@@ -193,8 +207,14 @@ export function DashboardRail<T>({
   // rail below the window's foot, which shows its loading skeleton meanwhile (firstScreen.ts).
   const settled = useFirstScreenSettled(!error && count > 0);
   const deferred = useContext(RailDeferContext) && !settled;
-  const drawn = settled ? count : deferred ? 0 : Math.min(count, firstScreenCards(width));
+  const [near, setNear] = useState(() => !drawWhenNear || homeReturned() || !canWait());
+  const waiting = !near && !error && count > 0;
+  const drawn = waiting ? 0 : settled ? count : deferred ? 0 : Math.min(count, firstScreenCards(width));
   const trackShown = !error && drawn > 0;
+  useLayoutEffect(() => {
+    const el = sectionRef.current;
+    return waiting && el ? waitForNear(el, () => setNear(true)) : undefined;
+  }, [waiting]);
   // Whether the track sat at its inline start before the last render.
   const atStartRef = useRef(true);
   // The track element and item order the last commit showed.
@@ -354,6 +374,10 @@ export function DashboardRail<T>({
             size="inline"
             className="col-start-1 row-start-1 flex-row flex-wrap justify-start gap-x-4 gap-y-2 px-5 py-4 text-start sm:flex-nowrap"
           />
+        </div>
+      ) : waiting ? (
+        <div aria-hidden className={TRACK} data-rail-room="">
+          <CardRoom width={width} aspect={skeletonAspect} />
         </div>
       ) : (loading && count === 0) || drawn === 0 ? (
         <div className={cn('overflow-hidden', TRACK, gap)} role="status" aria-busy="true" aria-label={t('loadingRail', { title })}>

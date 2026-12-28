@@ -23,6 +23,8 @@ let enabled = import.meta.env.MODE !== 'test';
 let settled = !enabled;
 const listeners = new Set<() => void>();
 let scheduled = false;
+/** Home was opened by going back to it, or with a page that takes a closed one's place. */
+let returned = false;
 let detach: (() => void) | null = null;
 
 const INTENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
@@ -69,6 +71,15 @@ function schedule(): void {
   afterNextPaint(() => settleFirstScreen());
 }
 
+/** This page took the place of one closed while the window was minimized (../pageSleep.ts). */
+function woken(): boolean {
+  try {
+    return sessionStorage.getItem('tsrust.woken') !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * For Home itself, before anything in it draws: opened from a link it starts at the top, so its
  * first screen comes first again.
@@ -76,11 +87,19 @@ function schedule(): void {
 export function useFreshFirstScreen(): void {
   const opened = useNavigationType() === 'PUSH';
   useState(() => {
+    returned = !opened && (settled || woken());
     if (!opened || !enabled || !settled) return;
     settled = false;
     scheduled = false;
   });
 }
+
+/**
+ * Whether Home was opened by Back or Forward, or with a page that takes a closed one's place: its
+ * rows then draw every card wherever they are, because the scroll and focus memory may need any of
+ * them (waitingRails.ts), and a page that came back stays covered until its rows are scrolled back.
+ */
+export const homeReturned = () => returned;
 
 /**
  * False while Home's first screen is still on its way: the caller draws only what the window
@@ -161,5 +180,6 @@ export function setFirstScreenDeferral(on: boolean): void {
   enabled = on;
   settled = !on;
   scheduled = false;
+  returned = false;
   listeners.clear();
 }

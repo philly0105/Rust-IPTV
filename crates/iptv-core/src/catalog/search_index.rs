@@ -1425,10 +1425,17 @@ mod tests {
             edited in any::<bool>(),
             filtered in any::<bool>(),
         ) {
+            // An import numbers a list's rows, so no two share a position; the
+            // SQL leaves the order of two that did open.
+            let items: Vec<Item> = items
+                .into_iter()
+                .enumerate()
+                .map(|(i, it)| Item { position: it.position * 1000 + i as i64, ..it })
+                .collect();
             let (_dir, pool) = catalog(&items);
             let conn = pool.get().unwrap();
             conn.execute_batch(
-                "UPDATE items SET rating = position, year = 1990 + rowid % 5, quality = rowid % 5",
+                "UPDATE items SET rating = position / 1000, year = 1990 + rowid % 5, quality = rowid % 5",
             )
             .unwrap();
             if edited {

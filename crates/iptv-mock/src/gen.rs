@@ -219,7 +219,7 @@ pub fn sample_channels() -> Vec<&'static Channel> {
 
 /// Sample XMLTV (the 25 sample channels, 3 days starting the day containing
 /// `from`). `fixtures/sample.xml` is `sample_xmltv(DEFAULT_BASE, EPOCH)`; the
-/// mock serves `sample_xmltv(base, now - 1 day)` so "now" is always covered.
+/// mock's `/xmltv/sample.xml` starts yesterday so "now" is always covered.
 pub fn sample_xmltv(base: &str, from: i64) -> String {
     xmltv_for(base, &sample_channels(), from, 3)
 }

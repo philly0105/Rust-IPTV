@@ -180,6 +180,43 @@ fn normalize_id(id: &str) -> String {
     normalize_name(&id_base(id))
 }
 
+/// How often each character occurs in a key, in 32 buckets (code point
+/// modulo 32: the letters a-z get one each, other characters share them).
+/// A count stops at 255.
+type CharCounts = [u8; 32];
+
+fn char_counts(key: &str) -> CharCounts {
+    let mut counts = [0u8; 32];
+    for c in key.chars() {
+        let n = &mut counts[c as usize % 32];
+        *n = n.saturating_add(1);
+    }
+    counts
+}
+
+/// At most the Levenshtein distance of two keys with these counts, in any
+/// script. An insertion raises one count by one, a deletion lowers one by
+/// one and a substitution does at most both, so what one key has too many
+/// of, or too few of, takes at least that many edits. Characters sharing a
+/// bucket and counts stopped at 255 only make the differences smaller.
+fn min_edits(a: &CharCounts, b: &CharCounts) -> u32 {
+    let (mut over, mut under) = (0u32, 0u32);
+    for (&x, &y) in a.iter().zip(b) {
+        over += u32::from(x.saturating_sub(y));
+        under += u32::from(y.saturating_sub(x));
+    }
+    over.max(under)
+}
+
+/// What [`ChannelDirectory::candidates`] reads of an entry before its name.
+struct Candidate {
+    /// Index in [`ChannelDirectory::entries`].
+    entry: u32,
+    /// Characters in its key.
+    len: u32,
+    counts: CharCounts,
+}
+
 /// Snapshot of the channels of every enabled EPG url, for id and name lookup.
 pub struct ChannelDirectory {
     generation: u64,
@@ -189,6 +226,8 @@ pub struct ChannelDirectory {
     names: HashMap<String, String>,
     /// (normalized name, channel id, [`qualifiers`]) for fuzzy matching.
     entries: Vec<(String, String, Vec<String>)>,
+    /// `entries` by their qualifiers, each group in the order of `entries`.
+    groups: HashMap<Vec<String>, Vec<Candidate>>,
     /// Title -> index in `entries` of its fuzzy match ([`Self::find_name`]).
     /// The directory is replaced when the generation moves, and this with it.
     fuzzy: Mutex<HashMap<String, Option<usize>>>,
@@ -223,6 +262,7 @@ impl ChannelDirectory {
             ids: HashMap::new(),
             names: HashMap::new(),
             entries: Vec::new(),
+            groups: HashMap::new(),
             fuzzy: Mutex::new(HashMap::new()),
             reverse: OnceCell::new(),
         };
@@ -242,7 +282,28 @@ impl ChannelDirectory {
                 }
             }
         }
+        dir.group_entries();
         Ok(dir)
+    }
+
+    /// Fills `groups` from `entries`.
+    fn group_entries(&mut self) {
+        for (i, (key, _, quals)) in self.entries.iter().enumerate() {
+            let candidate = Candidate {
+                entry: i as u32,
+                len: key.chars().count() as u32,
+                counts: char_counts(key),
+            };
+            match self.groups.get_mut(quals) {
+                Some(group) => group.push(candidate),
+                None => {
+                    self.groups.insert(quals.clone(), vec![candidate]);
+                }
+            }
+        }
+        for group in self.groups.values_mut() {
+            group.shrink_to_fit();
+        }
     }
 
     /// Canonical id for `id` (exact, then case-insensitive).
@@ -279,24 +340,43 @@ impl ChannelDirectory {
         found.map(|i| self.entries[i].1.as_str())
     }
 
+    /// Indexes in `entries`, in order, of the channels with the qualifiers
+    /// `quals` whose name may score `floor` or more against `key`. One left
+    /// out scores less: the score is `1 - distance / longer length`, worked
+    /// out here the same way with [`min_edits`], which is never more than
+    /// the distance, and rounding keeps the order of the two results.
+    fn candidates<'a>(
+        &'a self,
+        key: &str,
+        quals: &[String],
+        floor: f64,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let klen = key.chars().count() as f64;
+        let counts = char_counts(key);
+        let group = self.groups.get(quals).map(Vec::as_slice);
+        group
+            .unwrap_or_default()
+            .iter()
+            .filter(move |c| {
+                let nlen = f64::from(c.len);
+                let longer = klen.max(nlen);
+                // Similarity can never reach the floor when lengths differ this much.
+                (klen - nlen).abs() / longer <= 1.0 - floor
+                    && 1.0 - f64::from(min_edits(&counts, &c.counts)) / longer >= floor
+            })
+            .map(|c| c.entry as usize)
+    }
+
     /// Index in `entries` of the fuzzy match of `title` (normalized `key`),
     /// see [`Self::find_name`].
     fn fuzzy_match(&self, key: &str, title: &str) -> Option<usize> {
         let quals = qualifiers(title);
         let floor = FUZZY_THRESHOLD - FUZZY_MARGIN;
-        let klen = key.chars().count() as f64;
         let mut best: Option<(f64, usize)> = None;
         // Best score of a channel other than `best`.
         let mut runner_up = 0.0_f64;
-        for (i, (name, id, q)) in self.entries.iter().enumerate() {
-            if *q != quals {
-                continue;
-            }
-            let nlen = name.chars().count() as f64;
-            // Similarity can never reach the floor when lengths differ this much.
-            if (klen - nlen).abs() / klen.max(nlen) > 1.0 - floor {
-                continue;
-            }
+        for i in self.candidates(key, &quals, floor) {
+            let (name, id, _) = &self.entries[i];
             let score = strsim::normalized_levenshtein(key, name);
             if score < floor {
                 continue;
@@ -625,5 +705,265 @@ mod regression_props_b2 {
             let title = format!("{base} u");
             prop_assert_eq!(d.find_name(&title), None, "{}", title);
         }
+    }
+}
+
+/// The fuzzy guide match scores only the names [`ChannelDirectory::candidates`]
+/// lets through; these check that against the scan of every entry it replaced.
+#[cfg(test)]
+mod fuzzy_candidates {
+    use super::*;
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+    use proptest::sample::select;
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+
+    thread_local! {
+        /// One database per test: migrating one per case took most of the time.
+        static DB: Connection = {
+            let mut conn = Connection::open_in_memory().unwrap();
+            crate::db::migrate(&mut conn).unwrap();
+            conn
+        };
+    }
+
+    fn dir(names: &[String]) -> ChannelDirectory {
+        DB.with(|conn| load(conn, names))
+    }
+
+    fn load(conn: &Connection, names: &[String]) -> ChannelDirectory {
+        conn.execute_batch("DELETE FROM epg_channels; DELETE FROM epg_sources;")
+            .unwrap();
+        for (i, name) in names.iter().enumerate() {
+            // Every third channel shares its id with the one before, so two
+            // near names of one channel come up as well as of two.
+            let id = format!("{}.uk", i - usize::from(i % 3 == 2));
+            conn.execute(
+                "INSERT INTO epg_sources(url) VALUES (?1)",
+                [format!("u{i}")],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO epg_channels(epg_url, channel_id, display_name) VALUES (?1, ?2, ?3)",
+                params![format!("u{i}"), id, name],
+            )
+            .unwrap();
+        }
+        ChannelDirectory::load(conn, 0).unwrap()
+    }
+
+    /// The scan before the groups, and whether a rival refused its best.
+    fn full_scan(d: &ChannelDirectory, title: &str) -> (Option<usize>, bool) {
+        let key = normalize_name(title);
+        let quals = qualifiers(title);
+        let floor = FUZZY_THRESHOLD - FUZZY_MARGIN;
+        let klen = key.chars().count() as f64;
+        let mut best: Option<(f64, usize)> = None;
+        let mut runner_up = 0.0_f64;
+        for (i, (name, id, q)) in d.entries.iter().enumerate() {
+            if *q != quals {
+                continue;
+            }
+            let nlen = name.chars().count() as f64;
+            if (klen - nlen).abs() / klen.max(nlen) > 1.0 - floor {
+                continue;
+            }
+            let score = strsim::normalized_levenshtein(&key, name);
+            if score < floor {
+                continue;
+            }
+            match best {
+                None => best = Some((score, i)),
+                Some((b, bi)) if score > b => {
+                    if d.entries[bi].1 != *id {
+                        runner_up = runner_up.max(b);
+                    }
+                    best = Some((score, i));
+                }
+                Some((_, bi)) => {
+                    if d.entries[bi].1 != *id {
+                        runner_up = runner_up.max(score);
+                    }
+                }
+            }
+        }
+        let Some((score, i)) = best else {
+            return (None, false);
+        };
+        let clear = score - runner_up > FUZZY_MARGIN;
+        let good = score >= FUZZY_THRESHOLD;
+        ((good && clear).then_some(i), good && !clear)
+    }
+
+    /// Latin with and without accents (composed and combining), other
+    /// scripts, emoji, numbers, shifts, feeds and tags.
+    fn piece() -> impl Strategy<Value = String> {
+        select(vec![
+            "Sky",
+            "Sports",
+            "Discovery",
+            "Channel",
+            "Nickelodeon",
+            "Télé",
+            "Te\u{301}le\u{301}",
+            "Straße",
+            "İstanbul",
+            "Canal+",
+            "A&E",
+            "Матч",
+            "Премьер",
+            "الجزيرة",
+            "الرياضية",
+            "中央电视台",
+            "综合频道",
+            "हिन्दी",
+            "ไทยรัฐ",
+            "👩‍👩‍👧",
+            "🎬",
+            "",
+            "1",
+            "2",
+            "+1",
+            "01",
+            "٣",
+            "East",
+            "West",
+            "HD",
+            "4K",
+            "UK:",
+            "|FR|",
+        ])
+        .prop_map(str::to_string)
+    }
+
+    /// A name: up to four pieces, or now and then one letter so often that
+    /// its count stops at 255.
+    fn base() -> impl Strategy<Value = String> {
+        prop_oneof![
+            30 => vec(piece(), 0..5).prop_map(|pieces| pieces.join(" ")),
+            1 => (select(vec!["a", "é", "中"]), 250usize..300).prop_map(|(c, n)| c.repeat(n)),
+        ]
+    }
+
+    /// Edits of a name: what to do, where (modulo the length), with what.
+    type Edits = Vec<(u8, usize, char)>;
+
+    fn edits() -> impl Strategy<Value = Edits> {
+        let c = select(vec![
+            'a', 'e', 's', 'p', 'P', '0', '1', ' ', 'é', '\u{301}', 'я', '中', 'ا', '🎬',
+        ]);
+        vec((0u8..4, any::<usize>(), c), 0..5)
+    }
+
+    fn edited(name: &str, edits: &Edits) -> String {
+        let mut chars: Vec<char> = name.chars().collect();
+        for &(op, at, c) in edits {
+            let at = at % (chars.len() + 1);
+            match op {
+                0 => chars.insert(at, c),
+                1 if at < chars.len() => chars[at] = c,
+                2 if at < chars.len() => drop(chars.remove(at)),
+                // Letters in another order: the counts say nothing.
+                3 if at + 1 < chars.len() => chars.swap(at, at + 1),
+                _ => {}
+            }
+        }
+        chars.into_iter().collect()
+    }
+
+    /// A guide of names, most of them close to one of a few, and titles
+    /// close to those too.
+    fn guide_and_titles() -> impl Strategy<Value = (Vec<String>, Vec<String>)> {
+        let bases = vec(base(), 1..4);
+        let near = || vec((any::<usize>(), edits()), 1..12);
+        (bases, near(), near()).prop_map(|(bases, guide, titles)| {
+            let make = |list: Vec<(usize, Edits)>| {
+                list.iter()
+                    .map(|(b, e)| edited(&bases[b % bases.len()], e))
+                    .collect::<Vec<_>>()
+            };
+            (make(guide), make(titles))
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn match_equals_the_full_scan((guide, titles) in guide_and_titles()) {
+            let d = dir(&guide);
+            for title in &titles {
+                let found = d.fuzzy_match(&normalize_name(title), title);
+                prop_assert_eq!(found, full_scan(&d, title).0, "{} in {:?}", title, guide);
+            }
+        }
+
+        /// [`min_edits`] is never more than the distance, for any two texts.
+        #[test]
+        fn counts_never_overstate_the_distance(
+            (a, b) in prop_oneof![
+                (any::<String>(), any::<String>()),
+                ("[ab]{0,600}", "[ab]{0,600}"),
+                (base(), edits()).prop_map(|(p, e)| (edited(&p, &e), p)),
+            ],
+        ) {
+            let least = min_edits(&char_counts(&a), &char_counts(&b)) as usize;
+            prop_assert!(least <= strsim::levenshtein(&a, &b), "{} vs {}", a, b);
+        }
+    }
+
+    /// The names above reach every outcome of the match, so that
+    /// `match_equals_the_full_scan` compares more than misses.
+    #[test]
+    fn the_names_cover_matches_ties_and_misses() {
+        let mut runner = TestRunner::deterministic();
+        let (mut matched, mut refused, mut missed, mut left_out) = (0, 0, 0, 0);
+        for _ in 0..300 {
+            let (guide, titles) = guide_and_titles().new_tree(&mut runner).unwrap().current();
+            let d = dir(&guide);
+            for title in &titles {
+                match full_scan(&d, title) {
+                    (Some(_), _) => matched += 1,
+                    (None, true) => refused += 1,
+                    (None, false) => missed += 1,
+                }
+                let floor = FUZZY_THRESHOLD - FUZZY_MARGIN;
+                let quals = qualifiers(title);
+                let group = d.groups.get(&quals).map_or(0, Vec::len);
+                left_out += group - d.candidates(&normalize_name(title), &quals, floor).count();
+            }
+        }
+        for (what, n) in [
+            ("matched", matched),
+            ("refused", refused),
+            ("missed", missed),
+            ("left out", left_out),
+        ] {
+            assert!(n >= 20, "{what}: {n}");
+        }
+    }
+
+    /// The first view of a channel list after a guide change scored every
+    /// name of about the same length: 40 titles took 0.3 s against 20,000
+    /// guide channels.
+    #[test]
+    fn few_names_are_scored() {
+        let words = [
+            "Arena", "Bravo", "Cinema", "Drama", "Extra", "Family", "Global", "History", "Kids",
+            "Music", "News", "Sport",
+        ];
+        let mut names = Vec::new();
+        for a in words {
+            for b in words {
+                for c in words {
+                    names.push(format!("{a} {b} {c}"));
+                }
+            }
+        }
+        let d = dir(&names);
+        let title = "UK: Arena Cinnema History FHD";
+        assert_eq!(d.find_name(title), Some("31.uk"));
+        let floor = FUZZY_THRESHOLD - FUZZY_MARGIN;
+        let scored = d.candidates(&normalize_name(title), &[], floor).count();
+        assert!(scored <= 20, "{scored} of {} names", d.entries.len());
     }
 }

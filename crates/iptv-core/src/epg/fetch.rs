@@ -9,6 +9,7 @@
 use crate::error::{CoreError, CoreResult};
 use crate::model::RequestHeaders;
 use crate::state::AppState;
+use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -81,6 +82,8 @@ pub struct Body {
     /// ETag of the response (remote only).
     pub etag: Option<String>,
     pub bytes: u64,
+    /// SHA-256 of the downloaded bytes, in hex (remote only).
+    pub sha256: Option<String>,
 }
 
 impl Body {
@@ -154,6 +157,7 @@ pub async fn fetch(
                 temp: false,
                 etag: None,
                 bytes: meta.len(),
+                sha256: None,
             }))
         }
         Location::Remote(u) => {
@@ -234,6 +238,7 @@ async fn download(
         let mut stream = resp.bytes_stream();
         let mut total: u64 = 0;
         let mut reported: u64 = 0;
+        let mut hash = Sha256::new();
         // A drip-fed body keeps resetting the idle timeout; fail it on rate.
         let mut rate = crate::m3u::body::MinRate::standard();
         while let Some(chunk) =
@@ -252,6 +257,7 @@ async fn download(
             if total > MAX_DOWNLOAD_BYTES {
                 return Err(CoreError::Invalid("EPG file is larger than 2 GB".into()));
             }
+            hash.update(&chunk);
             file.write_all(&chunk).await?;
             if total - reported >= 4 * 1024 * 1024 {
                 reported = total;
@@ -259,15 +265,16 @@ async fn download(
             }
         }
         file.flush().await?;
-        Ok::<u64, CoreError>(total)
+        Ok::<_, CoreError>((total, hex::encode(hash.finalize())))
     }
     .await;
     match result {
-        Ok(bytes) => Ok(Fetched::Body(Body {
+        Ok((bytes, sha256)) => Ok(Fetched::Body(Body {
             path,
             temp: true,
             etag,
             bytes,
+            sha256: Some(sha256),
         })),
         Err(err) => {
             let _ = tokio::fs::remove_file(&path).await;

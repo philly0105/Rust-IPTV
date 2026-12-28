@@ -140,6 +140,12 @@ impl Window {
     }
 }
 
+/// Names how this build turns a document into stored rows. A guide stored
+/// under another value is imported again even when its feed sends the same
+/// bytes (`store::same_body`): that happens at each release; count the suffix
+/// up when parsing or storing changes between two.
+pub const IMPORT_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-1");
+
 /// Counters reported by [`parse`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParseStats {
@@ -258,6 +264,8 @@ struct Parser<'s> {
     pending_bytes: usize,
     pending_seq: u64,
     stats: ParseStats,
+    /// Earliest start skipped for lying past the window.
+    next_start: Option<i64>,
     saw_tv: bool,
     /// The last `<tv>` opened was closed (`</tv>` or `<tv/>`).
     tv_closed: bool,
@@ -282,6 +290,17 @@ pub fn parse<R: BufRead>(
     parse_with_limits(reader, window, MAX_DOCUMENT_BYTES, MAX_NODE_BYTES, sink)
 }
 
+/// [`parse`] for a guide to be stored: also returns the earliest start skipped
+/// for lying past [`Window::max_start`]. Once the window reaches it, the same
+/// document holds more than was stored.
+pub fn parse_with_next_start<R: BufRead>(
+    reader: R,
+    window: Window,
+    sink: &mut dyn FnMut(XmltvItem) -> CoreResult<()>,
+) -> CoreResult<(ParseStats, Option<i64>)> {
+    parse_document(reader, window, MAX_DOCUMENT_BYTES, MAX_NODE_BYTES, sink)
+}
+
 /// [`parse`] with explicit size limits: `max_document` bytes read in total
 /// (exceeding it is an `Invalid` error) and `max_node` bytes kept per text,
 /// CDATA or comment node (also the largest tag accepted).
@@ -292,6 +311,16 @@ pub fn parse_with_limits<R: BufRead>(
     max_node: usize,
     sink: &mut dyn FnMut(XmltvItem) -> CoreResult<()>,
 ) -> CoreResult<ParseStats> {
+    parse_document(reader, window, max_document, max_node, sink).map(|(stats, _)| stats)
+}
+
+fn parse_document<R: BufRead>(
+    reader: R,
+    window: Window,
+    max_document: u64,
+    max_node: usize,
+    sink: &mut dyn FnMut(XmltvItem) -> CoreResult<()>,
+) -> CoreResult<(ParseStats, Option<i64>)> {
     let guard = Guard {
         inner: reader,
         f: Filter::new(max_document, max_node.max(16)),
@@ -315,6 +344,7 @@ pub fn parse_with_limits<R: BufRead>(
         pending_bytes: 0,
         pending_seq: 0,
         stats: ParseStats::default(),
+        next_start: None,
         saw_tv: false,
         tv_closed: false,
         sink,
@@ -458,7 +488,7 @@ pub fn parse_with_limits<R: BufRead>(
             "not an XMLTV document (no <tv> element found)".into()
         }));
     }
-    Ok(p.stats)
+    Ok((p.stats, p.next_start))
 }
 
 /// A quick-xml reader over `inner` with the lenient settings [`parse`] uses.
@@ -705,7 +735,7 @@ impl Parser<'_> {
             // Its stop is at least its start, so a start past the window is
             // outside it whatever stop is inferred later.
             None if start > self.window.max_start => {
-                self.stats.skipped_window += 1;
+                self.skip_outside(start);
                 Ok(())
             }
             None => self.hold(prog),
@@ -772,11 +802,19 @@ impl Parser<'_> {
             p.start
         );
         if !self.window.contains(p.start, p.stop) {
-            self.stats.skipped_window += 1;
+            self.skip_outside(p.start);
             return Ok(());
         }
         self.stats.programmes += 1;
         (self.sink)(XmltvItem::Programme(p))
+    }
+
+    /// Counts a programme outside the window.
+    fn skip_outside(&mut self, start: i64) {
+        self.stats.skipped_window += 1;
+        if start > self.window.max_start {
+            self.next_start = Some(self.next_start.map_or(start, |n| n.min(start)));
+        }
     }
 }
 

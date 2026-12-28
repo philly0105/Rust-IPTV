@@ -63,6 +63,8 @@ afterAll(() => {
   if (original) Object.defineProperty(Element.prototype, 'scrollLeft', original);
 });
 beforeEach(() => {
+  // The start of a half minute: the page's clock ticks on each one, and renders the row again.
+  vi.useFakeTimers({ toFake: ['Date'], now: Math.floor(Date.now() / 30_000) * 30_000 });
   rpc.reset();
   const h = rpc.handlers;
   h['sources.list'] = () => [{ id: 'src1', kind: 'm3u', name: 'Demo', epg: { detectedUrls: [], manualUrls: [], disabledUrls: [] } }];
@@ -82,7 +84,10 @@ beforeEach(() => {
   h['channels.edits'] = () => [];
   rowRenders.n = 0;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('the row of tools during a scroll', () => {
   it('names the time on screen without rendering the rest again', async () => {

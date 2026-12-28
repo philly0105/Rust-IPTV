@@ -145,6 +145,20 @@ pub fn ingest_reader(
     etag: Option<&str>,
     on_progress: &mut dyn FnMut(&str, u64),
 ) -> CoreResult<IngestStats> {
+    ingest(conn, url, reader, window, etag, true, on_progress)
+}
+
+/// [`ingest_reader`]; without `compare` every programme is written, whatever
+/// is stored.
+fn ingest(
+    conn: &mut rusqlite::Connection,
+    url: &str,
+    reader: impl BufRead,
+    window: Window,
+    etag: Option<&str>,
+    compare: bool,
+    on_progress: &mut dyn FnMut(&str, u64),
+) -> CoreResult<IngestStats> {
     // A large feed (millions of programmes) holds the write lock for long
     // stretches, the final swap above all; user writes made meanwhile wait
     // for it as they do for a catalog import (B9-D64) instead of failing
@@ -162,13 +176,13 @@ pub fn ingest_reader(
     // restoring the setting closes the temp database, which deletes the
     // file without walking the table's pages. Statement journals follow the
     // setting: the swap's copy journals each page it reuses from the rows it
-    // replaces, so a refresh over a stored guide also needs about that
-    // guide's size in the temp directory until the swap commits (held in
-    // memory before; `epg_reingest_rss`).
+    // replaces, so a refresh that replaces a stored guide also needs up to
+    // that guide's size in the temp directory until the swap commits (held
+    // in memory before; `epg_reingest_rss`).
     conn.execute_batch(
         "PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=0; PRAGMA temp_store=FILE;",
     )?;
-    let result = ingest_inner(conn, url, reader, window, etag, on_progress);
+    let result = ingest_inner(conn, url, reader, window, etag, compare, on_progress);
     // Guide search (C5): the swap (or a discarded staging) marked the title
     // index stale; rebuild it while the bulk-load cache is still large.
     super::search::refresh_index(conn);
@@ -191,11 +205,17 @@ fn ingest_inner(
     reader: impl BufRead,
     window: Window,
     etag: Option<&str>,
+    compare: bool,
     on_progress: &mut dyn FnMut(&str, u64),
 ) -> CoreResult<IngestStats> {
+    let stored = if compare {
+        store::StoredGuide::open(conn, url, window)?
+    } else {
+        None
+    };
     let key = store::begin_staging(conn, url)?;
     let result = (|| {
-        let mut writer = StagingWriter::new(conn, key);
+        let mut writer = StagingWriter::new(conn, key, stored);
         let (stats, next_start) = xmltv::parse_with_next_start(reader, window, &mut |item| {
             match item {
                 XmltvItem::Channel(c) => writer.push_channel(c)?,
@@ -213,12 +233,13 @@ fn ingest_inner(
             next_start,
             writer.channel_count,
             writer.program_count,
+            writer.stored,
         ))
     })();
     match result {
-        Ok((stats, next_start, channels, staged)) => {
-            on_progress("saving", staged);
-            let programs = store::commit_staging(conn, url, etag, channels)?;
+        Ok((stats, next_start, channels, read, stored)) => {
+            on_progress("saving", read);
+            let programs = store::commit_staging(conn, url, etag, channels, window, stored)?;
             // Most programmes unreadable (often an unknown time zone): the
             // status stays ok (the readable part was stored) but the source
             // row and the done event carry the C15 code saying why the
@@ -572,26 +593,34 @@ async fn refresh_inner(state: &Arc<AppState>, cfg: &ConfiguredUrl) -> CoreResult
     let etag = body.etag.clone();
     let sha256 = body.sha256.clone();
     let result = tokio::task::spawn_blocking(move || -> CoreResult<IngestStats> {
-        let reader = fetch::open_reader(&path)?;
         let mut conn = pool.get()?;
         let mut last = Instant::now();
-        let stats = ingest_reader(
-            &mut conn,
-            &u,
-            reader,
-            window,
-            etag.as_deref(),
-            &mut |phase, programs| {
-                if phase != "parsing" || last.elapsed() >= PROGRESS_EVERY {
-                    last = Instant::now();
-                    progress(&st, &u, phase, programs, None);
-                }
-            },
-        )?;
+        let mut import = |compare: bool| {
+            ingest(
+                &mut conn,
+                &u,
+                fetch::open_reader(&path)?,
+                window,
+                etag.as_deref(),
+                compare,
+                &mut |phase, programs| {
+                    if phase != "parsing" || last.elapsed() >= PROGRESS_EVERY {
+                        last = Instant::now();
+                        progress(&st, &u, phase, programs, None);
+                    }
+                },
+            )
+        };
+        let stats = match import(true) {
+            // The guide was cleared while the feed was compared with it, or
+            // the rows did not add up: write the whole feed.
+            Err(CoreError::Conflict(_)) => import(false)?,
+            result => result?,
+        };
         // A feed read with a warning is imported each time, which reports it
         // again.
         if let (Some(sha256), None) = (sha256, &stats.warning) {
-            if let Err(e) = store::remember_body(&conn, &u, &sha256, window, stats.next_start) {
+            if let Err(e) = store::remember_body(&conn, &u, &sha256, stats.next_start) {
                 tracing::warn!(error = %e, "could not remember which EPG download was imported");
             }
         }

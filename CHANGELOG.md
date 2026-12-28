@@ -63,6 +63,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - After a guide update, matching channels to the guide by name takes much less work when their names are spelled a little differently there or are not in it. The matches are the same as before.
 - A guide refresh no longer holds up other changes while it rebuilds the search index: marking a favorite or saving a setting during a rebuild waits a few hundredths of a second instead of up to two seconds.
 - A TV guide that arrives unchanged is no longer imported again. Some servers send the whole file at each refresh even when nothing in it is new; the app now recognises the same file and keeps the stored guide, only removing programmes that ended two days ago.
+- A guide refresh writes only the programmes that changed, so on a large guide a favorite or setting saved meanwhile waits a fraction of the time it did.
 - A cold start opens the startup page directly, with the window frame and the page appearing together instead of one after the other.
 - The now/next lookups read less per request.
 - Scrolling and opening pages take less work, most noticeably on slow computers: a row of posters or channels coming into view no longer makes the browser restyle the whole page.

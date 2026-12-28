@@ -268,8 +268,13 @@ mod tests {
         let (writer, tx) = Writer::start(dir.path().join("gone.part"), Arc::new(plan(8)));
         tx.send(block(0, 0, b"abcd".to_vec())).await.unwrap();
         drop(tx);
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        assert!(writer.failed().is_some());
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while writer.failed().is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the writer says it failed");
         assert!(writer.finish().await.is_err());
     }
 }

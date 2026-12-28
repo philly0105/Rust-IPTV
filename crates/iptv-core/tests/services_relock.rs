@@ -410,6 +410,28 @@ async fn a_lock_after_a_cut_off_source_move_still_gets_the_pass() {
     a.check("lock after the cut").await;
 }
 
+#[tokio::test]
+async fn a_source_removed_during_a_relock_leaves_no_title_behind() {
+    let a = app(seed_one_title).await;
+    a.check("built").await;
+    a.lock("item", &copy_in("s3"), true).await;
+    // The removal commits with the relock, so the resolution pass meets it
+    // as it meets one that took the lock between the two.
+    a.db(|c| {
+        c.execute_batch(
+            "CREATE TRIGGER removal AFTER UPDATE ON service_index_locks
+             BEGIN DELETE FROM sources WHERE id = 's1'; END;",
+        )?;
+        index::refresh(c)?;
+        c.execute_batch("DROP TRIGGER removal;")?;
+        let left: i64 = c.query_row("SELECT COUNT(*) FROM sources", [], |r| r.get(0))?;
+        assert_eq!(left, 2, "the source went during the refresh");
+        Ok(())
+    })
+    .await;
+    a.check("source removed during the relock").await;
+}
+
 /// One random change to the locks, the catalog or the order of the sources.
 async fn step(a: &App, rng: &mut StdRng, next: &mut i64) -> String {
     let items: Vec<Item> = a

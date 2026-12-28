@@ -544,10 +544,15 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
         all: plan.resolve,
         ..Touched::default()
     };
+    // The pairs as this run last left them. A source removed between two of
+    // its transactions takes its copies along but not their titles, and may
+    // have fed services no pair here touches.
+    let mut seen = stored_digest(conn)?;
     let _handing = crate::db::handing_over();
     let mut began = None;
     for (source, ct, action) in &plan.pairs {
         let tx = begin(conn, &mut began)?;
+        touched.all |= seen != Some(pairs_digest(&tx)?);
         // The catalog may have moved since the check: read the facts again
         // under the write lock, so the state row matches the rows written.
         let Some(facts) = pair_facts(&tx, source, *ct)? else {
@@ -580,11 +585,13 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
             }
         }
         touched.services.extend(pair_services(&tx, source, *ct)?);
+        seen = Some(pairs_digest(&tx)?);
         tx.commit()?;
     }
     let tx = begin(conn, &mut began)?;
-    report.years_resolved = resolve_keys(&tx, &touched)?;
     let digest = pairs_digest(&tx)?;
+    touched.all |= seen != Some(digest);
+    report.years_resolved = resolve_keys(&tx, &touched)?;
     tx.execute(
         "INSERT INTO service_index_meta (id, pairs) VALUES (1, ?1)
          ON CONFLICT (id) DO UPDATE SET pairs = excluded.pairs",

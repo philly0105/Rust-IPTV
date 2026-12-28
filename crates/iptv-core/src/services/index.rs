@@ -109,7 +109,7 @@ fn quality_rank(facets: FacetSet) -> i64 {
 }
 
 /// The copy preference as one integer, lower first: language, quality,
-/// source order, category position, item position. One number lets the
+/// source order, category position, place in the category. One number lets the
 /// de-duplicating query pick each title's copy with a single `min()`.
 fn rank(lang: Option<&str>, facets: FacetSet, source: i64, category: i64, item: i64) -> i64 {
     (language_rank(lang) << 60)
@@ -723,8 +723,9 @@ fn rebuild_pair(
         "INSERT INTO service_groups (source_id, content_type, category_id, service, facets, lang) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let mut items = tx.prepare_cached(
-        "SELECT item_id, title, year, rating, added, backdrop_url, position
-         FROM items WHERE source_id = ?1 AND content_type = ?2 AND category_id = ?3",
+        "SELECT item_id, title, year, rating, added, backdrop_url
+         FROM items WHERE source_id = ?1 AND content_type = ?2 AND category_id = ?3
+         ORDER BY position",
     )?;
     // The key starts as the base and the year resolution would give a copy
     // on its own (its title's year, else its provider's), and each copy as
@@ -757,6 +758,10 @@ fn rebuild_pair(
         };
         let category = language::category_verdict(name);
         let mut rows = items.query(params![source_id, ct.as_str(), category_id])?;
+        // The item's place in its group, not its stored position: a refresh
+        // may leave large gaps between those (`catalog::diff`), and the rank
+        // has 24 bits for it.
+        let mut place = 0i64;
         while let Some(r) = rows.next()? {
             let item_id: String = r.get(0)?;
             let title: String = r.get(1)?;
@@ -784,13 +789,8 @@ fn rebuild_pair(
             // `language::is_non_english(title, Some(name))`, with its
             // category half read once per group.
             let non_english = language::combine(language::title_verdict(&title), category);
-            let rank = rank(
-                m.lang,
-                m.facets,
-                facts.source_position,
-                *position,
-                r.get(6)?,
-            );
+            let rank = rank(m.lang, m.facets, facts.source_position, *position, place);
+            place += 1;
             let locked = locked_ids.contains(&item_id);
             titles += insert_copy.execute(params![
                 i64::from(m.service.index()),

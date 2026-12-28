@@ -1,11 +1,15 @@
 //! M3U importer: fetch (URL / file / pasted text) -> streaming parse -> one
-//! write transaction that rewrites the source's catalog, stores `m3u_raw`, and
-//! records the header EPG URLs. A failure anywhere rolls the transaction back,
+//! write transaction that rewrites the source's catalog, or writes only what
+//! differs when little changed, stores `m3u_raw`, and records the header EPG
+//! URLs. A failure anywhere rolls the transaction back,
 //! so the previous catalog survives a failed refresh.
 
 use super::body::{sniff, too_large_error, MinRate, MAX_PLAYLIST_BYTES, SNIFF_BYTES};
-use super::parser::{has_movie_extension, url_extension, M3uEntry, M3uReader};
+use super::parser::{
+    has_movie_extension, url_extension, M3uEntry, M3uHeader, M3uReader, ParseStats,
+};
 use super::series::{EpisodeAt, LegacyEpisode, SeriesGrouper};
+use crate::catalog::diff::{is_another_list, CatalogDiff, CatalogPatch, Offered, Outcome, Spacing};
 use crate::catalog::{self, CatalogWriter, CategoryRow, ItemRow};
 use crate::db::now_rfc3339;
 use crate::error::{CoreError, CoreResult};
@@ -21,6 +25,7 @@ use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
 
 /// Progress cadence (items) during parse + save; the events also pass a
 /// [`ProgressGate`] (at most one per 250 ms).
@@ -224,6 +229,18 @@ pub fn record_import_version(conn: &Connection, source_id: &str) -> CoreResult<(
         params![key, version, source_id],
     )?;
     Ok(())
+}
+
+/// The [`IMPORT_VERSION`] that wrote the catalog of `source_id`, when known.
+fn stored_import_version(conn: &Connection, source_id: &str) -> CoreResult<Option<u32>> {
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_state WHERE key = ?1",
+            [import_version_key(source_id)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(stored.and_then(|v| v.parse().ok()))
 }
 
 /// Ids of the M3U sources (in list order) whose catalog an older
@@ -1030,8 +1047,11 @@ async fn keep_unchanged(state: &Arc<AppState>, source_id: &str) -> CoreResult<Im
     })
 }
 
-/// Streams `payload` through the parser into the catalog inside one IMMEDIATE
-/// transaction, then stores the raw text and detected EPG URLs.
+/// Writes `payload` to the catalog inside one IMMEDIATE transaction, then
+/// stores the raw text and detected EPG URLs. A refresh that changes little is
+/// compared with the stored rows first, without the write lock, and only the
+/// difference is written ([`compare_playlist`]); everything else is a rewrite
+/// ([`rewrite_catalog`]).
 ///
 /// `cancel` is the import run's token, taken by the caller before the
 /// transaction: it is checked once the write lock is held, while parsing, and
@@ -1051,118 +1071,27 @@ fn write_catalog(
         }
         Ok(())
     };
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    check_cancel()?;
-    let mut builder = RowBuilder::new(source_id);
     let started = std::time::Instant::now();
-
-    // Read before the writer deletes the old rows: lets user state follow
-    // items whose id changed (token rotation) and tells a first import apart.
-    let mut remapper = super::remap::Remapper::before(&tx, source_id)?;
-    if remapper.old_rows > 0 {
-        // The writer deletes the previous rows first (L3-perf-core-4).
-        sources::progress_step(state, source_id, sources::SaveStep::Replacing, 0);
-        // Episodes earlier imports stored as movies: their state follows
-        // them, by movie id or, after a URL change, by identity.
-        let ids = super::series::referenced_movie_ids(&tx, source_id)?;
-        let keys = remapper.movie_identities(&ids);
-        builder.keep_legacy(ids, keys);
-    }
-    // Movie groups whose episodes become a series category keep their
-    // hidden flag and parental lock there (read before the writer deletes).
-    let groups = super::series::GroupCarry::before(&tx, source_id)?;
-    let (header, stats, summary) = {
-        let mut writer = CatalogWriter::begin(&tx, source_id, &M3U_TYPES, cancel.clone())?;
-        let reader: Box<dyn std::io::BufRead + '_> = match &payload {
-            Payload::File { path: p, .. } => Box::new(BufReader::with_capacity(
-                READ_BUF,
-                std::fs::File::open(p).map_err(|e| file_error(p, e))?,
-            )),
-            Payload::Text(t) => Box::new(std::io::Cursor::new(t.as_bytes())),
-        };
-        let mut parser = M3uReader::new(reader);
-        let mut n = 0u64;
-        // Parse progress: every PROGRESS_EVERY rows, at most every 250 ms.
-        let mut gate = ProgressGate::default();
-        let mut reported = 0u64;
-        // Categories already declared to the writer, per type: a row's group
-        // is known before the row is written, so its verdict is final.
-        let mut declared: HashMap<ContentType, usize> = HashMap::new();
-        for entry in parser.by_ref() {
-            // A series episode is held back until the playlist ends.
-            if let Some(row) = builder.push(entry) {
-                let seen = declared.entry(row.content_type).or_default();
-                let new = builder.categories_from(row.content_type, *seen);
-                if !new.is_empty() {
-                    writer.declare_categories(row.content_type, new);
-                    *seen += new.len();
-                }
-                if writer.insert(&row)? {
-                    remapper.saw(&row);
-                }
-            }
-            n += 1;
-            if n.is_multiple_of(PROGRESS_EVERY) {
+    // What changed, worked out before taking the write lock.
+    let planned = compare_playlist(state, conn, source_id, &payload, cancel.as_ref())?;
+    let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    check_cancel()?;
+    let (written, spacing) = match planned {
+        Compared::Patch(p) => {
+            let written = p.write(state, &tx, source_id, cancel.as_ref())?;
+            if written.is_none() {
+                // Nothing of the attempt stays.
+                tx.rollback()?;
+                tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 check_cancel()?;
-                if gate.due(std::time::Instant::now()) {
-                    sources::progress(state, source_id, "parsing", n, None, None);
-                    reported = n;
-                }
             }
+            (written, None)
         }
-        if reported > 0 && reported != n {
-            // The final count, whatever the gate skipped.
-            sources::progress(state, source_id, "parsing", n, None, None);
-        }
-        if let Some(err) = parser.take_io_error() {
-            return Err(CoreError::Io(err));
-        }
-        // One row per show, with its episodes (m3u/series.rs).
-        let (series_rows, legacy) = builder.take_series();
-        for row in &series_rows {
-            let seen = declared.entry(row.content_type).or_default();
-            let new = builder.categories_from(row.content_type, *seen);
-            if !new.is_empty() {
-                writer.declare_categories(row.content_type, new);
-                *seen += new.len();
-            }
-            if writer.insert(row)? {
-                remapper.saw(row);
-            }
-        }
-        let stats = parser.stats();
-        let header = parser.header().clone();
-        if !stats.saw_header && stats.entries == 0 {
-            return Err(CoreError::Invalid(
-                "this is not an M3U playlist (no #EXTM3U header and no #EXTINF entries); check the URL or file".into(),
-            ));
-        }
-        // A bare `#EXTM3U` (panels answer that during maintenance or after an
-        // account lapses) must not wipe the catalog: returning here drops the
-        // transaction, so the previous rows stay.
-        if writer.inserted() == 0 {
-            return Err(CoreError::Invalid(if remapper.old_rows > 0 {
-                "The playlist came back empty; kept the previous channels. The provider may be down or the account may have expired; try again later.".into()
-            } else {
-                "The playlist is empty: it has no channels. Check the URL, or ask the provider whether the account is active.".into()
-            }));
-        }
-        remapper.apply(&tx, source_id)?;
-        super::series::adopt_movie_state(&tx, source_id, &legacy)?;
-        // Every row is in: indexes, the search index and the counts follow.
-        // Clients without the step show "Saving n of n", as before.
-        sources::progress_step(state, source_id, sources::SaveStep::Indexing, n);
-        let summary = ImportSummary {
-            channels: (writer.inserted_of(ContentType::Live)
-                + writer.inserted_of(ContentType::Radio)) as i64,
-            movies: writer.inserted_of(ContentType::Movie) as i64,
-            series: writer.inserted_of(ContentType::Series) as i64,
-            unchanged: false,
-        };
-        writer.finish(&builder.categories())?;
-        let series_groups = builder.categories_from(ContentType::Series, 0);
-        groups.carry_over(&tx, source_id, series_groups)?;
-        (header, stats, summary)
+        Compared::Rewrite(spacing) => (None, spacing),
+    };
+    let (header, stats, summary) = match written {
+        Some(done) => done,
+        None => rewrite_catalog(state, &tx, source_id, &payload, spacing, cancel.as_ref())?,
     };
 
     // Raw playlist (needed by m3u.raw, backups, and the unchanged check).
@@ -1260,6 +1189,361 @@ fn write_catalog(
         );
     }
     Ok(summary)
+}
+
+/// [`write_catalog`] of pasted text, for tests of the write alone.
+#[cfg(test)]
+pub(crate) fn import_text(
+    state: &AppState,
+    conn: &mut Connection,
+    source_id: &str,
+    text: String,
+    cancel: Option<CancellationToken>,
+) -> CoreResult<ImportSummary> {
+    let sha = hex::encode(Sha256::digest(text.as_bytes()));
+    write_catalog(
+        state,
+        conn,
+        source_id,
+        Payload::Text(text),
+        &sha,
+        M3uOrigin::Text,
+        cancel,
+    )
+}
+
+/// The summary of an import and what its parser saw.
+type Written = (M3uHeader, ParseStats, ImportSummary);
+
+/// Where [`feed`] sends the rows of a playlist.
+trait RowSink {
+    fn declare_categories(&mut self, ct: ContentType, categories: &[CategoryRow]);
+    /// False stops the feed.
+    fn row(&mut self, row: &ItemRow) -> CoreResult<bool>;
+}
+
+/// The catalog writer, with the remapper watching what it writes.
+struct Rewrite<'c> {
+    writer: CatalogWriter<'c>,
+    remapper: super::remap::Remapper,
+}
+
+impl RowSink for Rewrite<'_> {
+    fn declare_categories(&mut self, ct: ContentType, categories: &[CategoryRow]) {
+        self.writer.declare_categories(ct, categories);
+    }
+    fn row(&mut self, row: &ItemRow) -> CoreResult<bool> {
+        if self.writer.insert(row)? {
+            self.remapper.saw(row);
+        }
+        Ok(true)
+    }
+}
+
+impl RowSink for CatalogDiff {
+    fn declare_categories(&mut self, ct: ContentType, categories: &[CategoryRow]) {
+        CatalogDiff::declare_categories(self, ct, categories);
+    }
+    fn row(&mut self, row: &ItemRow) -> CoreResult<bool> {
+        Ok(self.offer(row, &catalog::extra_json(&row.extra))? != Offered::TooMany)
+    }
+}
+
+/// What [`feed`] read beside the rows.
+struct Fed {
+    header: M3uHeader,
+    stats: ParseStats,
+    legacy: Vec<LegacyEpisode>,
+    /// Entries of the playlist.
+    entries: u64,
+}
+
+fn open_playlist(payload: &Payload) -> CoreResult<M3uReader<Box<dyn std::io::BufRead + '_>>> {
+    Ok(M3uReader::new(match payload {
+        Payload::File { path: p, .. } => Box::new(BufReader::with_capacity(
+            READ_BUF,
+            std::fs::File::open(p).map_err(|e| file_error(p, e))?,
+        )),
+        Payload::Text(t) => Box::new(std::io::Cursor::new(t.as_bytes())),
+    }))
+}
+
+/// Parses `payload` into rows for `sink`, each after its category. `None`
+/// when the sink stopped it.
+fn feed(
+    state: &AppState,
+    source_id: &str,
+    payload: &Payload,
+    builder: &mut RowBuilder,
+    sink: &mut dyn RowSink,
+    cancel: Option<&CancellationToken>,
+) -> CoreResult<Option<Fed>> {
+    let mut parser = open_playlist(payload)?;
+    let mut n = 0u64;
+    // Parse progress: every PROGRESS_EVERY rows, at most every 250 ms.
+    let mut gate = ProgressGate::default();
+    let mut reported = 0u64;
+    // Categories already declared to the sink, per type: a row's group
+    // is known before the row is written, so its verdict is final.
+    let mut declared: HashMap<ContentType, usize> = HashMap::new();
+    let mut send = |builder: &RowBuilder, row: &ItemRow| -> CoreResult<bool> {
+        let seen = declared.entry(row.content_type).or_default();
+        let new = builder.categories_from(row.content_type, *seen);
+        if !new.is_empty() {
+            sink.declare_categories(row.content_type, new);
+            *seen += new.len();
+        }
+        sink.row(row)
+    };
+    for entry in parser.by_ref() {
+        // A series episode is held back until the playlist ends.
+        if let Some(row) = builder.push(entry) {
+            if !send(builder, &row)? {
+                return Ok(None);
+            }
+        }
+        n += 1;
+        if n.is_multiple_of(PROGRESS_EVERY) {
+            if cancel.is_some_and(|t| t.is_cancelled()) {
+                return Err(sources::import_cancelled_error());
+            }
+            if gate.due(std::time::Instant::now()) {
+                sources::progress(state, source_id, "parsing", n, None, None);
+                reported = n;
+            }
+        }
+    }
+    if reported > 0 && reported != n {
+        // The final count, whatever the gate skipped.
+        sources::progress(state, source_id, "parsing", n, None, None);
+    }
+    if let Some(err) = parser.take_io_error() {
+        return Err(CoreError::Io(err));
+    }
+    // One row per show, with its episodes (m3u/series.rs).
+    let (series_rows, legacy) = builder.take_series();
+    for row in &series_rows {
+        if !send(builder, row)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(Fed {
+        stats: parser.stats(),
+        header: parser.header().clone(),
+        legacy,
+        entries: n,
+    }))
+}
+
+/// Writes every row of `payload` in place of the stored ones, `spacing`
+/// apart (`None`: as they were).
+fn rewrite_catalog(
+    state: &AppState,
+    tx: &Connection,
+    source_id: &str,
+    payload: &Payload,
+    spacing: Option<Spacing>,
+    cancel: Option<&CancellationToken>,
+) -> CoreResult<Written> {
+    let mut builder = RowBuilder::new(source_id);
+    // Read before the writer deletes the old rows: lets user state follow
+    // items whose id changed (token rotation) and tells a first import apart.
+    let remapper = super::remap::Remapper::before(tx, source_id)?;
+    let old_rows = remapper.old_rows;
+    if old_rows > 0 {
+        // The writer deletes the previous rows first (L3-perf-core-4).
+        sources::progress_step(state, source_id, sources::SaveStep::Replacing, 0);
+        // Episodes earlier imports stored as movies: their state follows
+        // them, by movie id or, after a URL change, by identity.
+        let ids = super::series::referenced_movie_ids(tx, source_id)?;
+        let keys = remapper.movie_identities(&ids);
+        builder.keep_legacy(ids, keys);
+    }
+    // Movie groups whose episodes become a series category keep their
+    // hidden flag and parental lock there (read before the writer deletes).
+    let groups = super::series::GroupCarry::before(tx, source_id)?;
+    let spacing = match spacing {
+        Some(spacing) => spacing,
+        None => Spacing::stored(tx, source_id, &M3U_TYPES)?,
+    };
+    let mut writer = CatalogWriter::begin(tx, source_id, &M3U_TYPES, cancel.cloned())?;
+    writer.space_positions(spacing);
+    let mut sink = Rewrite { writer, remapper };
+    let fed = feed(state, source_id, payload, &mut builder, &mut sink, cancel)?;
+    let Rewrite { writer, remapper } = sink;
+    let Some(fed) = fed else {
+        return Err(anyhow::anyhow!("the catalog writer stopped the import").into());
+    };
+    if !fed.stats.saw_header && fed.stats.entries == 0 {
+        return Err(CoreError::Invalid(
+            "this is not an M3U playlist (no #EXTM3U header and no #EXTINF entries); check the URL or file".into(),
+        ));
+    }
+    // A bare `#EXTM3U` (panels answer that during maintenance or after an
+    // account lapses) must not wipe the catalog: returning here drops the
+    // transaction, so the previous rows stay.
+    if writer.inserted() == 0 {
+        return Err(CoreError::Invalid(if old_rows > 0 {
+            "The playlist came back empty; kept the previous channels. The provider may be down or the account may have expired; try again later.".into()
+        } else {
+            "The playlist is empty: it has no channels. Check the URL, or ask the provider whether the account is active.".into()
+        }));
+    }
+    remapper.apply(tx, source_id)?;
+    super::series::adopt_movie_state(tx, source_id, &fed.legacy)?;
+    // Every row is in: indexes, the search index and the counts follow.
+    // Clients without the step show "Saving n of n", as before.
+    sources::progress_step(state, source_id, sources::SaveStep::Indexing, fed.entries);
+    let summary = summary_of(|ct| writer.inserted_of(ct));
+    writer.finish(&builder.categories())?;
+    groups.carry_over(
+        tx,
+        source_id,
+        builder.categories_from(ContentType::Series, 0),
+    )?;
+    Ok((fed.header, fed.stats, summary))
+}
+
+fn summary_of(rows: impl Fn(ContentType) -> u64) -> ImportSummary {
+    ImportSummary {
+        channels: (rows(ContentType::Live) + rows(ContentType::Radio)) as i64,
+        movies: rows(ContentType::Movie) as i64,
+        series: rows(ContentType::Series) as i64,
+        unchanged: false,
+    }
+}
+
+/// How a playlist compares with the stored catalog.
+enum Compared {
+    Patch(Box<PlaylistPatch>),
+    /// The catalog has to be rewritten (see [`Outcome::Rewrite`]).
+    Rewrite(Option<Spacing>),
+}
+
+/// A playlist as its difference from the stored catalog.
+struct PlaylistPatch {
+    patch: Box<CatalogPatch>,
+    categories: Vec<(ContentType, Vec<CategoryRow>)>,
+    /// The movie ids user state referred to when `fed.legacy` was found.
+    referenced: HashSet<String>,
+    fed: Fed,
+}
+
+/// Entries read from the top of a playlist to tell whether it is another
+/// list altogether ([`is_another_list`]).
+const SAMPLE_ENTRIES: usize = 2000;
+
+/// Compares `payload` with the stored catalog in a read transaction: no
+/// other write waits for it.
+fn compare_playlist(
+    state: &AppState,
+    conn: &mut Connection,
+    source_id: &str,
+    payload: &Payload,
+    cancel: Option<&CancellationToken>,
+) -> CoreResult<Compared> {
+    let tx = conn.transaction()?;
+    // Rows another version of the rules wrote are all rewritten.
+    if stored_import_version(&tx, source_id)? != Some(IMPORT_VERSION) {
+        return Ok(Compared::Rewrite(None));
+    }
+    let mut top = RowBuilder::new(source_id);
+    let sample = open_playlist(payload)?
+        .take(SAMPLE_ENTRIES)
+        .filter_map(|e| top.push(e))
+        .map(|row| {
+            let extra = catalog::extra_json(&row.extra);
+            (row, extra)
+        });
+    if is_another_list(&tx, source_id, sample)? {
+        return Ok(Compared::Rewrite(None));
+    }
+    let Some(mut diff) = CatalogDiff::load(&tx, source_id, &M3U_TYPES, true, cancel)? else {
+        return Ok(Compared::Rewrite(None));
+    };
+    let mut builder = RowBuilder::new(source_id);
+    let referenced = super::series::referenced_movie_ids(&tx, source_id)?;
+    let keys = super::remap::stored_movie_identities(&tx, source_id, &referenced)?;
+    builder.keep_legacy(referenced.clone(), keys);
+    let Some(fed) = feed(state, source_id, payload, &mut builder, &mut diff, cancel)? else {
+        return Ok(Compared::Rewrite(None));
+    };
+    let categories = builder.categories();
+    drop(builder);
+    Ok(match diff.finish() {
+        Outcome::Rewrite(spacing) => Compared::Rewrite(spacing),
+        Outcome::Patch(patch) => Compared::Patch(Box::new(PlaylistPatch {
+            patch,
+            categories,
+            referenced,
+            fed,
+        })),
+    })
+}
+
+impl PlaylistPatch {
+    /// True while the patch is what a rewrite would come to. `tx` holds the
+    /// write lock.
+    fn is_current(&self, tx: &Connection, source_id: &str) -> CoreResult<bool> {
+        if !self.patch.is_current(tx)? {
+            return Ok(false);
+        }
+        // The episodes earlier imports stored as movies were matched with
+        // the user state of a moment ago. State on a movie that stays a
+        // movie has no part in that.
+        let now = super::series::referenced_movie_ids(tx, source_id)?;
+        if self.fed.legacy.iter().any(|l| !now.contains(&l.movie_id)) {
+            return Ok(false);
+        }
+        for id in now.difference(&self.referenced) {
+            if !self.patch.keeps(tx, ContentType::Movie, id)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Writes the difference, with the steps of [`rewrite_catalog`]. `None`
+    /// when the caller has to roll `tx` back and rewrite the catalog.
+    fn write(
+        &self,
+        state: &AppState,
+        tx: &Connection,
+        source_id: &str,
+        cancel: Option<&CancellationToken>,
+    ) -> CoreResult<Option<Written>> {
+        if !self.is_current(tx, source_id)? {
+            return Ok(None);
+        }
+        sources::progress_step(state, source_id, sources::SaveStep::Replacing, 0);
+        let groups = super::series::GroupCarry::before(tx, source_id)?;
+        let moves = super::remap::patch_moves(tx, source_id, &self.patch)?;
+        let applied = self.patch.apply(tx, cancel, &self.categories, || {
+            super::remap::move_references(tx, source_id, &moves)?;
+            super::series::adopt_movie_state(tx, source_id, &self.fed.legacy)?;
+            sources::progress_step(
+                state,
+                source_id,
+                sources::SaveStep::Indexing,
+                self.fed.entries,
+            );
+            Ok(())
+        })?;
+        if !applied {
+            return Ok(None);
+        }
+        let series = self
+            .categories
+            .iter()
+            .find(|(ct, _)| *ct == ContentType::Series)
+            .map_or(&[][..], |(_, c)| c);
+        groups.carry_over(tx, source_id, series)?;
+        Ok(Some((
+            self.fed.header.clone(),
+            self.fed.stats,
+            summary_of(|ct| self.patch.rows_of(ct)),
+        )))
+    }
 }
 
 /// Moves (downloaded temp file) or copies (user file) `src` to `dest`

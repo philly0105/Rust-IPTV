@@ -9,9 +9,10 @@
 //! row with that identity, of the same content type); anything ambiguous is
 //! left alone rather than guessed.
 
+use crate::catalog::diff::CatalogPatch;
 use crate::catalog::ItemRow;
 use crate::error::CoreResult;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -37,6 +38,8 @@ const REF_TABLES: [&str; 15] = [
 
 /// `(content_type, item_id)`.
 type Ref = (String, String);
+/// `(content_type, old id, new id)`.
+type Move = (String, String, String);
 
 /// Identity of an item that survives a URL change.
 pub(super) fn identity(
@@ -72,6 +75,186 @@ fn index(map: &mut HashMap<String, Option<String>>, key: String, id: &str) {
     map.entry(key)
         .and_modify(|v| *v = None)
         .or_insert_with(|| Some(id.to_string()));
+}
+
+/// Every item of the source that user state refers to.
+fn referenced_ids(conn: &Connection, source_id: &str) -> CoreResult<HashSet<Ref>> {
+    let mut referenced: HashSet<Ref> = HashSet::new();
+    for table in REF_TABLES {
+        let item_col = if table == "parental_locks" {
+            "target_id"
+        } else {
+            "item_id"
+        };
+        let filter = if table == "parental_locks" {
+            " AND kind = 'item'"
+        } else {
+            ""
+        };
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT content_type, {item_col} FROM {table} WHERE source_id = ?1{filter}"
+        ))?;
+        let rows = stmt.query_map([source_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        for row in rows {
+            referenced.insert(row?);
+        }
+    }
+    {
+        let mut stmt =
+            conn.prepare("SELECT DISTINCT item_id FROM vod_source_pins WHERE source_id = ?1")?;
+        let rows = stmt.query_map([source_id], |r| r.get::<_, String>(0))?;
+        for id in rows {
+            let id = id?;
+            referenced.insert(("movie".into(), id.clone()));
+            referenced.insert(("series".into(), id));
+        }
+    }
+    Ok(referenced)
+}
+
+/// The identities of the stored movie rows among `ids`, as
+/// [`Remapper::movie_identities`] gives them, read row by row: a refresh
+/// that writes a patch reads no whole catalog for them.
+pub(super) fn stored_movie_identities(
+    conn: &Connection,
+    source_id: &str,
+    ids: &HashSet<String>,
+) -> CoreResult<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    for id in ids {
+        let Some(row) = StoredNaming::by_id(conn, source_id, "movie", id)? else {
+            continue;
+        };
+        if row.is_unique(conn, source_id)? {
+            out.insert(row.identity(), id.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// The texts of a stored row that make its [`identity`].
+struct StoredNaming {
+    content_type: String,
+    epg_channel_id: Option<String>,
+    title: String,
+    category_id: String,
+}
+
+impl StoredNaming {
+    fn by_id(
+        conn: &Connection,
+        source_id: &str,
+        content_type: &str,
+        item_id: &str,
+    ) -> CoreResult<Option<Self>> {
+        Ok(conn
+            .prepare_cached(
+                "SELECT epg_channel_id, title, category_id FROM items WHERE source_id = ?1 AND content_type = ?2 AND item_id = ?3",
+            )?
+            .query_row(params![source_id, content_type, item_id], |r| {
+                Ok(Self {
+                    content_type: content_type.to_string(),
+                    epg_channel_id: r.get(0)?,
+                    title: r.get(1)?,
+                    category_id: r.get(2)?,
+                })
+            })
+            .optional()?)
+    }
+
+    fn identity(&self) -> String {
+        identity(
+            &self.content_type,
+            self.epg_channel_id.as_deref(),
+            &self.title,
+            &self.category_id,
+        )
+    }
+
+    /// True when no other stored row has this row's identity.
+    fn is_unique(&self, conn: &Connection, source_id: &str) -> CoreResult<bool> {
+        let mine = self.identity();
+        // NOCASE is the collation of idx_items_title; the identity decides.
+        let mut stmt = conn.prepare_cached(
+            "SELECT epg_channel_id, title, category_id FROM items WHERE source_id = ?1 AND content_type = ?2 AND title = ?3 COLLATE NOCASE",
+        )?;
+        let mut rows = stmt.query(params![source_id, self.content_type, self.title])?;
+        let mut same = 0;
+        while let Some(r) = rows.next()? {
+            let (epg, title, category): (Option<String>, String, String) =
+                (r.get(0)?, r.get(1)?, r.get(2)?);
+            same += usize::from(
+                identity(&self.content_type, epg.as_deref(), &title, &category) == mine,
+            );
+        }
+        Ok(same == 1)
+    }
+}
+
+/// The moves [`Remapper::apply`] would make for a refresh written as a
+/// patch. Read in its write transaction before the patch writes, so what the
+/// user saved while the playlist was compared counts.
+pub(crate) fn patch_moves(
+    conn: &Connection,
+    source_id: &str,
+    patch: &CatalogPatch,
+) -> CoreResult<Vec<Move>> {
+    if patch.gone().is_empty() || patch.added().is_empty() {
+        return Ok(Vec::new());
+    }
+    let referenced = referenced_ids(conn, source_id)?;
+    if referenced.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Identity -> the referenced id that goes.
+    let mut wanted: HashMap<String, Ref> = HashMap::new();
+    let mut key_of =
+        conn.prepare_cached("SELECT content_type, item_id FROM items WHERE rowid = ?1")?;
+    for rowid in patch.gone() {
+        let gone: Ref = key_of.query_row([rowid], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        if !referenced.contains(&gone) {
+            continue;
+        }
+        let Some(row) = StoredNaming::by_id(conn, source_id, &gone.0, &gone.1)? else {
+            continue;
+        };
+        if row.is_unique(conn, source_id)? {
+            wanted.insert(row.identity(), gone);
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    // The rows of the new list with one of these identities: the only stored
+    // one goes, so they are among the added and the changed rows. A changed
+    // row had its id before and takes nothing over.
+    let mut successors: HashMap<String, Option<&str>> = HashMap::new();
+    let added = patch
+        .added()
+        .iter()
+        .map(|r| (r.content_type, r.naming(), Some(r.item_id.as_str())));
+    let changed = patch
+        .changed()
+        .iter()
+        .map(|r| (r.content_type, r.naming(), None));
+    for (ct, n, id) in added.chain(changed) {
+        let key = identity(ct.as_str(), n.epg_channel_id, n.title, n.category_id);
+        if wanted.contains_key(&key) {
+            successors
+                .entry(key)
+                .and_modify(|v| *v = None)
+                .or_insert(id);
+        }
+    }
+    let mut moves: Vec<Move> = successors
+        .into_iter()
+        .filter_map(|(key, new)| {
+            let (ct, old) = wanted.get(&key)?.clone();
+            Some((ct, old, new?.to_string()))
+        })
+        .collect();
+    moves.sort();
+    Ok(moves)
 }
 
 /// The catalog of a source before a re-import, limited to what a remap needs.
@@ -117,36 +300,7 @@ impl Remapper {
         if old_rows == 0 {
             return Ok(me);
         }
-        let mut referenced: HashSet<Ref> = HashSet::new();
-        for table in REF_TABLES {
-            let item_col = if table == "parental_locks" {
-                "target_id"
-            } else {
-                "item_id"
-            };
-            let filter = if table == "parental_locks" {
-                " AND kind = 'item'"
-            } else {
-                ""
-            };
-            let mut stmt = conn.prepare(&format!(
-                "SELECT DISTINCT content_type, {item_col} FROM {table} WHERE source_id = ?1{filter}"
-            ))?;
-            let rows = stmt.query_map([source_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            for row in rows {
-                referenced.insert(row?);
-            }
-        }
-        {
-            let mut stmt =
-                conn.prepare("SELECT DISTINCT item_id FROM vod_source_pins WHERE source_id = ?1")?;
-            let rows = stmt.query_map([source_id], |r| r.get::<_, String>(0))?;
-            for id in rows {
-                let id = id?;
-                referenced.insert(("movie".into(), id.clone()));
-                referenced.insert(("series".into(), id));
-            }
-        }
+        let referenced = referenced_ids(conn, source_id)?;
         if referenced.is_empty() {
             return Ok(me);
         }
@@ -222,7 +376,7 @@ impl Remapper {
 
     /// `(content_type, old id, new id)` for every referenced id that vanished
     /// and has exactly one successor.
-    fn pairs(&self) -> Vec<(String, String, String)> {
+    fn pairs(&self) -> Vec<Move> {
         let mut out = Vec::new();
         for ((ct, old), (key, key_hash)) in &self.referenced {
             if self.kept.contains(&(ct.clone(), old.clone())) {
@@ -245,42 +399,51 @@ impl Remapper {
         out
     }
 
-    /// Moves every reference of a vanished id to its successor. Rows that
-    /// would collide with an existing row of the new id stay as they were.
-    /// Returns the number of ids moved.
+    /// Moves every reference of a vanished id to its successor
+    /// ([`move_references`]).
     pub fn apply(&self, conn: &Connection, source_id: &str) -> CoreResult<usize> {
         if self.idle() {
             return Ok(0);
         }
-        let pairs = self.pairs();
-        for (ct, old, new) in &pairs {
-            for table in REF_TABLES {
-                let (item_col, filter) = if table == "parental_locks" {
-                    ("target_id", " AND kind = 'item'")
-                } else {
-                    ("item_id", "")
-                };
-                conn.prepare_cached(&format!(
-                    "UPDATE OR IGNORE {table} SET {item_col} = ?4 WHERE source_id = ?1 AND content_type = ?2 AND {item_col} = ?3{filter}"
-                ))?
-                .execute(params![source_id, ct, old, new])?;
-            }
-            if ct == "movie" || ct == "series" {
-                conn.prepare_cached(
-                    "UPDATE OR IGNORE vod_source_pins SET item_id = ?3 WHERE source_id = ?1 AND item_id = ?2",
-                )?
-                .execute(params![source_id, old, new])?;
-            }
-        }
-        if !pairs.is_empty() {
-            tracing::info!(
-                source_id,
-                moved = pairs.len(),
-                "m3u item ids changed; user state moved to the new ids"
-            );
-        }
-        Ok(pairs.len())
+        move_references(conn, source_id, &self.pairs())
     }
+}
+
+/// Moves every reference of each old id to its new one. Rows that would
+/// collide with an existing row of the new id stay as they were. Returns the
+/// number of ids moved.
+pub(crate) fn move_references(
+    conn: &Connection,
+    source_id: &str,
+    pairs: &[Move],
+) -> CoreResult<usize> {
+    for (ct, old, new) in pairs {
+        for table in REF_TABLES {
+            let (item_col, filter) = if table == "parental_locks" {
+                ("target_id", " AND kind = 'item'")
+            } else {
+                ("item_id", "")
+            };
+            conn.prepare_cached(&format!(
+                "UPDATE OR IGNORE {table} SET {item_col} = ?4 WHERE source_id = ?1 AND content_type = ?2 AND {item_col} = ?3{filter}"
+            ))?
+            .execute(params![source_id, ct, old, new])?;
+        }
+        if ct == "movie" || ct == "series" {
+            conn.prepare_cached(
+                "UPDATE OR IGNORE vod_source_pins SET item_id = ?3 WHERE source_id = ?1 AND item_id = ?2",
+            )?
+            .execute(params![source_id, old, new])?;
+        }
+    }
+    if !pairs.is_empty() {
+        tracing::info!(
+            source_id,
+            moved = pairs.len(),
+            "m3u item ids changed; user state moved to the new ids"
+        );
+    }
+    Ok(pairs.len())
 }
 
 #[cfg(test)]

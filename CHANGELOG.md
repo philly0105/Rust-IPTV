@@ -59,6 +59,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - A split download starts its extra connections as soon as the provider's first answer shows that ranges work, instead of a second later, and the next queued download's link is fetched while the current one runs.
 - Faster channel changes in the built-in player: MPEG-TS and HLS streams reuse a ready worker instead of starting a new one on each zap.
 - The All channels list of a large source opens faster: its total comes from the stored group counts instead of counting every channel on each page.
+- With parental controls on, the Streaming page opens faster after you lock or unlock a single movie or show in a large library: only that title is updated instead of every title of the services its source feeds.
 - Guide search is much faster on large libraries, also right after a guide update: it reads only the channels its hits belong to and stops once the page of results is settled. The search index is rebuilt once at the first start after updating; until a rebuild finishes, searches still answer, more slowly.
 - After a guide update, matching channels to the guide by name takes much less work when their names are spelled a little differently there or are not in it. The matches are the same as before.
 - A guide refresh no longer holds up other changes while it rebuilds the search index: marking a favorite or saving a setting during a rebuild waits a few hundredths of a second instead of up to two seconds.
@@ -103,6 +104,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - Esc closes the player at the first press right after Watch or Play opened it. A hint could come up on a player button that happened to be under the resting mouse, and took that press. A hint now waits until the mouse moves when a press has just opened the button under it.
 - A Streaming tab left open no longer draws frames for ever. The slow drift of the banner's picture holds still where it is when nobody is there (the slides rest, or nothing is pressed or moved for 90 seconds on a banner that stays on one title) and while the window is unfocused, and goes on from there when you come back. It also no longer starts over after a hidden window is shown again.
 - Movie, series and Streaming cards show their title after 2 seconds, or at once when a picture's first address fails, while the picture is still loading. When a provider's image host was dead they stayed blank and nameless for over two minutes. A slow picture still arrives and takes the title's place.
+- If the app stopped while the Streaming page was taking in a new order of your sources, a title could keep showing its copy from the old order. The next visit now finishes the job.
 
 ## [0.3.0] - 2026-10-29
 

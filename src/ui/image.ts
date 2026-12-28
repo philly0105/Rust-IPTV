@@ -56,7 +56,7 @@ function startChain(
  * - State is keyed by the sources, so a new picture (a virtual row reused for
  *   another item) starts from the top and never inherits the previous one's
  *   failures.
- * - A failed URL is remembered for a few minutes (`markImageFailed`): a row
+ * - A failed URL is remembered for a while (`markImageFailed`): a row
  *   scrolled out and back in starts at the first attempt that has not failed,
  *   or at the fallback, without asking the cache and the provider again.
  * - `width` (CSS px the picture is drawn at) asks the cache for a resized copy (`imageUrl`); a

@@ -13,6 +13,7 @@ import { UpNextCard } from '@/features/vod/components/detail/UpNext';
 
 import {
   forgetImageFailures,
+  IMAGE_CACHE_FAILURE_TTL_MS,
   IMAGE_FAILURE_TTL_MS,
   imageAttempts,
   imageCandidates,
@@ -390,6 +391,29 @@ describe('failed pictures are remembered', () => {
     expect(imageFailedRecently(logo)).toBe(true);
     window.dispatchEvent(new Event('online'));
     expect(imageFailedRecently(logo)).toBe(false);
+  });
+
+  it('asks the cache again after half a minute, and leaves the provider alone', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const src = 'http://cdn.example/after-an-outage.jpg';
+    const attempts = [cache(src, 's1'), src, retry(cache(src, 's1'))];
+    const first = render(<Poster src={src} sourceId="s1" alt="Outage" />);
+    for (const url of attempts) {
+      expect(first.container.querySelector('img')!.getAttribute('src')).toBe(url);
+      fireEvent.error(first.container.querySelector('img')!);
+    }
+    first.unmount();
+    now.mockReturnValue(1_000_000 + IMAGE_CACHE_FAILURE_TTL_MS - 1);
+    const soon = render(<Poster src={src} sourceId="s1" alt="Outage" />);
+    expect(soon.container.querySelector('img')).toBeNull();
+    soon.unmount();
+    now.mockReturnValue(1_000_000 + IMAGE_CACHE_FAILURE_TTL_MS);
+    const later = render(<Poster src={src} sourceId="s1" alt="Outage" />);
+    for (const url of [attempts[0]!, attempts[2]!]) {
+      expect(later.container.querySelector('img')!.getAttribute('src')).toBe(url);
+      fireEvent.error(later.container.querySelector('img')!);
+    }
+    expect(later.container.querySelector('img')).toBeNull();
   });
 
   it('a preload that failed makes the visible picture skip that URL', () => {

@@ -156,5 +156,5 @@ debug = false
 
 # The fake provider makes the bytes the download tests time: unoptimised, a
 # CI machine cannot serve eight connections at their speed.
-[profile.dev.package.iptv-fixtures]
+[profile.dev.package.iptv-mock]
 opt-level = 3

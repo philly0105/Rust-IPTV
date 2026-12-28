@@ -8,7 +8,7 @@ import { settle } from './helpers/layout';
 import { expectPlaying, resumeRecord } from './helpers/media';
 import { blurFocus, fullWindow, playerStrip } from './helpers/ui';
 
-// The guide against the mock M3U and its XMLTV (three days of programmes whose titles repeat
+// The guide against the mock M3U and its XMLTV (four days of programmes whose titles repeat
 // across slots and channels): the URL-backed window with back and forward, Jump to date and
 // time, guide search, Record series from a search hit, and the chosen programme on top.
 

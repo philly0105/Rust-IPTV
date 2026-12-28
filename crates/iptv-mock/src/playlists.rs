@@ -9,7 +9,7 @@
 //! - `/m3u/protected.m3u`: the sample, but only with
 //!   `User-Agent: IPTVMockAgent/1.0` and `Referer: http://referer.mock/`;
 //!   403 otherwise.
-//! - `/xmltv/sample.xml`, `/xmltv/sample.xml.gz`: 3 days for the sample
+//! - `/xmltv/sample.xml`, `/xmltv/sample.xml.gz`: 4 days for the sample
 //!   channels, starting the day before today (so "now" is always covered).
 //! - `/xmltv/large.xml?mb=N`: streamed from [`gen::XmltvGen`], at least N MiB
 //!   (default 5).

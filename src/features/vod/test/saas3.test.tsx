@@ -78,6 +78,8 @@ const download = (patch: Partial<Download>): Download => ({
 
 beforeAll(installDomStubs);
 beforeEach(() => {
+  // Midday: late in the evening, today's 23:00 programmes are on now and show no start time.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date().setHours(12, 0, 0, 0) });
   forgetSpots();
   localStorage.clear();
   resetRecentSearchCache();
@@ -108,6 +110,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 afterAll(() => localStorage.clear());

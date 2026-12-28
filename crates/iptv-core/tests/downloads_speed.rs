@@ -107,8 +107,8 @@ struct Lab {
     router: RpcRouter,
     seen: Arc<Mutex<Seen>>,
     collector: tokio::task::JoinHandle<()>,
-    _tmp: tempfile::TempDir,
     _turn: tokio::sync::MutexGuard<'static, ()>,
+    _tmp: tempfile::TempDir,
 }
 
 impl Drop for Lab {

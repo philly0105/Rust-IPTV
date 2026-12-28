@@ -344,25 +344,31 @@ pub fn trim_ended(conn: &mut Connection, url: &str, min_stop: i64) -> CoreResult
 }
 
 /// Marks a download equal to the stored guide's: as after an import, but the
-/// data is kept.
+/// data is kept. False, with nothing written, when no programme is stored any
+/// more ([`clear_all`] ran since [`same_body`]): the etag would make the server
+/// answer 304 from then on, and the guide would stay empty.
 pub fn mark_same_body(
     conn: &mut Connection,
     url: &str,
     window: Window,
     etag: Option<&str>,
-) -> CoreResult<()> {
+) -> CoreResult<bool> {
     let now = now_rfc3339();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute(
-        "UPDATE epg_sources SET status = 'ok', error = NULL, last_fetch_at = ?2, etag = ?3 WHERE url = ?1",
+    let marked = tx.execute(
+        "UPDATE epg_sources SET status = 'ok', error = NULL, last_fetch_at = ?2, etag = ?3
+         WHERE url = ?1 AND program_count > 0",
         params![url, now, etag],
     )?;
+    if marked == 0 {
+        return Ok(false);
+    }
     tx.execute(
         "UPDATE epg_bodies SET fetched_at = ?2, min_stop = ?3 WHERE url = ?1",
         params![url, now, window.min_stop],
     )?;
     tx.commit()?;
-    Ok(())
+    Ok(true)
 }
 
 /// Removes staging rows of `url` (cascade deletes its staged channels and

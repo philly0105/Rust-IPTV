@@ -65,6 +65,8 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - Searching inside a group or category of a large library no longer goes through every match of the word in the whole library.
 - Guide search is much faster on large libraries, also right after a guide update: it reads only the channels its hits belong to and stops once the page of results is settled. The search index is rebuilt once at the first start after updating; until a rebuild finishes, searches still answer, more slowly.
 - After a guide update, matching channels to the guide by name takes much less work when their names are spelled a little differently there or are not in it. The matches are the same as before.
+- Search on a very large library stays quick after you rename a channel. One renamed channel made every search read the whole catalog. Looking up a channel's copies on your other sources, once for each channel you open, reads only the channels with that name.
+- With many renamed channels, Live's Favorites and Recently watched, the channel pickers and the player's channel list get their rows faster.
 - A guide refresh no longer holds up other changes while it rebuilds the search index: marking a favorite or saving a setting during a rebuild waits a few hundredths of a second instead of up to two seconds.
 - A TV guide that arrives unchanged is no longer imported again. Some servers send the whole file at each refresh even when nothing in it is new; the app now recognises the same file and keeps the stored guide, only removing programmes that ended two days ago.
 - A guide refresh writes only the programmes that changed, so on a large guide a favorite or setting saved meanwhile waits a fraction of the time it did.

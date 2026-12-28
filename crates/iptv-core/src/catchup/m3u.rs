@@ -125,9 +125,12 @@ fn source_override(conn: &Connection, source_id: &str) -> CoreResult<Option<Catc
 
 /// Applies each M3U source's override to its rows. Sources are read once per
 /// call; rows of other kinds are left alone.
-pub fn apply_overrides(conn: &Connection, channels: &mut [Channel]) -> CoreResult<()> {
+pub fn apply_overrides<'a>(
+    conn: &Connection,
+    channels: impl IntoIterator<Item = &'a mut Channel>,
+) -> CoreResult<()> {
     let mut by_source: HashMap<String, Option<CatchupOverride>> = HashMap::new();
-    for ch in channels.iter_mut() {
+    for ch in channels {
         if ch.item_ref.content_type != ContentType::Live {
             continue;
         }

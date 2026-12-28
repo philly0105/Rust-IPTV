@@ -36,8 +36,8 @@ const inView = (isIntersecting: boolean) =>
   });
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
-const card = (n: number, named = true) => (
-  <Poster src={`http://cdn.example/${n}.jpg`} alt="" label={`Movie ${n}`} width={180} fallback={<NameTile title={`Movie ${n}`} />} nameWhileLoading={named} />
+const card = (n: number, named = true, width = 180) => (
+  <Poster src={`http://cdn.example/${n}.jpg`} alt="" label={`Movie ${n}`} width={width} fallback={<NameTile title={`Movie ${n}`} />} nameWhileLoading={named} />
 );
 const tile = (c: HTMLElement) => c.querySelector('[data-name-tile]')?.textContent ?? null;
 const img = (c: HTMLElement) => c.querySelector('img')!;
@@ -124,6 +124,18 @@ describe('nameWhileLoading', () => {
     expect(tile(container)).toBe('Movie 5');
     rerender(card(6));
     expect(tile(container)).toBeNull();
+  });
+
+  it('still names a card in view whose width changes while its picture loads', () => {
+    const { container, rerender } = render(card(8));
+    inView(true);
+    wait(NAME_AFTER_MS - 1);
+    const before = img(container);
+    // Still the same picture, and the observer has nothing new to say.
+    rerender(card(8, true, 185));
+    expect(img(container)).toBe(before);
+    wait(NAME_AFTER_MS);
+    expect(tile(container)).toBe('Movie 8');
   });
 
   it('is off unless asked for: a card with words beside it keeps its placeholder', () => {

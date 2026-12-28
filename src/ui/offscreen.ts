@@ -69,7 +69,8 @@ export function onceSeenFor(el: Element, ms: number, cb: () => void): () => void
     timer = inView ? setTimeout(cb, ms) : undefined;
   };
   if (sharedObserver()) listeners.set(el, seen);
-  else seen(true);
+  // Already in view: the observer reports changes only, and would say nothing.
+  if (!el.hasAttribute(OFFSCREEN_ATTR)) seen(true);
   return () => {
     clearTimeout(timer);
     listeners.delete(el);

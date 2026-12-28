@@ -306,6 +306,13 @@ proptest! {
             }
             tokio::time::sleep(Duration::from_millis(after_ms)).await;
             c.playback(&["src"]).await;
+            // The app holds one on return; the panel hears of a close a moment
+            // later.
+            prop_assert_eq!(c.get(d.id).await.connections, None, "{} ms into the save", after_ms);
+            let noticed = Instant::now() + Duration::from_secs(1);
+            while panel.open() > 1 && Instant::now() < noticed {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             prop_assert_eq!(panel.open(), 1, "{} ms into the save", after_ms);
             c.playback(&[]).await;
             let done = c.completed(d.id).await;

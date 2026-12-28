@@ -108,6 +108,7 @@ struct Lab {
     seen: Arc<Mutex<Seen>>,
     collector: tokio::task::JoinHandle<()>,
     _tmp: tempfile::TempDir,
+    _turn: tokio::sync::MutexGuard<'static, ()>,
 }
 
 impl Drop for Lab {
@@ -151,7 +152,12 @@ fn report(sc: &str, before: f64, after: f64, what: &str) -> f64 {
     ratio
 }
 
+/// The scenarios measure speed, so they run one at a time: side by side on a
+/// small CI machine they slow each other down.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn lab() -> Lab {
+    let turn = TURN.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let (sink, mut events) = BroadcastSink::channel(65_536);
     let state = AppState::new(tmp.path().join("data"), Arc::new(sink), false)
@@ -201,6 +207,7 @@ async fn lab() -> Lab {
         router,
         seen,
         collector,
+        _turn: turn,
     }
 }
 

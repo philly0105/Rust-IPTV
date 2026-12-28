@@ -1605,7 +1605,8 @@ async fn download_speed_settings_persist_validate_and_restore_inheritance() {
         )
         .await
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // At either old limit the 20 MiB file takes more than five minutes.
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let row = iptv_core::downloads::get(&fresh, d.id).await.unwrap();
         assert_eq!(row.rate_limit_bps, None);

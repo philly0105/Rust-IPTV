@@ -66,6 +66,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - The now/next lookups read less per request.
 - Scrolling and opening pages take less work, most noticeably on slow computers: a row of posters or channels coming into view no longer makes the browser restyle the whole page.
 - Marking a season or a whole show watched or unwatched, and its Undo, is one request instead of one per episode, so it no longer takes seconds in a browser far from the server. All of it is saved or none of it: a lost connection no longer leaves a show half marked, or half undone.
+- Guide data is read faster, most of all when several reads run at once: Game Day on a large playlist, or several people on one server. The database no longer prepares the same statements again for every channel.
 - The TV guide scrolls more smoothly: its channel column, programme titles and time labels are pinned only while the grid moves sideways.
 - Going Back to a large grid no longer freezes the window while the page renders, and Home draws its first screen before the rest on a cold start.
 - A channel change redraws far less of the player and the Live page.

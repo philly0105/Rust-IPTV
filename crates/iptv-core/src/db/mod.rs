@@ -8,6 +8,7 @@
 
 use crate::error::{is_sqlite_corruption, CoreError, CoreResult};
 use r2d2_sqlite::SqliteConnectionManager;
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -592,8 +593,17 @@ fn checked_recently(path: &Path) -> bool {
 /// rusqlite's 16: one Live scroll step alone uses 10-14 statements, and
 /// moving between Live, VOD and Home cycles 40-60, so 16 slots evicted
 /// statements still in use (DB-3).
+///
+/// `SQLITE_DBCONFIG_ENABLE_QPSG` keeps those statements prepared. The bundled
+/// SQLite (built with STAT4) otherwise looks at bound values while it plans,
+/// and prepares the statement again when the next value is bound: three times
+/// per channel in `epg.nowNext`. Every parse allocates under SQLite's one
+/// memory mutex, so reads at the same time slowed each other down. A plan can
+/// then no longer depend on a bound value: a LIKE prefix, a partial index's
+/// condition or a LIMIT that should steer the plan has to be literal SQL.
 pub fn configure(conn: &mut Connection) -> rusqlite::Result<()> {
     conn.busy_handler(Some(busy_wait))?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)?;
     conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
     crate::catalog::language::register(conn)?;
     conn.execute_batch(

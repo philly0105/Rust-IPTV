@@ -672,10 +672,11 @@ async fn embedded_session_end_to_end_with_real_mpv() {
         eprintln!("skipping: this mpv build cannot encode the test clip");
         return;
     }
-    // Small read-ahead so stream-record sees packets after it starts (the
-    // whole tiny clip would otherwise already sit in the demuxer cache).
+    // stream-record sees only packets read after it starts. The app turns the
+    // cache on for files, and mpv then reads `cache-secs` ahead (1000 hours by
+    // default), which is the whole tiny clip: with 1 the app's 20 s count.
     state.settings.write().mpv_args = format!(
-        "--vo=null --ao=null --cache=no --demuxer-readahead-secs=1 --log-file={}",
+        "--vo=null --ao=null --cache-secs=1 --log-file={}",
         dir.path().join("mpv.log").display()
     );
     let factory = Arc::new(FakeFactory::default());
@@ -928,16 +929,7 @@ async fn embedded_session_end_to_end_with_real_mpv() {
         .await
         .unwrap();
     assert_eq!(prop, rec["path"]);
-    // The short clip may already sit fully in the demuxer cache, and the
-    // recorder only sees packets read after it starts: seek back to the
-    // start so packets flow again, then wait for the first bytes.
-    r.dispatch(
-        Arc::clone(&state),
-        "mpv.command",
-        json!({"cmd": ["seek", 0, "absolute+exact"]}),
-    )
-    .await
-    .unwrap();
+    // Wait for the first bytes.
     for _ in 0..50 {
         if std::fs::metadata(&rec_path).map(|m| m.len()).unwrap_or(0) > 0 {
             break;

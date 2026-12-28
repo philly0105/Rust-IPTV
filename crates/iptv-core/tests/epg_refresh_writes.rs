@@ -953,7 +953,8 @@ async fn rows_that_do_not_add_up_lead_to_a_whole_write() {
             )?;
             let before = rowids(c);
             let reader = std::io::Cursor::new(changed.into_bytes());
-            let w = Window::around(now);
+            // Not before the refresh above, which would read as the clock going back.
+            let w = Window::around(chrono::Utc::now().timestamp());
             let err = ingest_reader(c, &u, reader, w, None, &mut |_, _| {}).unwrap_err();
             assert!(matches!(err, iptv_core::CoreError::Conflict(_)), "{err}");
             assert_eq!(rowids(c), before);

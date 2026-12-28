@@ -12,7 +12,10 @@
  * - Previous, next, a pause toggle and one tick per slide (a tablist with roving focus: arrows,
  *   Home, End). A sideways swipe turns the slide on touch.
  * - The change is a crossfade or a slide (`motion.heroChange`); the art drifts slowly when
- *   `motion.heroDrift` and the caller's `motion` allow it.
+ *   `motion.heroDrift` and the caller's `motion` allow it. It holds still where it is while the
+ *   window is hidden or unfocused, while the banner is out of view, when the rotation rests, and
+ *   after `HERO_DRIFT_IDLE_MS` without input on a slide that does not turn (a banner of one, a
+ *   pointer left on it): each step of it is a new frame of the whole window. It goes on from there.
  * - Art, in order: the provider's backdrop, a backdrop the caller resolved (TMDB), the poster as a
  *   blurred colour field with the poster upright beside it, then the title's tint.
  * - A trailer, when the caller allows it and the slide has a YouTube key: after a short dwell the
@@ -33,7 +36,7 @@ import { QUARTER_BLUR, tintOf, useImageChain, whenIdle } from '@/ui';
 
 import { actionNodes, markActionElements } from './actions';
 import { ratingText } from './Card';
-import { useDocumentVisible, useInputRest, useInView, useWindowFocused, isRtl } from './hooks';
+import { useDocumentVisible, useInputIdle, useInputRest, useInView, useWindowFocused, isRtl } from './hooks';
 import { focusFirstTrack } from './rowNav';
 import { useContentLook } from './theme';
 import './content.css';
@@ -41,6 +44,8 @@ import type { CardLabels, ContentComponents, HeroArtKind, HeroLayoutProps, HeroS
 
 /** Automatic rounds through every slide, with no input in the window, before the rotation rests. */
 export const HERO_IDLE_ROUNDS = 2;
+/** With no input in the window for this long, the drift of a slide that does not turn holds still. */
+export const HERO_DRIFT_IDLE_MS = 90_000;
 /** How often the active tick's fill moves while a slide dwells (a timer, not an animation frame loop). */
 export const DIAL_TICK_MS = 200;
 /** The active slide rests this long before its trailer starts. */
@@ -955,6 +960,8 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
     setTrailerPlaying(false);
   }, []);
 
+  const drift = look.motion.heroDrift && !still;
+  const idle = useInputIdle(HERO_DRIFT_IDLE_MS, drift && count > 0);
   const running = canRotate && !userPaused && !hovered && !focused && visible && windowFocused && onScreen && !rest.resting && !trailerPlaying;
 
   const go = useCallback(
@@ -1101,7 +1108,8 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
       </div>
     ) : null;
 
-  const drift = look.motion.heroDrift && !still;
+  // While the slides turn, the drift follows their rest; a slide that stays never counts a turn.
+  const moving = onScreen && visible && windowFocused && !rest.resting && (running || !idle);
   const change = still ? 'none' : layoutVariant === 'carousel' ? 'slide' : look.motion.heroChange;
 
   return (
@@ -1111,7 +1119,8 @@ export function HeroBanner({ slides, labels, motion = true, trailers = false, hr
       data-variant={layoutVariant}
       data-change={change}
       data-direction={state.direction === 1 ? 'next' : 'previous'}
-      data-drift={drift && onScreen && visible ? '' : undefined}
+      data-drift={drift && moving ? '' : undefined}
+      data-drift-held={drift && !moving ? '' : undefined}
       data-running={running || undefined}
       data-trailer={(trailerOn && trailerPlaying) || undefined}
       data-art={kinds[index]}

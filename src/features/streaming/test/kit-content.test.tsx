@@ -36,7 +36,7 @@ import {
   type TitleRowLabels,
   type TitleView,
 } from '../kit/content';
-import { heroArtKind, heroArtSources, swipeStep, trailerSrc } from '../kit/content/Hero';
+import { HERO_DRIFT_IDLE_MS, heroArtKind, heroArtSources, swipeStep, trailerSrc } from '../kit/content/Hero';
 import { placePreview, PREVIEW_CLOSE_GRACE_MS } from '../kit/content/Preview';
 import { trackStep } from '../kit/content/rowNav';
 import { mountedFor, trackEdges } from '../kit/content/Track';
@@ -352,6 +352,112 @@ describe('banner rotation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Previous slide' }));
     expect(hero().dataset['direction']).toBe('previous');
     expect(document.querySelectorAll('[data-svc="hero-layer"][data-state="leaving"]')).toHaveLength(1);
+  });
+
+  describe('drift', () => {
+    const drifting = () => {
+      const { drift, driftHeld } = hero().dataset;
+      // One or the other, never neither: taking the animation away would send the picture back to its start.
+      expect([drift, driftHeld].filter((v) => v === '')).toHaveLength(1);
+      return drift === '';
+    };
+    const input = (type = 'pointermove') => act(() => void window.dispatchEvent(new Event(type)));
+
+    it('holds where it is while the window is unfocused or hidden or the banner is out of view', async () => {
+      await renderHero();
+      expect(drifting()).toBe(true);
+      input('blur');
+      expect(drifting()).toBe(false);
+      input('focus');
+      expect(drifting()).toBe(true);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      expect(drifting()).toBe(false);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      expect(drifting()).toBe(true);
+      intersect(hero(), false);
+      expect(drifting()).toBe(false);
+      intersect(hero(), true);
+      expect(drifting()).toBe(true);
+    });
+
+    it('takes a press for focus, but not a pointer passing over an unfocused window', async () => {
+      await renderHero();
+      for (const press of ['pointerdown', 'keydown']) {
+        input('blur');
+        input('pointermove');
+        expect(drifting()).toBe(false);
+        input(press);
+        expect(drifting()).toBe(true);
+        expect(hero().dataset['running']).toBe('true');
+      }
+    });
+
+    it('holds when the rotation rests, not before, and the next input moves it again', async () => {
+      vi.useFakeTimers();
+      await renderHero();
+      turns(5);
+      expect(drifting()).toBe(true);
+      turns(1);
+      expect(drifting()).toBe(false);
+      input();
+      expect(drifting()).toBe(true);
+    });
+
+    it('keeps moving while the slides turn, however long a round takes', async () => {
+      vi.useFakeTimers();
+      await renderHero({ dwellMs: HERO_DRIFT_IDLE_MS });
+      act(() => vi.advanceTimersByTime(HERO_DRIFT_IDLE_MS));
+      act(() => vi.advanceTimersByTime(HERO_DRIFT_IDLE_MS / 2));
+      expect(drifting()).toBe(true);
+    });
+
+    it('holds on a banner of one slide after a while without input', async () => {
+      vi.useFakeTimers();
+      await renderHero({ slides: slides(1) });
+      act(() => vi.advanceTimersByTime(HERO_DRIFT_IDLE_MS / 2));
+      input();
+      act(() => vi.advanceTimersByTime(HERO_DRIFT_IDLE_MS - 1));
+      expect(drifting()).toBe(true);
+      act(() => vi.advanceTimersByTime(1));
+      expect(drifting()).toBe(false);
+      input('keydown');
+      expect(drifting()).toBe(true);
+      act(() => vi.advanceTimersByTime(HERO_DRIFT_IDLE_MS));
+      expect(drifting()).toBe(false);
+      input('focus');
+      expect(drifting()).toBe(true);
+    });
+
+    it('holds under a pointer or focus left on the banner, where no turn is counted', async () => {
+      vi.useFakeTimers();
+      const { list } = await renderHero();
+      fireEvent.pointerEnter(hero(), { pointerType: 'mouse' });
+      expect(drifting()).toBe(true);
+      act(() => vi.advanceTimersByTime(HERO_DRIFT_IDLE_MS));
+      expect(drifting()).toBe(false);
+      input();
+      fireEvent.pointerLeave(hero(), { pointerType: 'mouse' });
+      act(() => screen.getByRole('button', { name: `Play ${list[0]!.title}` }).focus());
+      expect(drifting()).toBe(true);
+      act(() => vi.advanceTimersByTime(HERO_DRIFT_IDLE_MS));
+      expect(drifting()).toBe(false);
+    });
+
+    it('is neither moving nor held where the look, the setting or reduced motion has none', async () => {
+      const none = () => expect([hero().dataset['drift'], hero().dataset['driftHeld']]).toEqual([undefined, undefined]);
+      await renderHero({}, theme({ motion: { heroDrift: false } }));
+      none();
+      cleanup();
+      await renderHero({ motion: false });
+      none();
+      cleanup();
+      reducedMotion = true;
+      await renderHero();
+      input('blur');
+      none();
+    });
   });
 
   it('draws each of the three layouts', async () => {

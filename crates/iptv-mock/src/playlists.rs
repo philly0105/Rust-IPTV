@@ -54,8 +54,10 @@ pub(crate) fn routes() -> Router<Arc<MockState>> {
         .route("/xmltv/large.xml", get(large_xml))
 }
 
-fn guide_start() -> i64 {
-    catalog::day_start(catalog::now()) - 86_400
+/// The sample guide from yesterday on. Four UTC days, so that tomorrow evening
+/// is in it west of UTC too.
+fn current_guide(base: &str) -> String {
+    gen::xmltv_for(base, &gen::sample_channels(), catalog::now() - 86_400, 4)
 }
 
 async fn sample_m3u(Base(base): Base) -> Response {
@@ -113,11 +115,7 @@ async fn ten_k_m3u(Base(base): Base) -> Response {
 }
 
 async fn sample_xml(Base(base): Base) -> Response {
-    (
-        [(header::CONTENT_TYPE, XML_CT)],
-        gen::sample_xmltv(&base, guide_start()),
-    )
-        .into_response()
+    ([(header::CONTENT_TYPE, XML_CT)], current_guide(&base)).into_response()
 }
 
 /// Gzip-compresses `text`.
@@ -128,7 +126,7 @@ pub fn gzip(text: &str) -> Vec<u8> {
 }
 
 async fn sample_xml_gz(Base(base): Base) -> Response {
-    let body = gzip(&gen::sample_xmltv(&base, guide_start()));
+    let body = gzip(&current_guide(&base));
     ([(header::CONTENT_TYPE, "application/gzip")], body).into_response()
 }
 

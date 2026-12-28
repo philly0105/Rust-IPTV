@@ -81,6 +81,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - In the browser, a long HLS film, catch-up programme or rewind window starts sooner on a slow connection: the server compresses the playlists it rewrites, to an eighth of their size or less. Video itself is passed on as before.
 - The channel logos on the Scheduled page and on the recordings in My Videos come in one request instead of one per channel, so they show sooner over a slow connection.
 - Typing in search stays responsive while results narrow, and Live's group list, the guide toolbar and Sports cards no longer redraw when nothing in them changed.
+- On a large library, a search that finds nothing, or only finds its text inside words, no longer tests every title.
 - Release builds compile the core and its parsing, compression and image code for speed; the server binary grows from about 18.4 MB to 21.1 MB.
 - CI and release workflows use the Node 24 versions of their GitHub actions, so their runs no longer warn that Node 20 is deprecated.
 - A UI and UX pass over every screen (November 2026 audit, three rounds of fixes) covering desktop, touch tablets and phones, light and dark themes and all 19 languages:

@@ -1318,6 +1318,8 @@ async fn pause_timeout_leaves_row_consistent_and_second_pause_succeeds() {
     assert_eq!(c.get(d.id).await.status, DownloadStatus::Downloading);
     assert!(part_of(&file_path).is_file());
     lock.join().unwrap();
+    // Only the call above is meant to run out of time.
+    iptv_core::downloads::set_stop_timeout(&c.state, None);
 
     c.ok("downloads.pause", json!({"id": d.id})).await;
     let paused = c.wait_status(d.id, DownloadStatus::Paused).await;
@@ -1355,6 +1357,8 @@ async fn cancel_after_timed_out_pause_ends_canceled() {
         .expect_err("cancel times out while the lock is held");
     assert_eq!(err.code, RpcErrorCode::Timeout);
     lock.join().unwrap();
+    // Only the two calls above are meant to run out of time.
+    iptv_core::downloads::set_stop_timeout(&c.state, None);
 
     // ...and wins over the pause: the row ends canceled, not paused.
     c.ok("downloads.cancel", json!({"id": d.id})).await;

@@ -54,10 +54,28 @@ const RELEASE_CACHES_AFTER: std::time::Duration = std::time::Duration::from_secs
 async fn release_caches_when_quiet(state: std::sync::Weak<AppState>) {
     loop {
         db::used_then_quiet(RELEASE_CACHES_AFTER).await;
-        let Some(pool) = state.upgrade().map(|s| s.db.clone()) else {
+        let Some((pool, server)) = state.upgrade().map(|s| (s.db.clone(), !s.is_desktop)) else {
             return;
         };
-        let _ = tokio::task::spawn_blocking(move || db::release_caches(&pool)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            db::release_caches(&pool);
+            if server {
+                trim_malloc();
+            }
+        })
+        .await;
+    }
+}
+
+/// Gives the pages of freed memory back to the system. glibc keeps them when
+/// blocks still in use lie between them, so a web server stayed near the
+/// largest size it had ever reached. Does nothing on other allocators.
+fn trim_malloc() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: malloc_trim takes no pointers, touches only free memory and may
+    // be called from any thread.
+    unsafe {
+        libc::malloc_trim(0);
     }
 }
 

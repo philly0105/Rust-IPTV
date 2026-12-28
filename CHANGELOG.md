@@ -99,6 +99,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - serde_json is updated to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650, where crafted JSON could get past its nesting limit and overflow the stack, or come out of a RawValue as more than one value.
 - Esc closes the player at the first press right after Watch or Play opened it. A hint could come up on a player button that happened to be under the resting mouse, and took that press. A hint now waits until the mouse moves when a press has just opened the button under it.
 - A Streaming tab left open no longer draws frames for ever. The slow drift of the banner's picture holds still where it is when nobody is there (the slides rest, or nothing is pressed or moved for 90 seconds on a banner that stays on one title) and while the window is unfocused, and goes on from there when you come back. It also no longer starts over after a hidden window is shown again.
+- Movie, series and Streaming cards show their title after 2 seconds, or at once when a picture's first address fails, while the picture is still loading. When a provider's image host was dead they stayed blank and nameless for over two minutes. A slow picture still arrives and takes the title's place.
 
 ## [0.3.0] - 2026-10-29
 

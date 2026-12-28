@@ -79,6 +79,7 @@ export function CardArtwork({ view, art, width, eager }: { view: TitleView; art:
         eager={eager}
         rounded="md"
         className="svc-poster"
+        nameWhileLoading
       />
     </div>
   );

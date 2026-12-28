@@ -1,7 +1,7 @@
 /** A page's row of tools: where it is held, and what the page's scrolling keeps clear of it. */
 import { cleanup, render, screen } from '@testing-library/react';
-import { createRef, type Ref } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createRef, StrictMode, type Ref } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Ident } from '../Ident';
 import { Tools } from '../Tools';
@@ -78,6 +78,72 @@ describe('Tools', () => {
       </main>,
     );
     expect(row()).toContain('sticky');
+  });
+});
+
+describe('what the bar is told of a held row', () => {
+  const told = () => document.documentElement.hasAttribute('data-tools-stuck');
+  /** Page name -> tells its row whether the mark over it has left the page, as the browser does. */
+  const marks = new Map<string, (gone: boolean) => void>();
+  class MarkIO {
+    constructor(private readonly cb: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+    observe(mark: Element) {
+      const at = (top: number) => ({ top }) as DOMRectReadOnly;
+      marks.set(mark.parentElement!.id, (gone) => this.cb([{ isIntersecting: !gone, boundingClientRect: at(gone ? 10 : 90), rootBounds: at(74) }]));
+    }
+    disconnect() {}
+  }
+  const page = (id: string) => (
+    <div key={id} id={id}>
+      <Tools pinned />
+    </div>
+  );
+  const show = (...ids: string[]) => <main>{ids.map(page)}</main>;
+
+  beforeEach(() => {
+    marks.clear();
+    vi.stubGlobal('IntersectionObserver', MarkIO);
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ position: 'sticky', top: '-6px', paddingTop: '80px', overflowY: 'auto' } as CSSStyleDeclaration);
+  });
+
+  it('is said on <html> while the row is held, and taken back when it is let go', () => {
+    render(show('a'));
+    expect(told()).toBe(false);
+    marks.get('a')!(true);
+    expect(document.querySelector('#a [data-page-tools]')!.hasAttribute('data-stuck')).toBe(true);
+    expect(told()).toBe(true);
+    marks.get('a')!(false);
+    expect(told()).toBe(false);
+  });
+
+  it('goes with the page whose row was held', () => {
+    const { rerender } = render(show('a'));
+    marks.get('a')!(true);
+    rerender(<main />);
+    expect(told()).toBe(false);
+  });
+
+  it('holds for as long as either of two pages has a held row', () => {
+    const { rerender } = render(show('a'));
+    marks.get('a')!(true);
+    rerender(show('a', 'b'));
+    // The one that arrives is at its top: it does not speak for the one still held.
+    marks.get('b')!(false);
+    expect(told()).toBe(true);
+    // And the one that leaves does not speak for the one that is held by then.
+    marks.get('b')!(true);
+    rerender(show('b'));
+    expect(told()).toBe(true);
+    marks.get('b')!(false);
+    expect(told()).toBe(false);
+  });
+
+  it('is right where every effect runs twice', () => {
+    const { unmount } = render(<StrictMode>{show('a')}</StrictMode>);
+    marks.get('a')!(true);
+    expect(told()).toBe(true);
+    unmount();
+    expect(told()).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * Cheaper blur (Run 3 contract C5). Scans every non-test `.tsx`, `.ts` and
+ * Cheaper blur (Run 3 contract C5) and cheaper styles. Scans every non-test `.tsx`, `.ts` and
  * `.css` file under src/ for the rules below; comments are ignored.
  *
  * - poster-opacity-only: Poster's reveal animates opacity only. A blur or
@@ -18,6 +18,9 @@
  *   the tools get the page's own colour behind them once it scrolls under.
  * - glass-utilities: `.glass` has no blur, and `.glass-blur` turns into the
  *   strong glass with no blur under `prefers-reduced-transparency: reduce`.
+ * - root-has: no `:has()` on `:root`, `html` or `body`. The browser would
+ *   restyle the whole document whenever an element is added anywhere, so on
+ *   every row that scrolls in. Put the state on the element as an attribute.
  *
  * ALLOWLIST: one entry per file and rule. `pending` names the builder who
  * owns the file and is converting it; pending entries may go stale (the
@@ -35,7 +38,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Poster } from '@/ui/Poster';
 import { QUARTER_BLUR } from '@/ui/image';
 
-type Rule = 'poster-opacity-only' | 'blur-max' | 'backdrop-outside-glass-blur' | 'blur-glass-max' | 'chrome-opaque' | 'glass-utilities';
+type Rule = 'poster-opacity-only' | 'blur-max' | 'backdrop-outside-glass-blur' | 'blur-glass-max' | 'chrome-opaque' | 'glass-utilities' | 'root-has';
 
 interface Allowed {
   /** Path from the repo root, forward slashes. */
@@ -272,6 +275,13 @@ function glassUtilityViolations(): Violation[] {
   return out;
 }
 
+/** `:has()` as part of the compound that names the root or the body, in a stylesheet or a class. */
+const ROOT_HAS = /(?::root|(?<![\w.#-])(?:html|body))(?:\[[^\]]*\]|[.#][\w-]+|:(?!has\()[\w-]+(?:\([^()]*\))?)*:has\(/g;
+
+const rootHasIn = (code: string) => [...code.matchAll(ROOT_HAS)];
+
+const rootHasViolations = (): Violation[] => FILES.flatMap((f) => rootHasIn(f.code).map((m) => violation(f, 'root-has', m.index, m[0])));
+
 const allowed = (v: Violation) => ALLOWLIST.some((a) => a.file === v.file && a.rule === v.rule);
 const show = (vs: Violation[]) => vs.map((v) => `${v.file}:${v.line} [${v.rule}] ${v.text}`);
 
@@ -355,8 +365,12 @@ describe('C5 cheaper blur', () => {
     expect(show(glassUtilityViolations().filter((v) => !allowed(v)))).toEqual([]);
   });
 
+  it('never reads the contents of the page with :has() on the root', () => {
+    expect(show(rootHasViolations().filter((v) => !allowed(v)))).toEqual([]);
+  });
+
   it('every allowlist entry names a real file and still matches, unless its owner is converting it', () => {
-    const all = [...blurMaxViolations(), ...backdropViolations(), ...glassMaxViolations(), ...chromeViolations(), ...glassUtilityViolations()];
+    const all = [...blurMaxViolations(), ...backdropViolations(), ...glassMaxViolations(), ...chromeViolations(), ...glassUtilityViolations(), ...rootHasViolations()];
     for (const a of ALLOWLIST) {
       expect(FILES.some((f) => f.path === a.file), a.file).toBe(true);
       expect(a.reason.length, `${a.file} needs a reason`).toBeGreaterThan(0);
@@ -404,5 +418,12 @@ describe('C5 rule matchers', () => {
     expect(run('.x { backdrop-filter: none; filter: blur(12px); }', 'css')).toEqual([]);
     expect(run('@supports (backdrop-filter: blur(1px)) { .x { color: red; } }', 'css')).toEqual([]);
     expect(run('@utility glass-blur { @supports (backdrop-filter: blur(1px)) { backdrop-filter: blur(var(--blur-glass)); } }', 'css')).toEqual([]);
+  });
+
+  it('tells a :has() on the root from one on something small', () => {
+    const wide = [':root:has(.a) .b', "'[:root:has([data-a][data-b])_&]:opacity-0'", "html[data-theme='dark']:has(.a)", 'body.x:not(.y):has(> .z)', "'[body:has(.a)_&]:hidden'"];
+    for (const code of wide) expect(rootHasIn(code), code).toHaveLength(1);
+    const small = [":root[data-service='hulu'] [data-svc='card']:has(:focus-visible)", "html:not([data-a='true'])[data-b] .c:has(> .d)", "'group-has-[.a]/bar:hidden has-[:focus-visible]:ring-2'", '.card-body:has(svg)', "'[html[data-tools-stuck]_&]:opacity-0'"];
+    for (const code of small) expect(rootHasIn(code), code).toHaveLength(0);
   });
 });

@@ -52,6 +52,10 @@ test('a programme that plays goes on when it is asked for again, without another
     if (/\/api\/rpc\/xtream\.catchupUrl$/.test(r.url())) asked.push(r.url());
   });
   await page.goto(`/live/archive/${encodeURIComponent(sourceId)}/${encodeURIComponent(channel.ref.itemId)}`);
+  // Yesterday: just after midnight nothing of today has ended yet.
+  const yesterday = page.getByTestId('archive-page').getByRole('tablist', { name: 'Catch-up day' }).getByRole('tab').nth(1);
+  await yesterday.click();
+  await expect(yesterday).toHaveAttribute('aria-selected', 'true');
   const programs = page.getByTestId('archive-programs');
   const ended = programs.locator('[data-state="playable"]').first();
   await ended.click();

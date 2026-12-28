@@ -2096,7 +2096,10 @@ export function EpgGridPage() {
   const aimed = useRef(false);
   useEffect(() => {
     const release = () => {
+      if (!aimed.current) return;
       aimed.current = false;
+      // Once the click is through.
+      window.setTimeout(() => quickAction.current?.hold(false), 0);
     };
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
@@ -2107,6 +2110,7 @@ export function EpgGridPage() {
   }, []);
   const aimCell = useStable((channel: Channel, program: EpgProgram) => {
     aimed.current = true;
+    quickAction.current?.hold(true);
     void fetchProgramDescription(queryClient, channel.ref, program, offsetMs);
   });
   const putCursor = (row: number, program: EpgProgram | undefined) => {

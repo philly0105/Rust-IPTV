@@ -34,6 +34,8 @@ export interface QuickActionHandle {
   show(target: QuickTarget): void;
   /** `now`: the grid moves under it; else it waits for the pointer to come to it. */
   hide(now?: boolean): void;
+  /** A press on a cell is under way: one coming up under the pointer would take its release, and so its click. */
+  hold(on: boolean): void;
 }
 
 /** The way from the cell to the button crosses nothing, but a pointer can leave the cell's row on it. */
@@ -59,6 +61,7 @@ export function GuideQuickAction({
   onCatchup(channel: Channel, program: EpgProgram): void;
 }) {
   const [target, setTarget] = useState<QuickTarget | null>(null);
+  const [held, setHeld] = useState(false);
   const timer = useRef(0);
   const { index, canRecord, remindersOn, actions, t } = useProgramActionsShared();
   const { stripCountryPrefix } = useDisplayPrefs();
@@ -72,6 +75,7 @@ export function GuideQuickAction({
       if (at) setTarget(null);
       else timer.current = window.setTimeout(() => setTarget(null), LEAVE_MS);
     },
+    hold: setHeld,
   }), []);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   // The cell under the button stays lit while the pointer is on the button.
@@ -110,9 +114,10 @@ export function GuideQuickAction({
         }}
         onClick={press}
         className={cn(
-          'pointer-events-auto absolute end-2.5 inline-flex h-9.5 items-center gap-2 rounded-control ps-3.25 pe-3.75 text-body-sm font-semibold whitespace-nowrap',
+          'absolute end-2.5 inline-flex h-9.5 items-center gap-2 rounded-control ps-3.25 pe-3.75 text-body-sm font-semibold whitespace-nowrap',
           'motion-safe:animate-fade-in motion-safe:transition-[scale] motion-safe:active:scale-[0.955]',
           chosen === subjectKey(target) ? 'bg-ink text-pale' : 'on-white shadow-2 hover:halo',
+          !held && 'pointer-events-auto',
         )}
       >
         {watch ? <Play aria-hidden size={14} className="fill-current" /> : record ? <CircleDot aria-hidden size={16} className="text-live-dot" /> : <Bell aria-hidden size={16} />}

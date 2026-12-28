@@ -4,6 +4,7 @@
 //!   classification, playback command resolution, lenient field readers).
 //! - [`session`]: MAG headers, discovery, handshake/profile, token cache in
 //!   `app_state` (`stalker_token:<sourceId>`), one re-handshake on auth failure.
+//! - `big_answers`: the thread that parses and frees answers of many MB.
 //! - [`mapping`]: portal JSON -> catalog rows and model types.
 //! - [`sync`]: the importer (live + radio into the catalog; VOD and series
 //!   categories only, because VOD is paged live from the portal).
@@ -14,6 +15,7 @@
 //! `stalker_items` table, so details and playback survive resyncs and
 //! restarts. Log a request only by its `type/action` label.
 
+mod big_answers;
 pub mod mapping;
 pub mod playback;
 pub mod protocol;

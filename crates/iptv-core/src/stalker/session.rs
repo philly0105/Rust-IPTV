@@ -6,11 +6,12 @@
 //! `trace` level, never in errors or `info`/`warn` lines.
 
 use super::protocol::{self as p, Body, Probe};
-use super::Runtime;
+use super::{big_answers, Runtime};
 use crate::error::{CoreError, CoreResult};
 use crate::http::{status_error, with_retry_if};
 use crate::model::StalkerSourceConfig;
 use crate::state::AppState;
+use bytes::Bytes;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,9 @@ const ATTEMPTS: u32 = 3;
 /// Largest portal answer accepted. `get_all_channels` of a big panel is tens
 /// of MB; past this the body is not a portal answer.
 pub const MAX_BODY_BYTES: usize = 256 * 1024 * 1024;
+/// Answers over this size are parsed on the [`big_answers`] thread. This much
+/// parses in about 2 ms on a desktop core, short enough to do in place.
+const BIG_ANSWER_BYTES: usize = 256 * 1024;
 
 /// `app_state` key of a source's cached session.
 pub fn token_key(source_id: &str) -> String {
@@ -128,6 +132,15 @@ fn portal_host(u: &str) -> String {
         },
         Err(_) => u.trim().to_string(),
     }
+}
+
+/// [`p::classify_body`] of an answer, a big one on the [`big_answers`]
+/// thread.
+async fn classify(body: Bytes) -> CoreResult<Body> {
+    if body.len() <= BIG_ANSWER_BYTES {
+        return Ok(p::classify_body(&String::from_utf8_lossy(&body)));
+    }
+    big_answers::run(move || p::classify_body(&String::from_utf8_lossy(&body))).await
 }
 
 /// A request in flight: query params plus timeout.
@@ -355,8 +368,7 @@ impl StalkerClient {
                 } else {
                     crate::http::read_capped(resp, &context, MAX_BODY_BYTES).await?
                 };
-                let text = String::from_utf8_lossy(&body);
-                match p::classify_body(&text) {
+                match classify(body).await? {
                     b @ (Body::Js(_) | Body::AuthFailure(_)) => Ok(b),
                     Body::Empty => Err(CoreError::network(format!(
                         "Stalker {label}: the portal sent an empty response"

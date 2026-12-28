@@ -207,4 +207,21 @@ describe('opening Home again', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('in place of a page closed while minimized draws a row far below the window, which may have to scroll back sideways', async () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+    sessionStorage.setItem('tsrust.woken', '1');
+    try {
+      function Lists() {
+        useFreshFirstScreen();
+        return rail('far', ITEMS, true);
+      }
+      render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Lists /> }])} />);
+      await afterPaint();
+      expect(cards('far')).toHaveLength(ITEMS.length);
+    } finally {
+      sessionStorage.removeItem('tsrust.woken');
+      vi.unstubAllGlobals();
+    }
+  });
 });

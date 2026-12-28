@@ -303,7 +303,9 @@ fn keep_or_err(
     if !store::trim_ended(conn, url, window.min_stop)? {
         return Ok(None);
     }
-    store::mark_same_body(conn, url, window, etag)?;
+    if !store::mark_same_body(conn, url, window, etag)? {
+        return Ok(None);
+    }
     let row = store::source_row(conn, url)?.unwrap_or_default();
     Ok(Some(IngestStats {
         channels: row.channel_count as u64,

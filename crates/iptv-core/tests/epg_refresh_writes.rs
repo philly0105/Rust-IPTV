@@ -532,6 +532,28 @@ async fn a_cleared_guide_comes_back_from_the_same_bytes() {
     assert_eq!(s.stored().await.1, "One");
 }
 
+/// The guide can be cleared while a refresh is about to keep it (an index
+/// build in between takes a while): it is imported then, and the cleared etag
+/// stays away, or the server would answer 304 and leave the guide empty.
+#[test]
+fn a_guide_cleared_while_it_is_kept_is_imported() {
+    let window = Window::around(NOW);
+    let xml = doc(&[prog("a", NOW, NOW + 3600, "News")]);
+    let (_dir, mut conn) = db();
+    import_as(&mut conn, URL, &xml, "h", window);
+    assert!(store::same_body(&conn, URL, "h", window).unwrap());
+    store::clear_all(&mut conn).unwrap();
+    search::refresh_index(&mut conn);
+    assert!(store::trim_ended(&mut conn, URL, window.min_stop).unwrap());
+    assert!(!store::mark_same_body(&mut conn, URL, window, Some("e")).unwrap());
+    let etag: Option<String> = conn
+        .query_row("SELECT etag FROM epg_sources WHERE url = ?1", [URL], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(etag, None);
+}
+
 /// A channel's time shift is added when the guide is read, so a change of it
 /// shows after a refresh that kept the stored rows.
 #[tokio::test]

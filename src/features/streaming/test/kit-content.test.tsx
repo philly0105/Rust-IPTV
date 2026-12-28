@@ -1025,6 +1025,8 @@ describe('title grid', () => {
     const cellsOnPageOne = Array.from(grid.querySelectorAll<HTMLElement>('[role="option"]')).filter((o) => Number(o.dataset['index']) >= 20);
     for (const cell of cellsOnPageOne) expect(cell.querySelector('[data-svc="card-skeleton"]')).not.toBeNull();
 
+    // Until the first frame a scroll takes the grid's size, which jsdom gives as 0: no cell would be left.
+    await act(async () => void (await new Promise((r) => requestAnimationFrame(r))));
     act(() => grid.focus());
     fireEvent.keyDown(grid, { key: 'ArrowRight' });
     fireEvent.keyDown(grid, { key: 'ArrowRight' });

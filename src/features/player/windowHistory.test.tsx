@@ -29,7 +29,8 @@ const { PlayerDock } = await import('./components/PlayerDock');
 const { leaveFullWindow } = await import('./windowHistory');
 
 const film: PlayerSource = { url: 'http://h/m.mp4', kind: 'direct', title: 'Film', isLive: false, isRadio: false, ref: { sourceId: 'A', contentType: 'movie', itemId: '1' } };
-const settle = (ms = 40) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+// Two history steps, each a few timer ticks of about 16 ms on Windows.
+const settle = (ms = 100) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
 const back = async (): Promise<void> => {
   act(() => window.history.back());
   await settle();

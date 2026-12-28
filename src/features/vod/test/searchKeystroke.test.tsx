@@ -107,7 +107,8 @@ describe('a key in the search field', () => {
     const before = counts.rails;
     // A trailing space: the same query, so the results do not change; only the field echoes it.
     fireEvent.change(field(), { target: { value: 'black ' } });
-    await waitFor(() => expect((field() as HTMLInputElement).value).toBe('black '));
+    // Read at once: 100 ms on, the page writes the query to its address and renders once more.
+    expect((field() as HTMLInputElement).value).toBe('black ');
     expect(counts.rails - before).toBe(0);
   });
 

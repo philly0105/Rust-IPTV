@@ -7,10 +7,10 @@ import type { Download, ItemRef, ItemSnapshot } from '@/api/types';
 
 import { toggleFavoriteWithUndo } from '@/features/library/lib/favoriteToggle';
 import { useLiveProgress, type EffectiveProgress } from '@/features/library/lib/progress';
-import { captureWatched } from '@/features/library/lib/watchedUndo';
+import { captureWatched, watchedUndoAction } from '@/features/library/lib/watchedUndo';
 
 import { useSetWatched } from '../../hooks/queries';
-import { seriesWatchedTargets, watchedToastId, watchedUndoAll } from '../../lib/seriesWatched';
+import { watchedToastId } from '../../lib/seriesWatched';
 import { Button, IconButton, Menu, Skeleton, Tooltip, buttonClass, cn, useToast, errorDescription, type MenuAction, type MenuItem } from '@/ui';
 import { GHOST_ICON } from '@/ui/Button';
 
@@ -98,11 +98,11 @@ export function useWatchedToggle({ itemRef, episodeIds, series, watched, labels,
   const label = watched ? (labels?.unmark ?? t('markUnwatched')) : (labels?.mark ?? t('markWatched'));
   const toggle = async () => {
     const next = !watched;
-    const targets = episodeIds ? seriesWatchedTargets(itemRef, { episodeIds, series: !!series }) : [{ ref: itemRef }];
+    const target = { ref: itemRef, ...(episodeIds ? { episodeIds, series: !!series } : {}) };
     // The rows about to change, so Undo can put them back; without them the toast has no Undo.
-    const before = await Promise.all(targets.map((x) => captureWatched(x))).catch(() => undefined);
+    const before = await captureWatched(target).catch(() => undefined);
     setWatched.mutate(
-      { ref: itemRef, ...(episodeIds ? { episodeIds, series: !!series } : {}), watched: next },
+      { ...target, watched: next },
       {
         onSuccess: () =>
           toast({
@@ -112,7 +112,7 @@ export function useWatchedToggle({ itemRef, episodeIds, series, watched, labels,
             variant: 'success',
             ...(before
               ? {
-                  action: watchedUndoAll(targets, before, {
+                  action: watchedUndoAction(target, before, {
                     label: t('undo', { ns: 'library' }),
                     onFailed: () => toast({ title: t('undoFailed', { ns: 'library' }), variant: 'error' }),
                   }),

@@ -8,7 +8,7 @@ import { useRpcQuery } from '@/api/query';
 import { sameRef, type Episode, type ItemRef } from '@/api/types';
 import { resumePoint } from '@/features/library/lib/myvideos';
 import { playDownload } from '@/features/library/lib/playDownload';
-import { captureWatched } from '@/features/library/lib/watchedUndo';
+import { captureWatched, watchedUndoAction } from '@/features/library/lib/watchedUndo';
 import { MyListButton } from '@/features/mylist/components/MyListButton';
 import { useLockMenuItems } from '@/features/parental/lockMenu';
 import { usePlayerStore } from '@/features/player';
@@ -55,7 +55,7 @@ import { startEpisodeQueue } from '../lib/episodeQueue';
 import { cleanEpisodeTitle, episodeCode, episodeSubtitle, isWatched, offlineResumeSeconds } from '../lib/format';
 import { itemLanguage, languageName } from '../lib/language';
 import { episodeOrder, mergeSeasonEpisodes, mergeSeriesDetail, nextEpisode, previousEpisode, resumeTarget, sortSeasons, youtubeKey } from '../lib/merge';
-import { seriesWatchedTargets, seriesWatchedWrite, watchedToastId, watchedUndoAll } from '../lib/seriesWatched';
+import { seriesWatchedWrite, watchedToastId } from '../lib/seriesWatched';
 import { serviceOfCategory } from '../lib/service';
 import { useTitleLinks } from '../lib/titleLinks';
 
@@ -122,12 +122,12 @@ export function SeriesDetailPage() {
     const next = !isWatched(positions.get(ep.id));
     // L1-vod-1: the last unwatched episode also marks the series; unmarking one clears it.
     const write = seriesWatchedWrite(allEpisodeIds, positionList, { episodeIds: [ep.id], watched: next });
-    const targets = seriesWatchedTargets(ref, write);
+    const target = { ref, episodeIds: write.episodeIds, series: write.series };
     // The rows about to change, so Undo can put them back; without them the toast has no Undo.
-    const before = await Promise.all(targets.map((x) => captureWatched(x))).catch(() => undefined);
+    const before = await captureWatched(target).catch(() => undefined);
     const name = episodeCode(ep.season, ep.episode);
     setWatched.mutate(
-      { ref, episodeIds: write.episodeIds, series: write.series, watched: next },
+      { ...target, watched: next },
       {
         onSuccess: () =>
           toast({
@@ -137,7 +137,7 @@ export function SeriesDetailPage() {
             variant: 'success',
             ...(before
               ? {
-                  action: watchedUndoAll(targets, before, {
+                  action: watchedUndoAction(target, before, {
                     label: t('undo', { ns: 'library' }),
                     onFailed: () => toast({ title: t('undoFailed', { ns: 'library' }), variant: 'error' }),
                   }),

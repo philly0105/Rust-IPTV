@@ -158,6 +158,25 @@ async fn marks_from_recent_or_the_remote_follow_the_same_rule() {
 }
 
 #[tokio::test]
+async fn episodes_marked_together_follow_the_same_rule() {
+    let a = app().await;
+    let r = series("309");
+    a.episodes(&r, &["a", "b", "c"]);
+    let many = |ids: Value, watched: bool| {
+        a.call(
+            "userstate.setWatchedMany",
+            json!({"ref": r, "episodeIds": ids, "watched": watched}),
+        )
+    };
+    many(json!(["a", "b"]), true).await;
+    assert!(!a.series_watched(&r).await);
+    many(json!(["c"]), true).await;
+    assert!(a.series_watched(&r).await, "its last episode was marked");
+    many(json!(["a", "b"]), false).await;
+    assert!(!a.series_watched(&r).await);
+}
+
+#[tokio::test]
 async fn an_unknown_episode_list_never_marks_the_series() {
     let a = app().await;
     // No cached list and an unreachable provider: the write still succeeds

@@ -180,7 +180,7 @@ jobs:
       # On macOS, tauri.macos.conf.json is merged in too: only the disk image (so no .app.tar.gz
       # is uploaded beside it), an ad-hoc signature, macOS 11 or later. No other signing: no
       # certificate, no APPLE_* secrets, no TAURI_SIGNING_PRIVATE_KEY, updater JSON off.
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ github.token }}
           # tauri-action turns on the Finder script that lays out the disk image window, which

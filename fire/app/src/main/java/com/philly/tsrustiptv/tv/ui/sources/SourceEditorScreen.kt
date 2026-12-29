@@ -457,7 +457,7 @@ fun SourceEditorScreen(sourceId: String?) {
                             val saveFocus = remember { FocusRequester() }.also { focus[SAVE] = it }
                             ActionButton(
                                 stringResource(R.string.sources_editor_save), model::save,
-                                Modifier.widthIn(min = 150.dp).focusRequester(saveFocus), icon = R.drawable.ic_check,
+                                Modifier.widthIn(min = 150.dp).focusRequester(saveFocus), icon = R.drawable.ic_check, primary = true,
                             )
                             ActionButton(stringResource(R.string.sources_editor_cancel), model::back, Modifier.widthIn(min = 100.dp))
                         }
@@ -468,7 +468,7 @@ fun SourceEditorScreen(sourceId: String?) {
                     }
                     Spacer(Modifier.width(32.dp))
                     // What this type is, and a tip.
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(colors.surface).padding(18.dp)) {
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(Tsr.layout.sheet)).background(colors.surface).padding(18.dp)) {
                         IconTile(typeIcon(model.type), active = true, size = 44.dp)
                         Spacer(Modifier.height(12.dp))
                         Text(typeLabel(context, model.type), style = Tsr.type.title, fontWeight = FontWeight.SemiBold, color = colors.fg)
@@ -502,14 +502,14 @@ fun SourceEditorScreen(sourceId: String?) {
                             title = stringResource(R.string.sources_editor_ok, name),
                             text = model.resultText, progress = -1f, note = "", modifier = panel,
                         ) {
-                            ActionButton(stringResource(R.string.sources_editor_done), model::done, Modifier.defaultFocus(), icon = R.drawable.ic_check)
+                            ActionButton(stringResource(R.string.sources_editor_done), model::done, Modifier.defaultFocus(), icon = R.drawable.ic_check, primary = true)
                         }
                         else -> StatusPanel(
                             busy = false, icon = R.drawable.ic_alert, iconColor = colors.danger,
                             title = stringResource(R.string.sources_editor_failed, name),
                             text = model.resultText, progress = -1f, note = "", modifier = panel,
                         ) {
-                            ActionButton(stringResource(R.string.sources_editor_fix), model::fix, Modifier.defaultFocus(), icon = R.drawable.ic_sources_keyboard)
+                            ActionButton(stringResource(R.string.sources_editor_fix), model::fix, Modifier.defaultFocus(), icon = R.drawable.ic_sources_keyboard, primary = true)
                             if (model.canSaveAnyway) ActionButton(stringResource(R.string.sources_editor_save_anyway), model::saveAnyway)
                         }
                     }

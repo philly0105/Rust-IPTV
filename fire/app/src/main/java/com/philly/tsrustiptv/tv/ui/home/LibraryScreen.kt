@@ -1,33 +1,28 @@
-// Library (home area, a port of the Roku LibraryScreen): a screen pushed over Home (Home's Your
-// library tiles open it on one section) with sections Favorites, My List, Continue watching and
-// Recently watched, each shown as rails by kind (Channels, Movies, Series).
+// Library (home area, a port of the Roku LibraryScreen): the Library tab, with sections Favorites,
+// My List, Continue watching and Recently watched as a row of chips, each shown as rails by kind
+// (Channels, Movies, Series).
 //
-// Focus areas: the section tabs beside the title (moving along them switches sections) and the
-// rails under them (Up from the first rail returns to the tabs). It opens on the first rail when
-// the section has any. Back pops to Home from anywhere. The section it opens on is resolved and
-// shown first, then all four lists together, so switching sections is instant from then on (a
-// section chosen before that shows the wait). Store writes while the screen is on top reload it in
-// place; coming back on top with nothing changed (a menu closed, a title page left) reloads
-// nothing. Menu on a card offers its actions and Clear for the whole list, Menu on a tab offers
-// Clear; both ask first.
+// Focus areas: the section chips under the tab bar (moving along them switches sections; Up goes on
+// to the tab bar) and the rails under them (Up from the first rail returns to the chips). It opens
+// on the first rail when the section has any, and on the section it was left on. That section is
+// resolved and shown first, then all four lists together, so switching sections is instant from
+// then on (a section chosen before that shows the wait). Store writes while the screen is on top
+// reload it in place; coming back on top with nothing changed (a menu closed, a title page left)
+// reloads nothing. Menu on a card offers its actions and Clear for the whole list, Menu on a chip
+// offers Clear; both ask first.
 package com.philly.tsrustiptv.tv.ui.home
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,18 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.Home
 import com.philly.tsrustiptv.core.HomeLoad
 import com.philly.tsrustiptv.core.HomeRail
@@ -65,11 +56,10 @@ import com.philly.tsrustiptv.tv.ui.Hint
 import com.philly.tsrustiptv.tv.ui.LocalNav
 import com.philly.tsrustiptv.tv.ui.LocalScreen
 import com.philly.tsrustiptv.tv.ui.LocalScreenActive
-import com.philly.tsrustiptv.tv.ui.Navigator
-import com.philly.tsrustiptv.tv.ui.Route
 import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.ToastKind
 import com.philly.tsrustiptv.tv.ui.Tsr
+import com.philly.tsrustiptv.tv.ui.fadeInto
 import com.philly.tsrustiptv.tv.ui.isDownKey
 import com.philly.tsrustiptv.tv.ui.isRepeat
 import com.philly.tsrustiptv.tv.ui.isRightKey
@@ -84,23 +74,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Where the rails' window starts on the screen, and the first rail's y inside it. */
-private const val RAILS_TOP = 84
+private const val RAILS_TOP = 122
 private const val FIRST_RAIL_Y = 8
 
 /** The fade over rails running under the key hint footer: its height, in dp. */
 private const val FADE_H = 36
 
-/**
- * The section the next Library opens on. Route.Library has no parameters, so Home's tiles set it
- * through [openLibrary] and the screen takes it once, when it opens.
- */
-private var startTab = Home.libraryTabs[0]
-
-/** Opens Library over the current screen on section `tab` (an id of `Home.libraryTabs`). */
-fun openLibrary(nav: Navigator, tab: String) {
-    startTab = tab
-    nav.push(Route.Library)
-}
+/** The section Library was on last: the one it opens on again while the app runs. */
+private var lastTab = Home.libraryTabs[0]
 
 private fun tabLabel(tab: String): Int = when (tab) {
     "mylist" -> R.string.home_library_mylist
@@ -129,18 +110,12 @@ fun LibraryScreen() {
     val scope = rememberCoroutineScope()
     val resolver = remember { HomeResolver(app.catalog, app.cache) }
     val layout = Tsr.layout
-    val colors = Tsr.colors
 
     val change by app.store.changes.collectAsState()
     val sourcesChanged by app.store.sourcesChanged.collectAsState()
     val unlocked by app.parental.unlocked.collectAsState()
 
-    var tab by remember {
-        val first = startTab
-        // A Library opened another way starts on the first section.
-        startTab = Home.libraryTabs[0]
-        mutableStateOf(first)
-    }
+    var tab by remember { mutableStateOf(lastTab) }
     var data by remember { mutableStateOf<HomeLoad?>(null) }
     // The stamp the four lists on screen were loaded under (null until all four are).
     val loadedUnder = remember { arrayOfNulls<HomeStamp>(1) }
@@ -185,6 +160,7 @@ fun LibraryScreen() {
     fun switchTab(id: String) {
         if (id == tab) return
         tab = id
+        lastTab = id
         row = 0
         render(fresh = true)
     }
@@ -214,7 +190,8 @@ fun LibraryScreen() {
         render(fresh = false)
         if (!opened && Home.tabList(tab) in loaded.lists) {
             opened = true
-            if (sections.isNotEmpty()) focusRail(0)
+            // Opened from the tab bar, focus stays there.
+            if (sections.isNotEmpty() && !entry.railOpen) focusRail(0)
         }
     }
 
@@ -253,7 +230,7 @@ fun LibraryScreen() {
     // along a rail composes the screen again only when the label changes, not for every card.
     val okLabel by remember(actions) { derivedStateOf { states.firstOrNull { it.hasFocus }?.focused?.let(actions::okLabel) } }
     val cardLabel = okLabel
-    val backHint = Hint(stringResource(R.string.hint_back), stringResource(R.string.nav_home))
+    val backHint = Hint(stringResource(R.string.hint_back), stringResource(R.string.hint_tabs))
     // The footer keeps its hints while a menu is open over the screen.
     if (active) ScreenHints(
         *when {
@@ -290,7 +267,7 @@ fun LibraryScreen() {
     Box(
         Modifier.fillMaxSize().onKeys { key ->
             val focused = railRow()
-            // Back is the shell's: it pops to Home.
+            // Back is the shell's: it goes to the tab bar.
             when {
                 emptyFocused && !tabsFocused && key.isUpKey -> {
                     if (!key.isRepeat) focusTabs()
@@ -343,59 +320,47 @@ fun LibraryScreen() {
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(FADE_H.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, colors.bg))),
+                    .fadeInto(Tsr.wash),
             )
         }
 
-        // The title, then the section tabs on the same line.
-        Row(Modifier.offset(layout.safeX, layout.safeY), verticalAlignment = Alignment.Top) {
-            Text(
-                stringResource(R.string.nav_library), Modifier.padding(top = 3.dp),
-                style = Tsr.type.headline, color = colors.fg,
-            )
-            Spacer(Modifier.width(32.dp))
-            Row(
-                Modifier
-                    .onFocusChanged { tabsFocused = it.hasFocus }
-                    .onKeys { key ->
-                        when {
-                            key.isRightKey -> tab == Home.libraryTabs.last()
-                            key.isUpKey -> true
-                            // An empty tab may have a button under it: plain focus movement finds it.
-                            key.isDownKey -> {
-                                if (sections.isNotEmpty()) focusRail(0)
-                                sections.isNotEmpty()
-                            }
-                            else -> false
+        // The sections, under the tab bar.
+        Row(
+            Modifier
+                .offset(layout.contentX, layout.contentTop)
+                .onFocusChanged { tabsFocused = it.hasFocus }
+                .onKeys { key ->
+                    when {
+                        key.isRightKey -> tab == Home.libraryTabs.last()
+                        // An empty tab may have a button under it: plain focus movement finds it.
+                        key.isDownKey -> {
+                            if (sections.isNotEmpty()) focusRail(0)
+                            sections.isNotEmpty()
                         }
-                    }
-                    .focusGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (id in Home.libraryTabs) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ActionButton(
-                            text = stringResource(tabLabel(id)),
-                            onClick = {
-                                switchTab(id)
-                                focusRail(0)
-                            },
-                            modifier = Modifier
-                                .focusRequester(tabButtons.getValue(id))
-                                .onFocusChanged { if (it.isFocused) switchTab(id) }
-                                .defaultFocus(id == tab),
-                            selected = id == tab,
-                            onMenu = {
-                                if (sections.isNotEmpty()) {
-                                    nav.menu(context.getString(tabLabel(tab)), listOf(clearItem())) { askClear() }
-                                }
-                            },
-                        )
-                        // A bar, not colour alone, marks the current tab while the focus is elsewhere.
-                        Spacer(Modifier.height(4.dp))
-                        Box(Modifier.width(40.dp).height(3.dp).clip(RoundedCornerShape(50)).background(if (id == tab) colors.accent else Color.Transparent))
+                        else -> false
                     }
                 }
+                .focusGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (id in Home.libraryTabs) {
+                ActionButton(
+                    text = stringResource(tabLabel(id)),
+                    onClick = {
+                        switchTab(id)
+                        focusRail(0)
+                    },
+                    modifier = Modifier
+                        .focusRequester(tabButtons.getValue(id))
+                        .onFocusChanged { if (it.isFocused) switchTab(id) }
+                        .defaultFocus(id == tab),
+                    selected = id == tab,
+                    onMenu = {
+                        if (sections.isNotEmpty()) {
+                            nav.menu(context.getString(tabLabel(tab)), listOf(clearItem())) { askClear() }
+                        }
+                    },
+                )
             }
         }
 
@@ -405,7 +370,7 @@ fun LibraryScreen() {
         } else if (sections.isEmpty()) {
             Box(
                 Modifier
-                    .offset(layout.contentX, 150.dp)
+                    .offset(layout.contentX, 170.dp)
                     .width(layout.contentRight - layout.contentX)
                     .onFocusChanged { emptyFocused = it.hasFocus },
                 contentAlignment = Alignment.TopCenter,

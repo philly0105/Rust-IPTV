@@ -7,7 +7,7 @@ Tsrust IPTV: a Tauri 2 desktop app and an axum web server, both thin hosts aroun
 - Many repository rules are tests that scan the source (vitest files under `src/`, Rust files under `crates/*/tests/`). A failing one says which rule it guards: follow the rule rather than editing the test.
 - TypeScript: `pnpm typecheck`, then `pnpm vitest run <test files or folders for what you changed>`.
 - Rust: `cargo test -p <crate> --test <file>` or `--lib <module>`, `cargo clippy -p <crate> --all-targets -- -D warnings`, `cargo fmt --all`.
-- The full suites are slow. Run the tests that cover your change.
+- The full suites are slow. When your change is finished, run the tests that cover it, once. The lead agent runs the full suites once, at the very end of the job.
 
 ## Rules no check enforces
 

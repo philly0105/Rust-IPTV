@@ -32,6 +32,11 @@ ignore = [
     # replacing it across the core and mock is a separate migration. This
     # exception covers only the maintenance notice, not vulnerabilities.
     { id = "RUSTSEC-2026-0543", reason = "Chrono migration deferred; no patched release exists" },
+    # zbus is in the Linux build of the desktop app only, which does not ship:
+    # Windows, macOS and the server have none of it. The fix is in zbus 6, and
+    # the Tauri plugins (notification, opener, single-instance) and notify-rust
+    # require 5. Remove this once they take 6.
+    { id = "RUSTSEC-2026-0724", reason = "Linux desktop builds only, which do not ship; the Tauri plugins require zbus 5" },
 ]
 
 [licenses]

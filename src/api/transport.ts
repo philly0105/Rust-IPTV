@@ -116,12 +116,19 @@ function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
 }
 
+/** Desktop calls not answered yet: whoever made one goes on with the answer. */
+let unanswered = 0;
+export const callsUnanswered = (): boolean => unanswered > 0;
+
 async function callDesktop(cmd: string, args: unknown, opts?: CallOptions): Promise<unknown> {
   if (opts?.signal?.aborted) throw abortReason(opts.signal);
+  unanswered++;
   try {
     return await invoke('rpc', { cmd, args: args ?? null });
   } catch (err) {
     throw RpcError.from(err);
+  } finally {
+    unanswered--;
   }
 }
 

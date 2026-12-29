@@ -167,18 +167,33 @@ internal suspend fun takeWish(focus: () -> Unit, done: () -> Unit) {
 }
 
 /**
+ * Puts the row with focus at the top of a wall, `margin` below its edge, so every row stands where
+ * the first one does, with the next one under it and no half row above.
+ */
+@Composable
+fun rememberRowAtTop(margin: Dp): BringIntoViewSpec {
+    val px = with(LocalDensity.current) { margin.toPx() }
+    return remember(px) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = offset - px
+        }
+    }
+}
+
+/**
  * Scrolls a list only as far as it takes to show the focused item with `margin` to spare, room for
- * a card that grows on focus. On a TV the default keeps the focused item a third of the way in,
+ * a card that grows on focus (`after` below or past it). On a TV the default keeps the focused item a third of the way in,
  * which leaves part rows above and below in the two-row poster grid; with this the grid shows
  * whole rows and a page is two of them.
  */
 @Composable
-fun rememberMinimalScroll(margin: Dp): BringIntoViewSpec {
+fun rememberMinimalScroll(margin: Dp, after: Dp = margin): BringIntoViewSpec {
     val px = with(LocalDensity.current) { margin.toPx() }
-    return remember(px) {
+    val end = with(LocalDensity.current) { after.toPx() }
+    return remember(px, end) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-                super.calculateScrollDistance(offset - px, size + px * 2, containerSize)
+                super.calculateScrollDistance(offset - px, size + px + end, containerSize)
         }
     }
 }

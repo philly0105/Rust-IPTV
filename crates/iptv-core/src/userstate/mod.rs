@@ -873,6 +873,64 @@ pub fn set_watched(
     Ok(())
 }
 
+/// [`set_watched`] for several episodes of `r` and, with `series`, its own row
+/// after them, in one transaction (`userstate.setWatchedMany`): a failure or a
+/// lost connection never leaves a season half marked. The rows are stamped in
+/// the order given, so the last episode is the newest, as after watching them.
+/// Unmarking an episode also clears its series' own mark, like the single call.
+pub fn set_watched_many(
+    conn: &mut Connection,
+    r: &ItemRef,
+    episode_ids: &[String],
+    series: bool,
+    watched: bool,
+) -> CoreResult<()> {
+    validate_episode_ids(episode_ids)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for id in episode_ids {
+        set_watched(&tx, r, Some(id), watched)?;
+    }
+    if !watched && !episode_ids.is_empty() {
+        watched::clear_series_mark(&tx, r)?;
+    }
+    if series {
+        set_watched(&tx, r, None, watched)?;
+    }
+    Ok(tx.commit()?)
+}
+
+/// Undo of a watched mark (`positions.restore`): the rows of `episode_ids`
+/// and, with `item`, the item's own row go, and `rows` (what they were before,
+/// dated) come back, in one transaction. A refused row undoes nothing.
+pub fn positions_restore(
+    conn: &mut Connection,
+    r: &ItemRef,
+    episode_ids: &[String],
+    item: bool,
+    rows: &[PositionInput],
+) -> CoreResult<()> {
+    validate_episode_ids(episode_ids)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for id in episode_ids {
+        position_remove(&tx, r, Some(id))?;
+    }
+    if item {
+        position_remove(&tx, r, None)?;
+    }
+    for row in rows {
+        position_set(&tx, row)?;
+    }
+    Ok(tx.commit()?)
+}
+
+/// A blank id would name the item's own row, so a list holding one is refused.
+fn validate_episode_ids(ids: &[String]) -> CoreResult<()> {
+    if ids.iter().any(|id| id.trim().is_empty()) {
+        return Err(CoreError::invalid("episodeIds must not hold a blank id"));
+    }
+    Ok(())
+}
+
 /// Every position stored under a ref (a series: one per episode), newest first.
 pub fn positions_for_series(conn: &Connection, r: &ItemRef) -> CoreResult<Vec<PlaybackPosition>> {
     let mut stmt = conn.prepare_cached(&format!(

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -77,6 +76,7 @@ import com.philly.tsrustiptv.tv.ui.Hint
 import com.philly.tsrustiptv.tv.ui.LocalNav
 import com.philly.tsrustiptv.tv.ui.LocalScreenActive
 import com.philly.tsrustiptv.tv.ui.Navigator
+import com.philly.tsrustiptv.tv.ui.RoomLight
 import com.philly.tsrustiptv.tv.ui.Route
 import com.philly.tsrustiptv.tv.ui.ScreenHints
 import com.philly.tsrustiptv.tv.ui.ToastKind
@@ -165,7 +165,7 @@ private object RefreshAll {
 private class OptionItem(val key: String, val rowIndex: Int, val line: Int, val choices: List<SettingsChoice> = emptyList(), val lastLine: Boolean = false)
 
 /** Room on each side of the options list's content (see the list). */
-private val LIST_INSET: Dp = 6.dp
+private val LIST_INSET: Dp = 12.dp
 
 private const val ROW = -2
 private const val HEAD = -1
@@ -263,6 +263,7 @@ fun SettingsScreen() {
     // Read here, not inside the list's items, so the cards and swatches redraw when they change.
     val themeId = remember(change) { set.themeId() }
     val accentId = remember(change) { set.accentId() }
+    val seed = Tsr.accent(accentId).seed ?: RoomLight.seed
 
     val sectionFocus = remember { List(sections.size) { FocusRequester() } }
     val rowFocus = remember { HashMap<String, FocusRequester>() }
@@ -563,14 +564,12 @@ fun SettingsScreen() {
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.width(1.dp).fillMaxHeight().background(colors.edge))
             // The list reaches LIST_INSET past its content on each side: the faded edges are drawn
             // in a layer of the list's size, and a focused card at either end grows into this room.
-            Spacer(Modifier.width(11.dp - LIST_INSET))
+            Spacer(Modifier.width(24.dp - LIST_INSET))
             Column(Modifier.weight(1f)) {
                 val head = Modifier.padding(horizontal = LIST_INSET)
-                Text(sections[sectionIndex].label, head, style = Tsr.type.title, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sections[sectionIndex].label, head, style = Tsr.type.headline, color = colors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(sections[sectionIndex].lead, head, style = Tsr.type.caption, color = colors.fgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
                 key(sectionId) {
@@ -657,14 +656,14 @@ fun SettingsScreen() {
                                                 }
                                                 if (row.id == "theme") {
                                                     ThemeCard(
-                                                        choice, Tsr.palette(choice.id, accentId), current = choice.id == selected,
+                                                        choice, Tsr.palette(choice.id, seed), current = choice.id == selected,
                                                         modifier = Modifier.focusRequester(requester),
                                                         onClick = { pick("theme", choice.id) }, onFocus = onFocus,
                                                     )
                                                 } else {
                                                     val accent = Tsr.accent(choice.id)
                                                     AccentSwatch(
-                                                        choice, accent.color, accent.fg, current = choice.id == selected,
+                                                        choice, if (accent.seed == null) null else accent.color, current = choice.id == selected,
                                                         modifier = Modifier.focusRequester(requester),
                                                         onClick = { pick("accent", choice.id) }, onFocus = onFocus,
                                                     )
@@ -681,7 +680,7 @@ fun SettingsScreen() {
         }
         if (busy == "reset") {
             Box(Modifier.fillMaxSize().background(colors.scrim), contentAlignment = Alignment.Center) {
-                Spinner(Modifier.background(colors.surface2, RoundedCornerShape(10.dp)).padding(horizontal = 28.dp, vertical = 20.dp), size = 40.dp, text = set.t("set.resetting"))
+                Spinner(Modifier.background(colors.deep, RoundedCornerShape(Tsr.layout.sheet)).padding(horizontal = 28.dp, vertical = 20.dp), size = 40.dp, text = set.t("set.resetting"))
             }
         }
     }

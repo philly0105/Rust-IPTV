@@ -18,7 +18,8 @@ export function useDocumentVisible(): boolean {
 
 /**
  * Whether the window has focus, live. It starts true: a page cannot learn reliably that it opened
- * in the background, and the idle rest covers a window nobody returns to.
+ * in the background, and the idle rest covers a window nobody returns to. A press counts as focus:
+ * when an embedded frame that had it goes away, browsers send no `focus` event.
  */
 export function useWindowFocused(): boolean {
   const [focused, setFocused] = useState(true);
@@ -27,7 +28,11 @@ export function useWindowFocused(): boolean {
     const off = () => setFocused(false);
     window.addEventListener('focus', on);
     window.addEventListener('blur', off);
+    window.addEventListener('pointerdown', on, true);
+    window.addEventListener('keydown', on, true);
     return () => {
+      window.removeEventListener('pointerdown', on, true);
+      window.removeEventListener('keydown', on, true);
       window.removeEventListener('focus', on);
       window.removeEventListener('blur', off);
     };
@@ -69,6 +74,43 @@ export function useInputRest(limit: number, enabled: boolean): { resting: boolea
     }
   }, [limit]);
   return { resting: enabled && resting, countTurn };
+}
+
+/**
+ * Whether no input reached the window for `ms`. Coming back to the window (focus, or a hidden tab
+ * shown again) counts as input. One timer that looks at the last input when it fires, so a moving
+ * mouse re-arms nothing and costs no renders.
+ */
+export function useInputIdle(ms: number, enabled: boolean): boolean {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let last = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const left = last + ms - Date.now();
+      timer = left > 0 ? setTimeout(check, left) : undefined;
+      if (timer === undefined) setIdle(true);
+    };
+    const onInput = () => {
+      last = Date.now();
+      if (timer !== undefined) return;
+      setIdle(false);
+      timer = setTimeout(check, ms);
+    };
+    timer = setTimeout(check, ms);
+    for (const type of INPUT_EVENTS) window.addEventListener(type, onInput, { capture: true, passive: true });
+    window.addEventListener('focus', onInput);
+    document.addEventListener('visibilitychange', onInput);
+    return () => {
+      clearTimeout(timer);
+      for (const type of INPUT_EVENTS) window.removeEventListener(type, onInput, true);
+      window.removeEventListener('focus', onInput);
+      document.removeEventListener('visibilitychange', onInput);
+      setIdle(false);
+    };
+  }, [ms, enabled]);
+  return idle;
 }
 
 /**

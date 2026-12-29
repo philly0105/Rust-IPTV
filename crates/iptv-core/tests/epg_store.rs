@@ -590,3 +590,54 @@ async fn concurrent_refresh_of_one_url_is_rejected() {
     }
     assert!(!rt.is_running(&url));
 }
+
+/// Guide statements stay prepared. SQLite otherwise prepares each of the
+/// three again for every channel, and concurrent calls then wait for each
+/// other (`SQLITE_DBCONFIG_ENABLE_QPSG`, set by `db::configure`). Counted,
+/// not timed, on whichever pooled connections served the calls.
+#[tokio::test]
+async fn guide_reads_keep_their_statements_prepared() {
+    use iptv_core::epg::query::{
+        BEFORE_BRIEF_SQL, BEFORE_SQL, FEED_SQL, INSIDE_BRIEF_SQL, INSIDE_SQL,
+    };
+    use rusqlite::StatementStatus::{RePrepare, Run};
+
+    let e = env().await;
+    let url = e.feed_path("guide.xml");
+    let base = write_feed(Path::new(&url), "v1");
+    e.set_settings_urls(&[&url]);
+    epg::refresh_now(e.state.clone(), &url).await.unwrap();
+    let refs = [r("i-exact"), r("i-name"), r("i-fuzzy"), r("i-undeclared")];
+    let (from, to) = (
+        iptv_core::epg::query::to_rfc3339(base),
+        iptv_core::epg::query::to_rfc3339(base + 9 * 3600),
+    );
+    for with_description in [true, false] {
+        let args = json!({"refs": refs, "withDescription": with_description});
+        let on = e.call("epg.nowNext", args).await;
+        assert!(on[refs[0].key()]["now"]["title"].is_string(), "{on}");
+        let args =
+            json!({"refs": refs, "from": from, "to": to, "withDescription": with_description});
+        e.call("epg.grid", args).await;
+    }
+
+    let conns: Vec<_> = (0..iptv_core::db::POOL_MAX)
+        .map(|_| e.state.db.get().unwrap())
+        .collect();
+    for sql in [
+        FEED_SQL,
+        BEFORE_SQL,
+        INSIDE_SQL,
+        BEFORE_BRIEF_SQL,
+        INSIDE_BRIEF_SQL,
+    ] {
+        let (mut runs, mut again) = (0, 0);
+        for c in &conns {
+            let stmt = c.prepare_cached(sql).unwrap();
+            runs += stmt.get_status(Run);
+            again += stmt.get_status(RePrepare);
+        }
+        assert!(runs >= 2 * refs.len() as i32, "ran {runs} times: {sql}");
+        assert_eq!(again, 0, "prepared again in {runs} runs: {sql}");
+    }
+}

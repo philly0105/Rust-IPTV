@@ -13,6 +13,7 @@ import { trackLanguageName, type EngineTracks, type TrackOption } from '../engin
 import { classifyStreamError, rpcErrorCode } from '../errors';
 import { PLAYER_SETTINGS_PATH } from '../external';
 import { followUpPending } from '../followUp';
+import { adoptionDue, adoptsLoad, bindHandover } from '../handover';
 import { useAlternatesStore } from '../failover';
 import { setMediaCommands, useMediaStore } from '../media';
 import { bindMpvExtras, clearMpvUnavailable, markMpvUnavailable, mpvUnavailable, sendSubtitleStyle } from '../mpvExtras';
@@ -158,6 +159,8 @@ export function MpvSurface({ className }: { className?: string }) {
    * position, pause and end must not be credited to the new item.
    */
   const loadedKey = useRef<string | null>(null);
+  /** The item whose subtitle tracks `showCaptions` was last applied to (once per item). */
+  const captionsApplied = useRef<string | null>(null);
   /** Xtream archive URLs start at a programme minute; mpv's clock starts again at zero. */
   const archiveOffset = useRef(0);
   const archiveRun = useRef(0);
@@ -168,6 +171,8 @@ export function MpvSurface({ className }: { className?: string }) {
   /** Re-measures the native window (set while attached): the open menu is cut out of the video. */
   const remeasure = useRef<() => void>(() => undefined);
   const closeMenu = useCallback(() => setMenuAt(null), []);
+  /** Applies mpv's state as the attach effect does (set by it), for an item taken over from a closed page. */
+  const applyNow = useRef<(st: MpvState) => void>(() => undefined);
   /** Set inside a router: the not-found notice links to Settings (it outlives this surface). */
   const navigateRef = useRef<NavigateFunction | null>(null);
   /** Embedded mpv already failed this session: this mount hands over to the built-in player at once. */
@@ -366,8 +371,6 @@ export function MpvSurface({ className }: { className?: string }) {
     };
     /** The item whose video shape PiP last followed (a zap in PiP reshapes the window once). */
     let aspectFollowed: string | null = null;
-    /** The item whose subtitle tracks `showCaptions` was last applied to (once per item). */
-    let captionsApplied: string | null = null;
 
     const applyState = (st: MpvState, initial = false): void => {
       const prev = useMediaStore.getState().mpv;
@@ -414,8 +417,8 @@ export function MpvSurface({ className }: { className?: string }) {
       }
       // showCaptions: once the item is loaded, its first subtitle track turns on unless mpv already
       // picked one (a default or forced track). Off leaves mpv's own choice alone.
-      if (st.loaded && captionsApplied !== loadedKey.current) {
-        captionsApplied = loadedKey.current;
+      if (st.loaded && captionsApplied.current !== loadedKey.current) {
+        captionsApplied.current = loadedKey.current;
         const sub = st.tracks.find((x) => x.type === 'sub');
         if (peekSettings()?.showCaptions && sub && !st.tracks.some((x) => x.type === 'sub' && x.selected)) {
           void rpc('mpv.setProperty', { name: 'sid', value: sub.id }).catch(() => undefined);
@@ -427,6 +430,7 @@ export function MpvSurface({ className }: { className?: string }) {
       if (!src.isLive && atEnd && !wasAtEnd) handleEnded();
     };
 
+    applyNow.current = applyState;
     const unCommands = setMediaCommands({
       setQuality: () => undefined,
       setAudio: (id) => void rpc('mpv.setProperty', { name: 'aid', value: Number(id) }).catch(() => undefined),
@@ -454,6 +458,7 @@ export function MpvSurface({ className }: { className?: string }) {
       session = mine;
       ready = false;
       loadedKey.current = null;
+      captionsApplied.current = null;
       archiveRun.current++;
       archivePending.current = null;
       archiveOffset.current = 0;
@@ -462,7 +467,8 @@ export function MpvSurface({ className }: { className?: string }) {
         lastSent = null;
         lastHoles = '[]';
       }
-      const initial = surfaceBounds(el!);
+      // A video taken over is on screen: it never hides for the first layout pass.
+      const initial = adoptionDue() ? surfaceLayout(el!).bounds : surfaceBounds(el!);
       const { volume, muted } = usePlayerStore.getState();
       // The session starts at the saved volume instead of mpv's 100 %.
       rpc('mpv.attach', { bounds: initial, volume: Math.round(volume * 100), muted })
@@ -513,7 +519,7 @@ export function MpvSurface({ className }: { className?: string }) {
               const paused = archivePending.current?.paused ?? usePlayerStore.getState().status === 'paused';
               archivePending.current = { key, offset: request.offset, paused };
               loadedKey.current = null;
-              captionsApplied = null;
+              captionsApplied.current = null;
               aspectFollowed = null;
               useMediaStore.setState({ seekable: undefined, waiting: true });
               if (!paused) reportStatus('loading');
@@ -653,7 +659,20 @@ export function MpvSurface({ className }: { className?: string }) {
     // downloads: mpv connects to the provider itself, so a download holding the connection it
     // needs lets go first.
     const room = reportAnswered(src);
-    if (room) {
+    const running = useMediaStore.getState().mpv?.loaded === true;
+    if (!request && adoptsLoad(loadKey, running)) {
+      loadedKey.current = loadKey;
+      // Its subtitles are as the user left them, off included.
+      if (running) captionsApplied.current = loadKey;
+      // The page's own controls are up: the native ones go.
+      void import('@tauri-apps/api/core').then(({ invoke }) => invoke('page_took_over')).catch(() => undefined);
+      void rpc('mpv.state').then(
+        (st) => {
+          if (!stale && run === archiveRun.current && st) applyNow.current(st);
+        },
+        () => undefined,
+      );
+    } else if (room) {
       void room.then(() => {
         if (!stale) load();
       });
@@ -664,6 +683,9 @@ export function MpvSurface({ className }: { className?: string }) {
       stale = true;
     };
   }, [sessionNonce, loadKey, generation, reloadNonce, hasSource]);
+
+  // Quiet full-window playback goes on without this page (handover.ts).
+  useEffect(() => (isDesktop && !MAC_DOM_VIDEO_EVENTS ? bindHandover(() => loadedKey.current) : undefined), []);
 
   // Cut the menu out of the video as it opens, give the video back as it closes.
   useEffect(() => {

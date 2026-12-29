@@ -24,6 +24,7 @@ import { DocumentTitle, PageHead } from './PageHead';
 import { SecureContextNotice } from './SecureContextNotice';
 import { useOutletScrollMemory } from './scrollMemory';
 import { bufferPaletteKeys } from './paletteKeys';
+import { EVENTS_KEY, noteRestoring } from './pageWake';
 import { modalOpen, pageCovered, PageKeys, useShortcut, type ShortcutOptions } from './shortcuts';
 import { PLAYER_PREFETCH_DELAY_MS, scheduleIdleLoad, schedulePlayerLoad } from './idleLoad';
 import { ShellSkeleton } from './ShellSkeleton';
@@ -59,7 +60,9 @@ export const PLAYER_RESUME_KEY = 'player.resume';
 
 function playbackToRestore(): boolean {
   try {
-    return sessionStorage.getItem(PLAYER_RESUME_KEY) !== null;
+    // The second: a film in a separate player, whose footer a page opened again shows (features/player/external.ts).
+    // The third: events that woke this page, most of them for the player.
+    return [PLAYER_RESUME_KEY, 'player.external', EVENTS_KEY].some((key) => sessionStorage.getItem(key) !== null);
   } catch {
     return false;
   }
@@ -523,9 +526,7 @@ export function ShellLayout() {
     playbackRestored = true;
     // Nothing to restore: leave the player to its idle-time load.
     if (!playbackToRestore()) return;
-    void loadPlayerModule()
-      .then((m) => m.restorePlayback())
-      .catch(() => {});
+    noteRestoring(loadPlayerModule().then((m) => m.restorePlayback()));
   }, []);
 
   // The same first child in both branches, so the leaves stay mounted when the skeleton goes.

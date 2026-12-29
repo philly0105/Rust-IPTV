@@ -4,14 +4,14 @@
  * right after that frame, on the first key or press, or at once for a rail's own arrow keys.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import '@/i18n';
 
 import { installDomStubs } from '../../test/harness';
 import { DashboardRail } from '../DashboardRail';
-import { RailDeferContext, firstScreenCards, railLeastHeight, sectionsBelowFold, setFirstScreenDeferral } from '../firstScreen';
+import { RailDeferContext, firstScreenCards, railLeastHeight, sectionsBelowFold, setFirstScreenDeferral, useFreshFirstScreen } from '../firstScreen';
 
 beforeAll(installDomStubs);
 beforeEach(() => setFirstScreenDeferral(true));
@@ -22,12 +22,13 @@ afterEach(() => {
 
 const ITEMS = Array.from({ length: 20 }, (_, i) => `t${i}`);
 
-function rail(id = 'r', items: readonly string[] = ITEMS) {
+function rail(id = 'r', items: readonly string[] = ITEMS, drawWhenNear = false) {
   return (
     <DashboardRail<string>
       id={id}
       title={`Rail ${id}`}
       items={items}
+      drawWhenNear={drawWhenNear}
       getKey={(s) => s}
       cardWidth={168}
       skeletonAspect={2 / 3}
@@ -150,5 +151,77 @@ describe('without the deferral (unit tests, a later visit)', () => {
       </MemoryRouter>,
     );
     expect(cards()).toHaveLength(ITEMS.length);
+  });
+});
+
+describe('opening Home again', () => {
+  function Home() {
+    useFreshFirstScreen();
+    return rail();
+  }
+
+  it('from a link draws the first screen first again; going back to it draws every card at once', async () => {
+    const router = createMemoryRouter([
+      { path: '/', element: <Home /> },
+      { path: '/other', element: <p>other</p> },
+    ]);
+    render(<RouterProvider router={router} />);
+    await afterPaint();
+    expect(cards()).toHaveLength(ITEMS.length);
+
+    await act(() => router.navigate('/other'));
+    // The commit alone, before the frame that lets the rest mount.
+    act(() => void router.navigate('/'));
+    expect(cards()).toHaveLength(firstScreenCards(168));
+    await afterPaint();
+    expect(cards()).toHaveLength(ITEMS.length);
+
+    await act(() => router.navigate('/other'));
+    act(() => void router.navigate(-1));
+    expect(cards()).toHaveLength(ITEMS.length);
+  });
+
+  it('from a link leaves a row far below the window for later; going back to it draws that row too, for the focus it may hold', async () => {
+    // An observer that never finds anything near.
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+    try {
+      function Lists() {
+        useFreshFirstScreen();
+        return rail('far', ITEMS, true);
+      }
+      const router = createMemoryRouter([
+        { path: '/', element: <Lists /> },
+        { path: '/other', element: <p>other</p> },
+      ]);
+      render(<RouterProvider router={router} />);
+      await afterPaint();
+      expect(cards('far')).toHaveLength(0);
+      await act(() => router.navigate('/other'));
+      await act(() => router.navigate('/'));
+      await afterPaint();
+      expect(cards('far')).toHaveLength(0);
+      await act(() => router.navigate('/other'));
+      act(() => void router.navigate(-1));
+      expect(cards('far')).toHaveLength(ITEMS.length);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('in place of a page closed while minimized draws a row far below the window, which may have to scroll back sideways', async () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+    sessionStorage.setItem('tsrust.woken', '1');
+    try {
+      function Lists() {
+        useFreshFirstScreen();
+        return rail('far', ITEMS, true);
+      }
+      render(<RouterProvider router={createMemoryRouter([{ path: '/', element: <Lists /> }])} />);
+      await afterPaint();
+      expect(cards('far')).toHaveLength(ITEMS.length);
+    } finally {
+      sessionStorage.removeItem('tsrust.woken');
+      vi.unstubAllGlobals();
+    }
   });
 });

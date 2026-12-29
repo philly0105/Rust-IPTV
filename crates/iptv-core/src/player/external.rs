@@ -161,7 +161,10 @@ pub async fn open_external(
         ))
     })?;
 
-    let args = build_args(player, source, &settings);
+    let mut args = build_args(player, source, &settings);
+    if player == ExternalPlayer::Mpv {
+        super::disk_buffer::for_external(&mut args, source, &state.data_dir);
+    }
     let tracker_arc = tracker(state);
     let _launch = tracker_arc.launch.lock().await;
     if settings.player_reuse_instance {

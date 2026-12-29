@@ -14,6 +14,8 @@ export interface ImageChain {
   source: string | undefined;
   /** Every attempt failed (or there was nothing to try): show the fallback. */
   failed: boolean;
+  /** `url` is not the picture's first address: that one failed, now or lately. */
+  retry: boolean;
   /** Wire to the <img>'s onError: moves on to the next attempt. */
   onError: () => void;
 }
@@ -54,7 +56,7 @@ function startChain(
  * - State is keyed by the sources, so a new picture (a virtual row reused for
  *   another item) starts from the top and never inherits the previous one's
  *   failures.
- * - A failed URL is remembered for a few minutes (`markImageFailed`): a row
+ * - A failed URL is remembered for a while (`markImageFailed`): a row
  *   scrolled out and back in starts at the first attempt that has not failed,
  *   or at the fallback, without asking the cache and the provider again.
  * - `width` (CSS px the picture is drawn at) asks the cache for a resized copy (`imageUrl`); a
@@ -78,7 +80,7 @@ export function useImageChain(sources: readonly (string | null | undefined)[], s
     // Functional and keyed: a late error from an attempt already left behind is ignored.
     setStored((prev) => (prev.key === key && prev.step === step ? { ...prev, step: nextLive(prev.attempts, step + 1) } : prev));
   }, [key, step, currentUrl]);
-  return { url: currentUrl, source: current?.source, failed: !current, onError };
+  return { url: currentUrl, source: current?.source, failed: !current, retry: step > 0, onError };
 }
 
 /**

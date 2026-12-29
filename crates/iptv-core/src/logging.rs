@@ -15,7 +15,7 @@
 use crate::error::{CoreError, CoreResult};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use tracing_appender::non_blocking::WorkerGuard;
+use tracing_appender::non_blocking::{NonBlockingBuilder, WorkerGuard};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{fmt, EnvFilter};
@@ -26,6 +26,9 @@ pub const LOG_PREFIX: &str = "tsrust-iptv";
 pub const LOG_SUFFIX: &str = "log";
 /// Number of daily files kept.
 pub const MAX_LOG_FILES: usize = 14;
+/// Lines that wait for the log writer at most; more are dropped. Their queue
+/// is allocated whole: the default of 128,000 lines held 4 MB.
+const MAX_QUEUED_LINES: usize = 16_384;
 
 static LOGS_DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -63,7 +66,9 @@ pub fn init(data_dir: &Path) -> CoreResult<LogGuard> {
         .max_log_files(MAX_LOG_FILES)
         .build(&dir)
         .map_err(|e| CoreError::Other(anyhow::anyhow!("log appender: {e}")))?;
-    let (writer, guard) = tracing_appender::non_blocking(appender);
+    let (writer, guard) = NonBlockingBuilder::default()
+        .buffered_lines_limit(MAX_QUEUED_LINES)
+        .finish(appender);
 
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let file_layer = fmt::layer()

@@ -69,6 +69,18 @@ describe('a double click on something that plays', () => {
     expect(reached).toEqual(['click', 'click', 'click', 'dblclick']);
   });
 
+  it('ends its wait after the page is gone', () => {
+    void playFromShell(film);
+    vi.stubGlobal('window', undefined);
+    try {
+      expect(() => vi.advanceTimersByTime(700)).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    second();
+    expect(reached).toEqual(['click', 'dblclick']);
+  });
+
   it('a second press starts the wait anew', () => {
     void playFromShell(film);
     vi.advanceTimersByTime(500);

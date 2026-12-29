@@ -21,8 +21,10 @@
 //! RPC replies and the built UI are compressed for clients that accept it
 //! ([`compression`]: brotli or gzip at level 4, bodies of 1 KiB or more;
 //! precompressed `.br`/`.gz` files next to the assets win when present).
-//! The event socket, the media proxy, downloads, recordings and images are
-//! never compressed: they are streams, ranges or already-compressed media.
+//! So are the HLS playlists the media proxy rewrites
+//! ([`playlist_compression`]). Everything else is never compressed: the event
+//! socket, the proxy's segments, files and live streams, downloads, recordings
+//! and images are streams, ranges or already-compressed media.
 //!
 //! The binary (`main.rs`) parses the CLI and calls [`router`]; integration
 //! tests build a [`Server`] directly.
@@ -38,7 +40,7 @@ pub mod static_files;
 
 use axum::extract::DefaultBodyLimit;
 use axum::handler::Handler;
-use axum::http::Request;
+use axum::http::{header, Extensions, HeaderMap, Request, StatusCode, Version};
 use axum::middleware;
 use axum::routing::{any, get, post};
 use axum::Router;
@@ -77,6 +79,26 @@ pub fn compression() -> CompressionLayer<impl Predicate> {
         .and(SizeAbove::new(COMPRESS_MIN_BYTES))
         .and(NotForContentType::const_new("font/"))
         .and(NotForContentType::const_new("application/font-woff"));
+    CompressionLayer::new()
+        .quality(CompressionLevel::Precise(COMPRESS_LEVEL))
+        .compress_when(when)
+}
+
+/// Brotli/gzip for the media proxy's rewritten HLS playlists, and for nothing
+/// else it serves. Rewriting doubles a playlist, and every segment repeats the
+/// same long proxy URL: two hours of segments are about 240 kB plain, and 3 to
+/// 30 kB compressed. The encoder hands out what it has whenever the upstream
+/// pauses, so a playlist still streams, and a dropped upstream still ends the
+/// body with an error. The desktop loopback proxy has no slow link to save and
+/// mounts [`proxy::handler`] without this.
+pub fn playlist_compression() -> CompressionLayer<impl Predicate> {
+    // The proxy sets this type on what it rewrites, whatever the upstream said.
+    let when = |_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions| {
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(proxy::hls::is_playlist_content_type)
+    };
     CompressionLayer::new()
         .quality(CompressionLevel::Precise(COMPRESS_LEVEL))
         .compress_when(when)
@@ -198,7 +220,7 @@ pub fn router(server: Server) -> Router {
         .route("/rpc/{cmd}", post(api::rpc).layer(compression()))
         .route("/events", get(api::events))
         .route("/health", get(api::health))
-        .route("/proxy", get(proxy::handler))
+        .route("/proxy", get(proxy::handler).layer(playlist_compression()))
         .route("/files/{id}", get(files::handler))
         .route("/img", get(img::handler))
         // recording:

@@ -102,14 +102,20 @@ data class HomeCard(
     companion object {
         const val POSTER = "poster"
         const val CHANNEL = "channel"
+        const val WIDE = "wide"
     }
 }
 
 /** A row of cards. `kind` is set on search rails. */
 data class HomeRail(val id: String, val cardType: String, val cards: List<HomeCard>, val kind: String = "")
 
-/** The hero: `resume` says whether it continues something or shows the newest title. */
-data class HomeHero(val card: HomeCard, val resume: Boolean)
+/** Why a title or channel is at the top of Home. */
+enum class HeroWhy { RESUME, LIVE, SAVED, NEW }
+
+/** One pick for the top of Home: what it opens and why it is there. */
+data class HomeHero(val card: HomeCard, val why: HeroWhy) {
+    val resume: Boolean get() = why == HeroWhy.RESUME
+}
 
 /** What the hero's line shows of a title's details (from MovieInfo or SeriesInfo). */
 @Serializable
@@ -172,6 +178,15 @@ class Home(private val store: Store, private val parental: Parental, private val
         /** Cards in Home's Continue watching rail. */
         const val RESUME_MAX = 60
 
+        /** The rows of Home that are made from more than one list ([homeRows]). */
+        const val UP_NEXT = "upNext"
+        const val ON_NOW = "onNow"
+
+        /** Half-watched titles and favourite channels in Up next, and the picks at the top of Home. */
+        const val NEXT_TITLES = 6
+        const val NEXT_CHANNELS = 8
+        const val PICKS = 6
+
         /** The Store lists Home's rails are made from. */
         val homeLists = listOf(RESUME, FAV_LIVE, HISTORY, MYLIST)
 
@@ -190,11 +205,15 @@ class Home(private val store: Store, private val parental: Parental, private val
         const val RAIL_HEADER = 32
 
         /**
-         * "poster": 2:3 (110x165) with title and subtitle under it; "channel": a tile with logo,
-         * name, what's on. Seven posters or five tiles fit the 864 dp content width.
+         * "poster": 2:3 (110x165), the focused one's title under it; "channel": a 16:9 card of the
+         * channel (160x90) with what's on and its name under it; "wide": the same, larger (201x113),
+         * for Up next. Seven posters, five channels or four wide cards fit the 864 dp content width.
          */
-        fun cardMetrics(cardType: String): CardMetrics =
-            if (cardType == HomeCard.CHANNEL) CardMetrics(160, 96, 96, 174) else CardMetrics(110, 165, 205, 124)
+        fun cardMetrics(cardType: String): CardMetrics = when (cardType) {
+            HomeCard.CHANNEL -> CardMetrics(160, 90, 138, 176)
+            HomeCard.WIDE -> CardMetrics(201, 113, 161, 221)
+            else -> CardMetrics(110, 165, 190, 125)
+        }
 
         /** A rail's height: title, gap, cards. */
         fun railHeight(cardType: String): Int = RAIL_HEADER + cardMetrics(cardType).total
@@ -286,15 +305,67 @@ class Home(private val store: Store, private val parental: Parental, private val
             else -> ""
         }
 
-        /** The hero: the top Continue watching card, else the newest Recently added title. */
-        fun pickHero(rails: List<HomeRail>): HomeHero? {
-            rails.firstOrNull { it.id == RESUME }?.cards?.firstOrNull()?.let { return HomeHero(it, true) }
-            var best: HomeCard? = null
-            for (id in listOf("recentMovie", "recentSeries")) {
-                val first = rails.firstOrNull { it.id == id }?.cards?.firstOrNull() ?: continue
-                if (best == null || first.added > best.added) best = first
+        /** The first of [pickHeroes]: the top Continue watching card, else the newest title. */
+        fun pickHero(rails: List<HomeRail>): HomeHero? = pickHeroes(rails).firstOrNull()
+
+        /**
+         * What the top of Home offers, at most [PICKS] of `rails` ([homeRails]): the title half
+         * watched last, or the newest one when there is none; then in turn something new, a
+         * favourite channel, a title of My List and the other half-watched ones. Nothing twice.
+         */
+        fun pickHeroes(rails: List<HomeRail>): List<HomeHero> {
+            fun of(id: String) = rails.firstOrNull { it.id == id }?.cards ?: emptyList()
+            val resume = of(RESUME).map { HomeHero(it, HeroWhy.RESUME) }
+            val movies = of("recentMovie")
+            val series = of("recentSeries")
+            val seriesFirst = (series.firstOrNull()?.added ?: -1) > (movies.firstOrNull()?.added ?: -1)
+            val new = (if (seriesFirst) takingTurns(series, movies) else takingTurns(movies, series)).map { HomeHero(it, HeroWhy.NEW) }
+            val live = (of(FAV_LIVE) + of(HISTORY)).map { HomeHero(it, HeroWhy.LIVE) }
+            val saved = of(MYLIST).filter { !it.watched }.map { HomeHero(it, HeroWhy.SAVED) }
+            val rounds = listOf(resume, new, live, saved)
+            val out = LinkedHashMap<String, HomeHero>()
+            var i = 0
+            while (out.size < PICKS && rounds.any { i < it.size }) {
+                for (list in rounds) {
+                    val pick = list.getOrNull(i) ?: continue
+                    if (out.size < PICKS) out.putIfAbsent(pick.card.key, pick)
+                }
+                i++
             }
-            return best?.let { HomeHero(it, false) }
+            return out.values.toList()
+        }
+
+        /** The two lists as one, an entry of each in turn, `first`'s first; the longer one's rest ends it. */
+        fun <T> takingTurns(first: List<T>, second: List<T>): List<T> {
+            val out = ArrayList<T>(first.size + second.size)
+            for (i in 0 until maxOf(first.size, second.size)) {
+                first.getOrNull(i)?.let(out::add)
+                second.getOrNull(i)?.let(out::add)
+            }
+            return out
+        }
+
+        /**
+         * The rows Home shows, in order, from its rails ([homeRails]), empty ones included:
+         * - Up next: half-watched titles and favourite channels, taking turns.
+         * - On now: the other favourite channels, then the ones watched last. No channel twice.
+         * - New movies, new shows, My List.
+         *
+         * A card keeps the list it came from (`listId`), which decides its menu and what zapping
+         * walks through.
+         */
+        fun homeRows(rails: List<HomeRail>): List<HomeRail> {
+            fun of(id: String) = rails.firstOrNull { it.id == id }?.cards ?: emptyList()
+            val favorites = of(FAV_LIVE)
+            val next = favorites.take(NEXT_CHANNELS)
+            val shown = next.mapTo(HashSet()) { it.key }
+            return listOf(
+                HomeRail(UP_NEXT, HomeCard.WIDE, takingTurns(of(RESUME).take(NEXT_TITLES), next)),
+                HomeRail(ON_NOW, HomeCard.CHANNEL, (favorites.drop(NEXT_CHANNELS) + of(HISTORY)).filter { shown.add(it.key) }),
+                HomeRail("recentMovie", HomeCard.POSTER, of("recentMovie")),
+                HomeRail("recentSeries", HomeCard.POSTER, of("recentSeries")),
+                HomeRail(MYLIST, HomeCard.POSTER, of(MYLIST)),
+            )
         }
 
         /** One details request per missing movie or parent series, even with several saved episodes. */
@@ -516,8 +587,8 @@ class Home(private val store: Store, private val parental: Parental, private val
     }
 
     /**
-     * Home's rails in screen order (empty ones included; the screen hides them). `data` is the
-     * resolver's answer for lists resume, favLive, history and mylist.
+     * The rails Home is made from (empty ones included): [homeRows] arranges them for the screen.
+     * `data` is the resolver's answer for lists resume, favLive, history and mylist.
      */
     fun homeRails(data: HomeLoad): List<HomeRail> = listOf(
         HomeRail(RESUME, HomeCard.POSTER, cards(RESUME, data.lists[RESUME], railLimits.getValue(RESUME))),
@@ -643,7 +714,7 @@ class Home(private val store: Store, private val parental: Parental, private val
 
     // ---- hero ------------------------------------------------------------------------------------
 
-    /** The hero's buttons. */
+    /** The hero's buttons, the main one first. */
     fun heroActions(card: HomeCard): List<HomeAction> = when (card.kind) {
         Kind.EPISODE ->
             if (card.episode == null) {
@@ -659,7 +730,7 @@ class Home(private val store: Store, private val parental: Parental, private val
             if (card.position > 0) HomeAction("resume", HomeLabel.RESUME, "play") else HomeAction("play", HomeLabel.PLAY, "play"),
             HomeAction("details", HomeLabel.DETAILS, "info"),
         )
-        else -> listOf(HomeAction("play", HomeLabel.WATCH, "play"))
+        else -> listOf(HomeAction("play", HomeLabel.WATCH, "play"), HomeAction("openLive", HomeLabel.OPEN_LIVE, "live"))
     }
 
     /**

@@ -819,9 +819,21 @@ async fn a_dead_address_is_skipped_and_never_taken_for_a_refusal() {
     // five seconds, and its request goes out after the close grace.
     tokio::time::sleep(Duration::from_secs(4)).await;
     c.drain_events();
-    let stats = c
+    let mut stats = c
         .collect("downloads.stats", d.id, Duration::from_secs(6))
         .await;
+    // A breakdown taken while a connection is reopened shows the other one
+    // alone: the next ones show both again.
+    let two = |s: &Value| s["connections"].as_array().is_some_and(|c| c.len() == 2);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut both = stats.last().is_some_and(two);
+    while !both && Instant::now() < deadline {
+        let more = c
+            .collect("downloads.stats", d.id, Duration::from_millis(500))
+            .await;
+        both = more.last().is_some_and(two);
+        stats.extend(more);
+    }
     panel.set_speed(1, 1024);
     let path = c.completed(d.id).await;
     dl_panel::is_exact(1, size, &path).unwrap();
@@ -832,8 +844,7 @@ async fn a_dead_address_is_skipped_and_never_taken_for_a_refusal() {
             "fell to one connection: {notes:?}"
         );
     }
-    let last = stats.last().expect("a breakdown");
-    assert_eq!(last["connections"].as_array().unwrap().len(), 2, "{last}");
+    assert!(both, "one connection never came back: {stats:?}");
 }
 
 /// The mirror search runs again while no mirror serves the transfer: B
@@ -1969,10 +1980,11 @@ struct LagRun {
 }
 
 /// A learned limit of 3 on a panel that enforces 3 and counts a closed
-/// body for `lag` more, its 64 MiB at 1 MiB/s per connection. With
-/// `lower`, the transfer's third connection is fast (it ends long before
-/// the other two), and once it is open the panel takes only 2 (another
-/// device took one). Runs the download to completion.
+/// body for `lag` more, its 64 MiB at 1 MiB/s per connection. The
+/// transfer's third connection is fast: it ends long before the other two,
+/// so its replacement is asked for right after a close. With `lower`, the
+/// panel takes only 2 once it is open (another device took one). Runs the
+/// download to completion.
 async fn lag_run(seed: u64, tag: &str, lag: Duration, lower: bool) -> LagRun {
     let c = xctx().await;
     let panel = Panel::spawn(seed).await;
@@ -1985,11 +1997,13 @@ async fn lag_run(seed: u64, tag: &str, lag: Duration, lower: bool) -> LagRun {
     add_movie(&c.state, &s, 1, "Movie 1", None, "mp4").await;
     learned_limit(&c, &s, 3, 1).await;
     let d = c.start_movie(&s, 1, &panel.movie_url(1)).await;
+    until("two connections", || panel.open() == 2).await;
+    panel.set_speed(1, 16 * 1024);
+    until("three connections", || panel.open() == 3).await;
     if lower {
-        until("two connections", || panel.open() == 2).await;
-        panel.set_speed(1, 16 * 1024);
-        until("three connections", || panel.open() == 3).await;
         panel.set_enforced(2);
+    } else {
+        panel.set_speed(1, 1024);
     }
     let t0 = Instant::now();
     let deadline = t0 + Duration::from_secs(300);

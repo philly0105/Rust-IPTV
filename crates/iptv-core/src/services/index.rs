@@ -17,7 +17,8 @@
 //! change touched, and for all of them after a source removal the cascades
 //! carried out (noticed through a digest of the state rows). The same pass
 //! writes `service_keys`, one row per title with its preferred copy, which
-//! is what pages read.
+//! is what pages read. A parental item lock moves no key and no preference:
+//! it only flips flags, which are written in place.
 
 use super::catalogue::{match_group, FacetSet, ServiceFacet, ServiceId};
 use crate::catalog::language;
@@ -108,7 +109,7 @@ fn quality_rank(facets: FacetSet) -> i64 {
 }
 
 /// The copy preference as one integer, lower first: language, quality,
-/// source order, category position, item position. One number lets the
+/// source order, category position, place in the category. One number lets the
 /// de-duplicating query pick each title's copy with a single `min()`.
 fn rank(lang: Option<&str>, facets: FacetSet, source: i64, category: i64, item: i64) -> i64 {
     (language_rank(lang) << 60)
@@ -360,7 +361,8 @@ fn state_rows(conn: &Connection) -> CoreResult<BTreeMap<(String, ContentType), S
     Ok(out)
 }
 
-/// Digest of the state rows that year resolution depends on.
+/// Digest of the state rows the resolution pass depends on: what the copies
+/// were built from and the source order their preference holds.
 fn pairs_digest(conn: &Connection) -> CoreResult<i64> {
     let mut h = Fnv::new();
     for ((source, ct), (version, facts)) in state_rows(conn)? {
@@ -369,9 +371,16 @@ fn pairs_digest(conn: &Connection) -> CoreResult<i64> {
             .int(version)
             .int(facts.stamp.unwrap_or(i64::MIN))
             .int(i64::from(facts.stamp.is_some()))
-            .int(facts.categories);
+            .int(facts.categories)
+            .int(facts.source_position);
     }
     Ok(h.value())
+}
+
+/// True when the last resolution pass saw the copies as they are now, but for
+/// their locks: no rebuild or move committed since.
+fn keys_resolved(conn: &Connection) -> CoreResult<bool> {
+    Ok(stored_digest(conn)? == Some(pairs_digest(conn)?))
 }
 
 fn stored_digest(conn: &Connection) -> CoreResult<Option<i64>> {
@@ -461,7 +470,7 @@ fn plan(conn: &Connection) -> CoreResult<Plan> {
     }
     // A state row with no source behind it is gone with the source's
     // cascade; anything else left over means the digest decides.
-    plan.resolve = stored_digest(conn)? != Some(pairs_digest(conn)?);
+    plan.resolve = !keys_resolved(conn)?;
     Ok(plan)
 }
 
@@ -535,10 +544,15 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
         all: plan.resolve,
         ..Touched::default()
     };
+    // The pairs as this run last left them. A source removed between two of
+    // its transactions takes its copies along but not their titles, and may
+    // have fed services no pair here touches.
+    let mut seen = stored_digest(conn)?;
     let _handing = crate::db::handing_over();
     let mut began = None;
     for (source, ct, action) in &plan.pairs {
         let tx = begin(conn, &mut began)?;
+        touched.all |= seen != Some(pairs_digest(&tx)?);
         // The catalog may have moved since the check: read the facts again
         // under the write lock, so the state row matches the rows written.
         let Some(facts) = pair_facts(&tx, source, *ct)? else {
@@ -546,6 +560,15 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
             touched.all = true;
             continue;
         };
+        // Locks decide no title key and no preferred copy, and [`relock`]
+        // writes every flag that flips, so on resolved keys the pass would
+        // read and rewrite whole services to the same rows. Keys another pair
+        // left unresolved, in this run or an interrupted one, get the pass.
+        if *action == Action::Relock && keys_resolved(&tx)? {
+            relock(&tx, source, *ct)?;
+            tx.commit()?;
+            continue;
+        }
         // The services the pair fed before and feeds after.
         touched.services.extend(pair_services(&tx, source, *ct)?);
         match action {
@@ -562,11 +585,13 @@ pub fn refresh(conn: &mut Connection) -> CoreResult<RefreshReport> {
             }
         }
         touched.services.extend(pair_services(&tx, source, *ct)?);
+        seen = Some(pairs_digest(&tx)?);
         tx.commit()?;
     }
     let tx = begin(conn, &mut began)?;
-    report.years_resolved = resolve_keys(&tx, &touched)?;
     let digest = pairs_digest(&tx)?;
+    touched.all |= seen != Some(digest);
+    report.years_resolved = resolve_keys(&tx, &touched)?;
     tx.execute(
         "INSERT INTO service_index_meta (id, pairs) VALUES (1, ?1)
          ON CONFLICT (id) DO UPDATE SET pairs = excluded.pairs",
@@ -698,8 +723,9 @@ fn rebuild_pair(
         "INSERT INTO service_groups (source_id, content_type, category_id, service, facets, lang) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let mut items = tx.prepare_cached(
-        "SELECT item_id, title, year, rating, added, backdrop_url, position
-         FROM items WHERE source_id = ?1 AND content_type = ?2 AND category_id = ?3",
+        "SELECT item_id, title, year, rating, added, backdrop_url
+         FROM items WHERE source_id = ?1 AND content_type = ?2 AND category_id = ?3
+         ORDER BY position",
     )?;
     // The key starts as the base and the year resolution would give a copy
     // on its own (its title's year, else its provider's), and each copy as
@@ -732,6 +758,10 @@ fn rebuild_pair(
         };
         let category = language::category_verdict(name);
         let mut rows = items.query(params![source_id, ct.as_str(), category_id])?;
+        // The item's place in its group, not its stored position: a refresh
+        // may leave large gaps between those (`catalog::diff`), and the rank
+        // has 24 bits for it.
+        let mut place = 0i64;
         while let Some(r) = rows.next()? {
             let item_id: String = r.get(0)?;
             let title: String = r.get(1)?;
@@ -759,13 +789,8 @@ fn rebuild_pair(
             // `language::is_non_english(title, Some(name))`, with its
             // category half read once per group.
             let non_english = language::combine(language::title_verdict(&title), category);
-            let rank = rank(
-                m.lang,
-                m.facets,
-                facts.source_position,
-                *position,
-                r.get(6)?,
-            );
+            let rank = rank(m.lang, m.facets, facts.source_position, *position, place);
+            place += 1;
             let locked = locked_ids.contains(&item_id);
             titles += insert_copy.execute(params![
                 i64::from(m.service.index()),
@@ -837,7 +862,9 @@ fn write_locks(
 
 /// Flags the copies of one pair after its parental item locks changed:
 /// only copies whose flag flips are written, with the title row and the
-/// other copies of a title whose preferred copy flipped.
+/// other copies of a title whose preferred copy flipped. [`refresh`] relies on
+/// it alone when the title keys are resolved: every column that repeats a
+/// lock must be written here.
 fn relock(tx: &Transaction<'_>, source_id: &str, ct: ContentType) -> CoreResult<()> {
     write_locks(tx, source_id, ct)?;
     let flipped: Vec<(i64, i64, String, i64, i64, bool)> = {

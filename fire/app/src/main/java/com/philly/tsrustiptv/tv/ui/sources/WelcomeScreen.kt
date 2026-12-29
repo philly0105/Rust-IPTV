@@ -101,7 +101,7 @@ fun WelcomeScreen() {
             .fillMaxSize()
             // A soft glow of the accent behind the title, in every theme's own colours.
             .drawBehind {
-                val glow = colors.accent.copy(alpha = if (colors.isLight) 0.18f else 0.12f)
+                val glow = colors.light.copy(alpha = 0.3f)
                 drawRect(Brush.radialGradient(listOf(glow, Color.Transparent), center = Offset(size.width / 2, size.height * 0.22f), radius = size.width * 0.45f))
             }
             .padding(horizontal = Tsr.layout.safeX, vertical = Tsr.layout.safeY),

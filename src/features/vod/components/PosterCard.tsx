@@ -227,7 +227,7 @@ function PosterCardBody({
       {/* A locked title stays shut: its card would tell what the PIN is there to keep. */}
       <div data-open-art={locked || !opens ? undefined : ''} className={cn(CARD_ART, 'group/art', active && CARD_ART_CURSOR)}>
         {/* The frame's ring is the edge; the poster's own hairline would double it. */}
-        <Poster src={posterUrl} sourceId={artSourceId} alt="" label={title} aspect="poster" className="after:hidden" fallback={<NameTile title={title} />} />
+        <Poster src={posterUrl} sourceId={artSourceId} alt="" label={title} aspect="poster" className="after:hidden" fallback={<NameTile title={title} />} nameWhileLoading />
         {(badge || locked) && (
           <div aria-hidden className="pointer-events-none absolute start-2 top-2 flex min-w-0 max-w-[calc(100%-1rem)] gap-1">
             {locked && <LockedChip testId="poster-locked" />}

@@ -137,6 +137,30 @@ test.describe.serial('keyboard shortcuts', () => {
     await expect(playerStrip(page)).toContainText('Sky News');
   });
 
+  test('the first Escape closes the player that a press opened with a control under the pointer', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.goto(`/s/${sourceId}/live`);
+    const watch = page.getByTestId('live-hero-watch');
+    await expect(watch).toBeVisible();
+    // Where the player has Favorite in this window. How far down Watch is depends on the programme's title.
+    await page.addStyleTag({ content: '[data-testid="live-hero-watch"] { position: fixed !important; left: 60px !important; top: 330px !important; z-index: 99 }' });
+    const pressed = (await watch.boundingBox())!;
+    await watch.click();
+    const favorite = fullWindow(page).locator('[data-ctl="favorite"]');
+    await expect(favorite).toBeVisible();
+    const under = (await favorite.boundingBox())!;
+    const [x, y] = [pressed.x + pressed.width / 2, pressed.y + pressed.height / 2];
+    expect(x > under.x && x < under.x + under.width && y > under.y && y < under.y + under.height, 'Favorite is under the pointer').toBe(true);
+    // Longer than a tooltip takes to show.
+    await page.waitForTimeout(1000);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(fullWindow(page)).toBeHidden();
+    await expect(playerStrip(page)).toBeVisible();
+    await playerStrip(page).getByRole('button', { name: 'Close player' }).click();
+    await expect(playerStrip(page)).toBeHidden();
+  });
+
   test('a radio station plays in the strip: the page pauses it, and shift+f gives it no window', async ({ page }) => {
     await page.goto(`/s/${sourceId}/radio`);
     const watch = page.getByTestId('live-hero').getByTestId('live-hero-watch');

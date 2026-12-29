@@ -7,6 +7,7 @@ import i18next from 'i18next';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { RpcArgs } from '@/api/transport';
 import type { ItemRef, PlaybackPosition } from '@/api/types';
 import library from '@/i18n/en/library.json';
 import vod from '@/i18n/en/vod.json';
@@ -47,7 +48,7 @@ void i18n.use(initReactI18next).init({
   initAsync: false,
 });
 
-/** The core's position table in miniature: setWatched, remove and dated set (newer only). */
+/** The core's position table in miniature: setWatched(Many) and restore. */
 let rows: PlaybackPosition[] = [];
 const key = (r: { ref: ItemRef; episodeId?: string }) => `${r.ref.itemId}|${r.episodeId ?? ''}`;
 const NOW = '2026-10-12T12:00:00.000Z';
@@ -57,22 +58,24 @@ function installCore() {
   };
   rpc.handlers['positions.get'] = (a) => rows.find((r) => key(r) === key(a as PlaybackPosition)) ?? null;
   rpc.handlers['positions.forSeries'] = (a) => rows.filter((r) => r.ref.itemId === (a as { ref: ItemRef }).ref.itemId);
-  rpc.handlers['positions.remove'] = (a) => drop(a as PlaybackPosition);
-  rpc.handlers['userstate.setWatched'] = (raw) => {
-    const a = raw as { ref: ItemRef; episodeId?: string; watched: boolean };
+  const mark = (a: { ref: ItemRef; episodeId?: string; watched: boolean }) => {
     const old = rows.find((r) => key(r) === key(a));
     drop(a);
     if (!a.watched) return;
     const at = old?.durationSeconds ?? old?.positionSeconds ?? 0;
     rows.push({ ...(old ?? { ref: a.ref, ...(a.episodeId ? { episodeId: a.episodeId } : {}) }), positionSeconds: at, watched: true, updatedAt: NOW } as PlaybackPosition);
   };
-  rpc.handlers['positions.set'] = (raw) => {
-    const a = raw as PlaybackPosition & { updatedAt?: string; watched?: boolean };
-    const old = rows.find((r) => key(r) === key(a));
-    const updatedAt = a.updatedAt ?? NOW;
-    if (old && a.updatedAt && Date.parse(a.updatedAt) <= Date.parse(old.updatedAt)) return;
-    drop(a);
-    rows.push({ ...a, watched: a.watched ?? false, updatedAt });
+  rpc.handlers['userstate.setWatched'] = (a) => mark(a as { ref: ItemRef; watched: boolean });
+  rpc.handlers['userstate.setWatchedMany'] = (raw) => {
+    const { ref, episodeIds, series, watched } = raw as RpcArgs<'userstate.setWatchedMany'>;
+    for (const episodeId of episodeIds) mark({ ref, episodeId, watched });
+    if (series) mark({ ref, watched });
+  };
+  rpc.handlers['positions.restore'] = (raw) => {
+    const { ref, episodeIds, item, rows: back } = raw as RpcArgs<'positions.restore'>;
+    for (const episodeId of episodeIds ?? []) drop({ ref, episodeId });
+    if (item) drop({ ref });
+    rows.push(...back.map((r) => ({ ref, ...r })));
   };
 }
 
@@ -145,6 +148,35 @@ describe('Mark watched / unwatched Undo (D33)', () => {
     await waitFor(() => expect(sorted(rows)).toEqual(sorted([e1, e2, other])));
     // e3 had no row before, and none is left behind.
     expect(rows.some((r) => r.episodeId === 'e3')).toBe(false);
+  });
+
+  it('a whole series is marked by one request and undone by one, its own mark included', async () => {
+    const ids = Array.from({ length: 180 }, (_, i) => `e${i + 1}`);
+    const half: PlaybackPosition = { ref: show, episodeId: 'e7', positionSeconds: 300, durationSeconds: 1200, watched: false, updatedAt: '2026-10-03T10:00:00.000Z' };
+    rows = [half];
+    renderMenu({ itemRef: show, episodeIds: ids, series: true, watched: false });
+    await choose('Mark as watched');
+    await waitFor(() => expect(lastToast()?.action?.label).toBe('Undo'));
+    expect(rows).toHaveLength(181);
+    expect(rpc.calls.map((c) => c.cmd)).toEqual(['positions.forSeries', 'userstate.setWatchedMany']);
+
+    rpc.calls.length = 0;
+    lastToast()!.action!.onClick();
+    await waitFor(() => expect(rows).toEqual([half]));
+    expect(rpc.calls.map((c) => c.cmd)).toEqual(['positions.restore']);
+  });
+
+  it('an Undo the core refuses says so, and the mark stays', async () => {
+    rows = [];
+    renderMenu({ itemRef: show, episodeIds: ['e1'], watched: false });
+    await choose('Mark as watched');
+    await waitFor(() => expect(lastToast()?.action?.label).toBe('Undo'));
+    rpc.handlers['positions.restore'] = () => {
+      throw new Error('offline');
+    };
+    lastToast()!.action!.onClick();
+    await waitFor(() => expect(lastToast()).toMatchObject({ title: library.undoFailed, variant: 'error' }));
+    expect(rows).toHaveLength(1);
   });
 
   it('Undo refreshes My List and the grid pages Hide watched filters, not only positions', async () => {

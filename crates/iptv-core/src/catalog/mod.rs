@@ -3,13 +3,15 @@
 //!
 //! Writers: [`replace_catalog`] (one content type) and [`CatalogWriter`] (any
 //! set of content types inside a caller-owned transaction; the m3u importer
-//! uses it to write live, radio and movies in one streaming pass).
+//! uses it to write live, radio and movies in one streaming pass). A refresh
+//! that changes little is written as a [`diff::CatalogPatch`] instead.
 //! Readers: [`categories`], [`query`], [`get`], [`search`] plus the helpers
 //! behind the rpc commands (neighbors, channel by number, recently added,
 //! same title). The rpc readers take an optional parental [`Hide`] filter.
 //! Channels hidden by a channel edit leave every reader and count, and custom
 //! names are applied by the rpc layer.
 
+pub(crate) mod diff;
 pub mod language;
 // Live TV quality filter: stored channel quality and its clauses.
 pub mod quality;
@@ -32,8 +34,9 @@ use crate::model::{
 };
 use crate::parental::{self, Hide};
 use crate::state::AppState;
-use rusqlite::types::Value as SqlValue;
+use rusqlite::types::{ToSqlOutput, Value as SqlValue, ValueRef};
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -426,7 +429,129 @@ impl NamedRow {
 // Writer
 // ---------------------------------------------------------------------------
 
-const INSERT_ITEM_SQL: &str = "INSERT OR IGNORE INTO items (source_id, content_type, item_id, category_id, title, title_base, number, logo_url, poster_url, backdrop_url, rating, added, year, epg_channel_id, url, container_extension, is_radio, archive_hours, extra_json, position, non_english, quality) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)";
+/// The columns of an `items` row besides its key and its position, in the
+/// order of [`stored_values`]. A new column of the table belongs here too:
+/// a refresh finds out what changed by comparing exactly these.
+pub(crate) const VALUE_COLUMNS: [&str; 18] = [
+    "category_id",
+    "title",
+    "title_base",
+    "number",
+    "logo_url",
+    "poster_url",
+    "backdrop_url",
+    "rating",
+    "added",
+    "year",
+    "epg_channel_id",
+    "url",
+    "container_extension",
+    "is_radio",
+    "archive_hours",
+    "extra_json",
+    "non_english",
+    "quality",
+];
+/// Index of `number` in [`VALUE_COLUMNS`].
+const NUMBER: usize = 3;
+
+/// The key, the position, then [`VALUE_COLUMNS`].
+const INSERT_ITEM_SQL: &str = "INSERT OR IGNORE INTO items (source_id, content_type, item_id, position, category_id, title, title_base, number, logo_url, poster_url, backdrop_url, rating, added, year, epg_channel_id, url, container_extension, is_radio, archive_hours, extra_json, non_english, quality) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)";
+
+/// What the stored columns hold beyond the importer's own fields.
+struct RowFacts<'a> {
+    title_base: Option<Cow<'a, str>>,
+    year: Option<i64>,
+    /// [`language::title_verdict`] of the title.
+    verdict: i64,
+    quality: i64,
+}
+
+impl<'a> RowFacts<'a> {
+    fn of(item: &'a ItemRow) -> Self {
+        let (title_base, year) = match (&item.title_base, item.content_type) {
+            (None, ContentType::Movie | ContentType::Series) => {
+                let (base, year) = title_base(&item.title);
+                (Some(Cow::Owned(base)), item.year.or(year))
+            }
+            (base, _) => (base.as_deref().map(Cow::Borrowed), item.year),
+        };
+        Self {
+            title_base,
+            year,
+            verdict: language::title_verdict(&item.title),
+            // Quality filter: read from the provider's name, live channels only.
+            quality: match item.content_type {
+                ContentType::Live => quality::code(crate::live::matcher::quality(&item.title)),
+                _ => quality::UNTAGGED,
+            },
+        }
+    }
+
+    /// True when the row's category has a say in its English-only verdict.
+    fn undecided(&self) -> bool {
+        matches!(
+            self.verdict,
+            language::TITLE_UNDECIDED | language::TITLE_UNDECIDED_FOREIGN
+        )
+    }
+}
+
+/// The values an `items` row stores for `item`, in [`VALUE_COLUMNS`] order.
+fn stored_values<'a>(
+    item: &'a ItemRow,
+    extra: &'a str,
+    facts: &'a RowFacts<'_>,
+    non_english: bool,
+) -> [ValueRef<'a>; VALUE_COLUMNS.len()] {
+    fn text(s: Option<&str>) -> ValueRef<'_> {
+        s.map_or(ValueRef::Null, |s| ValueRef::Text(s.as_bytes()))
+    }
+    let int = |n: Option<i64>| n.map_or(ValueRef::Null, ValueRef::Integer);
+    [
+        text(Some(&item.category_id)),
+        text(Some(&item.title)),
+        text(facts.title_base.as_deref()),
+        int(item.number),
+        text(item.logo_url.as_deref()),
+        text(item.poster_url.as_deref()),
+        text(item.backdrop_url.as_deref()),
+        item.rating
+            .filter(|r| r.is_finite())
+            .map_or(ValueRef::Null, ValueRef::Real),
+        text(item.added.as_deref()),
+        int(facts.year),
+        text(item.epg_channel_id.as_deref()),
+        text(item.url.as_deref()),
+        text(item.container_extension.as_deref()),
+        int(Some(item.is_radio.into())),
+        int(item.archive_hours),
+        text(Some(extra)),
+        int(Some(non_english.into())),
+        int(Some(facts.quality)),
+    ]
+}
+
+/// Runs [`INSERT_ITEM_SQL`]; 0 when the source has the item already.
+fn insert_item<'a>(
+    conn: &Connection,
+    source_id: &'a str,
+    content_type: ContentType,
+    item_id: &'a str,
+    position: i64,
+    values: impl Iterator<Item = ValueRef<'a>>,
+) -> rusqlite::Result<usize> {
+    let key = [
+        ValueRef::Text(source_id.as_bytes()),
+        ValueRef::Text(content_type.as_str().as_bytes()),
+        ValueRef::Text(item_id.as_bytes()),
+        ValueRef::Integer(position),
+    ];
+    conn.prepare_cached(INSERT_ITEM_SQL)?
+        .execute(rusqlite::params_from_iter(
+            key.into_iter().chain(values).map(ToSqlOutput::Borrowed),
+        ))
+}
 
 /// Rows inserted between progress callbacks / statement resets.
 pub const WRITE_BATCH: u64 = 1000;
@@ -516,6 +641,8 @@ pub struct CatalogWriter<'c> {
     /// `begin` emptied the whole search index (`items_fts`), and `finish`
     /// builds it again from every row of `items`.
     fts_rebuild: bool,
+    /// The positions the rows are stored with.
+    spacing: diff::Spacing,
 }
 
 /// `Err` with the cancelled-import error when `token` fired.
@@ -593,6 +720,7 @@ impl<'c> CatalogWriter<'c> {
             duplicates: 0,
             cancel: cancel.or_else(|| crate::sources::writer_cancel_token(conn, source_id)),
             fts_rebuild: false,
+            spacing: diff::Spacing::DENSE,
         };
         // A large refresh drops the indexes before its deletes too.
         w.maybe_go_bulk()?;
@@ -683,6 +811,12 @@ impl<'c> CatalogWriter<'c> {
         Ok(())
     }
 
+    /// Stores the rows with room between their positions, so that a later
+    /// refresh can put new rows there ([`diff`]). Call before the first row.
+    pub(crate) fn space_positions(&mut self, spacing: diff::Spacing) {
+        self.spacing = spacing;
+    }
+
     /// Declares the categories of `ct` before its rows are inserted, so each
     /// row gets its final English-only verdict on insert rather than an
     /// update in `finish`. Pass `finish` the same categories (as there, the
@@ -718,19 +852,8 @@ impl<'c> CatalogWriter<'c> {
                 self.types, item.content_type
             )));
         }
-        let derived = match (&item.title_base, item.content_type) {
-            (None, ContentType::Movie | ContentType::Series) => Some(title_base(&item.title)),
-            _ => None,
-        };
-        let (tb, year) = match &derived {
-            Some((base, y)) => (Some(base.as_str()), item.year.or(*y)),
-            None => (item.title_base.as_deref(), item.year),
-        };
-        let verdict = language::title_verdict(&item.title);
-        let undecided = matches!(
-            verdict,
-            language::TITLE_UNDECIDED | language::TITLE_UNDECIDED_FOREIGN
-        );
+        let facts = RowFacts::of(item);
+        let undecided = facts.undecided();
         let category = if undecided {
             self.declared
                 .get(&item.content_type)
@@ -740,39 +863,17 @@ impl<'c> CatalogWriter<'c> {
             None
         };
         let non_english = match category {
-            Some(c) => language::combine(verdict, c),
-            None => language::title_guess(verdict),
+            Some(c) => language::combine(facts.verdict, c),
+            None => language::title_guess(facts.verdict),
         };
-        // Quality filter: read from the provider's name, live channels only.
-        let quality = match item.content_type {
-            ContentType::Live => quality::code(crate::live::matcher::quality(&item.title)),
-            _ => quality::UNTAGGED,
-        };
-        let mut stmt = self.conn.prepare_cached(INSERT_ITEM_SQL)?;
-        let n = stmt.execute(params![
-            self.source_id,
-            item.content_type.as_str(),
-            item.item_id,
-            item.category_id,
-            item.title,
-            tb,
-            item.number,
-            item.logo_url,
-            item.poster_url,
-            item.backdrop_url,
-            item.rating.filter(|r| r.is_finite()),
-            item.added,
-            year,
-            item.epg_channel_id,
-            item.url,
-            item.container_extension,
-            item.is_radio,
-            item.archive_hours,
-            extra,
-            item.position,
-            non_english,
-            quality,
-        ])?;
+        let n = insert_item(
+            self.conn,
+            &self.source_id,
+            item.content_type,
+            &item.item_id,
+            self.spacing.position(item.position),
+            stored_values(item, extra, &facts, non_english).into_iter(),
+        )?;
         if (self.total + self.duplicates + 1).is_multiple_of(WRITE_BATCH) {
             check_cancel(self.cancel.as_ref())?;
             self.maybe_go_bulk()?;
@@ -788,7 +889,7 @@ impl<'c> CatalogWriter<'c> {
                 Some(l) => l,
                 None => by_cat.entry(item.category_id.clone()).or_default(),
             };
-            if verdict == language::TITLE_UNDECIDED {
+            if facts.verdict == language::TITLE_UNDECIDED {
                 lists.0.push(rowid);
             } else {
                 lists.1.push(rowid);
@@ -933,6 +1034,187 @@ impl<'c> CatalogWriter<'c> {
         }
         update_counts(self.conn, &self.source_id)?;
         Ok(self.total)
+    }
+}
+
+impl diff::CatalogPatch {
+    /// Writes the rows. `conn` is in the write transaction in which
+    /// [`diff::CatalogPatch::is_current`] said yes. The per-row triggers keep
+    /// `items_fts` and `items_rank` in step. Returns the rowids of the added
+    /// rows; `None` when a row was not there to be written or already was.
+    pub(super) fn write_rows(
+        &self,
+        conn: &Connection,
+        cancel: Option<&tokio_util::sync::CancellationToken>,
+    ) -> CoreResult<Option<Vec<i64>>> {
+        let mut written = 0u64;
+        let mut step = || {
+            written += 1;
+            if written.is_multiple_of(WRITE_BATCH) {
+                check_cancel(cancel)?;
+            }
+            CoreResult::Ok(())
+        };
+        let mut delete = conn.prepare_cached("DELETE FROM items WHERE rowid = ?1")?;
+        for rowid in &self.gone {
+            if delete.execute([rowid])? != 1 {
+                return Ok(None);
+            }
+            step()?;
+        }
+        let mut number = conn.prepare_cached("UPDATE items SET number = ?2 WHERE rowid = ?1")?;
+        for (rowid, n) in &self.renumbered {
+            if number.execute(params![rowid, n])? != 1 {
+                return Ok(None);
+            }
+            step()?;
+        }
+        let mut place = conn.prepare_cached("UPDATE items SET position = ?2 WHERE rowid = ?1")?;
+        for (rowid, position) in &self.moved {
+            if place.execute([rowid, position])? != 1 {
+                return Ok(None);
+            }
+            step()?;
+        }
+        let mut read = conn.prepare_cached(&format!(
+            "SELECT {} FROM items WHERE rowid = ?1",
+            VALUE_COLUMNS.join(", ")
+        ))?;
+        for row in &self.changed {
+            // Only the columns that differ: SQLite updates every index that
+            // holds a column the statement names, changed or not.
+            let mut set = String::new();
+            let mut args = vec![SqlValue::Integer(row.rowid)];
+            read.query_row([row.rowid], |r| {
+                for (i, new) in row.values.iter().enumerate() {
+                    if r.get_ref(i)? != ValueRef::from(new) {
+                        args.push(new.clone());
+                        let comma = if set.is_empty() { "" } else { ", " };
+                        set.push_str(&format!("{comma}{} = ?{}", VALUE_COLUMNS[i], args.len()));
+                    }
+                }
+                Ok(())
+            })?;
+            if !set.is_empty() {
+                conn.prepare_cached(&format!("UPDATE items SET {set} WHERE rowid = ?1"))?
+                    .execute(rusqlite::params_from_iter(args))?;
+            }
+            step()?;
+        }
+        let mut added = Vec::with_capacity(self.added.len());
+        for row in &self.added {
+            let n = insert_item(
+                conn,
+                &self.source_id,
+                row.content_type,
+                &row.item_id,
+                row.position,
+                row.values.iter().map(ValueRef::from),
+            )?;
+            if n != 1 {
+                return Ok(None);
+            }
+            added.push(conn.last_insert_rowid());
+            step()?;
+        }
+        check_cancel(cancel)?;
+        Ok(Some(added))
+    }
+
+    /// Writes the categories and the counts as [`CatalogWriter::finish`]
+    /// does. Types whose rows and categories stayed keep their stamp, so
+    /// what is derived from them (the service index, the search index of the
+    /// guide) stays valid.
+    pub(super) fn finish(
+        &self,
+        conn: &Connection,
+        categories: &[(ContentType, Vec<CategoryRow>)],
+    ) -> CoreResult<()> {
+        for ct in &self.types {
+            let regrouped = self.write_categories(conn, *ct, categories)?;
+            if regrouped || self.touched.contains(ct) {
+                recount_categories(conn, &self.source_id, *ct)?;
+                crate::epg::search::touch_catalog_stamp(conn, &self.source_id, *ct)?;
+            }
+        }
+        update_counts(conn, &self.source_id)
+    }
+
+    /// Stores the categories of `ct`, hidden flags kept; false when they are
+    /// the stored ones already.
+    fn write_categories(
+        &self,
+        conn: &Connection,
+        ct: ContentType,
+        categories: &[(ContentType, Vec<CategoryRow>)],
+    ) -> CoreResult<bool> {
+        // As in `CatalogWriter::finish`: the first category with an id wins,
+        // and ids only the rows name follow in id order.
+        let mut want: Vec<(&str, &str, i64)> = Vec::new();
+        let mut ids: HashSet<&str> = HashSet::new();
+        let mut next = 0i64;
+        for c in categories
+            .iter()
+            .filter(|(t, _)| *t == ct)
+            .flat_map(|(_, v)| v)
+        {
+            next = next.max(c.position + 1);
+            if ids.insert(&c.category_id) {
+                want.push((&c.category_id, stored_category_name(&c.name), c.position));
+            }
+        }
+        let mut missing: Vec<&str> = self
+            .seen_categories
+            .get(&ct)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .filter(|id| !ids.contains(id))
+            .collect();
+        missing.sort_unstable();
+        for (id, position) in missing.into_iter().zip(next..) {
+            want.push((id, FALLBACK_CATEGORY_NAME, position));
+        }
+        want.sort_unstable();
+
+        let stored: Vec<(String, String, i64, bool)> = conn
+            .prepare_cached(
+                "SELECT category_id, name, position, hidden FROM categories WHERE source_id = ?1 AND content_type = ?2 ORDER BY category_id",
+            )?
+            .query_map(params![self.source_id, ct.as_str()], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        if stored
+            .iter()
+            .map(|(id, name, position, _)| (id.as_str(), name.as_str(), *position))
+            .eq(want.iter().copied())
+        {
+            return Ok(false);
+        }
+        let hidden: HashSet<&str> = stored
+            .iter()
+            .filter(|c| c.3)
+            .map(|c| c.0.as_str())
+            .collect();
+        conn.execute(
+            "DELETE FROM categories WHERE source_id = ?1 AND content_type = ?2",
+            params![self.source_id, ct.as_str()],
+        )?;
+        let mut insert = conn.prepare_cached(
+            "INSERT INTO categories (source_id, content_type, category_id, name, hidden, position, item_count) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+        )?;
+        for (id, name, position) in &want {
+            insert.execute(params![
+                self.source_id,
+                ct.as_str(),
+                id,
+                name,
+                hidden.contains(id),
+                position
+            ])?;
+        }
+        Ok(true)
     }
 }
 
@@ -1339,7 +1621,8 @@ pub(crate) const SELECT_NAMED: &str = concat!(
 /// a subquery (the category key is unique, so the same value). With the
 /// join, the item key bound to the WHERE made the bundled SQLite (built with
 /// STAT4) prepare the statement again on every call: 30-45 us of a 35-50 us
-/// lookup, paid by every stream start and `catalog.item`.
+/// lookup, paid by every stream start and `catalog.item`. `db::configure` now
+/// turns that off for every statement; this form does not depend on it.
 const GET_NAMED: &str = concat!(
     named_columns!(),
     ", (SELECT c.name FROM categories c WHERE c.source_id = i.source_id AND c.content_type = i.content_type AND c.category_id = i.category_id) FROM items i WHERE i.source_id = ?1 AND i.content_type = ?2 AND i.item_id = ?3"
@@ -1613,11 +1896,22 @@ fn query_named_with(
         && quality_sql.is_empty()
         && locked.is_empty()
         && edited.is_empty();
-    let snapshot = match search.filter(|_| plain) {
+    //
+    // So has a search inside a short category, whatever its other conditions:
+    // the category's rows are fewer than a broad word's matches in the
+    // library, and those the index lists are kept ([`category_rowids`]).
+    let short_category = match (search, &q.category_id) {
+        (Some(_), Some(cat)) => {
+            category_len(conn, &q.source_id, q.content_type, cat)? <= SORTED_READ_MAX
+        }
+        _ => false,
+    };
+    let by_index = plain || short_category;
+    let snapshot = match search.filter(|_| by_index) {
         Some(_) if conn.is_autocommit() => Some(conn.unchecked_transaction()?),
         _ => None,
     };
-    let mut indexed = match search.filter(|_| plain) {
+    let mut indexed = match search.filter(|_| by_index) {
         Some(s) => indexed_rowids(conn, s, &q.source_id, q.content_type, use_index)?,
         None => None,
     };
@@ -1692,10 +1986,11 @@ fn query_named_with(
         where_sql.push_str(&locked);
         where_sql.push_str(&edited);
         // A broad search reads its matches and then its page by those rowids
-        // alone, so both read one snapshot: a refresh committed in between
+        // alone, as a substring search does its candidates, so both read one
+        // snapshot: a refresh committed in between
         // gives the old rowids to new rows, which need not match or be
         // visible. Rolled back when the attempt ends; reads only.
-        let _snapshot = match broad {
+        let _snapshot = match broad.or(search.filter(|_| *m == Match::Like)) {
             Some(_) if conn.is_autocommit() => Some(conn.unchecked_transaction()?),
             _ => None,
         };
@@ -1704,13 +1999,24 @@ fn query_named_with(
         // reads categories through its own sets.
         let matched = match broad {
             Some(s) => match indexed.take() {
+                Some(rowids) if short_category => {
+                    let list = format!("{count_where}{where_sql}");
+                    let names = named.then(|| like_pattern(s));
+                    Some(category_rowids(conn, &rowids, names, &list, &args)?)
+                }
                 Some(rowids) => Some(rowids),
                 None => {
                     let list = format!("{count_where}{where_sql}");
                     Some(matched_rowids(conn, s, named, &list, &args)?)
                 }
             },
-            None => None,
+            None => match search.filter(|_| *m == Match::Like) {
+                Some(s) => {
+                    let list = format!("{count_where}{where_sql}");
+                    substring_rowids(conn, s, q, named, &list, &args, use_index)?
+                }
+                None => None,
+            },
         };
         let total: i64 = if let Some(rowids) = &matched {
             rowids.len() as i64
@@ -1768,15 +2074,7 @@ fn query_named_with(
             let walk = (rowids.len() as i64 > SORTED_READ_MAX && index_ordered(&q.page)).then(
                 || format!("SELECT i.rowid FROM items i WHERE {page_where}{where_sql} ORDER BY {order}"),
             );
-            let items = matched_page(
-                conn,
-                rowids,
-                walk.as_deref(),
-                &page_args,
-                &order,
-                offset,
-                limit,
-            )?;
+            let items = matched_page(conn, rowids, walk.as_deref(), &args, &order, offset, limit)?;
             return Ok(Page {
                 items,
                 total,
@@ -1859,8 +2157,8 @@ fn matched_rowids(
     Ok(rowids)
 }
 
-/// [`matched_rowids`] of a list with no condition but its source and type,
-/// from the in-memory index: the FTS read and the row probes cost 50-60 ms
+/// [`matched_rowids`] with no condition but the list's source and type, from
+/// the in-memory index: the FTS read and the row probes cost 50-60 ms
 /// for "s" over 100k channels of 300k titles. `None` when there is no
 /// current index or a word does not fold to one token.
 fn indexed_rowids(
@@ -1892,6 +2190,60 @@ fn indexed_rowids(
         None => return Ok(None),
     }
     Ok(Some(ix.rowids(&prefixes, &group_of, Some(source_id))))
+}
+
+/// Titles in a category, less its hidden channels; a category that is not
+/// stored counts as a long one.
+fn category_len(
+    conn: &Connection,
+    source_id: &str,
+    content_type: ContentType,
+    category_id: &str,
+) -> CoreResult<i64> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT item_count FROM categories WHERE source_id = ?1 AND content_type = ?2 AND category_id = ?3",
+        )?
+        .query_row(params![source_id, content_type.as_str(), category_id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .unwrap_or(i64::MAX))
+}
+
+/// [`matched_rowids`] of a category's list, given the word-prefix matches of
+/// its source (`matched`, ascending): one read of the category's index range,
+/// where the FTS read of a broad word and a row probe per match cost 10-70 ms
+/// on 350k titles. `names` is the LIKE pattern that custom names may match
+/// too, when the source has any.
+fn category_rowids(
+    conn: &Connection,
+    matched: &[i64],
+    names: Option<String>,
+    list: &str,
+    args: &[SqlValue],
+) -> CoreResult<Vec<i64>> {
+    let mut args = args.to_vec();
+    let renamed = match names {
+        Some(pattern) => {
+            args.push(pattern.into());
+            let names = channeledit::named_rowids("?1", "?2", &format!("?{}", args.len()));
+            format!("i.rowid IN ({names})")
+        }
+        None => "0".into(),
+    };
+    let sql = format!("SELECT i.rowid, {renamed} FROM items i WHERE {list}");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut rows = stmt.query(rusqlite::params_from_iter(args.iter()))?;
+    let mut rowids: Vec<i64> = Vec::new();
+    while let Some(r) = rows.next()? {
+        let rowid = r.get(0)?;
+        if matched.binary_search(&rowid).is_ok() || r.get(1)? {
+            rowids.push(rowid);
+        }
+    }
+    rowids.sort_unstable();
+    Ok(rowids)
 }
 
 /// The page at `offset` of a broad search's `matched` rowids (ascending)
@@ -1952,6 +2304,83 @@ fn matched_page(
         .query_map(params![serde_json::to_string(&rowids)?, skip], read_named)?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(items)
+}
+
+/// The rows of a list that a substring search `s` matches, as ascending
+/// rowids: the titles the in-memory index names ([`substring_candidates`]), each
+/// tested by `list`, every condition of the list with the `LIKE` among them,
+/// on `items i` only and bound to `args`. `named`: custom names match too.
+/// `None` when there is no current index or it names none (see there).
+fn substring_rowids(
+    conn: &Connection,
+    s: &str,
+    q: &CatalogQuery,
+    named: bool,
+    list: &str,
+    args: &[SqlValue],
+    use_index: UseIndex<'_>,
+) -> CoreResult<Option<Vec<i64>>> {
+    let current = match use_index {
+        UseIndex::Current => search_index::current(conn)?,
+        _ => None,
+    };
+    let ix = match use_index {
+        UseIndex::This(ix) => ix,
+        _ => match current.as_deref() {
+            Some(ix) => ix,
+            None => return Ok(None),
+        },
+    };
+    let types = [q.content_type];
+    let Some(mut rowids) = substring_candidates(ix, s, &types, Some(&q.source_id))? else {
+        return Ok(None);
+    };
+    if named {
+        let names = channeledit::named_rowids("?1", "?2", "?3");
+        let scope = params![q.source_id, q.content_type.as_str(), like_pattern(s)];
+        let mut stmt = conn.prepare_cached(&names)?;
+        for rowid in stmt.query_map(scope, |r| r.get(0))? {
+            rowids.push(rowid?);
+        }
+        rowids.sort_unstable();
+        rowids.dedup();
+    }
+    if rowids.is_empty() {
+        return Ok(Some(rowids));
+    }
+    let mut args = args.to_vec();
+    args.push(serde_json::to_string(&rowids)?.into());
+    let sql = format!(
+        "SELECT i.rowid FROM json_each(?{}) j CROSS JOIN items i ON i.rowid = j.value WHERE {list}",
+        args.len()
+    );
+    let rowids = conn
+        .prepare_cached(&sql)?
+        .query_map(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(Some(rowids))
+}
+
+/// The rowids of the titles that may hold `text`, ascending, from the
+/// in-memory index. A title that holds it holds each word of it inside one
+/// of its own words, and those the index has: every match is among them.
+/// `None`, for a scan of the titles, when that does not follow (a text
+/// without a word, a word that does not fold to one term, or a NUL, which
+/// ends the LIKE pattern where the words go on) or when they are so many
+/// that the scan is the cheaper way.
+fn substring_candidates(
+    ix: &search_index::SearchIndex,
+    text: &str,
+    types: &[ContentType],
+    source_id: Option<&str>,
+) -> CoreResult<Option<Vec<i64>>> {
+    if text.contains('\0') {
+        return Ok(None);
+    }
+    let words = fts_words(text);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let folded = ix.fold(&words)?.filter(|w| !w.is_empty());
+    Ok(folded.and_then(|words| ix.containing(&words, types, source_id)))
 }
 
 /// True when an index holds `page`'s order ([`order_clause`]) exactly
@@ -2316,9 +2745,14 @@ fn search_groups_with(
             "{cols}, g.search_group FROM (SELECT i.rowid AS rid, {group} AS search_group, ROW_NUMBER() OVER (PARTITION BY {group} ORDER BY {order}) AS search_rank FROM items i{inner_join} {body}) g CROSS JOIN items i ON i.rowid = g.rid{join} WHERE g.search_rank <= {limit} ORDER BY g.search_group, g.search_rank"
         )
     };
-    let run = |sql: String, first: SqlValue, out: &mut Vec<Vec<NamedRow>>| -> CoreResult<()> {
+    let run = |sql: String,
+               first: SqlValue,
+               last: Option<SqlValue>,
+               out: &mut Vec<Vec<NamedRow>>|
+     -> CoreResult<()> {
         let mut args: Vec<SqlValue> = vec![first];
         args.extend(base_args.iter().cloned());
+        args.extend(last);
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| {
             Ok((r.get::<_, i64>(21)?, read_named(r)?))
@@ -2360,6 +2794,11 @@ fn search_groups_with(
 
     // Large catalogs answer from the in-memory index when it describes the
     // catalog this connection sees (the same rows in the same order).
+    // Both read one snapshot, so the index's rowids are this catalog's.
+    let _snapshot = match conn.is_autocommit() {
+        true => Some(conn.unchecked_transaction()?),
+        false => None,
+    };
     let current = match (&fts, ranking_join, use_index) {
         (Some(_), false, UseIndex::Current) => search_index::current(conn)?,
         _ => None,
@@ -2400,7 +2839,7 @@ fn search_groups_with(
         } else {
             ranked_fts(&format!("{}{filter}", scope("")))
         };
-        run(sql, fq.clone().into(), &mut out)?;
+        run(sql, fq.clone().into(), None, &mut out)?;
     }
     // The substring pass is for text that starts no word anywhere (inside
     // a word, "mber atl"): it runs only when every list came back empty.
@@ -2420,27 +2859,52 @@ fn search_groups_with(
             .iter()
             .flat_map(|g| groups[*g].iter().map(|t| format!("'{}'", t.as_str())))
             .collect();
-        // Substring matches are found by scanning idx_items_title (covering
-        // for this subquery) instead of every table row. Without a source
-        // the `+` keeps SQLite off idx_items_added, which it otherwise took
-        // for the type and then read every row of it (300-800 ms on 100k
-        // movies against about 12 ms for the index scan). The outer scope
-        // is `+` for the same reason: the matched rowids drive the outer
-        // pass, not an index on the type or source (twice as fast).
+        // The best of the title matches, `found` below. The outer scope is `+`
+        // so that they drive it, not an index on the type or source (twice as
+        // fast).
+        let sql = ranked(
+            &group,
+            // Equal titles in list order: a refresh that writes only what
+            // changed leaves the rowids in another order than the list.
+            "length(i.title), i.title COLLATE NOCASE, i.position, i.rowid",
+            &format!(
+                "WHERE i.rowid IN (SELECT rid FROM found){}{filter}",
+                scope("+")
+            ),
+        );
+        // The index names the titles that may match.
+        let candidates = match index {
+            Some(ix) => substring_candidates(ix, text, &types, source_id)?,
+            None => None,
+        };
+        // Otherwise they are found by scanning idx_items_title (covering for
+        // this subquery) instead of every table row. Without a source the `+`
+        // keeps SQLite off idx_items_added, which it otherwise took for the
+        // type and then read every row of it (300-800 ms on 100k movies
+        // against about 12 ms for the index scan).
         let (inner_scope, ct_col) = match &source_param {
             Some(p) => (format!(" AND source_id = {p}"), "content_type"),
             None => (String::new(), "+content_type"),
         };
-        let sql = ranked(
-            &group,
-            "length(i.title), i.title COLLATE NOCASE",
-            &format!(
-                "WHERE i.rowid IN (SELECT rowid FROM items WHERE title LIKE ?1 ESCAPE '\\' AND {ct_col} IN ({}){inner_scope}){}{filter}",
-                wanted.join(", "),
-                scope("+")
+        let found = match &candidates {
+            Some(_) => format!(
+                "SELECT t.rowid AS rid FROM json_each(?{}) j CROSS JOIN items t ON t.rowid = j.value WHERE t.title LIKE ?1 ESCAPE '\\'",
+                base_args.len() + 2
             ),
-        );
-        run(sql, like_pattern(text).into(), &mut out)?;
+            None => format!(
+                "SELECT rowid AS rid FROM items WHERE title LIKE ?1 ESCAPE '\\' AND {ct_col} IN ({}){inner_scope}",
+                wanted.join(", ")
+            ),
+        };
+        if candidates.as_ref().is_none_or(|c| !c.is_empty()) {
+            let candidates = candidates.map(|c| serde_json::to_string(&c)).transpose()?;
+            run(
+                format!("WITH found AS ({found}) {sql}"),
+                like_pattern(text).into(),
+                candidates.map(Into::into),
+                &mut out,
+            )?;
+        }
     }
 
     // C2: channels whose custom name contains the text come first (the
@@ -2450,7 +2914,7 @@ fn search_groups_with(
         let custom = custom_name_matches(
             conn,
             text,
-            &format!("{}{filter}", scope("")),
+            &format!("{}{filter}", scope("+")),
             &base_args,
             limit,
         )?;
@@ -2613,8 +3077,11 @@ fn has_any_names(conn: &Connection, source_id: Option<&str>) -> CoreResult<bool>
 
 /// Rows of [`search_named`] whose custom name contains `text`, under the
 /// same `filter` (its placeholders start at `?2`, as in the callers), shortest
-/// custom name first. The edits are the outer loop: a primary-key probe into
-/// `items` per renamed channel that matches.
+/// custom name first, equal ones newest first. The edits are the outer loop:
+/// a primary-key probe into `items` per renamed channel that matches. For that
+/// `filter` writes the types and the source with `+`, as the substring pass
+/// does: SQLite otherwise read every title through idx_items_added and tested
+/// each against the few renamed ones.
 fn custom_name_matches(
     conn: &Connection,
     text: &str,
@@ -2623,7 +3090,7 @@ fn custom_name_matches(
     limit: usize,
 ) -> CoreResult<Vec<NamedRow>> {
     let sql = format!(
-        "{SELECT_NAMED} WHERE i.rowid IN (SELECT h.rowid FROM channel_edits e CROSS JOIN items h ON h.source_id = e.source_id AND h.content_type = e.content_type AND h.item_id = e.item_id WHERE e.name IS NOT NULL AND e.name LIKE ?1 ESCAPE '\\'){filter}"
+        "{SELECT_NAMED} WHERE i.rowid IN (SELECT h.rowid FROM channel_edits e CROSS JOIN items h ON h.source_id = e.source_id AND h.content_type = e.content_type AND h.item_id = e.item_id WHERE e.name IS NOT NULL AND e.name LIKE ?1 ESCAPE '\\'){filter} ORDER BY +i.content_type, +i.added DESC, i.rowid"
     );
     let mut args: Vec<SqlValue> = vec![like_pattern(text).into()];
     args.extend(base_args.iter().cloned());
@@ -3040,6 +3507,60 @@ mod tests {
         assert_eq!(like_pattern("50%_a"), "%50\\%\\_a%");
     }
 
+    /// Equal titles come in list order from the substring pass, whatever
+    /// order their rows were written in.
+    #[test]
+    fn substring_ties_follow_the_list() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let rows: Vec<ItemRow> = (0..6)
+            .rev()
+            .map(|i| item(&format!("x{i}"), "a", "Nightfall", i))
+            .collect();
+        replace_catalog(&mut c, "s", ContentType::Live, &[], &mut rows.into_iter()).unwrap();
+        let found = search(&c, "ghtfa", None, &[ContentType::Live], 10).unwrap();
+        let ids: Vec<&str> = found.iter().map(|r| r.item_id.as_str()).collect();
+        assert_eq!(ids, ["x0", "x1", "x2", "x3", "x4", "x5"]);
+    }
+
+    /// The preferred copy of a service title is the first of its group at
+    /// any stored position, also past the 24 bits its rank has for the place.
+    #[test]
+    fn service_copies_rank_by_place_not_by_stored_position() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let group = CategoryRow {
+            category_id: "n".into(),
+            name: "NETFLIX MOVIES".into(),
+            position: 0,
+        };
+        let rows: Vec<ItemRow> = ["c", "b", "a"]
+            .iter()
+            .enumerate()
+            .map(|(i, id)| ItemRow {
+                content_type: ContentType::Movie,
+                ..item(id, "n", "Quillon (2001)", (1 << 26) + i as i64)
+            })
+            .collect();
+        replace_catalog(
+            &mut c,
+            "s",
+            ContentType::Movie,
+            &[group],
+            &mut rows.into_iter(),
+        )
+        .unwrap();
+        crate::services::index::refresh(&mut c).unwrap();
+        let best: String = c
+            .query_row(
+                "SELECT item_id FROM service_copies WHERE best = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(best, "c");
+    }
+
     #[test]
     fn bulk_rewrite_rebuilds_the_search_index_of_every_source() {
         let (_d, pool) = conn();
@@ -3127,6 +3648,71 @@ mod tests {
         assert_eq!(check(&c), (0, big as i64, 10));
     }
 
+    /// A broad search inside a short category does not read every match in
+    /// the library: 4,000 titles start with "Harbor", 40 of them in the group.
+    #[test]
+    fn a_category_search_reads_its_category_only() {
+        use rusqlite::ffi;
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let cats: Vec<CategoryRow> = (0..100)
+            .map(|g| CategoryRow {
+                category_id: format!("g{g}"),
+                name: format!("Group {g}"),
+                position: g,
+            })
+            .collect();
+        let mut rows = (0..4_000).map(|i| {
+            item(
+                &format!("i{i}"),
+                &format!("g{}", i / 40),
+                &format!("Harbor {i}"),
+                i,
+            )
+        });
+        replace_catalog(&mut c, "s", ContentType::Live, &cats, &mut rows).unwrap();
+        let ix = search_index::SearchIndex::build(&c, 0).unwrap().unwrap();
+        let q = CatalogQuery {
+            source_id: "s".into(),
+            content_type: ContentType::Live,
+            category_id: Some("g3".into()),
+            page: PageQuery {
+                offset: 0,
+                limit: 60,
+                search: Some("harb".into()),
+                sort: None,
+                dir: None,
+            },
+            include_hidden: false,
+            min_rating: None,
+            english_only: false,
+            quality: None,
+            vod: VodFilter::default(),
+        };
+        let total = || {
+            let u = UseIndex::This(&ix);
+            query_named_with(&c, &q, None, u, FTS_DRIVEN_MAX)
+                .unwrap()
+                .total
+        };
+        // SQLite's virtual machine steps, over every cached statement.
+        let steps = || {
+            let mut n = 0;
+            let mut stmt = unsafe { ffi::sqlite3_next_stmt(c.handle(), std::ptr::null_mut()) };
+            while !stmt.is_null() {
+                let step = ffi::SQLITE_STMTSTATUS_VM_STEP;
+                n += i64::from(unsafe { ffi::sqlite3_stmt_status(stmt, step, 1) });
+                stmt = unsafe { ffi::sqlite3_next_stmt(c.handle(), stmt) };
+            }
+            n
+        };
+        assert_eq!(total(), 40);
+        steps();
+        total();
+        let n = steps();
+        assert!(n < 8_000, "{n} steps");
+    }
+
     #[test]
     fn writer_preserves_hidden_and_adds_fallback_categories() {
         let (_d, pool) = conn();
@@ -3203,6 +3789,12 @@ mod tests {
         )
         .unwrap();
         c.execute_batch("ANALYZE").unwrap();
+        // Without the setting that would keep any statement prepared.
+        c.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG,
+            false,
+        )
+        .unwrap();
         for i in [7, 20, 1234, 1999, 5, 41] {
             let r = ItemRef {
                 source_id: "s".into(),
@@ -3223,6 +3815,62 @@ mod tests {
         assert!(get_named(&c, &missing).unwrap().is_none());
         let stmt = c.prepare_cached(GET_NAMED).unwrap();
         assert_eq!(stmt.get_status(rusqlite::StatementStatus::RePrepare), 0);
+    }
+
+    /// One renamed channel must not make every search read the whole catalog.
+    #[test]
+    fn a_search_with_a_renamed_channel_reads_the_matches_alone() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        let items = (0..4000).map(|i| match i {
+            7 => item("7", "g", "Lantern", i),
+            _ => item(&i.to_string(), "g", &format!("Harbor {i}"), i),
+        });
+        replace_catalog(&mut c, "s", ContentType::Live, &[], &mut { items }).unwrap();
+        let r = ItemRef::new("s", ContentType::Live, "3000");
+        crate::channeledit::rename(&mut c, &r, Some("My lantern")).unwrap();
+        let found = |source: Option<&str>| {
+            search_named(&c, "lantern", source, &[], 50, false, None)
+                .unwrap()
+                .into_iter()
+                .map(|n| n.row.item_id)
+                .collect::<Vec<_>>()
+        };
+        for source in [None, Some("s")] {
+            assert_eq!(found(source), ["3000", "7"]);
+            let n = crate::db::vm_steps(&c, || drop(found(source)));
+            assert!(n < 4000, "{source:?}: {n} steps");
+        }
+    }
+
+    /// Channels with the same custom name and position (two sources) keep
+    /// the order they always had: newest first, one without a date last.
+    #[test]
+    fn channels_with_the_same_custom_name_stay_newest_first() {
+        let (_d, pool) = conn();
+        let mut c = pool.get().unwrap();
+        for (source, added) in [
+            ("a", None),
+            ("b", Some("2024-01-01T00:00:00Z")),
+            ("c", Some("2026-01-01T00:00:00Z")),
+            ("d", None),
+        ] {
+            c.execute(
+                "INSERT INTO sources(id, kind, name, config_json) VALUES (?1, 'xtream', ?1, '{}')",
+                [source],
+            )
+            .unwrap();
+            let mut row = item("1", "g", "Harbor", 0);
+            row.source_id = source.into();
+            row.added = added.map(Into::into);
+            let rows = &mut std::iter::once(row);
+            replace_catalog(&mut c, source, ContentType::Live, &[], rows).unwrap();
+            let r = ItemRef::new(source, ContentType::Live, "1");
+            crate::channeledit::rename(&mut c, &r, Some("Lantern")).unwrap();
+        }
+        let found = search_named(&c, "lantern", None, &[], 50, false, None).unwrap();
+        let sources: Vec<&str> = found.iter().map(|n| n.row.source_id.as_str()).collect();
+        assert_eq!(sources, ["c", "b", "a", "d"]);
     }
 
     /// All channels and All radio take their total from the stored counts

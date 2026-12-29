@@ -10,7 +10,9 @@
 //!
 //! - every statement that deletes or swaps programmes removes the marker in
 //!   the same transaction (`store::commit_staging`, `clear_all`, `prune`,
-//!   and the staging cleanups when they deleted rows);
+//!   and the staging cleanups when they deleted rows), but for
+//!   `store::trim_ended`, which takes the few programmes that ended out of
+//!   the index as well;
 //! - [`rebuild_index`] empties the index, refills `epg_search_rows` (each
 //!   programme's rowid, start, stop, feed and guide channel, migration
 //!   0019: the hits are read there instead of in the wide programme rows)
@@ -212,6 +214,11 @@ impl IndexSet {
 pub fn invalidate_index(conn: &Connection) -> CoreResult<()> {
     conn.prepare_cached("DELETE FROM app_state WHERE key = ?1")?
         .execute([INDEX_MARKER])?;
+    renew_guide_stamp(conn)
+}
+
+/// Replaces the guide stamp: the programmes changed.
+fn renew_guide_stamp(conn: &Connection) -> CoreResult<()> {
     conn.prepare_cached(
         "INSERT INTO app_state(key, value, updated_at) VALUES (?1, random(), CURRENT_TIMESTAMP)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
@@ -335,6 +342,58 @@ fn build(conn: &mut Connection) -> CoreResult<bool> {
         tracing::warn!("the guide kept changing during the guide search index build; search scans until the next one");
     }
     result
+}
+
+/// Takes up to `limit` programmes of the feed (rowid) `feed` with `stop <= min_stop` out of the
+/// current index and returns their rowids, for the caller to delete them in
+/// the same transaction; the index stays current. `None` when there is no
+/// current index. Search rows are numbered in start order, so the ended ones
+/// are among the first; of those, neighbours in the programme table go
+/// together. In start order each call would rewrite pages of every channel.
+pub(super) fn unindex_ended(
+    tx: &Connection,
+    feed: i64,
+    min_stop: i64,
+    limit: usize,
+) -> CoreResult<Option<Vec<i64>>> {
+    let Some(set) = current_set(tx)? else {
+        return Ok(None);
+    };
+    let (rows, fts) = (set.rows(), set.fts());
+    let last: i64 = tx.query_row(
+        &format!("SELECT coalesce(max(id), 0) FROM {rows}"),
+        [],
+        |r| r.get(0),
+    )?;
+    let end = search_rows_from(tx, set, last, min_stop)?;
+    let mut ended: Vec<(i64, i64, String)> = tx
+        .prepare_cached(&format!(
+            "SELECT r.id, r.prog, p.title FROM {rows} r CROSS JOIN epg_programs p ON p.rowid = r.prog
+             WHERE r.id < ?1 AND r.stop <= ?2 AND r.feed = ?3
+             ORDER BY r.prog LIMIT ?4"
+        ))?
+        .query_map(params![end, min_stop, feed, limit as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    if ended.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let gone = ended.iter().map(|e| e.1).collect();
+    // The title index writes out what it gathered whenever a rowid is lower
+    // than the one before.
+    ended.sort_unstable_by_key(|e| e.0);
+    // An external-content index is told the text a row was indexed with.
+    let mut unindex = tx.prepare_cached(&format!(
+        "INSERT INTO {fts}({fts}, rowid, title) VALUES('delete', ?1, ?2)"
+    ))?;
+    let mut unlist = tx.prepare_cached(&format!("DELETE FROM {rows} WHERE id = ?1"))?;
+    for (id, _, title) in &ended {
+        unindex.execute(params![id, fold(title)])?;
+        unlist.execute([id])?;
+    }
+    renew_guide_stamp(tx)?;
+    Ok(Some(gone))
 }
 
 /// Statement that copies rows `?1 <= rowid < ?2` of the sorted programmes
@@ -1199,7 +1258,11 @@ impl CatalogKeys {
         }
         out.by_id.sort_unstable();
         out.by_name.sort_unstable();
+        // Kept until the catalog changes: without the room they grew into.
         out.text.shrink_to_fit();
+        out.keys.shrink_to_fit();
+        out.by_id.shrink_to_fit();
+        out.by_name.shrink_to_fit();
         Ok(out)
     }
 

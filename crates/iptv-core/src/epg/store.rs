@@ -5,11 +5,13 @@
 //! programmes into the connection's temp table [`STAGE_TABLE`], in
 //! transactions of [`BATCH`] rows, then [`commit_staging`] swaps both in for
 //! the real url inside one transaction. Readers never see a half-imported
-//! feed, and a failed import leaves the previous data untouched.
+//! feed, and a failed import leaves the previous data untouched. Over a
+//! stored guide only the programmes that differ from it are staged and
+//! swapped ([`StoredGuide`]), so the write lock is held for the difference.
 
-use super::xmltv::{XmltvChannel, XmltvProgramme};
+use super::xmltv::{Window, XmltvChannel, XmltvProgramme, IMPORT_VERSION};
 use crate::db::now_rfc3339;
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::model::{EpgFetchStatus, EpgLinks, EpgOrigin, EpgSourceStatus, RequestHeaders};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
@@ -249,6 +251,129 @@ pub fn mark_not_modified(conn: &Connection, url: &str) -> CoreResult<()> {
     Ok(())
 }
 
+/// How long a guide goes without being written whole: past it, a download
+/// with the same bytes is imported ([`same_body`]) and an import is not
+/// compared with the stored guide ([`StoredGuide::open`]), so every row and
+/// the search index are written anew. Counted from
+/// `epg_bodies.import_min_stop`, the start of the window of that write.
+pub const REIMPORT_AFTER_SECS: i64 = 7 * 86_400;
+
+/// Remembers that the stored guide of `url`, just committed, came from a
+/// download with the hash `sha256`; `next_start` is the earliest start past
+/// the window it was read with. [`commit_staging`] forgets the download
+/// before, but keeps when the guide was last written whole.
+pub fn remember_body(
+    conn: &Connection,
+    url: &str,
+    sha256: &str,
+    next_start: Option<i64>,
+) -> CoreResult<()> {
+    conn.execute(
+        "UPDATE epg_bodies SET sha256 = ?2, next_start = ?3 WHERE url = ?1",
+        params![url, sha256, next_start],
+    )?;
+    Ok(())
+}
+
+/// Whether the stored guide of `url` came from a download with the hash
+/// `sha256` and importing it with `window` would store the same guide, but
+/// for programmes that ended ([`trim_ended`]). False when:
+/// - another build imported it ([`IMPORT_VERSION`]), or one that knows
+///   nothing of `epg_bodies` refreshed it since (`fetched_at`);
+/// - a programme past the end of the window then lies in it now, or the
+///   clock went back and one already left out is wanted again;
+/// - the guide was cleared, or rows of it are missing;
+/// - the import is older than [`REIMPORT_AFTER_SECS`].
+pub fn same_body(conn: &Connection, url: &str, sha256: &str, window: Window) -> CoreResult<bool> {
+    let Some(row) = source_row(conn, url)?.filter(|r| r.program_count > 0) else {
+        return Ok(false);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM epg_bodies
+             WHERE url = ?1 AND sha256 = ?2 AND version = ?3 AND fetched_at = ?4
+               AND min_stop <= ?5 AND import_min_stop > ?5 - ?6
+               AND (next_start IS NULL OR next_start > ?7)
+               AND (SELECT count(*) FROM epg_programs WHERE epg_url = ?1) = ?8
+               AND (SELECT count(*) FROM epg_channels WHERE epg_url = ?1) = ?9",
+            params![
+                url,
+                sha256,
+                IMPORT_VERSION,
+                row.last_fetch_at,
+                window.min_stop,
+                REIMPORT_AFTER_SECS,
+                window.max_start,
+                row.program_count,
+                row.channel_count
+            ],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Deletes the programmes of `url` with `stop <= min_stop`, as an import
+/// leaves them out, in transactions of [`BATCH`] rows that keep the guide
+/// search index in step. False when there is no current index: only an
+/// import rebuilds one, so the rest is left to it.
+pub fn trim_ended(conn: &mut Connection, url: &str, min_stop: i64) -> CoreResult<bool> {
+    let feed: i64 = conn.query_row("SELECT rowid FROM epg_sources WHERE url = ?1", [url], |r| {
+        r.get(0)
+    })?;
+    let _handing = crate::db::handing_over();
+    loop {
+        let began = std::time::Instant::now();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(ended) = super::search::unindex_ended(&tx, feed, min_stop, BATCH)? else {
+            return Ok(false);
+        };
+        {
+            let mut del = tx.prepare_cached("DELETE FROM epg_programs WHERE rowid = ?1")?;
+            for rowid in &ended {
+                del.execute([rowid])?;
+            }
+        }
+        tx.execute(
+            "UPDATE epg_sources SET program_count = program_count - ?2 WHERE url = ?1",
+            params![url, ended.len() as i64],
+        )?;
+        tx.commit()?;
+        if ended.len() < BATCH {
+            return Ok(true);
+        }
+        crate::db::hand_over(began);
+    }
+}
+
+/// Marks a download equal to the stored guide's: as after an import, but the
+/// data is kept. False, with nothing written, when no programme is stored any
+/// more ([`clear_all`] ran since [`same_body`]): the etag would make the server
+/// answer 304 from then on, and the guide would stay empty.
+pub fn mark_same_body(
+    conn: &mut Connection,
+    url: &str,
+    window: Window,
+    etag: Option<&str>,
+) -> CoreResult<bool> {
+    let now = now_rfc3339();
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let marked = tx.execute(
+        "UPDATE epg_sources SET status = 'ok', error = NULL, last_fetch_at = ?2, etag = ?3
+         WHERE url = ?1 AND program_count > 0",
+        params![url, now, etag],
+    )?;
+    if marked == 0 {
+        return Ok(false);
+    }
+    tx.execute(
+        "UPDATE epg_bodies SET fetched_at = ?2, min_stop = ?3 WHERE url = ?1",
+        params![url, now, window.min_stop],
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
 /// Removes staging rows of `url` (cascade deletes its staged channels and
 /// programmes) and this connection's [`STAGE_TABLE`].
 pub fn discard_staging(conn: &Connection, url: &str) -> CoreResult<()> {
@@ -280,6 +405,152 @@ pub fn begin_staging(conn: &Connection, url: &str) -> CoreResult<String> {
     Ok(key)
 }
 
+/// Set of programme rowids: a bitmap in blocks of 4,096 ids. The rowids of a
+/// feed lie in a few runs, so it takes little more than a bit a programme.
+#[derive(Default)]
+struct RowSet(HashMap<i64, Box<[u64; 64]>>);
+
+impl RowSet {
+    fn place(id: i64) -> (i64, usize, u64) {
+        (id >> 12, (id >> 6 & 63) as usize, 1 << (id & 63))
+    }
+
+    /// Adds `id`; false when it was in already.
+    fn insert(&mut self, id: i64) -> bool {
+        let (block, word, bit) = Self::place(id);
+        let word = &mut self.0.entry(block).or_insert_with(|| Box::new([0; 64]))[word];
+        let new = *word & bit == 0;
+        *word |= bit;
+        new
+    }
+
+    fn contains(&self, id: i64) -> bool {
+        let (block, word, bit) = Self::place(id);
+        self.0.get(&block).is_some_and(|b| b[word] & bit != 0)
+    }
+}
+
+/// The guide stored for a url, compared with its feed while that is staged.
+/// Only the url's own refresh, a clear and a prune change its rows, and each
+/// shows in `state`, so [`commit_staging`] can tell that the rowids noted
+/// here still name the programmes that were compared.
+///
+/// The comparison may stop at any programme ([`Self::stop_if_new`]): from
+/// there on all are staged, and a stored one not listed until then goes.
+pub struct StoredGuide {
+    url: String,
+    /// `last_fetch_at` and `program_count` of the url's row.
+    state: (Option<String>, i64),
+    /// Programmes whose slot (channel and start) the feed lists.
+    listed: RowSet,
+    /// Those of them the feed lists unchanged, and how many they are.
+    kept: RowSet,
+    kept_rows: u64,
+    /// The window start of the last whole write.
+    whole_min_stop: i64,
+    /// False once the feed turned out to be new.
+    comparing: bool,
+}
+
+/// Programmes read before [`StoredGuide::stop_if_new`] judges a feed.
+const SAMPLE: u64 = 5 * BATCH as u64;
+
+impl StoredGuide {
+    /// `None`, for a whole import, when nothing is stored for `url`, the rows
+    /// are not as many as its row says, another build wrote them, or the last
+    /// whole write is [`REIMPORT_AFTER_SECS`] old or lies ahead (the clock
+    /// went back).
+    pub fn open(conn: &Connection, url: &str, window: Window) -> CoreResult<Option<Self>> {
+        let Some(state) = Self::state(conn, url)?.filter(|state| state.1 > 0) else {
+            return Ok(None);
+        };
+        let whole: Option<i64> = conn
+            .query_row(
+                "SELECT import_min_stop FROM epg_bodies WHERE url = ?1 AND version = ?2",
+                [url, IMPORT_VERSION],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(whole_min_stop) = whole.filter(|&whole| {
+            whole <= window.min_stop && window.min_stop.saturating_sub(whole) < REIMPORT_AFTER_SECS
+        }) else {
+            return Ok(None);
+        };
+        let rows: i64 = conn.query_row(
+            "SELECT count(*) FROM epg_programs WHERE epg_url = ?1",
+            [url],
+            |r| r.get(0),
+        )?;
+        Ok((rows == state.1).then(|| Self {
+            url: url.to_string(),
+            state,
+            listed: RowSet::default(),
+            kept: RowSet::default(),
+            kept_rows: 0,
+            whole_min_stop,
+            comparing: true,
+        }))
+    }
+
+    fn state(conn: &Connection, url: &str) -> CoreResult<Option<(Option<String>, i64)>> {
+        Ok(source_row(conn, url)?.map(|r| (r.last_fetch_at, r.program_count)))
+    }
+
+    /// Whether `p` needs no staging: it is stored as it is, or it repeats a
+    /// slot the feed listed before (the first one counts).
+    fn has(
+        &mut self,
+        stored: &mut rusqlite::Statement<'_>,
+        p: &XmltvProgramme,
+    ) -> CoreResult<bool> {
+        if !self.comparing {
+            return Ok(false);
+        }
+        let mut rows = stored.query(params![self.url, p.channel, p.start])?;
+        let Some(r) = rows.next()? else {
+            return Ok(false);
+        };
+        let rowid = r.get(0)?;
+        if !self.listed.insert(rowid) {
+            return Ok(true);
+        }
+        let text = |i: usize| r.get_ref(i).map(|v| v.as_str_or_null().ok().flatten());
+        let same = r.get::<_, i64>(1)? == p.stop
+            && text(2)? == Some(p.title.as_str())
+            && text(3)? == p.description.as_deref()
+            && text(4)? == p.category.as_deref()
+            && text(5)? == p.icon.as_deref();
+        if same {
+            self.kept.insert(rowid);
+            self.kept_rows += 1;
+        }
+        Ok(same)
+    }
+
+    /// Stops comparing a feed of which less than a tenth was stored already
+    /// after `read` programmes: looking up the others would cost time and
+    /// save next to nothing.
+    fn stop_if_new(&mut self, read: u64) {
+        if read >= SAMPLE && self.kept_rows * 10 < read {
+            self.comparing = false;
+        }
+    }
+
+    /// Rowids of the programmes the feed no longer lists as they are.
+    fn gone(&self, conn: &Connection) -> CoreResult<Vec<i64>> {
+        let mut stmt = conn.prepare_cached("SELECT rowid FROM epg_programs WHERE epg_url = ?1")?;
+        let mut rows = stmt.query([&self.url])?;
+        let mut gone = Vec::new();
+        while let Some(r) = rows.next()? {
+            let rowid = r.get(0)?;
+            if !self.kept.contains(rowid) {
+                gone.push(rowid);
+            }
+        }
+        Ok(gone)
+    }
+}
+
 /// Buffers channels and programmes and writes them to staging in
 /// transactions of [`BATCH`] rows.
 pub struct StagingWriter<'c> {
@@ -289,13 +560,15 @@ pub struct StagingWriter<'c> {
     programmes: Vec<XmltvProgramme>,
     /// Distinct channels written.
     pub channel_count: u64,
-    /// Programmes staged, repeated slots included ([`commit_staging`]
+    /// Programmes read, repeated slots included ([`commit_staging`]
     /// returns the count stored).
     pub program_count: u64,
+    /// The url's stored guide: programmes equal to it are not staged.
+    pub stored: Option<StoredGuide>,
 }
 
 impl<'c> StagingWriter<'c> {
-    pub fn new(conn: &'c mut Connection, key: String) -> Self {
+    pub fn new(conn: &'c mut Connection, key: String, stored: Option<StoredGuide>) -> Self {
         Self {
             conn,
             key,
@@ -303,6 +576,7 @@ impl<'c> StagingWriter<'c> {
             programmes: Vec::with_capacity(BATCH),
             channel_count: 0,
             program_count: 0,
+            stored,
         }
     }
 
@@ -360,7 +634,17 @@ impl<'c> StagingWriter<'c> {
                     "INSERT INTO {STAGE_TABLE}(channel_id, start, stop, title, description, category, icon)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
                 ))?;
+                let mut same_slot = tx.prepare_cached(
+                    "SELECT rowid, stop, title, description, category, icon FROM epg_programs
+                     WHERE epg_url = ?1 AND channel_id = ?2 AND start = ?3",
+                )?;
                 for p in self.programmes.drain(..) {
+                    self.program_count += 1;
+                    if let Some(stored) = &mut self.stored {
+                        if stored.has(&mut same_slot, &p)? {
+                            continue;
+                        }
+                    }
                     pr.execute(params![
                         p.channel,
                         p.start,
@@ -370,54 +654,111 @@ impl<'c> StagingWriter<'c> {
                         p.category,
                         p.icon
                     ])?;
-                    self.program_count += 1;
                 }
             }
             tx.commit()?;
+            if let Some(stored) = &mut self.stored {
+                stored.stop_if_new(self.program_count);
+            }
         }
         Ok(())
     }
 }
 
-/// Swaps staging in for `url` in one transaction: old rows deleted, staged
-/// channels re-keyed, staged programmes copied in, staging row removed,
-/// status `ok` with counts, fetch time and etag. Returns the programmes
-/// stored. [`STAGE_TABLE`] is left to the caller (`ingest_reader` closes
+/// Swaps staging in for `url` in one transaction: old rows deleted (only
+/// those `stored` found gone or changed, when the feed was compared with the
+/// stored guide), staged channels re-keyed, staged programmes copied in,
+/// staging row removed, status `ok` with counts, fetch time and etag.
+/// Returns the programmes stored; `Conflict`, with nothing written, when the
+/// stored guide is not the one `stored` was compared with any more or the
+/// rows do not add up: the feed must then be written whole. [`STAGE_TABLE`] is left to the caller (`ingest_reader` closes
 /// the temp database; dropping the table would first walk its pages).
 pub fn commit_staging(
     conn: &mut Connection,
     url: &str,
     etag: Option<&str>,
     channels: u64,
+    window: Window,
+    stored: Option<StoredGuide>,
 ) -> CoreResult<u64> {
+    let conflict = || {
+        Err(CoreError::Conflict(
+            "the stored guide changed while its feed was read".into(),
+        ))
+    };
     let key = staging_key(url);
+    // With nothing kept the whole feed goes, faster by its url. Listed before
+    // the write lock is taken.
+    let stored = stored.filter(|s| s.kept_rows > 0);
+    let gone = stored.as_ref().map(|s| s.gone(conn)).transpose()?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute("DELETE FROM epg_programs WHERE epg_url = ?1", [url])?;
+    let (kept, deleted) = match (&stored, &gone) {
+        (Some(stored), Some(gone)) => {
+            let mut same = StoredGuide::state(&tx, url)?.as_ref() == Some(&stored.state);
+            let mut del = tx.prepare_cached("DELETE FROM epg_programs WHERE rowid = ?1")?;
+            for rowid in gone {
+                same = same && del.execute([rowid])? == 1;
+            }
+            if !same {
+                return conflict();
+            }
+            (stored.kept_rows, gone.len())
+        }
+        _ => (
+            0,
+            tx.execute("DELETE FROM epg_programs WHERE epg_url = ?1", [url])?,
+        ),
+    };
     tx.execute("DELETE FROM epg_channels WHERE epg_url = ?1", [url])?;
     // A feed that lists a slot twice (same channel and start) keeps the
-    // first: the old rows of `url` are gone, so the unique index from
-    // migration 0007 only meets the feed's own repeats, and copying in
-    // rowid (feed) order makes the later one the no-op instead of an error
-    // that would abort the import.
-    let programs = tx.execute(
+    // first: only programmes it listed as they are stored are left of `url`,
+    // so the unique index from migration 0007 only meets the feed's own
+    // repeats, and copying in rowid (feed) order makes the later one the
+    // no-op instead of an error that would abort the import.
+    let added = tx.execute(
         &format!(
             "INSERT OR IGNORE INTO epg_programs(epg_url, channel_id, start, stop, title, description, category, icon)
              SELECT ?1, channel_id, start, stop, title, description, category, icon
              FROM {STAGE_TABLE} ORDER BY rowid"
         ),
         [url],
-    )? as u64;
+    )?;
+    let programs = kept + added as u64;
+    if stored.is_some() {
+        let rows: i64 = tx.query_row(
+            "SELECT count(*) FROM epg_programs WHERE epg_url = ?1",
+            [url],
+            |r| r.get(0),
+        )?;
+        if rows as u64 != programs {
+            return conflict();
+        }
+    }
     tx.execute(
         "UPDATE epg_channels SET epg_url = ?1 WHERE epg_url = ?2",
         params![url, key],
     )?;
     tx.execute("DELETE FROM epg_sources WHERE url = ?1", [&key])?;
-    // The guide search index no longer matches (rebuilt after the swap, C5).
-    super::search::invalidate_index(&tx)?;
+    if deleted + added > 0 {
+        // The guide search index no longer matches (rebuilt after the swap,
+        // C5).
+        super::search::invalidate_index(&tx)?;
+    }
     tx.execute(
         "UPDATE epg_sources SET status = 'ok', error = NULL, last_fetch_at = ?2, channel_count = ?3,
          program_count = ?4, etag = ?5 WHERE url = ?1",
         params![url, now_rfc3339(), channels as i64, programs as i64, etag],
+    )?;
+    // No download has the empty hash; `remember_body` fills in the real one.
+    tx.execute(
+        "INSERT OR REPLACE INTO epg_bodies(url, sha256, version, fetched_at, import_min_stop, min_stop)
+         SELECT url, '', ?2, last_fetch_at, ?3, ?4 FROM epg_sources WHERE url = ?1",
+        params![
+            url,
+            IMPORT_VERSION,
+            stored.map_or(window.min_stop, |s| s.whole_min_stop),
+            window.min_stop
+        ],
     )?;
     tx.commit()?;
     Ok(programs)
@@ -530,7 +871,7 @@ mod tests {
             .unwrap();
         let key = begin_staging(&conn, url).unwrap();
         {
-            let mut w = StagingWriter::new(&mut conn, key);
+            let mut w = StagingWriter::new(&mut conn, key, None);
             w.push_programme(prog("a", 1000, "First")).unwrap();
             w.push_programme(prog("a", 1000, "Repeat")).unwrap();
             w.push_programme(prog("a", 1000, "First")).unwrap();
@@ -541,7 +882,7 @@ mod tests {
             w.push_programme(prog("a", 2800, "Late repeat")).unwrap();
             w.flush().unwrap();
         }
-        let n = commit_staging(&mut conn, url, None, 0).unwrap();
+        let n = commit_staging(&mut conn, url, None, 0, Window::unbounded(), None).unwrap();
         assert_eq!(n, 3);
         assert_eq!(count(&conn, url), 3);
         let stored: i64 = conn

@@ -562,6 +562,20 @@ describe('the press at the end of the cell under the pointer', () => {
     expect(on.hasAttribute('data-over')).toBe(false);
   });
 
+  it('does not take the release of a press that began on the cell', async () => {
+    renderGuide({ path: '/epg?source=src1', routes: GRID });
+    const on = await cell('c3 P0');
+    const takesPointer = () => quick()!.classList.contains('pointer-events-auto');
+    // A quick press: the button comes up under a pointer that is already down.
+    fireEvent.pointerDown(on);
+    fireEvent.mouseEnter(on);
+    expect(takesPointer()).toBe(false);
+    fireEvent.pointerUp(on);
+    expect(takesPointer()).toBe(false);
+    fireEvent.click(on);
+    await waitFor(() => expect(takesPointer()).toBe(true));
+  });
+
   it('comes to the cell the pointer rests on once a sideways scroll is over', async () => {
     renderGuide({ path: '/epg?source=src1', routes: GRID });
     const on = await cell('c3 P0');

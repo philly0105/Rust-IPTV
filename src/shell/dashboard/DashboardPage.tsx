@@ -28,7 +28,7 @@ import { AccountAlerts } from './AccountAlerts';
 import { CardFacts } from './cards';
 import { WIDE_CARD, WIDE_CARD_PHONE } from './cardWidths';
 import { ChannelMenuHost } from './ChannelCardMenu';
-import { RailDeferContext, railLeastHeight, sectionsBelowFold, useFirstScreenSettled, type FoldSection } from './firstScreen';
+import { RailDeferContext, railLeastHeight, sectionsBelowFold, useFirstScreenSettled, useFreshFirstScreen, type FoldSection } from './firstScreen';
 import { GetStarted } from './GetStarted';
 import { continueMenu, halfTitle } from './HalfCard';
 import { HomeHero, HomeHeroSkeleton } from './HomeHero';
@@ -136,6 +136,7 @@ function DashboardBody() {
   const halfOn = show('continueWatching');
   const heroOn = show('hero');
 
+  useFreshFirstScreen();
   const sources = useVisibleSources();
   const hasSources = (sources.data?.length ?? 0) > 0;
   // The welcome stays while its add dialog is open: the core announces a new source before its

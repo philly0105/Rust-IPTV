@@ -332,7 +332,7 @@ class HomeTest {
         assertEquals(13, Home.railOffset(19, 18, 7, 20))
         assertEquals(0, Home.pageY(540, 436, 80, 990))
         assertEquals(-936, Home.pageY(1016, 240, 80, 990))
-        assertEquals(32 + 205, Home.railHeight(HomeCard.POSTER))
+        assertEquals(32 + 190, Home.railHeight(HomeCard.POSTER))
         // The rail composed ahead is the one under the last in view, and none while focus is in the tab bar.
         val rails = listOf(Home.RESUME, Home.MYLIST, "recentMovie", "recentSeries")
         assertEquals("recentMovie", Home.railAhead(rails, listOf(Home.RESUME, Home.MYLIST), false))
@@ -340,11 +340,56 @@ class HomeTest {
         assertNull(Home.railAhead(rails, rails, false))
         assertNull(Home.railAhead(rails, listOf(Home.RESUME, Home.MYLIST), true))
         assertNull(Home.railAhead(emptyList(), emptyList(), false))
-        // The content width (864 dp) holds seven posters and five channel tiles.
+        // The content width (864 dp) holds seven posters, five channels and four wide cards.
         val poster = Home.cardMetrics(HomeCard.POSTER)
         val tile = Home.cardMetrics(HomeCard.CHANNEL)
         assertEquals(7, Home.visibleCount(864, poster.w, poster.stride))
         assertEquals(5, Home.visibleCount(864, tile.w, tile.stride))
+        val wide = Home.cardMetrics(HomeCard.WIDE)
+        assertEquals(4, Home.visibleCount(864, wide.w, wide.stride))
+    }
+
+    private fun card(id: String, listId: String, kind: String = Kind.MOVIE, added: Long = 0, watched: Boolean = false) = HomeCard(
+        key = "s|$kind|$id", kind = kind, sourceId = "s", id = id, listId = listId, watched = watched,
+        item = if (kind == Kind.MOVIE) Movie(id, id, added = added) else null,
+    )
+
+    private fun channels(listId: String, vararg ids: Int) = HomeRail(listId, HomeCard.CHANNEL, ids.map { card("c$it", listId, Kind.LIVE) })
+
+    @Test fun rowsMixTheListsAndShowNoChannelTwice() {
+        val rails = listOf(
+            HomeRail(Home.RESUME, HomeCard.POSTER, (1..9).map { card("r$it", Home.RESUME) }),
+            channels(Home.FAV_LIVE, *(1..10).toList().toIntArray()),
+            channels(Home.HISTORY, 2, 20, 10, 21),
+            HomeRail(Home.MYLIST, HomeCard.POSTER, listOf(card("m1", Home.MYLIST))),
+            HomeRail("recentMovie", HomeCard.POSTER, listOf(card("n1", "recentMovie"))),
+        )
+        val rows = Home.homeRows(rails)
+        assertEquals(listOf(Home.UP_NEXT, Home.ON_NOW, "recentMovie", "recentSeries", Home.MYLIST), rows.map { it.id })
+        assertEquals("a title first, then in turn, six titles and eight channels at most",
+            listOf("r1", "c1", "r2", "c2", "r3", "c3", "r4", "c4", "r5", "c5", "r6", "c6", "c7", "c8"), rows[0].cards.map { it.id })
+        assertEquals("the other favourites, then the ones watched last", listOf("c9", "c10", "c20", "c21"), rows[1].cards.map { it.id })
+        assertEquals("a card keeps its list", listOf(Home.FAV_LIVE, Home.FAV_LIVE, Home.HISTORY, Home.HISTORY), rows[1].cards.map { it.listId })
+        assertEquals(listOf("n1"), rows[2].cards.map { it.id })
+        assertTrue(rows[3].cards.isEmpty())
+        assertEquals(listOf("m1"), rows[4].cards.map { it.id })
+        assertTrue(Home.homeRows(emptyList()).all { it.cards.isEmpty() })
+    }
+
+    @Test fun picksComeFromEveryList() {
+        val rails = listOf(
+            HomeRail(Home.RESUME, HomeCard.POSTER, listOf(card("r1", Home.RESUME), card("r2", Home.RESUME), card("r3", Home.RESUME))),
+            channels(Home.FAV_LIVE, 1),
+            channels(Home.HISTORY, 1, 2),
+            HomeRail(Home.MYLIST, HomeCard.POSTER, listOf(card("seen", Home.MYLIST, watched = true), card("n1", Home.MYLIST), card("m1", Home.MYLIST))),
+            HomeRail("recentMovie", HomeCard.POSTER, listOf(card("n1", "recentMovie", added = 9), card("n2", "recentMovie", added = 8))),
+        )
+        val picks = Home.pickHeroes(rails)
+        assertEquals("one of each in turn, nothing twice", listOf("r1", "n1", "c1", "r2", "n2", "m1"), picks.map { it.card.id })
+        assertEquals(listOf(HeroWhy.RESUME, HeroWhy.NEW, HeroWhy.LIVE, HeroWhy.RESUME, HeroWhy.NEW, HeroWhy.SAVED), picks.map { it.why })
+        assertEquals("r1", Home.pickHero(rails)!!.card.id)
+        assertEquals("a Home of channels only still has a top", listOf("c1", "c2"), Home.pickHeroes(listOf(channels(Home.FAV_LIVE, 1, 2))).map { it.card.id })
+        assertTrue(Home.pickHeroes(emptyList()).isEmpty())
     }
 
     @Test fun savedPositionsOutliveTheCatalog() {

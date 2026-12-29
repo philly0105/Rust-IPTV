@@ -133,6 +133,12 @@ async function frameReady() {
   });
 }
 
+/** And its other tabs, which come with `services.list` (until then the strip holds the open one). */
+async function stripReady() {
+  await frameReady();
+  await screen.findByRole('tab', { name: 'Peacock' });
+}
+
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
     observe() {}
@@ -226,7 +232,7 @@ describe('the frame', () => {
   it('takes the window and draws one tab per visible service, the open one selected', async () => {
     mockApp();
     mount('/streaming/hulu');
-    await frameReady();
+    await stripReady();
     expect(screen.getByTestId('shell').dataset['takeover']).toBe('hulu');
     expect(document.documentElement.dataset['service']).toBe('hulu');
     expect(screen.queryByTestId('top-bar')).toBeNull();
@@ -268,7 +274,7 @@ describe('the frame', () => {
   it('a press on a tab switches with the section kept, and the takeover follows', async () => {
     mockApp();
     const router = mount('/streaming/netflix/movies');
-    await frameReady();
+    await stripReady();
     fireEvent.click(screen.getByRole('tab', { name: 'Peacock' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/peacock/movies'));
     await waitFor(() => expect(document.documentElement.dataset['service']).toBe('peacock'));
@@ -278,7 +284,7 @@ describe('the frame', () => {
   it('starts loading a look when its tab is hovered or focused, once per tab, never for the open one', async () => {
     mockApp();
     mount('/streaming/netflix');
-    await frameReady();
+    await stripReady();
     (preloadSpy.fn as unknown as ReturnType<typeof vi.fn>).mockClear();
     const hulu = screen.getByRole('tab', { name: 'Hulu' });
     const peacock = screen.getByRole('tab', { name: 'Peacock' });
@@ -294,7 +300,7 @@ describe('the frame', () => {
   it('arrow keys move along the strip and open the tab they land on, wrapping at the ends', async () => {
     mockApp();
     const router = mount('/streaming/netflix');
-    await frameReady();
+    await stripReady();
     const first = screen.getByRole('tab', { name: 'Netflix' });
     first.focus();
     fireEvent.keyDown(first, { key: 'ArrowRight' });
@@ -325,7 +331,7 @@ describe('the frame', () => {
       });
     });
     const router = mount('/streaming/netflix');
-    await frameReady();
+    await stripReady();
     const first = screen.getByRole('tab', { name: 'Netflix' });
     first.focus();
     // Re-measure with the direction in place (the strip reads it as it lays out).
@@ -384,7 +390,7 @@ describe('the frame', () => {
     expect(digitTab('a')).toBeNull();
     mockApp();
     const router = mount('/streaming/netflix/series');
-    await frameReady();
+    await stripReady();
     fireEvent.keyDown(document.body, { key: '3', code: 'Digit3' });
     await waitFor(() => expect(router.state.location.pathname).toBe('/streaming/peacock/series'));
     // No tenth tab: nothing happens.
@@ -472,7 +478,7 @@ describe('the frame', () => {
     sessionStorage.removeItem('tsrust.streaming.ident');
     mockApp();
     const router = mount('/streaming/netflix');
-    await frameReady();
+    await stripReady();
     await waitFor(() => expect(document.querySelector('[data-streaming-ident]')).not.toBeNull());
     fireEvent.keyDown(document.body, { key: '2', code: 'Digit2' });
     fireEvent.keyUp(document.body, { key: '2', code: 'Digit2' });

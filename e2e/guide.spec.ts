@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 
 import type { ChannelEdit, GuideSearchHit, RecordingCapabilities, RecordingRule, Source } from '../src/api/types';
 import { ensureSource, resetApp, rpc } from './helpers/api';
@@ -8,7 +8,7 @@ import { settle } from './helpers/layout';
 import { expectPlaying, resumeRecord } from './helpers/media';
 import { blurFocus, fullWindow, playerStrip } from './helpers/ui';
 
-// The guide against the mock M3U and its XMLTV (three days of programmes whose titles repeat
+// The guide against the mock M3U and its XMLTV (four days of programmes whose titles repeat
 // across slots and channels): the URL-backed window with back and forward, Jump to date and
 // time, guide search, Record series from a search hit, and the chosen programme on top.
 
@@ -23,18 +23,21 @@ async function seriousViolations(page: Page): Promise<string[]> {
     .map((v) => `${v.impact} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')} (${v.nodes[0]?.any[0]?.message ?? v.nodes[0]?.all[0]?.message ?? ''})`);
 }
 
+const searchable = (request: APIRequestContext, from: Source) =>
+  expect
+    .poll(async () => (await rpc<GuideSearchHit[]>(request, 'epg.search', { sourceId: from.id, query: 'news' })).length, { timeout: 30_000 })
+    .toBeGreaterThan(0);
+
 test.describe.serial('guide: window, jump, search, series', () => {
   test.beforeAll(async ({ request }) => {
     await resetApp(request);
     source = await ensureSource(request, 'm3u', NAME);
     // The playlist's url-tvg guide is fetched in the background; wait until search sees it.
-    await expect
-      .poll(async () => (await rpc<GuideSearchHit[]>(request, 'epg.search', { sourceId: source.id, query: 'news' })).length, { timeout: 30_000 })
-      .toBeGreaterThan(0);
+    await searchable(request, source);
   });
 
-  const gotoGuide = async (page: Page) => {
-    await page.goto(`/epg?source=${encodeURIComponent(source.id)}`);
+  const gotoGuide = async (page: Page, from = source) => {
+    await page.goto(`/epg?source=${encodeURIComponent(from.id)}`);
     await expect(page.getByTestId('epg-grid')).toBeVisible();
   };
   /** The day on screen, with its time range for a screen reader; a press opens Jump to date and time. */
@@ -160,7 +163,10 @@ test.describe.serial('guide: window, jump, search, series', () => {
     const caps = await rpc<RecordingCapabilities>(request, 'recordings.capabilities');
     test.skip(!caps.supported, 'recording is not available on this machine');
 
-    await gotoGuide(page);
+    // The playlist's channels are HLS, which the server does not record; the Xtream ones are MPEG-TS.
+    const xtream = await ensureSource(request, 'xtream', 'Guide Xtream');
+    await searchable(request, xtream);
+    await gotoGuide(page, xtream);
     const field = await openSearch(page);
     await field.fill('news');
     const panel = page.getByTestId('guide-search-panel');
@@ -183,6 +189,7 @@ test.describe.serial('guide: window, jump, search, series', () => {
     await expect(hit.getByTestId('program-record-series')).toHaveAttribute('aria-pressed', 'true');
 
     for (const r of rules) await rpc(request, 'recordings.removeRule', { id: r.id, keepScheduled: false });
+    await rpc(request, 'sources.remove', { id: xtream.id });
   });
 
   // At 390 px nothing may run off the screen: the scope and Now stand in the row of tools, the other

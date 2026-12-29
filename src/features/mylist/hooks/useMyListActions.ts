@@ -104,12 +104,7 @@ export function useMyListActions(): MyListActions {
                     label: t('undo'),
                     onClick: () => {
                       void undoWatched(target, before)
-                        .then(
-                          (ok) => {
-                            if (!ok) toast({ title: t('undoFailed', { title }), variant: 'error' });
-                          },
-                          (err: unknown) => toast({ title: t('undoFailed', { title }), description: errorText(err, t), variant: 'error' }),
-                        )
+                        .catch((err: unknown) => toast({ title: t('undoFailed', { title }), description: errorText(err, t), variant: 'error' }))
                         .finally(() => void refreshWatched());
                     },
                   },

@@ -58,6 +58,16 @@ pub fn quit(app: &AppHandle) {
     let Some(rx) = gate.arm() else {
         return;
     };
+    // A closed page saved before it closed.
+    #[cfg(windows)]
+    if crate::page_sleep::is_asleep() {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            tauri::async_runtime::block_on(crate::watch::stop(&app, FLUSH_DEADLINE));
+            app.exit(0);
+        });
+        return;
+    }
     if let Err(err) = app.emit(
         crate::APP_EVENT,
         AppEvent::new("app.flush", serde_json::json!({})),

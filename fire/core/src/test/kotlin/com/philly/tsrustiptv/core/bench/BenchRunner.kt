@@ -395,9 +395,9 @@ object BenchRunner {
             val stamp = resolver.stamp(g.store.changes.value.stamp, g.store.sourcesChanged.value, false, 0, ids)
             val data = resolver.load(home.requestLists(homeLists), ids, 30, Home.railLimits, home::shows)
             val rails = home.homeRails(data)
-            val hero = Home.pickHero(rails)
+            val hero = Home.pickHeroes(rails).firstOrNull()
             if (hero != null) home.heroActions(hero.card)
-            Home.missingDetails(rails[0].cards, emptySet())
+            Home.missingDetails(Home.homeRows(rails)[0].cards, emptySet())
             check(rails.sumOf { it.cards.size } > 0) { "Home is empty" }
             keptStamp = stamp
             kept = data
@@ -416,9 +416,9 @@ object BenchRunner {
             }
             check(keptStamp!!.showsUnder(stamp)) { "the kept load may not be shown" }
             val rails = home.homeRails(last)
-            val hero = Home.pickHero(rails)
+            val hero = Home.pickHeroes(rails).firstOrNull()
             if (hero != null) home.heroActions(hero.card)
-            Home.missingDetails(rails[0].cards, emptySet())
+            Home.missingDetails(Home.homeRows(rails)[0].cards, emptySet())
             check(keptStamp == stamp) { "the stamp moved though nothing changed" }
             check(!resolver.detailsArrived(last)) { "details arrived though nothing changed" }
             rails.joinToString(", ") { "${it.id} ${it.cards.size}" }

@@ -657,7 +657,9 @@ describe('RecentPage', () => {
     // 25 saved spots, newest first as the core answers them; the history lists them the other way
     // round, so its first row holds the oldest spot.
     const spots = Array.from({ length: 25 }, (_, i) => ({ ...makePosition(`p${i}`, 600, 2400), updatedAt: new Date(Date.UTC(2026, 9, 10, 20, 30 - i)).toISOString() }));
-    rpc.handlers['recent.list'] = () => [...spots].reverse().map((p) => ({ ref: p.ref, viewedAt: new Date().toISOString(), snapshot: p.snapshot! }));
+    // One time for all: the page sorts by it, newest first.
+    const viewedAt = new Date().toISOString();
+    rpc.handlers['recent.list'] = () => [...spots].reverse().map((p) => ({ ref: p.ref, viewedAt, snapshot: p.snapshot! }));
     rpc.handlers['positions.continueWatching'] = (a) => spots.slice(0, (a as { limit: number }).limit);
     fakePlayer.items.length = 0;
     renderAt('/recent', [{ path: '/recent', element: <RecentPage /> }]);

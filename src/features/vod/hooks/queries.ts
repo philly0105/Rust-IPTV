@@ -497,13 +497,14 @@ export interface SetWatchedArgs {
   ref: ItemRef;
   episodeIds?: string[];
   watched: boolean;
-  /** With `episodeIds`: also set the series-level row, after the episodes (L1-vod-1, `lib/seriesWatched`). */
+  /** With `episodeIds`: also set the series-level row, in the same request (L1-vod-1, `lib/seriesWatched`). */
   series?: boolean;
 }
 
 /**
- * Marks a movie, or a set of episodes, watched or unwatched through
- * `userstate.setWatched` (B2-fix1), then refreshes positions.
+ * Marks a movie (`userstate.setWatched`, B2-fix1), or a set of episodes and their series in one
+ * request, all or none of them (`userstate.setWatchedMany`), watched or unwatched, then refreshes
+ * positions.
  */
 export function useSetWatched() {
   const qc = useQueryClient();
@@ -513,8 +514,7 @@ export function useSetWatched() {
         await rpcRaw('userstate.setWatched', { ref, watched });
         return;
       }
-      await Promise.all(episodeIds.map((episodeId) => rpcRaw('userstate.setWatched', { ref, episodeId, watched })));
-      if (series) await rpcRaw('userstate.setWatched', { ref, watched });
+      if (episodeIds.length > 0 || series) await rpcRaw('userstate.setWatchedMany', { ref, episodeIds, series: !!series, watched });
     },
     onSettled: () => invalidateWatched(qc),
   });

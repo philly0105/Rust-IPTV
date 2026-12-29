@@ -53,8 +53,10 @@ beforeEach(() => {
   for (const k of Object.keys(rpcMock.handlers)) delete rpcMock.handlers[k];
   rpcMock.calls.length = 0;
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // React Query tells its listeners in a timer of 0 ms: let the last one run while the window is still there.
+  await new Promise((r) => setTimeout(r, 0));
   vi.restoreAllMocks();
 });
 

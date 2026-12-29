@@ -1,20 +1,20 @@
-// The tab bar of top-level screens: text tabs (Home, Live TV, Guide, Movies, Series) on the left,
-// Search and Settings as icons and the clock on the right. Up from a screen's top row or Back moves
+// The tab bar of top-level screens: the app's mark and name on the left, every place (Home, Live,
+// Guide, Movies, Shows, Streaming, Library, Search) in one dark pill in the middle, Settings and the
+// clock on the right. It floats over the picture at the top of the page. Up from a screen's top row or Back moves
 // focus into it; Left and Right walk the tabs, and resting on one switches to its screen; Select
 // or Down goes into the screen (the shell handles Down).
 package com.philly.tsrustiptv.tv.ui.widgets
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +32,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +41,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.philly.tsrustiptv.core.clockText
 import com.philly.tsrustiptv.tv.App
+import com.philly.tsrustiptv.tv.R
 import com.philly.tsrustiptv.tv.ui.RailItem
 import com.philly.tsrustiptv.tv.ui.Tsr
 import com.philly.tsrustiptv.tv.ui.isLeftKey
@@ -106,11 +108,11 @@ fun TopTabs(
         switch(id)
     }
 
-    Row(
+    Box(
         modifier
             .fillMaxWidth()
             .height(Tsr.layout.tabsH)
-            .padding(start = Tsr.layout.safeX - 14.dp, end = Tsr.layout.safeX)
+            .padding(horizontal = Tsr.layout.safeX)
             .onPreviewKeys { key ->
                 if (key.isLeftKey || key.isRightKey) rest.onStep(key.nativeKeyEvent.eventTime)
                 false
@@ -135,41 +137,69 @@ fun TopTabs(
                 }
             }
             .focusGroup(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        for (item in items.filter { !it.iconOnly }) {
-            Tab(item, item.id == selectedId, barFocused, requesters.getValue(item.id), onOpen) { focusedId = it }
+        Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_mark), contentDescription = null, modifier = Modifier.size(24.dp), tint = colors.fg)
+            Text(
+                stringResource(R.string.app_name), Modifier.padding(start = 8.dp), style = Tsr.type.body, color = colors.fg,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+            )
         }
-        Spacer(Modifier.weight(1f))
-        for (item in items.filter { it.iconOnly }) {
-            Tab(item, item.id == selectedId, barFocused, requesters.getValue(item.id), onOpen) { focusedId = it }
+        val shape = RoundedCornerShape(50)
+        // Every place in one dark pill, in the middle.
+        Row(
+            Modifier
+                .align(Alignment.Center)
+                .fillMaxHeight()
+                .background(colors.deep.copy(alpha = 0.82f), shape)
+                .border(1.dp, colors.edge, shape)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (item in items.filter { it.id != SETTINGS }) {
+                Tab(item, item.id == selectedId, requesters.getValue(item.id), onOpen) { focusedId = it }
+            }
         }
-        Spacer(Modifier.width(14.dp))
-        Clock()
+        // Settings and the time in a pill of their own: a picture runs behind the bar, and the time
+        // must read over a bright one too.
+        Row(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .background(colors.deep.copy(alpha = 0.82f), shape)
+                .border(1.dp, colors.edge, shape)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (item in items.filter { it.id == SETTINGS }) {
+                Tab(item, item.id == selectedId, requesters.getValue(item.id), onOpen) { focusedId = it }
+            }
+            Clock(Modifier.padding(start = 8.dp, end = 12.dp))
+        }
     }
 }
 
+/** The tab that stands apart from the pill, beside the clock. */
+private const val SETTINGS = "settings"
+
+/** One place: its name, or its icon. The open one keeps a lighter pill, the focused one is pale. */
 @Composable
 private fun Tab(
     item: RailItem,
     selected: Boolean,
-    barFocused: Boolean,
     requester: FocusRequester,
     onOpen: (String) -> Unit,
     onFocused: (String) -> Unit,
 ) {
     val colors = Tsr.colors
     val label = stringResource(item.label)
-    val shape = RoundedCornerShape(20.dp)
-    val size = if (item.iconOnly) Modifier.size(40.dp) else Modifier.height(36.dp)
+    val size = if (item.iconOnly) Modifier.size(width = 38.dp, height = 34.dp) else Modifier.height(34.dp)
     FocusBox(
         onClick = { onOpen(item.id) },
         modifier = size.focusRequester(requester),
-        shape = shape,
+        shape = RoundedCornerShape(50),
         fill = true,
-        // The open screen's tab keeps a pill while focus is elsewhere in the bar.
-        background = if (selected && barFocused) colors.surface3 else androidx.compose.ui.graphics.Color.Transparent,
+        background = if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent,
         contentAlignment = Alignment.Center,
         onFocus = { if (it) onFocused(item.id) },
     ) { focused ->
@@ -179,21 +209,11 @@ private fun Tab(
             else -> colors.fgMuted
         }
         if (item.iconOnly) {
-            Icon(painterResource(item.icon), contentDescription = label, modifier = Modifier.size(22.dp), tint = ink)
+            Icon(painterResource(item.icon), contentDescription = label, modifier = Modifier.size(20.dp), tint = ink)
         } else {
             Text(
-                label, Modifier.padding(horizontal = 16.dp), style = Tsr.type.title, color = ink, maxLines = 1, softWrap = false,
+                label, Modifier.padding(horizontal = 13.dp), style = Tsr.type.body, color = ink, maxLines = 1, softWrap = false,
                 fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
-            )
-        }
-        // The open screen's tab is underlined while the bar doesn't have focus.
-        if (selected && !barFocused) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .width(if (item.iconOnly) 16.dp else 22.dp)
-                    .height(3.dp)
-                    .background(colors.accent, RoundedCornerShape(2.dp)),
             )
         }
     }
@@ -201,7 +221,7 @@ private fun Tab(
 
 /** The time, in the `timeFormat` setting, updated each minute. */
 @Composable
-private fun Clock() {
+private fun Clock(modifier: Modifier) {
     val store = App.get().store
     val change by store.changes.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
@@ -212,5 +232,5 @@ private fun Clock() {
         }
     }
     val use24h = remember(change) { store.str("timeFormat") == "24h" }
-    Text(clockText(now, use24h), style = Tsr.type.title, color = Tsr.colors.fgMuted, maxLines = 1, softWrap = false)
+    Text(clockText(now, use24h), modifier, style = Tsr.type.body.copy(fontFeatureSettings = "tnum"), color = Tsr.colors.fg, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
 }

@@ -123,8 +123,12 @@ pub struct IngestStats {
     pub programs: u64,
     pub skipped_window: u64,
     pub skipped_invalid: u64,
-    /// The server answered 304; stored data was kept.
+    /// The server answered 304, or sent the bytes the stored guide came
+    /// from again; stored data was kept.
     pub not_modified: bool,
+    /// Earliest start left out for lying past the window
+    /// ([`xmltv::parse_with_next_start`]).
+    pub next_start: Option<i64>,
     /// Set when the feed ended with an XML error and the data before it was kept.
     pub warning: Option<String>,
 }
@@ -139,6 +143,20 @@ pub fn ingest_reader(
     reader: impl BufRead,
     window: Window,
     etag: Option<&str>,
+    on_progress: &mut dyn FnMut(&str, u64),
+) -> CoreResult<IngestStats> {
+    ingest(conn, url, reader, window, etag, true, on_progress)
+}
+
+/// [`ingest_reader`]; without `compare` every programme is written, whatever
+/// is stored.
+fn ingest(
+    conn: &mut rusqlite::Connection,
+    url: &str,
+    reader: impl BufRead,
+    window: Window,
+    etag: Option<&str>,
+    compare: bool,
     on_progress: &mut dyn FnMut(&str, u64),
 ) -> CoreResult<IngestStats> {
     // A large feed (millions of programmes) holds the write lock for long
@@ -158,13 +176,13 @@ pub fn ingest_reader(
     // restoring the setting closes the temp database, which deletes the
     // file without walking the table's pages. Statement journals follow the
     // setting: the swap's copy journals each page it reuses from the rows it
-    // replaces, so a refresh over a stored guide also needs about that
-    // guide's size in the temp directory until the swap commits (held in
-    // memory before; `epg_reingest_rss`).
+    // replaces, so a refresh that replaces a stored guide also needs up to
+    // that guide's size in the temp directory until the swap commits (held
+    // in memory before; `epg_reingest_rss`).
     conn.execute_batch(
         "PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=0; PRAGMA temp_store=FILE;",
     )?;
-    let result = ingest_inner(conn, url, reader, window, etag, on_progress);
+    let result = ingest_inner(conn, url, reader, window, etag, compare, on_progress);
     // Guide search (C5): the swap (or a discarded staging) marked the title
     // index stale; rebuild it while the bulk-load cache is still large.
     super::search::refresh_index(conn);
@@ -187,12 +205,18 @@ fn ingest_inner(
     reader: impl BufRead,
     window: Window,
     etag: Option<&str>,
+    compare: bool,
     on_progress: &mut dyn FnMut(&str, u64),
 ) -> CoreResult<IngestStats> {
+    let stored = if compare {
+        store::StoredGuide::open(conn, url, window)?
+    } else {
+        None
+    };
     let key = store::begin_staging(conn, url)?;
     let result = (|| {
-        let mut writer = StagingWriter::new(conn, key);
-        let stats = xmltv::parse(reader, window, &mut |item| {
+        let mut writer = StagingWriter::new(conn, key, stored);
+        let (stats, next_start) = xmltv::parse_with_next_start(reader, window, &mut |item| {
             match item {
                 XmltvItem::Channel(c) => writer.push_channel(c)?,
                 XmltvItem::Programme(p) => {
@@ -204,12 +228,18 @@ fn ingest_inner(
             Ok(())
         })?;
         writer.flush()?;
-        Ok::<_, CoreError>((stats, writer.channel_count, writer.program_count))
+        Ok::<_, CoreError>((
+            stats,
+            next_start,
+            writer.channel_count,
+            writer.program_count,
+            writer.stored,
+        ))
     })();
     match result {
-        Ok((stats, channels, staged)) => {
-            on_progress("saving", staged);
-            let programs = store::commit_staging(conn, url, etag, channels)?;
+        Ok((stats, next_start, channels, read, stored)) => {
+            on_progress("saving", read);
+            let programs = store::commit_staging(conn, url, etag, channels, window, stored)?;
             // Most programmes unreadable (often an unknown time zone): the
             // status stays ok (the readable part was stored) but the source
             // row and the done event carry the C15 code saying why the
@@ -224,6 +254,7 @@ fn ingest_inner(
                 skipped_window: stats.skipped_window,
                 skipped_invalid: stats.skipped_invalid,
                 not_modified: false,
+                next_start,
                 warning: unreadable.or(stats.truncated),
             })
         }
@@ -234,6 +265,54 @@ fn ingest_inner(
             Err(err)
         }
     }
+}
+
+/// Answers a refresh of `url` whose download has the hash `sha256` without
+/// importing it, when the stored guide came from the same bytes and an import
+/// would store the same again. `None`: it must be imported. Blocking.
+///
+/// What else an import does still happens here: a missing search index is
+/// built, programmes that left the window are deleted, and the etag, status
+/// and fetch time are written. When any of it fails (a damaged index, say)
+/// the feed is imported after all, which starts over.
+pub fn keep_same_body(
+    conn: &mut rusqlite::Connection,
+    url: &str,
+    sha256: &str,
+    window: Window,
+    etag: Option<&str>,
+) -> Option<IngestStats> {
+    keep_or_err(conn, url, sha256, window, etag).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "could not keep the stored guide; importing it again");
+        None
+    })
+}
+
+fn keep_or_err(
+    conn: &mut rusqlite::Connection,
+    url: &str,
+    sha256: &str,
+    window: Window,
+    etag: Option<&str>,
+) -> CoreResult<Option<IngestStats>> {
+    if !store::same_body(conn, url, sha256, window)? {
+        return Ok(None);
+    }
+    let _long = crate::db::long_write();
+    super::search::refresh_index(conn);
+    if !store::trim_ended(conn, url, window.min_stop)? {
+        return Ok(None);
+    }
+    if !store::mark_same_body(conn, url, window, etag)? {
+        return Ok(None);
+    }
+    let row = store::source_row(conn, url)?.unwrap_or_default();
+    Ok(Some(IngestStats {
+        channels: row.channel_count as u64,
+        programs: row.program_count as u64,
+        not_modified: true,
+        ..Default::default()
+    }))
 }
 
 /// The C15 code `epg_unreadable:<skipped>:<seen>` when more than half of a
@@ -382,8 +461,9 @@ async fn run_refresh(
                 "EPG refresh done"
             );
             progress(&state, &url, "done", stats.programs, stats.warning.clone());
-            // A 304 kept the stored guide: only the url's status moved, so
-            // cached directories stay valid and clients keep their guide windows.
+            // The stored guide was kept: only the url's status moved (and
+            // at most programmes two days old went), so cached directories
+            // stay valid and clients keep their guide windows.
             if stats.not_modified {
                 state.emit("epg.changed", STATUS_ONLY);
             } else {
@@ -489,6 +569,21 @@ async fn refresh_inner(state: &Arc<AppState>, cfg: &ConfiguredUrl) -> CoreResult
         }
         Fetched::Body(b) => b,
     };
+    let window = Window::around(chrono::Utc::now().timestamp());
+    // A server that does no conditional requests sends an unchanged feed in
+    // full each time; the import is what costs, so it is skipped.
+    if let Some(sha256) = body.sha256.clone() {
+        let (u, etag) = (url.clone(), body.etag.clone());
+        let kept = state
+            .db_call(move |c| Ok(keep_same_body(c, &u, &sha256, window, etag.as_deref())))
+            .await;
+        if !matches!(kept, Ok(None)) {
+            body.cleanup();
+        }
+        if let Some(stats) = kept? {
+            return Ok(stats);
+        }
+    }
     progress(state, &url, "parsing", 0, None);
 
     let pool = state.db.clone();
@@ -496,24 +591,40 @@ async fn refresh_inner(state: &Arc<AppState>, cfg: &ConfiguredUrl) -> CoreResult
     let u = url.clone();
     let path = body.path.clone();
     let etag = body.etag.clone();
+    let sha256 = body.sha256.clone();
     let result = tokio::task::spawn_blocking(move || -> CoreResult<IngestStats> {
-        let reader = fetch::open_reader(&path)?;
         let mut conn = pool.get()?;
         let mut last = Instant::now();
-        let now = chrono::Utc::now().timestamp();
-        ingest_reader(
-            &mut conn,
-            &u,
-            reader,
-            Window::around(now),
-            etag.as_deref(),
-            &mut |phase, programs| {
-                if phase != "parsing" || last.elapsed() >= PROGRESS_EVERY {
-                    last = Instant::now();
-                    progress(&st, &u, phase, programs, None);
-                }
-            },
-        )
+        let mut import = |compare: bool| {
+            ingest(
+                &mut conn,
+                &u,
+                fetch::open_reader(&path)?,
+                window,
+                etag.as_deref(),
+                compare,
+                &mut |phase, programs| {
+                    if phase != "parsing" || last.elapsed() >= PROGRESS_EVERY {
+                        last = Instant::now();
+                        progress(&st, &u, phase, programs, None);
+                    }
+                },
+            )
+        };
+        let stats = match import(true) {
+            // The guide was cleared while the feed was compared with it, or
+            // the rows did not add up: write the whole feed.
+            Err(CoreError::Conflict(_)) => import(false)?,
+            result => result?,
+        };
+        // A feed read with a warning is imported each time, which reports it
+        // again.
+        if let (Some(sha256), None) = (sha256, &stats.warning) {
+            if let Err(e) = store::remember_body(&conn, &u, &sha256, stats.next_start) {
+                tracing::warn!(error = %e, "could not remember which EPG download was imported");
+            }
+        }
+        Ok(stats)
     })
     .await;
     body.cleanup();

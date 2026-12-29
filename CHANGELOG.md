@@ -28,6 +28,12 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- The Windows app uses much less memory. Measured on a library of 564,000 items:
+  - Minimized for 20 seconds, it closes its page and keeps about 1 MB (200 MB before). Restoring the window shows the page where it was. Downloads, recordings, reminders, refreshes and the phone remote go on meanwhile.
+  - While a video plays in the full window or in full screen, the page closes too and the player's controls are drawn natively. They look and work the same. What needs the page (channel lists, subtitles, the guide, search) opens it over the running video. Catch-up keeps the page open.
+  - A movie or a live channel's rewind buffer is kept in a temporary file instead of memory (up to 650 MB before). It is deleted when playback stops, is capped at 20 GB for live TV, and is not used when the disk has less than 20 GB free. This also goes for movies in a separate mpv window.
+  - Browsing takes 20 to 30 % less, and an untouched page about half.
+- The Docker image gives memory back after use. After an evening of browsing a library of 380,000 items it held about 95 MB instead of 380, and a wall of 300 posters left it at about 45 MB instead of 210.
 - A new interface, on every page:
   - The side menu is gone. The places are in a bar along the top of the window: Home, Live, Guide, Movies, Shows, Streaming, Game Day, Library and Search, with Sources and settings at the end. In a narrow window the bar closes up to icons; on phones the places are at the bottom. My List, Favorites, Channel lists, Recently watched, Downloads, My videos, Scheduled and Watch stats are tabs of Library, and Multi-view opens from Live, Game Day, the player and the command palette.
   - Pages open on a picture of what you can watch, and the app takes its colour from it. Settings > Look keeps one of six colours instead. The light theme is a bright room with white text instead of white pages.
@@ -43,21 +49,42 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
   - The arrow keys and Enter are enough to get around and to play, so a remote control that sends them works too. Left and Right move along a row, Up and Down to the next, and Up from the top of a page to the bar.
   - A new app icon, and Geist as the app's typeface, which comes with the app.
 - The Sports page is Game Day, and has a place in the bar. The game to watch is at the top with its score, every match-up has a card in the teams' own colours, and the page sorts them into on now, coming up and finished, by league and by day. Follow teams, turn scores off if you watch later, and put games side by side within the number of connections your provider allows. Home can show the day's games too: that is off by default, because it asks ESPN for scores while Home is open.
+- The Fire TV app has the new interface too, made for a television and a remote:
+  - The places are in a bar along the top, with Library among them. Pages open on a picture, the app takes its colour from it, and Geist is the typeface. In Settings > Appearance the seven themes became three (Dark, Light and OLED Black; the one you had is read as the nearest) and the accents are colours of the whole app, the first of them following the picture.
+  - Home opens on up to six picks, one of them at the top until you choose another, over Up next, On now, new movies and new shows.
+  - Live is a wall of channel cards with what is on, under the channel you are on and its preview. The Guide's grid has the whole width, with the programme you are on over it. In both, the groups are a row at the top instead of a column.
+  - Movies and Shows are walls of posters under one row of categories, and a title's page is its picture with the words and buttons over it.
+  - The Streaming services keep their own looks. Game Day is not in the Fire TV app.
 - Movie and series names lose more of the provider's decoration, so the same title on two sources is more often recognised as one: a prefix with a plus sign (`D+ - `, `A+ - `, `DSC+ - `, `4K-D+ - `) comes off like `NF - ` does, and a year written as `Title - 2019` counts as the year when tags follow it (`Title - 2019 [MULTI-SUB]`). Titles of a source already imported change at its next refresh.
 - Downloads write to disk in 1 MiB blocks through one writer instead of each connection writing on its own.
 - A split download starts its extra connections as soon as the provider's first answer shows that ranges work, instead of a second later, and the next queued download's link is fetched while the current one runs.
+- Refreshing a playlist or an Xtream or Stalker source of which only a few entries changed no longer rewrites its whole catalog. The new list is compared with the stored one first, and only the difference is saved, so marking a favorite or hiding a group during the refresh of a large source no longer waits for seconds, and far less is written to disk. The first time a refresh adds an entry in the middle of a large list, that list is still rewritten once.
 - Faster channel changes in the built-in player: MPEG-TS and HLS streams reuse a ready worker instead of starting a new one on each zap.
 - The All channels list of a large source opens faster: its total comes from the stored group counts instead of counting every channel on each page.
+- With parental controls on, the Streaming page opens faster after you lock or unlock a single movie or show in a large library: only that title is updated instead of every title of the services its source feeds.
+- Searching inside a group or category of a large library no longer goes through every match of the word in the whole library.
 - Guide search is much faster on large libraries, also right after a guide update: it reads only the channels its hits belong to and stops once the page of results is settled. The search index is rebuilt once at the first start after updating; until a rebuild finishes, searches still answer, more slowly.
+- After a guide update, matching channels to the guide by name takes much less work when their names are spelled a little differently there or are not in it. The matches are the same as before.
+- Search on a very large library stays quick after you rename a channel. One renamed channel made every search read the whole catalog. Looking up a channel's copies on your other sources, once for each channel you open, reads only the channels with that name.
+- With many renamed channels, Live's Favorites and Recently watched, the channel pickers and the player's channel list get their rows faster.
 - A guide refresh no longer holds up other changes while it rebuilds the search index: marking a favorite or saving a setting during a rebuild waits a few hundredths of a second instead of up to two seconds.
+- A TV guide that arrives unchanged is no longer imported again. Some servers send the whole file at each refresh even when nothing in it is new; the app now recognises the same file and keeps the stored guide, only removing programmes that ended two days ago.
+- A guide refresh writes only the programmes that changed, so on a large guide a favorite or setting saved meanwhile waits a fraction of the time it did.
 - A cold start opens the startup page directly, with the window frame and the page appearing together instead of one after the other.
 - The now/next lookups read less per request.
+- Scrolling and opening pages take less work, most noticeably on slow computers: a row of posters or channels coming into view no longer makes the browser restyle the whole page.
+- Marking a season or a whole show watched or unwatched, and its Undo, is one request instead of one per episode, so it no longer takes seconds in a browser far from the server. All of it is saved or none of it: a lost connection no longer leaves a show half marked, or half undone.
+- Guide data is read faster, most of all when several reads run at once: Game Day on a large playlist, or several people on one server. The database no longer prepares the same statements again for every channel.
 - The TV guide scrolls more smoothly: its channel column, programme titles and time labels are pinned only while the grid moves sideways.
 - Going Back to a large grid no longer freezes the window while the page renders, and Home draws its first screen before the rest on a cold start.
+- Home with many channel lists opens faster: a list's cards are drawn when its row is on screen or close to it, instead of all at once.
 - A channel change redraws far less of the player and the Live page.
 - Xtream syncs decode their lists in one pass and use less memory, and a large catalog refresh rebuilds the title search index in one go.
 - The web UI shows Home sooner on a cold load: the command palette, the shortcut overlay and Home's card menus load on first use, and the settings and sources are requested while the app's code downloads.
+- In the browser, a long HLS film, catch-up programme or rewind window starts sooner on a slow connection: the server compresses the playlists it rewrites, to an eighth of their size or less. Video itself is passed on as before.
+- The channel logos on the Scheduled page and on the recordings in My Videos come in one request instead of one per channel, so they show sooner over a slow connection.
 - Typing in search stays responsive while results narrow, and Live's group list, the guide toolbar and Sports cards no longer redraw when nothing in them changed.
+- On a large library, a search that finds nothing, or only finds its text inside words, no longer tests every title.
 - Release builds compile the core and its parsing, compression and image code for speed; the server binary grows from about 18.4 MB to 21.1 MB.
 - CI and release workflows use the Node 24 versions of their GitHub actions, so their runs no longer warn that Node 20 is deprecated.
 - A UI and UX pass over every screen (November 2026 audit, three rounds of fixes) covering desktop, touch tablets and phones, light and dark themes and all 19 languages:
@@ -70,6 +97,7 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- Posters and logos come back about half a minute after their host had a short outage (dropped or refused connections, or a 502, 503 or 504 answer). The app kept refusing them for 10 minutes, also after a reload, which left a wall of name tiles where the browser cannot load a picture itself, such as an `https` page with `http` artwork. A host that stays down is asked with one picture at a time, ever less often, up to every 10 minutes.
 - Live channels in mpv (embedded or external) freeze far less often. mpv now keeps about 3 seconds of the stream buffered, before it starts and after a stall, instead of playing right at the live edge, where every delivery hiccup froze the picture. A live stream that is refilling that buffer is no longer reloaded after 5 seconds, which threw away what had arrived.
 - Live tiles in Multiview freeze less: an MPEG-TS tile waits for about 3 seconds of stream before it starts and after a stall, and each stall is written to the app log.
 - The search box no longer drops letters typed quickly on a slow machine.
@@ -78,10 +106,15 @@ Notable changes to Tsrust IPTV. The format follows [Keep a Changelog](https://ke
 - The TV guide no longer asks for its programme data twice when opened in the half hour after 00:00, 06:00, 12:00 or 18:00 UTC, and the data fetched ahead for a return to the guide covers the hours it opens on.
 - A wrong-PIN lockout counts from the moment the app answers, also when the check waited behind a database write, so it no longer ends early by that wait. A PIN that waited past the end of a lockout is checked instead of refused.
 - In server mode, scheduling an HLS or DASH channel or adding it as a series says that the server records only plain HTTP streams, in your language, instead of a generic "unsupported" error.
+- On a server with one or two CPU cores, loading the channel list or the full guide of a large Stalker portal no longer holds up every stream and page meanwhile.
 - A source removed while a Stalker portal login, a download connection test, an import or a download check was finishing no longer gets its saved session, connection limit or other data written back.
 - My Videos no longer keeps the channel of a removed recording's file forever: it is forgotten when the file is deleted or found gone, or when its source is removed, so a later file at the same path is no longer hidden in Hide mode.
 - Adding a table no longer locks earlier builds out of your data. A migration that only adds a table is recorded apart from the others, so a build that predates it still opens the database; until now, the table for removed recordings' channels made earlier builds refuse it as data from a newer version.
 - serde_json is updated to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650, where crafted JSON could get past its nesting limit and overflow the stack, or come out of a RawValue as more than one value.
+- Esc closes the player at the first press right after Watch or Play opened it. A hint could come up on a player button that happened to be under the resting mouse, and took that press. A hint now waits until the mouse moves when a press has just opened the button under it.
+- A Streaming tab left open no longer draws frames for ever. The slow drift of the banner's picture holds still where it is when nobody is there (the slides rest, or nothing is pressed or moved for 90 seconds on a banner that stays on one title) and while the window is unfocused, and goes on from there when you come back. It also no longer starts over after a hidden window is shown again.
+- Movie, series and Streaming cards show their title after 2 seconds, or at once when a picture's first address fails, while the picture is still loading. When a provider's image host was dead they stayed blank and nameless for over two minutes. A slow picture still arrives and takes the title's place.
+- If the app stopped while the Streaming page was taking in a new order of your sources, a title could keep showing its copy from the old order. The next visit now finishes the job.
 
 ## [0.3.0] - 2026-10-29
 

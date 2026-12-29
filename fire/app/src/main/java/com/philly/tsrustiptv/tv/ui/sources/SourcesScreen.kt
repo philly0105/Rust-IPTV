@@ -444,7 +444,7 @@ fun SourcesScreen() {
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(Tsr.layout.sheet))
                     .background(colors.surface)
                     .onFocusChanged { inPanel = it.hasFocus }
                     .onKeys { key ->
@@ -488,7 +488,7 @@ fun SourcesScreen() {
                         account = model.accounts[current.id],
                         now = now,
                     ) {
-                        ActionButton(stringResource(R.string.sources_refresh), { model.refresh(current) }, at(0), icon = R.drawable.ic_sources_refresh)
+                        ActionButton(stringResource(R.string.sources_refresh), { model.refresh(current) }, at(0), icon = R.drawable.ic_sources_refresh, primary = true)
                         ActionButton(stringResource(R.string.sources_edit), { nav.push(Route.SourceEditor(current.id)) }, at(1), icon = R.drawable.ic_sources_keyboard)
                         ActionButton(stringResource(R.string.sources_delete), { askDelete(current) }, at(2), icon = R.drawable.ic_sources_trash, danger = true)
                     }
@@ -575,7 +575,7 @@ private fun SourceDetail(
             )
             for ((count, label, glyph) in tiles) {
                 Row(
-                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(colors.surface2).padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(colors.surface2).padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(painterResource(glyph), contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.fgSubtle)
@@ -624,7 +624,7 @@ private fun SourceDetail(
                             val info = Sources.accountInfo(account.account, now)
                             val color = when (info.tone) {
                                 "bad" -> colors.danger
-                                "warn" -> colors.accentText
+                                "warn" -> colors.warning
                                 "muted" -> colors.fgMuted
                                 else -> colors.fg
                             }

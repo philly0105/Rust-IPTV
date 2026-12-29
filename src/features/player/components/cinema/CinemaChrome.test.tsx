@@ -108,15 +108,15 @@ afterEach(() => {
 
 describe('what is on', () => {
   it('a channel: its programme in the large letters, whose channel it is over it, and what comes next under it', async () => {
-    guide(programme('Morning Report', -30, 30, { description: 'The day so far.' }), programme('Markets Live', 30, 60));
+    const later = programme('Markets Live', 30, 60);
+    guide(programme('Morning Report', -30, 30, { description: 'The day so far.' }), later);
     play(channel);
     mount();
     await waitFor(() => expect(text('player-title')).toBe('Morning Report'));
     expect(text('now-playing-channel')).toContain('Meridian News');
     expect(screen.getByTestId('now-playing').textContent).toContain('Channel 20');
     expect(text('player-subtitle')).toBe('The day so far.');
-    const next = usePlayerStore.getState().source && formatClock(Date.now() + 30 * MIN, 'en');
-    expect(text('player-next')).toBe(`Next at ${next}: Markets Live`);
+    expect(text('player-next')).toBe(`Next at ${formatClock(Date.parse(later.start), 'en')}: Markets Live`);
   });
 
   it('a channel without a guide is its own headline, named once', async () => {

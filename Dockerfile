@@ -74,11 +74,14 @@ LABEL org.opencontainers.image.title="Tsrust IPTV" \
 # IP addresses always work; any other Host header gets 403 (DNS-rebinding
 # protection). Set IPTV_ALLOW_PRIVATE_TARGETS=true (or 1/yes/on) to let the
 # proxy and core fetches reach LAN hosts other than each source's own host:port.
+# MALLOC_ARENA_MAX: glibc otherwise keeps up to 8 heaps per core, and the memory
+# each one freed after decoding posters stays with the server until it restarts.
 ENV PORT=7180 \
     IPTV_HOST=0.0.0.0 \
     IPTV_ALLOWED_HOSTS="" \
     IPTV_DATA_DIR=/data \
     IPTV_STATIC_DIR=/app/dist \
+    MALLOC_ARENA_MAX=2 \
     RUST_LOG=info
 
 VOLUME ["/data"]

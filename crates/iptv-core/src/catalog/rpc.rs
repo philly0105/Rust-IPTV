@@ -359,13 +359,50 @@ enum Gone {
     Locked,
 }
 
-/// The `catalog.item` read of `r` on an open connection, so `catalog.items`
-/// runs it for each of its refs inside one `db_call`.
+/// The `catalog.item` read of each of `refs` on an open connection, in their
+/// order. The channels' catch-up overrides and custom names are read once for
+/// all of them: read per channel, a page of 500 went through every renamed
+/// channel of the source 500 times.
 fn lookup(
+    c: &Connection,
+    refs: &[ItemRef],
+    hide: Option<crate::parental::Hide>,
+) -> CoreResult<Vec<Result<AnyItem, Gone>>> {
+    let mut found = Vec::with_capacity(refs.len());
+    for r in refs {
+        found.push(match stored(c, r, hide)? {
+            // An M3U movie plays and downloads from the playlist's own link;
+            // Xtream and Stalker movies get theirs from their streamUrl.
+            Ok(named)
+                if named.row.content_type == ContentType::Movie
+                    && super::is_m3u_source(c, &r.source_id)? =>
+            {
+                Ok(AnyItem::Vod(named.into_m3u_vod()))
+            }
+            row => row.map(to_any),
+        });
+    }
+    let mut channels: Vec<&mut Channel> = found
+        .iter_mut()
+        .filter_map(|f| match f {
+            Ok(AnyItem::Channel(ch)) => Some(ch),
+            _ => None,
+        })
+        .collect();
+    // guide: M3U catch-up overrides are applied on read.
+    crate::catchup::m3u::apply_overrides(c, channels.iter_mut().map(|ch| &mut **ch))?;
+    // C2: a hidden channel is still returned (the hidden-channels dialog
+    // and the player open it), with its custom name.
+    crate::channeledit::apply_names(c, channels)?;
+    Ok(found)
+}
+
+/// The stored row of `r`, unless parental hide mode keeps it out of reach.
+fn stored(
     c: &Connection,
     r: &ItemRef,
     hide: Option<crate::parental::Hide>,
-) -> CoreResult<Result<AnyItem, Gone>> {
+) -> CoreResult<Result<NamedRow, Gone>> {
     let Some(named) = super::get_named(c, r)? else {
         return Ok(Err(Gone::Missing));
     };
@@ -375,22 +412,7 @@ fn lookup(
             return Ok(Err(Gone::Locked));
         }
     }
-    // An M3U movie plays and downloads from the playlist's own link;
-    // Xtream and Stalker movies get theirs from their streamUrl.
-    let mut item =
-        if named.row.content_type == ContentType::Movie && super::is_m3u_source(c, &r.source_id)? {
-            AnyItem::Vod(named.into_m3u_vod())
-        } else {
-            to_any(named)
-        };
-    // guide: M3U catch-up overrides are applied on read.
-    if let AnyItem::Channel(ch) = &mut item {
-        crate::catchup::m3u::apply_overrides(c, std::slice::from_mut(ch))?;
-        // C2: a hidden channel is still returned (the hidden-channels
-        // dialog and the player open it), with its custom name.
-        crate::channeledit::apply_names(c, std::slice::from_mut(ch))?;
-    }
-    Ok(Ok(item))
+    Ok(Ok(named))
 }
 
 /// `catalog.item`'s answer for a lookup of the item `id`.
@@ -412,8 +434,8 @@ pub async fn item(state: Arc<AppState>, a: RefArgs) -> Result<AnyItem, RpcError>
     let r = a.item_ref;
     let id = r.item_id.clone();
     let hide = hide(&state).await?;
-    let found = state.db_call(move |c| lookup(c, &r, hide)).await?;
-    item_answer(&id, found)
+    let mut found = state.db_call(move |c| lookup(c, &[r], hide)).await?;
+    item_answer(&id, found.pop().unwrap_or(Err(Gone::Missing)))
 }
 
 /// Most refs one `catalog.items` call takes.
@@ -447,10 +469,11 @@ pub async fn items(state: Arc<AppState>, a: RefsArgs) -> Result<Vec<ItemAnswer>,
     let hide = hide(&state).await?;
     let found = state
         .db_call(move |c| {
-            a.refs
+            let found = lookup(c, &a.refs, hide)?;
+            Ok(found
                 .into_iter()
-                .map(|r| Ok((lookup(c, &r, hide)?, r.item_id)))
-                .collect::<CoreResult<Vec<_>>>()
+                .zip(a.refs.into_iter().map(|r| r.item_id))
+                .collect::<Vec<_>>())
         })
         .await?;
     Ok(found
@@ -637,4 +660,57 @@ pub fn register(r: &mut RpcRouter) {
     // vod: `catalog.yearFacets` (Run 2 C4) is registered by the vodfilter
     // module, which owns its handler.
     super::vodfilter::register(r);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{replace_catalog, ItemRow};
+
+    /// `catalog.items` reads the renamed channels once, not per channel, and
+    /// `catalog.item` only its own.
+    #[test]
+    fn channels_do_not_each_read_every_custom_name() {
+        const RENAMED: usize = 1000;
+        let dir = tempfile::tempdir().unwrap();
+        let pool = crate::db::open_and_migrate(&dir.path().join("t.db")).unwrap();
+        let mut c = pool.get().unwrap();
+        c.execute(
+            "INSERT INTO sources(id, kind, name, config_json) VALUES ('s', 'm3u', 'S', '{}')",
+            [],
+        )
+        .unwrap();
+        let mut rows = (0..RENAMED).map(|i| ItemRow {
+            source_id: "s".into(),
+            item_id: i.to_string(),
+            category_id: "g".into(),
+            title: format!("Harbor {i}"),
+            position: i as i64,
+            ..Default::default()
+        });
+        replace_catalog(&mut c, "s", ContentType::Live, &[], &mut rows).unwrap();
+        let refs: Vec<ItemRef> = (0..100)
+            .map(|i| ItemRef::new("s", ContentType::Live, i.to_string()))
+            .collect();
+        let steps = |c: &Connection, refs: &[ItemRef]| {
+            crate::db::vm_steps(c, || drop(lookup(c, refs, None).unwrap()))
+        };
+        let (page, one) = (steps(&c, &refs), steps(&c, &refs[..1]));
+        c.execute(
+            "INSERT INTO channel_edits(source_id, content_type, item_id, hidden, name, original_name, updated_at)
+             SELECT source_id, content_type, item_id, 0, 'My ' || title, title, '2026-01-01' FROM items",
+            [],
+        )
+        .unwrap();
+        for found in lookup(&c, &refs, None).unwrap() {
+            let Ok(AnyItem::Channel(ch)) = found else {
+                panic!("a channel is missing");
+            };
+            assert!(ch.name.starts_with("My Harbor"), "{}", ch.name);
+        }
+        let more = steps(&c, &refs) - page;
+        assert!(more < 20 * RENAMED as i64, "page: {more} more steps");
+        let more = steps(&c, &refs[..1]) - one;
+        assert!(more < 20, "one: {more} more steps");
+    }
 }

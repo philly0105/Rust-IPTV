@@ -40,7 +40,7 @@ import com.philly.tsrustiptv.tv.ui.widgets.PinDialog
 
 /**
  * A screen and its params. Home, Live, Guide, VodBrowse, Streaming, Search and Settings are the
- * top-level (tab bar) screens; Library and Sources open over Home and Settings (see [Navigator.go]).
+ * top-level (tab bar) screens, Library with them; Sources opens over Settings (see [Navigator.go]).
  */
 sealed interface Route {
     data object Home : Route
@@ -108,8 +108,8 @@ sealed interface Route {
 }
 
 /**
- * One tab of the tab bar. `iconOnly` tabs (Search, Settings) sit at the right end of the bar as
- * icons; the others are text tabs.
+ * One tab of the tab bar. `iconOnly` tabs draw their icon instead of their name: Search closes the
+ * bar's pill, and Settings stands apart at the right end, beside the clock.
  */
 class RailItem(val id: String, @StringRes val label: Int, @DrawableRes val icon: Int, val route: Route, val iconOnly: Boolean = false)
 
@@ -123,19 +123,21 @@ object Rail {
         RailItem("movies", R.string.nav_movies, R.drawable.ic_movies, Route.VodBrowse(Kind.MOVIE)),
         RailItem("series", R.string.nav_series, R.drawable.ic_series, Route.VodBrowse(Kind.SERIES)),
         RailItem("streaming", R.string.nav_streaming, R.drawable.ic_streaming, Route.Streaming),
+        RailItem("library", R.string.nav_library, R.drawable.ic_library, Route.Library),
         RailItem("search", R.string.nav_search, R.drawable.ic_search, Route.Search(), iconOnly = true),
         RailItem("settings", R.string.nav_settings, R.drawable.ic_settings, Route.Settings, iconOnly = true),
     )
 
     fun item(id: String): RailItem? = items.firstOrNull { it.id == id }
 
-    /** The tab id of a route, null for a pushed screen (Library and Sources included) or Welcome. */
+    /** The tab id of a route, null for a pushed screen (Sources included) or Welcome. */
     fun idOf(route: Route): String? = when (route) {
         Route.Home -> "home"
         is Route.Live -> "live"
         Route.Guide -> "guide"
         is Route.VodBrowse -> if (route.kind == Kind.SERIES) "series" else "movies"
         Route.Streaming -> "streaming"
+        Route.Library -> "library"
         is Route.Search -> "search"
         Route.Settings -> "settings"
         else -> null
@@ -361,15 +363,11 @@ class Navigator {
     }
 
     /**
-     * [go] by tab id: home live guide movies series streaming search settings. "library" opens Library over
-     * Home and "sources" Sources over Settings; an unknown id goes Home.
+     * [go] by tab id: home live guide movies series streaming library search settings. "sources" opens
+     * Sources over Settings; an unknown id goes Home.
      */
     fun go(railId: String) {
         when (railId) {
-            "library" -> {
-                go(Route.Home)
-                push(Route.Library)
-            }
             "sources" -> {
                 go(Route.Settings)
                 push(Route.Sources)

@@ -191,25 +191,30 @@ object SourcesWeb {
     fun esc(text: String): String =
         text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
-    private val pageStyle = listOf(
-        "<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0C1320;color:#E3E7EE;font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
-        "main{max-width:520px;margin:0 auto;padding:24px 16px 48px}h1{font-size:24px;line-height:1.2;margin:8px 0 6px}p{color:#A9B3C5;margin:0 0 20px}",
-        ".brand{display:inline-block;color:#1B1204;background:#F5B544;border-radius:8px;padding:2px 10px;font-weight:700;font-size:14px}",
-        "fieldset{border:0;padding:0;margin:0 0 20px;display:grid;gap:8px}legend{font-weight:600;margin-bottom:8px;padding:0}",
-        ".t{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:2px solid #252F40;border-radius:12px;background:#121A29}",
-        ".t:has(input:checked){border-color:#F5B544;background:#182131}.t input{margin:4px 0 0;width:20px;height:20px;accent-color:#F5B544}",
-        ".t b{display:block}.t span{color:#A9B3C5;font-size:14px}",
-        ".sec{display:none}form:has(#t-m3u:checked) .s-m3u,form:has(#t-xtream:checked) .s-xtream,form:has(#t-stalker:checked) .s-stalker{display:block}",
-        "@supports not selector(:has(a)){.sec{display:block}}",
-        "label.f{display:block;margin:0 0 16px}label.f span{display:block;font-weight:600;margin-bottom:6px}label.f em{font-style:normal;font-weight:400;color:#8F9AB0}",
-        "input.i{width:100%;font:inherit;color:inherit;background:#182131;border:2px solid #252F40;border-radius:10px;padding:12px}input.i:focus{outline:none;border-color:#F5B544}",
-        ".bad input.i{border-color:#FF7A7A}.m{display:block;font-size:14px;margin-top:6px;color:#FF7A7A}.w{color:#F5B544}",
-        ".note{background:#182131;border-left:4px solid #FF7A7A;border-radius:8px;padding:12px 14px;margin:0 0 20px}",
-        "button,.b{display:block;width:100%;text-align:center;text-decoration:none;font:inherit;font-weight:700;padding:14px;border:0;border-radius:12px;background:#F5B544;color:#1B1204;margin-top:8px}",
-        ".b2{background:#202A3C;color:#E3E7EE}small{display:block;color:#8F9AB0;margin-top:20px}",
-        ".st{background:#121A29;border:2px solid #252F40;border-radius:12px;padding:16px;margin:0 0 16px;font-weight:600}.st.done{border-color:#4FD49B}.st.error{border-color:#FF7A7A}",
-        "</style>",
-    ).joinToString("")
+    private fun hex(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
+
+    /** The app's look on the phone: the dark room before any picture has lent it a colour. */
+    private val pageStyle = with(Room.colors(Room.DEFAULT, RoomTheme.DARK)) {
+        listOf(
+            "<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:${hex(bg)};color:#fff;font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}",
+            "main{max-width:520px;margin:0 auto;padding:24px 16px 48px}h1{font-size:28px;line-height:1.15;letter-spacing:-.03em;margin:8px 0 6px}p{color:${hex(fgMuted)};margin:0 0 20px}",
+            ".brand{display:inline-block;color:${hex(ink)};background:${hex(pale)};border-radius:999px;padding:3px 12px;font-weight:600;font-size:14px}",
+            "fieldset{border:0;padding:0;margin:0 0 20px;display:grid;gap:8px}legend{font-weight:600;margin-bottom:8px;padding:0}",
+            ".t{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:2px solid ${hex(surface3)};border-radius:16px;background:${hex(surface)}}",
+            ".t:has(input:checked){border-color:#fff;background:${hex(surface2)}}.t input{margin:4px 0 0;width:20px;height:20px;accent-color:${hex(light)}}",
+            ".t b{display:block}.t span{color:${hex(fgMuted)};font-size:14px}",
+            ".sec{display:none}form:has(#t-m3u:checked) .s-m3u,form:has(#t-xtream:checked) .s-xtream,form:has(#t-stalker:checked) .s-stalker{display:block}",
+            "@supports not selector(:has(a)){.sec{display:block}}",
+            "label.f{display:block;margin:0 0 16px}label.f span{display:block;font-weight:600;margin-bottom:6px}label.f em{font-style:normal;font-weight:400;color:${hex(fgSubtle)}}",
+            "input.i{width:100%;font:inherit;color:inherit;background:${hex(surface2)};border:2px solid ${hex(surface3)};border-radius:14px;padding:12px 14px}input.i:focus{outline:none;border-color:#fff}",
+            ".bad input.i{border-color:#FFC0B8}.m{display:block;font-size:14px;margin-top:6px;color:#FFC0B8}.w{color:#FFD88A}",
+            ".note{background:${hex(surface2)};border-left:4px solid #FFC0B8;border-radius:8px;padding:12px 14px;margin:0 0 20px}",
+            "button,.b{display:block;width:100%;text-align:center;text-decoration:none;font:inherit;font-weight:600;padding:14px;border:0;border-radius:999px;background:#fff;color:#0C0D0B;margin-top:8px}",
+            ".b2{background:${hex(deep)};color:#fff}small{display:block;color:${hex(fgSubtle)};margin-top:20px}",
+            ".st{background:${hex(surface)};border:2px solid ${hex(surface3)};border-radius:16px;padding:16px;margin:0 0 16px;font-weight:600}.st.done{border-color:#A5EBBE}.st.error{border-color:#FFC0B8}",
+            "</style>",
+        ).joinToString("")
+    }
 
     private fun pageShell(title: String, body: String, text: (String) -> String): String =
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +

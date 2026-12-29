@@ -67,6 +67,7 @@ import { GuideRowMenu, ProgrammeLinkDialog, type GuideMenuRequest, type Programm
 import { GuideRuler } from '../guide/GuideRuler';
 import { GuideMore, GuideTools, GuideWindowAnnouncer, GuideWindowContext } from '../guide/GuideTools';
 import { GuideTop } from '../guide/GuideTop';
+import { leftTopChoice, takeLeftTime, useKeepTime, useKeepTopChoice } from '../guide/topMemory';
 import { createGuideHydrator } from '../guide/hydration';
 import { attachGuideDragPan } from '../guide/dragPan';
 import {
@@ -414,10 +415,12 @@ export function EpgGridPage() {
   // This anchor changes only for an explicit jump outside the canvas. URL updates from scrolling
   // and guide data responses cannot move the native track underneath an ongoing gesture.
   const [trackBase, setTrackBase] = useState(atParam ?? nowStart);
-  const [requestedView, setRequestedView] = useState<{ id: number; time: number; live: boolean } | null>(null);
-  const requestId = useRef(0);
+  /** Where the user had moved the page this one took the place of. */
+  const [leftTime] = useState(takeLeftTime);
+  const [requestedView, setRequestedView] = useState<{ id: number; time: number; live: boolean } | null>(() => (leftTime === null ? null : { id: 1, time: leftTime, live: false }));
+  const requestId = useRef(leftTime === null ? 0 : 1);
   const viewAtRef = useRef(atParam ?? nowStart);
-  const manualView = useRef(false);
+  const manualView = useRef(leftTime !== null);
   const navigationAt = useRef(atParam ?? nowStart);
   // A URL change that is not the echo of a write (back, forward, a link) moves the window.
   const [urlSeen, setUrlSeen] = useState(atParam);
@@ -971,7 +974,8 @@ export function EpgGridPage() {
   });
   /** Keep the URL near the visible time without making router renders part of a wheel gesture. */
   const settleScrollUrl = (time: number) => {
-    const slot = floorLocal(time, GRID_SLOT_MIN);
+    // The scroll position, and so the time, has fractions on a scaled screen; the address takes none.
+    const slot = floorLocal(Math.round(time), GRID_SLOT_MIN);
     navigationAt.current = time;
     window.clearTimeout(urlTimer.current);
     const base = latestParams.current.toString();
@@ -997,6 +1001,7 @@ export function EpgGridPage() {
   });
   // Back to an entry without `at` (or a link without it): the window follows now again.
   const followsNow = winAt === null && !manualView.current;
+  useKeepTime(() => (manualView.current || winAt !== null ? viewAtRef.current : null));
   useEffect(() => {
     if (followsNow) setNowStart(defaultStart(Date.now()));
   }, [followsNow]);
@@ -1481,6 +1486,9 @@ export function EpgGridPage() {
   const [picked, setPicked] = useState<(GuideSubject & { live: boolean }) | null>(null);
   /** Until something is chosen: the first row on screen with something on. Kept while its list is up. */
   const [lead, setLead] = useState<{ list: string; channel: Channel; row: number } | null>(null);
+  useKeepTopChoice(listKey, { picked, lead });
+  /** Of the page this one took the place of, until its list is known. */
+  const [leftTop, setLeftTop] = useState(leftTopChoice);
   const choose = useStable((channel: Channel, program: EpgProgram | undefined) =>
     setPicked((was) => {
       const live = !program || programWhen(program, now) === 'now';
@@ -1489,7 +1497,11 @@ export function EpgGridPage() {
   );
   const onAir = (channel: Channel) => programsFor(channel)?.find((p) => programWhen(p, now) === 'now');
   const playingRowChannel = playingHere && playingSource?.isLive ? (paged.loaded.find((l) => itemKey(l.channel.ref) === playingKey)?.channel ?? playingChannel) : undefined;
-  if (pageMeasured && gridMounted && !picked && !playingRowChannel && lead?.list !== listKey) {
+  if (leftTop?.list === listKey) {
+    setLeftTop(null);
+    setPicked(leftTop.picked);
+    setLead(leftTop.lead);
+  } else if (pageMeasured && gridMounted && !picked && !playingRowChannel && lead?.list !== listKey) {
     // Once every row on screen has its guide, or as soon as one above the rest has something on.
     let found: { channel: Channel; row: number } | null = null;
     let firstChannel: { channel: Channel; row: number } | null = null;
@@ -1510,7 +1522,10 @@ export function EpgGridPage() {
       }
     }
     const next = found ?? (waiting ? null : firstChannel);
-    if (next) setLead({ list: listKey, ...next });
+    if (next) {
+      setLead({ list: listKey, ...next });
+      setLeftTop(null);
+    }
   }
   // The first Tab into the grid lands on what the top shows.
   const cursorMoved = useRef(false);
@@ -2081,7 +2096,10 @@ export function EpgGridPage() {
   const aimed = useRef(false);
   useEffect(() => {
     const release = () => {
+      if (!aimed.current) return;
       aimed.current = false;
+      // Once the click is through.
+      window.setTimeout(() => quickAction.current?.hold(false), 0);
     };
     window.addEventListener('pointerup', release, true);
     window.addEventListener('pointercancel', release, true);
@@ -2092,6 +2110,7 @@ export function EpgGridPage() {
   }, []);
   const aimCell = useStable((channel: Channel, program: EpgProgram) => {
     aimed.current = true;
+    quickAction.current?.hold(true);
     void fetchProgramDescription(queryClient, channel.ref, program, offsetMs);
   });
   const putCursor = (row: number, program: EpgProgram | undefined) => {
@@ -2346,6 +2365,7 @@ export function EpgGridPage() {
             <DigitOsd state={osd} />
             <div
               ref={scroller}
+              data-owns-scroll-left=""
               role="grid"
               aria-label={title}
               aria-rowcount={count + 1}

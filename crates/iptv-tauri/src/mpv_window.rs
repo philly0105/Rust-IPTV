@@ -166,37 +166,10 @@ impl ChildWindowFactory for MpvWindowFactory {
         self.on_main(
             "move mpv window",
             move |parent, scale| {
-                let hwnd = HWND(hwnd as *mut core::ffi::c_void);
-                // SAFETY: IsWindow accepts any value.
-                if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-                    return Err(CoreError::NotFound(
-                        "the mpv window no longer exists".into(),
-                    ));
+                if crate::page_picture::hold_video(hwnd, bounds) {
+                    return Ok(());
                 }
-                let on_screen = bounds.x + bounds.width > 0 && bounds.y + bounds.height > 0;
-                let (x, y, w, h) = if on_screen && crate::pip_window::is_on() {
-                    // PiP sizes the video natively on every WM_SIZE; a measurement
-                    // the webview took a frame ago would make it jump back.
-                    let mut r = RECT::default();
-                    // SAFETY: `parent` is the live main window.
-                    let _ = unsafe { GetClientRect(parent, &mut r) };
-                    (0, 0, r.right.max(1), r.bottom.max(1))
-                } else {
-                    scaled(bounds, scale)
-                };
-                // SAFETY: `hwnd` is a live window owned by this (main) thread.
-                unsafe {
-                    SetWindowPos(
-                        hwnd,
-                        Some(HWND_TOP),
-                        x,
-                        y,
-                        w,
-                        h,
-                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    )
-                }
-                .map_err(|e| win_err("SetWindowPos", e))
+                place(parent, scale, hwnd, bounds)
             },
             |()| (),
         )
@@ -257,6 +230,41 @@ impl ChildWindowFactory for MpvWindowFactory {
             |()| (),
         )
     }
+}
+
+/// Moves mpv's window, above the webview (main thread).
+pub(crate) fn place(parent: HWND, scale: f64, hwnd: isize, bounds: Bounds) -> CoreResult<()> {
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    // SAFETY: IsWindow accepts any value.
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return Err(CoreError::NotFound(
+            "the mpv window no longer exists".into(),
+        ));
+    }
+    let on_screen = bounds.x + bounds.width > 0 && bounds.y + bounds.height > 0;
+    let (x, y, w, h) = if on_screen && crate::pip_window::is_on() {
+        // PiP sizes the video natively on every WM_SIZE; a measurement
+        // the webview took a frame ago would make it jump back.
+        let mut r = RECT::default();
+        // SAFETY: `parent` is the live main window.
+        let _ = unsafe { GetClientRect(parent, &mut r) };
+        (0, 0, r.right.max(1), r.bottom.max(1))
+    } else {
+        scaled(bounds, scale)
+    };
+    // SAFETY: `hwnd` is a live window owned by this (main) thread.
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOP),
+            x,
+            y,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+    }
+    .map_err(|e| win_err("SetWindowPos", e))
 }
 
 /// Destroys a child window this thread created, if it still exists (main
@@ -332,7 +340,7 @@ impl<T> Handoff<T> {
 /// The main window's HWND and scale factor (main thread).
 fn main_window(app: &AppHandle) -> CoreResult<(HWND, f64)> {
     let window = app
-        .get_webview_window(MAIN_WINDOW)
+        .get_window(MAIN_WINDOW)
         .ok_or_else(|| CoreError::NotFound("the main window is not open".into()))?;
     let raw = window
         .hwnd()
@@ -716,7 +724,10 @@ fn emit(kind: &str) {
 /// Sends an app event with a payload to the webview.
 fn emit_with(kind: &str, payload: serde_json::Value) {
     if let Some(app) = APP.get() {
-        let _ = app.emit(crate::APP_EVENT, AppEvent::new(kind, payload));
+        let event = AppEvent::new(kind, payload);
+        if !crate::page_sleep::hold(app, &event) {
+            let _ = app.emit(crate::APP_EVENT, event);
+        }
     }
 }
 

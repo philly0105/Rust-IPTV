@@ -64,19 +64,18 @@ fun DialogScrim(onBack: () -> Unit, contentAlignment: Alignment = Alignment.Cent
 }
 
 /** The corner shape of dialog panels. */
-internal val DialogShape = RoundedCornerShape(14.dp)
+internal val DialogShape = RoundedCornerShape(Tsr.layout.sheet)
 
 /**
- * The panel a dialog draws on: raised over the scrim, with a hairline edge. Dark themes use
- * `surface2`, a step up from the screen; a light theme uses white `surface`, so the panel stays
- * light over the darkened screen.
+ * The panel a dialog draws on: what a control opens is the room's `deep`, like the tab bar and
+ * the dark pills, raised over the scrim with a hairline edge.
  */
 internal fun Modifier.dialogPanel(): Modifier = composed {
     val colors = Tsr.colors
     this
         .shadow(24.dp, DialogShape)
         .clip(DialogShape)
-        .background(if (colors.isLight) colors.surface else colors.surface2)
+        .background(colors.deep)
         .border(1.dp, colors.edge, DialogShape)
 }
 
@@ -171,7 +170,7 @@ fun ConfirmDialog(
             Spacer(Modifier.height(28.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                 ActionButton(cancelLabel ?: stringResource(R.string.common_cancel), { onResult(false) }, Modifier.defaultFocus(danger))
-                ActionButton(confirmLabel ?: stringResource(R.string.common_ok), { onResult(true) }, Modifier.defaultFocus(!danger), danger = danger)
+                ActionButton(confirmLabel ?: stringResource(R.string.common_ok), { onResult(true) }, Modifier.defaultFocus(!danger), danger = danger, primary = !danger)
             }
         }
     }

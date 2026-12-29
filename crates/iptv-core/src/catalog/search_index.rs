@@ -44,6 +44,10 @@ const B: f64 = 0.75;
 /// `ctype` of a document without an `items_rank` row (or of an unknown
 /// type): never in a result, as in the SQL join.
 const NO_TYPE: u8 = u8::MAX;
+/// Most titles [`SearchIndex::containing`] names: one in this many of its
+/// scope. Reading a title by its rowid costs up to about as much as testing
+/// this many in a scan of the title index (a library with wide rows).
+const TITLES_PER_CANDIDATE: usize = 48;
 /// Folded query words kept per index.
 const FOLD_CACHE: usize = 4096;
 
@@ -127,18 +131,19 @@ pub(crate) struct SearchIndex {
     /// Score with fused multiply-adds (see the module doc).
     fused: bool,
     /// Terms in FTS order (bytewise), concatenated; `term_end[t]` ends
-    /// term `t`, `post_end[t]` its postings.
+    /// term `t`, `post_end[t]` its postings (see [`Postings`]).
     terms: Vec<u8>,
     term_end: Vec<u32>,
     post_end: Vec<u32>,
-    post_doc: Vec<u32>,
-    post_tf: Vec<u32>,
+    postings: Vec<u8>,
     /// Every FTS row, by ascending rowid: what the rank and the scope read,
     /// and apart, the tie-breaking order that only the best few read (a
     /// broad prefix visits tens of thousands in posting order).
     docs: Vec<Doc>,
     order: Vec<Order>,
     sources: Vec<String>,
+    /// Documents by source and content type (as in [`Doc`]).
+    titles: HashMap<(u16, u8), usize>,
     folder: Mutex<Folder>,
 }
 
@@ -152,18 +157,69 @@ struct Doc {
 
 #[derive(Clone, Copy, Debug)]
 struct Order {
-    rowid: i64,
-    position: i64,
-    title_len: i64,
+    rowid: u32,
+    position: u32,
+    title_len: u32,
 }
 
-/// Per-phrase frequency by document (all zero between calls) and the
-/// documents each phrase touched.
-type Scratch = (Vec<Vec<u32>>, Vec<Vec<u32>>);
+/// The documents of one term, ascending, with the term's frequency in each.
+/// Stored as the step from the document before (its lowest bit says whether a
+/// frequency other than 1 follows), both as little-endian base-128 numbers:
+/// under 2 bytes a posting on a 564k-item library, where two `u32`s took 8.
+struct Postings<'a> {
+    bytes: std::slice::Iter<'a, u8>,
+    doc: u32,
+}
+
+impl Postings<'_> {
+    fn number(&mut self) -> Option<u64> {
+        let mut v = 0;
+        for shift in (0..).step_by(7) {
+            let b = *self.bytes.next()?;
+            v |= u64::from(b & 0x7f) << shift;
+            if b < 0x80 {
+                break;
+            }
+        }
+        Some(v)
+    }
+}
+
+impl Iterator for Postings<'_> {
+    type Item = (u32, u32);
+
+    fn next(&mut self) -> Option<(u32, u32)> {
+        let step = self.number()?;
+        self.doc += (step >> 1) as u32;
+        let tf = if step & 1 == 0 { 1 } else { self.number()? };
+        Some((self.doc, tf as u32))
+    }
+}
+
+fn put_number(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push(v as u8 | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+/// Appends the posting (`doc`, `tf`) after one of document `last` (0 before a
+/// term's first).
+fn put_posting(out: &mut Vec<u8>, last: u32, doc: u32, tf: u32) {
+    put_number(out, u64::from(doc - last) << 1 | u64::from(tf != 1));
+    if tf != 1 {
+        put_number(out, u64::from(tf));
+    }
+}
+
+/// A phrase's frequency by document (all zero between calls) and the
+/// documents it touched.
+type Scratch = (Vec<u32>, Vec<u32>);
 
 thread_local! {
     /// Kept per thread so a search neither allocates nor zeroes a
-    /// catalog-sized array per phrase.
+    /// catalog-sized array.
     static SCRATCH: std::cell::RefCell<Scratch> =
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
@@ -346,13 +402,16 @@ impl SearchIndex {
         &self.terms[start..self.term_end[t] as usize]
     }
 
-    fn postings(&self, t: usize) -> std::ops::Range<usize> {
+    fn postings(&self, t: usize) -> Postings<'_> {
         let start = if t == 0 {
             0
         } else {
             self.post_end[t - 1] as usize
         };
-        start..self.post_end[t] as usize
+        Postings {
+            bytes: self.postings[start..self.post_end[t] as usize].iter(),
+            doc: 0,
+        }
     }
 
     /// The terms starting with `prefix`.
@@ -377,68 +436,61 @@ impl SearchIndex {
         if prefixes.is_empty() {
             return;
         }
-        let n_docs = self.docs.len();
         // Taken out for the call and put back zeroed: a panic in between
         // drops them rather than leaving counts behind.
         let (mut freq, mut touched) = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
-        if freq.len() < prefixes.len() {
-            freq.resize_with(prefixes.len(), Vec::new);
-            touched.resize_with(prefixes.len(), Vec::new);
+        if freq.len() < self.docs.len() {
+            freq.resize(self.docs.len(), 0);
         }
-        let mut idf: Vec<f64> = Vec::with_capacity(prefixes.len());
+        // The documents matching every phrase so far, with their score so far.
+        let mut matches: Vec<(u32, f64)> = Vec::new();
         for (i, prefix) in prefixes.iter().enumerate() {
-            let (f, seen) = (&mut freq[i], &mut touched[i]);
-            if f.len() < n_docs {
-                f.resize(n_docs, 0);
-            }
-            seen.clear();
             for t in self.prefix_range(prefix) {
-                for p in self.postings(t) {
-                    let d = self.post_doc[p] as usize;
-                    if f[d] == 0 {
-                        seen.push(d as u32);
+                for (d, tf) in self.postings(t) {
+                    let f = &mut freq[d as usize];
+                    if *f == 0 {
+                        touched.push(d);
                     }
-                    f[d] += self.post_tf[p];
+                    *f += tf;
                 }
             }
             // fts5Bm25GetData: log((nRow - nHit + 0.5) / (nHit + 0.5)).
-            let n_hit = seen.len() as i64;
-            let mut x = (((self.n_row - n_hit) as f64) + 0.5) / ((n_hit as f64) + 0.5);
-            x = x.ln();
-            if x <= 0.0 {
-                x = 1e-6;
+            let n_hit = touched.len() as i64;
+            let mut idf = (((self.n_row - n_hit) as f64) + 0.5) / ((n_hit as f64) + 0.5);
+            idf = idf.ln();
+            if idf <= 0.0 {
+                idf = 1e-6;
             }
-            idf.push(x);
-        }
-        let freq_of = &freq[..prefixes.len()];
-        'doc: for &d in &touched[0] {
-            let d = d as usize;
-            let doc = &self.docs[d];
+            if i == 0 {
+                matches.extend(touched.iter().map(|&d| (d, 0.0)));
+            }
             // fts5Bm25Function: score += aIDF[i] * ((aFreq[i] * (k1 + 1.0))
             // / (aFreq[i] + k1 * (1 - b + b * D / avgdl))).
-            let norm = self.norm(doc.tokens);
-            let mut score = 0.0f64;
-            for (f, idf) in freq_of.iter().zip(&idf) {
-                if f[d] == 0 {
-                    continue 'doc;
+            matches.retain_mut(|(d, score)| {
+                let d = *d as usize;
+                if freq[d] == 0 {
+                    return false;
                 }
-                let a = f64::from(f[d]);
+                let norm = self.norm(self.docs[d].tokens);
+                let a = f64::from(freq[d]);
                 if fused {
                     let term = (a * (K1 + 1.0)) / K1.mul_add(norm, a);
-                    score = idf.mul_add(term, score);
+                    *score = idf.mul_add(term, *score);
                 } else {
                     let term = (a * (K1 + 1.0)) / (a + K1 * norm);
-                    score += idf * term;
+                    *score += idf * term;
                 }
-            }
-            each(d, doc, -score);
-        }
-        for (f, seen) in freq.iter_mut().zip(&touched).take(prefixes.len()) {
-            for &d in seen {
-                f[d as usize] = 0;
+                true
+            });
+            for d in touched.drain(..) {
+                freq[d as usize] = 0;
             }
         }
         SCRATCH.with(|s| *s.borrow_mut() = (freq, touched));
+        for (d, score) in matches {
+            let d = d as usize;
+            each(d, &self.docs[d], -score);
+        }
     }
 
     /// The folded token of every word, or `None` when a word folds to no
@@ -466,9 +518,9 @@ impl SearchIndex {
         let o = &self.order[d];
         Hit {
             r,
-            l: o.title_len,
-            p: o.position,
-            rowid: o.rowid,
+            l: o.title_len.into(),
+            p: o.position.into(),
+            rowid: o.rowid.into(),
         }
     }
 
@@ -529,8 +581,101 @@ impl SearchIndex {
         // Documents are in rowid order.
         docs.sort_unstable();
         docs.into_iter()
-            .map(|d| self.order[d as usize].rowid)
+            .map(|d| self.order[d as usize].rowid.into())
             .collect()
+    }
+
+    /// The terms that hold `word` anywhere, ascending.
+    fn terms_holding(&self, word: &[u8]) -> Vec<usize> {
+        let find = memchr::memmem::Finder::new(word);
+        let mut found = Vec::new();
+        let (mut from, mut t) = (0, 0);
+        while let Some(at) = find.find(&self.terms[from..]) {
+            let at = from + at;
+            while self.term_end[t] as usize <= at {
+                t += 1;
+            }
+            let end = self.term_end[t] as usize;
+            if at + word.len() <= end {
+                found.push(t);
+                from = end;
+            } else {
+                // It runs from one term into the next.
+                from = at + 1;
+            }
+        }
+        found
+    }
+
+    /// The rowids, ascending, of the titles of `types` (in one source with
+    /// `source`) in which each of `words` (folded, not empty) lies inside some
+    /// word: every title that holds a text of those words, and some that do
+    /// not. `None` when they, or the postings of the rarest word, are too many
+    /// for this to be less work than a scan of the titles.
+    pub(crate) fn containing(
+        &self,
+        words: &[Vec<u8>],
+        types: &[ContentType],
+        source: Option<&str>,
+    ) -> Option<Vec<i64>> {
+        let source = match source {
+            Some(s) => match self.sources.iter().position(|x| x == s) {
+                Some(i) => Some(i as u16),
+                None => return Some(Vec::new()),
+            },
+            None => None,
+        };
+        // The terms of each word with the size of their postings.
+        let mut found: Vec<(usize, Vec<usize>)> = Vec::with_capacity(words.len());
+        for word in words {
+            let terms = self.terms_holding(word);
+            if terms.is_empty() {
+                return Some(Vec::new());
+            }
+            let size = terms.iter().map(|&t| self.postings(t).bytes.len()).sum();
+            found.push((size, terms));
+        }
+        found.sort_unstable_by_key(|f| f.0);
+        let in_scope = |s: u16, ctype: u8| {
+            source.is_none_or(|x| x == s)
+                && ContentType::ALL
+                    .get(usize::from(ctype))
+                    .is_some_and(|t| types.contains(t))
+        };
+        let titles: usize = self
+            .titles
+            .iter()
+            .filter(|((s, ctype), _)| in_scope(*s, *ctype))
+            .map(|(_, n)| n)
+            .sum();
+        // One or two bytes a posting: a word in more titles than this names
+        // too many, or is in other lists than the ones in scope.
+        let most_bytes = (titles / 8).max(1024);
+        let mut docs: Option<Vec<u32>> = None;
+        for (size, terms) in found {
+            // The words left only narrow what the rarer ones found.
+            if size > most_bytes {
+                break;
+            }
+            let mut holding: Vec<u32> = terms
+                .iter()
+                .flat_map(|&t| self.postings(t).map(|(d, _)| d))
+                .collect();
+            holding.sort_unstable();
+            holding.dedup();
+            if let Some(before) = &docs {
+                holding.retain(|d| before.binary_search(d).is_ok());
+            }
+            docs = Some(holding);
+        }
+        // Documents are in rowid order.
+        let rowids: Vec<i64> = docs?
+            .into_iter()
+            .map(|d| d as usize)
+            .filter(|&d| in_scope(self.docs[d].source, self.docs[d].ctype))
+            .map(|d| self.order[d].rowid.into())
+            .collect();
+        (rowids.len() <= (titles / TITLES_PER_CANDIDATE).max(64)).then_some(rowids)
     }
 
     /// The `n` best matches per group in order, with the group's number of
@@ -583,7 +728,7 @@ impl SearchIndex {
     ) -> CoreResult<bool> {
         let mut mine: Vec<(i64, f64)> = Vec::new();
         self.each_match(prefixes, fused, |d, _, r| {
-            mine.push((self.order[d].rowid, r))
+            mine.push((self.order[d].rowid.into(), r))
         });
         mine.sort_by_key(|m| m.0);
         let sqlite: Vec<(i64, f64)> = conn
@@ -603,7 +748,7 @@ impl SearchIndex {
     /// when neither variant does.
     fn calibrate(&mut self, conn: &Connection) -> CoreResult<bool> {
         let mut by_count: Vec<(usize, usize)> = (0..self.term_end.len())
-            .map(|t| (self.postings(t).len(), t))
+            .map(|t| (self.postings(t).count(), t))
             .collect();
         by_count.sort_unstable_by(|a, b| b.cmp(a));
         let Some(&(_, top)) = by_count.first() else {
@@ -641,8 +786,8 @@ impl SearchIndex {
     }
 
     /// Reads the index of the catalog `conn` sees, in one read transaction.
-    /// `None` when the catalog has fewer than `min_rows` rows or the scorer
-    /// cannot reproduce SQLite's ranks on it.
+    /// `None` when the catalog has fewer than `min_rows` rows, a row number
+    /// or position beyond `u32`, or ranks the scorer cannot reproduce.
     pub(crate) fn build(conn: &Connection, min_rows: i64) -> CoreResult<Option<SearchIndex>> {
         conn.execute_batch(
             "CREATE VIRTUAL TABLE IF NOT EXISTS temp.search_index_vocab USING fts5vocab(main, items_fts, instance)",
@@ -660,8 +805,8 @@ impl SearchIndex {
         let key = read_key(&tx, averages)?;
 
         // Documents and their token counts (docsize: one varint per column).
-        let mut docs: Vec<Doc> = Vec::new();
-        let mut order: Vec<Order> = Vec::new();
+        let mut docs: Vec<Doc> = Vec::with_capacity(n_row as usize);
+        let mut order: Vec<Order> = Vec::with_capacity(n_row as usize);
         {
             let mut stmt = tx.prepare("SELECT id, sz FROM items_fts_docsize ORDER BY id")?;
             let mut rows = stmt.query([])?;
@@ -674,7 +819,8 @@ impl SearchIndex {
                         None => return Ok(None),
                     }
                 }
-                let Ok(n) = u32::try_from(n) else {
+                let (Ok(n), Ok(rowid)) = (u32::try_from(n), u32::try_from(r.get::<_, i64>(0)?))
+                else {
                     return Ok(None);
                 };
                 docs.push(Doc {
@@ -683,7 +829,7 @@ impl SearchIndex {
                     ctype: NO_TYPE,
                 });
                 order.push(Order {
-                    rowid: r.get(0)?,
+                    rowid,
                     position: 0,
                     title_len: 0,
                 });
@@ -701,14 +847,20 @@ impl SearchIndex {
             let mut d = 0;
             while let Some(r) = rows.next()? {
                 let id: i64 = r.get(0)?;
-                while d < n_docs && order[d].rowid < id {
+                while d < n_docs && i64::from(order[d].rowid) < id {
                     d += 1;
                 }
-                if d == n_docs || order[d].rowid != id {
+                if d == n_docs || i64::from(order[d].rowid) != id {
                     continue;
                 }
-                order[d].title_len = r.get(3)?;
-                order[d].position = r.get(4)?;
+                let (Ok(title_len), Ok(position)) = (
+                    u32::try_from(r.get::<_, i64>(3)?),
+                    u32::try_from(r.get::<_, i64>(4)?),
+                ) else {
+                    return Ok(None);
+                };
+                order[d].title_len = title_len;
+                order[d].position = position;
                 let doc = &mut docs[d];
                 doc.ctype = std::str::from_utf8(bytes_at(r, 2)?)
                     .ok()
@@ -733,15 +885,13 @@ impl SearchIndex {
         let mut terms: Vec<u8> = Vec::new();
         let mut term_end: Vec<u32> = Vec::new();
         let mut post_end: Vec<u32> = Vec::new();
-        let mut post_doc: Vec<u32> = Vec::new();
-        let mut post_tf: Vec<u32> = Vec::new();
+        let mut postings: Vec<u8> = Vec::new();
         {
             let mut stmt = tx.prepare("SELECT term, doc FROM temp.search_index_vocab")?;
             let mut rows = stmt.query([])?;
-            let mut last_doc: i64 = i64::MIN;
-            let mut d = 0usize;
-            // Where the current (last) term starts in `terms`.
-            let mut start = 0usize;
+            // The current (last) term starts at `start` in `terms`; its
+            // latest posting is (`d`, `tf`), after one of document `before`.
+            let (mut start, mut d, mut tf, mut before) = (0usize, 0usize, 0u32, 0u32);
             while let Some(r) = rows.next()? {
                 let term = bytes_at(r, 0)?;
                 let doc: i64 = r.get(1)?;
@@ -752,38 +902,39 @@ impl SearchIndex {
                         if term <= &terms[start..] {
                             return Ok(None);
                         }
-                        post_end.push(post_doc.len() as u32);
+                        put_posting(&mut postings, before, d as u32, tf);
+                        post_end.push(postings.len() as u32);
                     }
                     start = terms.len();
                     terms.extend_from_slice(term);
                     term_end.push(terms.len() as u32);
-                    last_doc = i64::MIN;
+                    (tf, before) = (0, 0);
                 }
-                if doc == last_doc {
-                    *post_tf.last_mut().expect("a posting of this doc") += 1;
-                    continue;
-                }
-                if doc < last_doc {
-                    return Ok(None);
-                }
-                d = if d < n_docs && order[d].rowid == doc {
-                    d
-                } else {
-                    match order.binary_search_by_key(&doc, |x| x.rowid) {
-                        Ok(i) => i,
-                        Err(_) => return Ok(None),
+                if tf > 0 {
+                    match doc.cmp(&order[d].rowid.into()) {
+                        std::cmp::Ordering::Less => return Ok(None),
+                        std::cmp::Ordering::Equal => {
+                            tf += 1;
+                            continue;
+                        }
+                        std::cmp::Ordering::Greater => {
+                            put_posting(&mut postings, before, d as u32, tf);
+                            before = d as u32;
+                        }
                     }
-                };
-                post_doc.push(d as u32);
-                post_tf.push(1);
-                last_doc = doc;
+                }
+                match order.binary_search_by_key(&doc, |x| x.rowid.into()) {
+                    Ok(i) => (d, tf) = (i, 1),
+                    Err(_) => return Ok(None),
+                }
             }
             if !term_end.is_empty() {
-                post_end.push(post_doc.len() as u32);
+                put_posting(&mut postings, before, d as u32, tf);
+                post_end.push(postings.len() as u32);
             }
         }
         tx.finish()?;
-        let (Ok(_), Ok(_)) = (u32::try_from(terms.len()), u32::try_from(post_doc.len())) else {
+        let (Ok(_), Ok(_)) = (u32::try_from(terms.len()), u32::try_from(postings.len())) else {
             return Ok(None);
         };
 
@@ -792,6 +943,15 @@ impl SearchIndex {
         let norms = (0..=longest)
             .map(|t| 1.0 - B + B * f64::from(t) / avgdl)
             .collect();
+        let mut titles = HashMap::new();
+        for d in &docs {
+            *titles.entry((d.source, d.ctype)).or_default() += 1;
+        }
+        // Kept for as long as the catalog stays: without the room they grew into.
+        terms.shrink_to_fit();
+        term_end.shrink_to_fit();
+        post_end.shrink_to_fit();
+        postings.shrink_to_fit();
         let mut index = SearchIndex {
             key,
             n_row,
@@ -801,11 +961,11 @@ impl SearchIndex {
             terms,
             term_end,
             post_end,
-            post_doc,
-            post_tf,
+            postings,
             docs,
             order,
             sources,
+            titles,
             folder: Mutex::new(Folder::new()?),
         };
         // Checked in a read transaction of its own: the catalog may have
@@ -824,7 +984,7 @@ impl SearchIndex {
     fn bytes(&self) -> usize {
         self.terms.len()
             + 4 * (self.term_end.len() + self.post_end.len())
-            + 8 * self.post_doc.len()
+            + self.postings.len()
             + self.docs.len() * (std::mem::size_of::<Doc>() + std::mem::size_of::<Order>())
     }
 }
@@ -890,7 +1050,6 @@ fn build_at(path: &str) -> CoreResult<Option<SearchIndex>> {
         Some(ix) => tracing::debug!(
             docs = ix.docs.len(),
             terms = ix.term_end.len(),
-            postings = ix.post_doc.len(),
             bytes = ix.bytes(),
             fused = ix.fused,
             ms = started.elapsed().as_millis() as u64,
@@ -1008,9 +1167,12 @@ mod tests {
         FTS_DRIVEN_MAX,
     };
     use super::*;
+    use crate::catalog::quality::QualityFilter;
+    use crate::live::matcher::Quality;
     use crate::model::{PageQuery, SortDir, SortKey};
     use crate::parental::Hide;
     use proptest::prelude::*;
+    use rusqlite::ffi;
 
     /// Title words: case and diacritic variants that fold together, prefixes
     /// of each other, several scripts, digits.
@@ -1260,9 +1422,31 @@ mod tests {
             items in items(),
             queries in queries(),
             shapes in prop::collection::vec((0..4usize, 0..7usize, 0..4i64, any::<bool>()), 8),
+            edited in any::<bool>(),
+            filtered in any::<bool>(),
         ) {
+            // An import numbers a list's rows, so no two share a position; the
+            // SQL leaves the order of two that did open.
+            let items: Vec<Item> = items
+                .into_iter()
+                .enumerate()
+                .map(|(i, it)| Item { position: it.position * 1000 + i as i64, ..it })
+                .collect();
             let (_dir, pool) = catalog(&items);
             let conn = pool.get().unwrap();
+            conn.execute_batch(
+                "UPDATE items SET rating = position / 1000, year = 1990 + rowid % 5, quality = rowid % 5",
+            )
+            .unwrap();
+            if edited {
+                // Hidden channels, and names of the user's own.
+                conn.execute_batch(
+                    "INSERT INTO channel_edits(source_id, content_type, item_id, hidden, name, original_name, updated_at)
+                     SELECT source_id, content_type, item_id, rowid % 3 = 0, iif(rowid % 2 = 0, 'My skyline abc', NULL), title, ''
+                     FROM items WHERE content_type IN ('live', 'radio') AND (rowid % 3 = 0 OR rowid % 2 = 0)",
+                )
+                .unwrap();
+            }
             let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
             let sorts = [
                 (None, None),
@@ -1293,10 +1477,16 @@ mod tests {
                         dir,
                     },
                     include_hidden: false,
-                    min_rating: None,
+                    min_rating: filtered.then_some(2.0),
                     english_only: q.english_only,
-                    quality: None,
-                    vod: VodFilter::default(),
+                    quality: filtered.then_some(QualityFilter {
+                        min: Quality::Hd,
+                        hide_untagged: false,
+                    }),
+                    vod: VodFilter {
+                        year_from: filtered.then_some(1991),
+                        ..Default::default()
+                    },
                 };
                 let hide = q.hide.then_some(Hide { auto_adult: true });
                 // Few matches: SQL reads them by the FTS match (driven); the
@@ -1309,6 +1499,319 @@ mod tests {
                     prop_assert_eq!(&mem, &sql, "query {:?} driven_max {}", cq, driven_max);
                 }
             }
+        }
+    }
+
+    /// Text a title may hold or be searched for: words that lie inside each
+    /// other, accents (composed and not), several scripts, LIKE wildcards,
+    /// quotes and punctuation.
+    const PIECES: &[&str] = &[
+        "harbor",
+        "Harbour",
+        "ARBOR",
+        "bor",
+        "o",
+        "or",
+        "éclair",
+        "e\u{301}clair",
+        "ECLAIR",
+        "ß",
+        "strasse",
+        "Straße",
+        "первый",
+        "Канал",
+        "анал",
+        "中央电视台",
+        "电视",
+        "हिन्दी",
+        "الجزيرة",
+        "Σκάι",
+        "İstanbul",
+        "100%",
+        "a_b",
+        "%",
+        "_",
+        "\\",
+        "'",
+        "\"",
+        "it's",
+        "R&B",
+        "(1)",
+        "[HD]",
+        "4K",
+        "FHD",
+        "SD",
+        "1",
+        "12",
+        "²",
+        "Ⅳ",
+        "🎬",
+        "-",
+        ":",
+        "  ",
+        " ",
+        " ",
+        " ",
+        " | ",
+        ".",
+    ];
+
+    fn pieces(n: std::ops::Range<usize>) -> impl Strategy<Value = String> {
+        prop::collection::vec(0..PIECES.len(), n)
+            .prop_map(|p| p.into_iter().map(|i| PIECES[i]).collect())
+    }
+
+    /// (piece of a title or text of its own, title, from, length, case)
+    type Text = (Option<String>, usize, usize, usize, u8);
+
+    fn texts() -> impl Strategy<Value = Vec<Text>> {
+        let text = (
+            prop::option::weighted(0.3, pieces(1..4)),
+            any::<prop::sample::Index>().prop_map(|i| i.index(1 << 20)),
+            0..24usize,
+            1..9usize,
+            0..4u8,
+        );
+        prop::collection::vec(text, 12)
+    }
+
+    /// The searched text: its own, or a cut from the middle of a title.
+    fn cut(titles: &[String], (own, title, from, len, case): &Text) -> String {
+        let text = own.clone().unwrap_or_else(|| {
+            let t: Vec<char> = titles[title % titles.len()].chars().collect();
+            let from = from % t.len().max(1);
+            t.iter().skip(from).take(*len).collect()
+        });
+        match case {
+            0 => text.to_uppercase(),
+            1 => text.to_lowercase(),
+            _ => text,
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        /// Text inside words: the index's candidates give the rows, order,
+        /// pages and totals of the title scan, in the search of everything
+        /// and in a list, under every filter.
+        #[test]
+        fn substrings_match_sql(
+            titles in prop::collection::vec(pieces(1..5), 40..260),
+            texts in texts(),
+            limit in 1..8usize,
+            offset in 0..9i64,
+            flags in any::<[bool; 6]>(),
+            sort in 0..6usize,
+        ) {
+            let [hidden_category, english_only, hide, edits, quality, in_category] = flags;
+            let items: Vec<Item> = titles
+                .iter()
+                .enumerate()
+                .map(|(i, _)| Item {
+                    source: i % 2,
+                    ct: [0, 2, 0, 3, 1, 2, 0][i % 7],
+                    cat: i % 3,
+                    words: Vec::new(),
+                    position: i as i64,
+                })
+                .collect();
+            let (_dir, pool) = catalog(&items);
+            let conn = pool.get().unwrap();
+            for (i, t) in titles.iter().enumerate() {
+                conn.execute(
+                    "UPDATE items SET title = ?2, number = ?3, rating = ?4, year = ?5, added = ?6, quality = ?7 WHERE item_id = ?1",
+                    rusqlite::params![
+                        format!("i{i}"), t, (i % 9) as i64, (i % 11) as f64, 1990 + (i % 13) as i64,
+                        format!("2026-01-{:02}", 1 + i % 28), (i % 5) as i64,
+                    ],
+                )
+                .unwrap();
+            }
+            if edits {
+                conn.execute_batch(
+                    "INSERT INTO channel_edits(source_id, content_type, item_id, hidden, name, original_name, updated_at)
+                     SELECT source_id, content_type, item_id, position % 5 = 0, iif(position % 4 = 0, 'My ' || title || ' harbor', NULL), title, ''
+                     FROM items WHERE content_type IN ('live', 'radio') AND (position % 5 = 0 OR position % 4 = 0)",
+                )
+                .unwrap();
+            }
+            if hidden_category {
+                set_category_hidden(&conn, "s0", ContentType::Live, "c1", true).unwrap();
+                set_category_hidden(&conn, "s1", ContentType::Movie, "c2", true).unwrap();
+            }
+            let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
+            let quality = quality.then_some(QualityFilter { min: Quality::Hd, hide_untagged: false });
+            let hide = hide.then_some(Hide { auto_adult: true });
+            let live_radio = [ContentType::Live, ContentType::Radio];
+            let groups: [&[ContentType]; 3] = [&live_radio, &[ContentType::Movie], &[ContentType::Series]];
+            let (sort, dir) = [
+                (None, None),
+                (Some(SortKey::Name), None),
+                (Some(SortKey::Name), Some(SortDir::Desc)),
+                (Some(SortKey::Number), None),
+                (Some(SortKey::Added), None),
+                (Some(SortKey::Year), Some(SortDir::Asc)),
+            ][sort];
+            for (i, text) in texts.iter().enumerate() {
+                let text = cut(&titles, text);
+                let source = [None, Some("s0"), Some("s1")][i % 3];
+                let search = |u: UseIndex<'_>| {
+                    search_groups_with(&conn, &text, source, &groups, limit, english_only, quality, hide, u).unwrap()
+                };
+                prop_assert_eq!(search(UseIndex::This(&ix)), search(UseIndex::Never), "search {:?}", &text);
+                let list = CatalogQuery {
+                    source_id: source.unwrap_or("s0").into(),
+                    content_type: ContentType::ALL[i % 4],
+                    category_id: in_category.then(|| format!("c{}", i % 3)),
+                    page: PageQuery { offset, limit: limit as i64, search: Some(text), sort, dir },
+                    include_hidden: i % 5 == 0,
+                    min_rating: (i % 4 == 1).then_some(3.0),
+                    english_only,
+                    quality,
+                    vod: VodFilter { year_from: (i % 4 == 2).then_some(1995), ..Default::default() },
+                };
+                for driven_max in [FTS_DRIVEN_MAX, 0] {
+                    let page = |u: UseIndex<'_>| query_named_with(&conn, &list, hide, u, driven_max).unwrap();
+                    prop_assert_eq!(page(UseIndex::This(&ix)), page(UseIndex::Never), "list {:?}", &list);
+                }
+            }
+        }
+    }
+
+    /// SQLite's virtual machine steps in `run`, over every cached statement.
+    fn steps(conn: &Connection, run: impl Fn()) -> i64 {
+        let read = |reset: bool| {
+            let mut total = 0;
+            let mut stmt = unsafe { ffi::sqlite3_next_stmt(conn.handle(), std::ptr::null_mut()) };
+            while !stmt.is_null() {
+                total += i64::from(unsafe {
+                    ffi::sqlite3_stmt_status(stmt, ffi::SQLITE_STMTSTATUS_VM_STEP, reset.into())
+                });
+                stmt = unsafe { ffi::sqlite3_next_stmt(conn.handle(), stmt) };
+            }
+            total
+        };
+        run();
+        read(true);
+        run();
+        read(false)
+    }
+
+    /// 4,000 channels called "Harbor <n>", 20 of them "Lantern", 40 a group.
+    fn harbors() -> (tempfile::TempDir, crate::db::DbPool) {
+        let items: Vec<Item> = (0..4_000)
+            .map(|i| Item {
+                source: 0,
+                ct: 0,
+                cat: 0,
+                words: Vec::new(),
+                position: i,
+            })
+            .collect();
+        let (dir, pool) = catalog(&items);
+        let conn = pool.get().unwrap();
+        conn.execute_batch(
+            "UPDATE items SET title = iif(position % 200 = 0, 'Lantern ', 'Harbor ') || position, category_id = 'g' || (position / 40);
+             INSERT INTO categories(source_id, content_type, category_id, name, position, item_count)
+             SELECT source_id, content_type, category_id, category_id, 0, count(*) FROM items GROUP BY category_id;",
+        )
+        .unwrap();
+        drop(conn);
+        (dir, pool)
+    }
+
+    fn list(search: &str, category_id: Option<&str>) -> CatalogQuery {
+        CatalogQuery {
+            source_id: "s0".into(),
+            content_type: ContentType::Live,
+            category_id: category_id.map(Into::into),
+            page: PageQuery {
+                offset: 0,
+                limit: 60,
+                search: Some(search.into()),
+                sort: None,
+                dir: None,
+            },
+            include_hidden: false,
+            min_rating: None,
+            english_only: false,
+            quality: None,
+            vod: VodFilter::default(),
+        }
+    }
+
+    /// What [`SearchIndex::containing`] rests on, for every character a search
+    /// word can be made of: the token it folds to on its own lies inside the
+    /// token of a word that holds it, whatever stands around it.
+    #[test]
+    fn a_character_folds_the_same_inside_a_word() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE VIRTUAL TABLE w USING fts5(t, tokenize='unicode61');
+             CREATE VIRTUAL TABLE v USING fts5vocab(w, instance);
+             BEGIN;",
+        )
+        .unwrap();
+        let mut add = db
+            .prepare("INSERT INTO w (rowid, t) VALUES (?1, ?2)")
+            .unwrap();
+        let chars = (0..=u32::from(char::MAX)).filter_map(char::from_u32);
+        for c in chars.filter(|c| c.is_alphanumeric()) {
+            let at = i64::from(u32::from(c)) * 4;
+            let words = [
+                format!("{c}"),
+                format!("x{c}y"),
+                format!("\u{301}{c}\u{301}é"),
+                format!("я{c}{c}"),
+            ];
+            for (i, w) in (0..).zip(words) {
+                add.execute(rusqlite::params![at + i, w]).unwrap();
+            }
+        }
+        let mut terms: HashMap<i64, Vec<String>> = HashMap::new();
+        let mut read = db.prepare("SELECT doc, term FROM v").unwrap();
+        let rows = read.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        for row in rows {
+            let (doc, term) = row.unwrap();
+            terms.entry(doc).or_default().push(term);
+        }
+        let mut checked = 0;
+        for (doc, alone) in terms.iter().filter(|(d, t)| *d % 4 == 0 && t.len() == 1) {
+            for i in 1..4 {
+                let inside = terms.get(&(doc + i)).into_iter().flatten();
+                assert!(
+                    inside.clone().any(|t| t.contains(&alone[0])),
+                    "U+{:04X} {alone:?} is not in {inside:?}",
+                    doc / 4
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked > 90_000, "{checked}");
+    }
+
+    /// A substring search does not look at every title.
+    #[test]
+    fn a_substring_search_reads_its_candidates_only() {
+        let (_dir, pool) = harbors();
+        let conn = pool.get().unwrap();
+        let ix = SearchIndex::build(&conn, 0).unwrap().unwrap();
+        for (text, found) in [("zzqx", 0), ("antern", 20)] {
+            let n = steps(&conn, || {
+                let all = [ContentType::Live];
+                let u = UseIndex::This(&ix);
+                let hits = search_groups_with(&conn, text, None, &[&all], 60, false, None, None, u)
+                    .unwrap();
+                assert_eq!(hits[0].len(), found);
+            });
+            assert!(n < 4_000, "search {text:?}: {n} steps");
+            let n = steps(&conn, || {
+                let u = UseIndex::This(&ix);
+                let page = query_named_with(&conn, &list(text, None), None, u, FTS_DRIVEN_MAX);
+                assert_eq!(page.unwrap().total, found as i64);
+            });
+            assert!(n < 4_000, "list {text:?}: {n} steps");
         }
     }
 
@@ -1366,8 +1869,31 @@ mod tests {
             )
             .unwrap();
         assert_eq!(ix.term_end.len(), terms);
-        assert_eq!(ix.post_doc.len(), postings);
-        assert_eq!(ix.post_tf.iter().sum::<u32>(), hits);
+        let stored: Vec<(u32, u32)> = (0..terms).flat_map(|t| ix.postings(t)).collect();
+        assert_eq!(stored.len(), postings);
+        assert_eq!(stored.iter().map(|p| p.1).sum::<u32>(), hits);
+    }
+
+    #[test]
+    fn postings_come_back_as_stored() {
+        let stored = [
+            (0, 1),
+            (1, 3),
+            (2, 1),
+            (130, 200),
+            (70_000, 1),
+            (u32::MAX, u32::MAX),
+        ];
+        let (mut bytes, mut last) = (Vec::new(), 0);
+        for (doc, tf) in stored {
+            put_posting(&mut bytes, last, doc, tf);
+            last = doc;
+        }
+        let read = Postings {
+            bytes: bytes.iter(),
+            doc: 0,
+        };
+        assert_eq!(read.collect::<Vec<_>>(), stored);
     }
 
     #[test]

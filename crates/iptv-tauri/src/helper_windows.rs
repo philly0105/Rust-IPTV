@@ -16,7 +16,7 @@
 #![cfg(windows)]
 
 use std::sync::OnceLock;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -62,7 +62,7 @@ fn quit_app() {
     };
     tracing::info!("helper window closed from outside; quitting");
     tauri::async_runtime::spawn(async move {
-        if let Some(w) = app.get_webview_window(crate::pip_state::MAIN_WINDOW) {
+        if let Some(w) = crate::main_window(&app) {
             let _ = w.hide();
         }
         crate::quit_flush::quit(&app);

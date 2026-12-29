@@ -70,6 +70,7 @@ function ListRail({ list, sourceName }: { list: CustomList; sourceName: Map<stri
       cardWidth={WIDE_CARD}
       phoneCardWidth={WIDE_CARD_PHONE}
       skeletonAspect={16 / 9}
+      drawWhenNear
       renderCard={(c, rail) => {
         const programme = airing.get(itemKey(c.ref));
         const minutes = programmeMinutesLeft(programme?.end, 0, now);

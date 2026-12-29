@@ -1292,6 +1292,8 @@ export interface AppEventMap {
   'mpv.contextmenu': { x: number; y: number };
   /** The app is about to quit (tray Quit): save what must survive, then invoke `flush_done`. */
   'app.flush': EmptyEvent;
+  /** Desktop: the window is hidden; the page may close (shell/pageSleep.ts). */
+  'app.sleep': EmptyEvent;
   'settings.changed': Settings;
   'player.external': PlayerExternalEvent;
   'deeplink.open': DeepLinkEvent;

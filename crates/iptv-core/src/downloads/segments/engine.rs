@@ -2131,14 +2131,10 @@ async fn fetch(
         Ok(WorkerEnd::Finished) if tails => tail_ref(&cx.plan.lock(), seg, sent + buf.len() as i64),
         _ => None,
     };
-    // Otherwise the connection closes before the last bytes are handed
-    // over: a full queue can hold that up while playback waits for it.
+    // The connection closes before the last bytes are handed over, once the
+    // tail is read or at once without one: a full queue can hold that up
+    // while playback waits for it.
     let mut stream = tail.map(|_| stream);
-    if !matches!(outcome, Err(WorkerError::Mismatch { .. }))
-        && !hand(cx, &tx, (seg, epoch), &mut sent, &mut buf, None).await
-    {
-        outcome = Ok(WorkerEnd::Retired);
-    }
     if let (Some(r), Some(body)) = (tail, stream.as_mut()) {
         let need = r.len as usize;
         spill.truncate(need);
@@ -2158,13 +2154,18 @@ async fn fetch(
                 _ => break,
             }
         }
-        drop(stream);
-        if spill.len() == need {
-            match compare(cx, &r, &spill).await? {
-                Some(true) => mark(cx, seg, conn.idx, &r),
-                Some(false) => return Err(WorkerError::Mismatch { other: r.src }),
-                None => {}
-            }
+    }
+    drop(stream);
+    if !matches!(outcome, Err(WorkerError::Mismatch { .. }))
+        && !hand(cx, &tx, (seg, epoch), &mut sent, &mut buf, None).await
+    {
+        outcome = Ok(WorkerEnd::Retired);
+    }
+    if let Some(r) = tail.filter(|r| spill.len() as i64 == r.len) {
+        match compare(cx, &r, &spill).await? {
+            Some(true) => mark(cx, seg, conn.idx, &r),
+            Some(false) => return Err(WorkerError::Mismatch { other: r.src }),
+            None => {}
         }
     }
     if matches!(outcome, Ok(WorkerEnd::Finished)) && sent < cx.plan.lock().ranges.segments[seg].end
@@ -2278,6 +2279,9 @@ fn check_range(resp: &reqwest::Response, pos: i64, total: i64) -> Result<(), Wor
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::downloads::manager::{manager, TaskCtl};
+    use crate::model::{ContentType, ItemRef};
+    use crate::state::AppState;
 
     const MIB: i64 = 1024 * 1024;
 
@@ -2366,5 +2370,143 @@ mod tests {
         assert_eq!(verify_window(&p, 0, total), Some((0, 64 * 1024)));
         // The mirror wrote only the middle sample window: nothing to compare.
         assert_eq!(verify_window(&p, 1, total), None);
+    }
+
+    /// A worker at its segment's end with a tail to check, while the
+    /// writer's queue is full: the provider counts its connection, so it
+    /// closes before the worker waits for the queue. No timing: the queue
+    /// is full until the test empties it, and the worker is polled by hand.
+    #[tokio::test]
+    async fn a_full_queue_does_not_keep_a_tail_check_connection_open() {
+        const LEN: i64 = 100 * 1024;
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(
+            dir.path().join("data"),
+            Arc::new(crate::events::NoopSink),
+            false,
+        )
+        .await
+        .unwrap();
+        let file: Vec<u8> = (0..2 * LEN).map(|i| (i % 251) as u8).collect();
+        let part = dir.path().join("Movie.mp4.part");
+        std::fs::write(&part, &file).unwrap();
+        let mgr = manager(&state);
+        let ctl = TaskCtl::detached("src");
+        let one_connection = AtomicBool::new(false);
+        let copy = CopyRef::new(ItemRef::new("src", ContentType::Movie, "1"), None);
+        let job = Job {
+            id: 1,
+            client: reqwest::Client::new(),
+            url: "http://127.0.0.1/m.mp4".into(),
+            pinned: None,
+            headers: RequestHeaders::default(),
+            part,
+            ctl: &ctl,
+            mgr: &mgr,
+            head_limit: Duration::from_secs(60),
+            idle_limit: Duration::from_secs(60),
+            host: "127.0.0.1".into(),
+            state: &state,
+            one_connection: &one_connection,
+            authority: None,
+            copy: copy.clone(),
+            own: copy,
+            base: None,
+            mirrors: None,
+        };
+        let conn = Conn {
+            id: "src".into(),
+            idx: 0,
+            url: job.url.clone(),
+            headers: job.headers.clone(),
+            client: job.client.clone(),
+            host: job.host.clone(),
+            validator: None,
+            pinned: Mutex::new(None),
+        };
+        // The tail came with the segment's last bytes, or it never comes
+        // and playback takes the connection back.
+        for tail_came in [true, false] {
+            let mut ranges = Ranges::new(
+                2 * LEN,
+                SegSource {
+                    copy: None,
+                    validator: None,
+                },
+                0,
+            );
+            ranges.segments[0].end = LEN;
+            // The segment after it is written, and no comparison confirmed it.
+            ranges.segments.push(super::super::Seg {
+                start: LEN,
+                end: 2 * LEN,
+                pos: 2 * LEN,
+                src: 0,
+                checked: false,
+            });
+            let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+            let filler = Block {
+                seg: 1,
+                at: 2 * LEN,
+                epoch: 0,
+                data: Vec::new(),
+            };
+            assert!(tx.try_send(filler).is_ok());
+            let cx = Cx {
+                job: &job,
+                plan: Arc::new(Mutex::new(Plan::new(ranges))),
+                tx: Mutex::new(Some(tx.clone())),
+                total: 2 * LEN,
+                tails: AtomicBool::new(true),
+                dead: Mutex::new(Vec::new()),
+            };
+            let sent = LEN + if tail_came { shared::OVERLAP } else { 0 };
+            let answer = Bytes::copy_from_slice(&file[..sent as usize]);
+            // The body owns a clone, so the count says whether it is open.
+            let open = Arc::new(());
+            let held = Arc::clone(&open);
+            let body = futures::stream::iter([Ok(answer)])
+                .chain(futures::stream::pending())
+                .inspect(move |_| {
+                    let _ = &held;
+                })
+                .boxed();
+            let retire = CancellationToken::new();
+            let meter = Meter::new("127.0.0.1");
+            let mut worker = Box::pin(fetch(
+                &cx,
+                0,
+                &conn,
+                Some(body),
+                Duration::ZERO,
+                &retire,
+                &meter,
+                None,
+            ));
+            assert!(futures::poll!(worker.as_mut()).is_pending());
+            if !tail_came {
+                retire.cancel();
+                assert!(futures::poll!(worker.as_mut()).is_pending());
+            }
+            // It handed its last bytes over and waits for the full queue.
+            assert_eq!(cx.plan.lock().queued[0], LEN);
+            assert_eq!(tx.capacity(), 0);
+            assert_eq!(
+                Arc::strong_count(&open),
+                1,
+                "the connection is open while the queue is full (tail came: {tail_came})"
+            );
+            // The queue moves on: the last bytes reach the writer, and a
+            // tail that came is still compared.
+            assert!(rx.recv().await.unwrap().data.is_empty());
+            assert!(matches!(worker.await, Ok(WorkerEnd::Finished)));
+            let block = rx.recv().await.unwrap();
+            assert_eq!((block.at, &block.data[..]), (0, &file[..LEN as usize]));
+            let checked: Vec<bool> = {
+                let p = cx.plan.lock();
+                p.ranges.segments.iter().map(|s| s.checked).collect()
+            };
+            assert_eq!(checked, [tail_came; 2]);
+        }
     }
 }

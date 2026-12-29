@@ -90,9 +90,10 @@ describe('recording lines', () => {
   it("draw the channel's logo, found through the recording that wrote the file", async () => {
     const ref = { sourceId: 'src1', contentType: 'live' as const, itemId: 'ch9' };
     rpc.handlers['recordings.list'] = () => [{ id: 'rec1', ref, channelName: 'Juniper One' } as Recording];
-    rpc.handlers['catalog.item'] = () => ({ ref, name: 'Juniper One', categoryId: 'g', isRadio: false, logoUrl: 'http://logos/juniper.png' }) as Channel;
+    rpc.handlers['catalog.items'] = () => [{ item: { ref, name: 'Juniper One', categoryId: 'g', isRadio: false, logoUrl: 'http://logos/juniper.png' } as Channel }];
     const { container } = renderLine(file());
-    await waitFor(() => expect(rpc.callsOf('catalog.item')).toEqual([{ ref }]));
+    await waitFor(() => expect(rpc.callsOf('catalog.items')).toEqual([{ refs: [ref] }]));
+    expect(rpc.callsOf('catalog.item')).toHaveLength(0);
     await waitFor(() => expect(container.querySelector('img')).not.toBeNull());
     // "Recording now" is for a file still being written.
     expect(screen.queryByText('Recording now')).toBeNull();
@@ -104,6 +105,7 @@ describe('recording lines', () => {
     expect(screen.getByText('Recording now').closest('[data-live-pill]')).not.toBeNull();
     await waitFor(() => expect(rpc.callsOf('recordings.list')).toHaveLength(1));
     expect(rpc.callsOf('catalog.item')).toHaveLength(0);
+    expect(rpc.callsOf('catalog.items')).toHaveLength(0);
   });
 
   it('name a file with no programme or channel without its extension and date stamp', () => {

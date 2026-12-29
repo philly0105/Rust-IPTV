@@ -13,7 +13,7 @@ import org.junit.Test
 /** The navigation rules: tab ids, the stack, what Back does. */
 class NavigatorTest {
     @Test fun railItems() {
-        assertEquals(listOf("home", "live", "guide", "movies", "series", "streaming", "search", "settings"), Rail.items.map { it.id })
+        assertEquals(listOf("home", "live", "guide", "movies", "series", "streaming", "library", "search", "settings"), Rail.items.map { it.id })
         assertEquals("Search and Settings are the icon tabs", listOf("search", "settings"), Rail.items.filter { it.iconOnly }.map { it.id })
         assertEquals("home", Rail.startId(""))
         assertEquals("home", Rail.startId("lastChannel"))
@@ -25,7 +25,7 @@ class NavigatorTest {
         assertEquals("live", Rail.idOf(Route.Live(playLast = true)))
         assertNull(Rail.idOf(Route.Welcome))
         assertNull(Rail.idOf(Route.PhoneAdd))
-        assertNull("Library is pushed over Home", Rail.idOf(Route.Library))
+        assertEquals("library", Rail.idOf(Route.Library))
         assertNull("Sources is pushed over Settings", Rail.idOf(Route.Sources))
         for (item in Rail.items) assertEquals(item.id, Rail.idOf(item.route))
     }
@@ -106,7 +106,7 @@ class NavigatorTest {
         assertFalse(nav.railAllowed)
 
         nav.go("library")
-        assertEquals(listOf(Route.Home, Route.Library), nav.stack.map { it.route })
+        assertEquals("Library is a tab", listOf(Route.Library), nav.stack.map { it.route })
         nav.go("sources")
         assertEquals(listOf(Route.Settings, Route.Sources), nav.stack.map { it.route })
     }
@@ -119,6 +119,8 @@ class NavigatorTest {
         nav.go("movies")
         assertTrue("a tab switched to while the bar has focus leaves focus there", nav.top!!.railOpen)
         nav.go("library")
+        assertTrue(nav.top!!.railOpen)
+        nav.go("sources")
         assertFalse("a pushed screen takes focus", nav.top!!.railOpen)
         nav.tabsFocused = false
         nav.go("live")

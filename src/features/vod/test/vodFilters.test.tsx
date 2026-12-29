@@ -393,18 +393,15 @@ describe('Mark series watched', () => {
     rpcMock.handlers['favorites.contains'] = () => [];
     rpcMock.handlers['downloads.list'] = () => [];
     rpcMock.handlers['tmdb.tv'] = () => null;
-    rpcMock.handlers['userstate.setWatched'] = (a) => {
+    rpcMock.handlers['userstate.setWatchedMany'] = (a) => {
       seriesRow = (a as { watched: boolean }).watched;
       return null;
     };
     renderAt('/s/src1/series/s1', [{ path: '/s/:sourceId/series/:itemId', element: <SeriesDetailPage /> }]);
     await pickHeroAction('Mark show watched');
-    // The episodes first, then the item-level row that ticks the poster.
-    await waitFor(() => expect(callsOf('userstate.setWatched')).toHaveLength(2));
-    expect(callsOf('userstate.setWatched').map((c) => c.args)).toEqual([
-      { ref: sref, episodeId: 'e11', watched: true },
-      { ref: sref, watched: true },
-    ]);
+    // The episodes and, in the same request, the item-level row that ticks the poster.
+    await waitFor(() => expect(callsOf('userstate.setWatchedMany')).toHaveLength(1));
+    expect(callsOf('userstate.setWatchedMany')[0]!.args).toEqual({ ref: sref, episodeIds: ['e11'], series: true, watched: true });
     expect((await screen.findByTestId('vod-watched-fact')).textContent).toBe('Watched');
     expect(within(await openHeroMenu()).getByRole('menuitem', { name: 'Mark show unwatched' })).toBeTruthy();
   });

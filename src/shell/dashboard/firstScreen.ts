@@ -7,8 +7,9 @@
  * a press anywhere mounts them at once, and `settleFirstScreen` lets a rail's own key handler do
  * it synchronously (End, or ArrowRight on the last card drawn, must find the whole row).
  *
- * Once per page load: a later visit to Home in the same session draws every card in its first
- * commit, as before (the scroll and focus memory of Back may need a card past the edge).
+ * Once per page load, and again each time Home opens from a link ({@link useFreshFirstScreen}).
+ * Going back to it draws every card in its first commit (the scroll and focus memory of Back may
+ * need a card past the edge).
  *
  * Unit tests run without it (`import.meta.env.MODE === 'test'`), so the many tests that count a
  * rail's cards see the whole row at once; `setFirstScreenDeferral` turns it on for the tests of
@@ -16,10 +17,14 @@
  */
 
 import { createContext, startTransition, useEffect, useState } from 'react';
+import { useNavigationType } from 'react-router';
 
-let settled = import.meta.env.MODE === 'test';
+let enabled = import.meta.env.MODE !== 'test';
+let settled = !enabled;
 const listeners = new Set<() => void>();
 let scheduled = false;
+/** Home was opened by going back to it, or with a page that takes a closed one's place. */
+let returned = false;
 let detach: (() => void) | null = null;
 
 const INTENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart'] as const;
@@ -65,6 +70,36 @@ function schedule(): void {
   };
   afterNextPaint(() => settleFirstScreen());
 }
+
+/** This page took the place of one closed while the window was minimized (../pageSleep.ts). */
+function woken(): boolean {
+  try {
+    return sessionStorage.getItem('tsrust.woken') !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * For Home itself, before anything in it draws: opened from a link it starts at the top, so its
+ * first screen comes first again.
+ */
+export function useFreshFirstScreen(): void {
+  const opened = useNavigationType() === 'PUSH';
+  useState(() => {
+    returned = !opened && (settled || woken());
+    if (!opened || !enabled || !settled) return;
+    settled = false;
+    scheduled = false;
+  });
+}
+
+/**
+ * Whether Home was opened by Back or Forward, or with a page that takes a closed one's place: its
+ * rows then draw every card wherever they are, because the scroll and focus memory may need any of
+ * them (waitingRails.ts), and a page that came back stays covered until its rows are scrolled back.
+ */
+export const homeReturned = () => returned;
 
 /**
  * False while Home's first screen is still on its way: the caller draws only what the window
@@ -142,7 +177,9 @@ export function railLeastHeight(width: number, aspect: number): number {
 export function setFirstScreenDeferral(on: boolean): void {
   detach?.();
   detach = null;
+  enabled = on;
   settled = !on;
   scheduled = false;
+  returned = false;
   listeners.clear();
 }

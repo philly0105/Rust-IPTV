@@ -45,6 +45,11 @@ export function getLivePin(key: string): LivePin | undefined {
   return key ? readAll()[key] : undefined;
 }
 
+/** The pinned source of every pinned channel, by match key: the desktop shell zaps without this page. */
+export function livePinSources(): Record<string, string> {
+  return Object.fromEntries(Object.entries(readAll()).map(([key, pin]) => [key, pin.sourceId]));
+}
+
 export function setLivePin(key: string, ref: ItemRef): void {
   if (!key) return;
   writeAll({ ...readAll(), [key]: { sourceId: ref.sourceId, itemId: ref.itemId, updatedAt: new Date().toISOString() } });

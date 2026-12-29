@@ -25,7 +25,7 @@ const watchers = new Map<Element, (near: boolean) => void>();
 /** Per root: its observer and how many cards it watches (it is dropped with the last one). */
 const observers = new Map<Element | null, { io: IntersectionObserver; count: number }>();
 
-function observe(el: Element, onChange: (near: boolean) => void): () => void {
+export function observeNear(el: Element, onChange: (near: boolean) => void): () => void {
   const root = el.closest(OUTLET);
   let entry = observers.get(root);
   if (!entry) {
@@ -60,7 +60,7 @@ export function useNearView(el: Element | null): boolean {
   const [near, setNear] = useState(() => !supported());
   useEffect(() => {
     if (!el || !supported()) return;
-    return observe(el, setNear);
+    return observeNear(el, setNear);
   }, [el]);
   return near;
 }

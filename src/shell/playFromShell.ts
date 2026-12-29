@@ -25,13 +25,15 @@ export function swallowDoubleClick(): void {
     e.preventDefault();
     e.stopPropagation();
   };
-  window.addEventListener('click', drop, true);
-  window.addEventListener('dblclick', drop, true);
+  // The window of the press: a test's is gone by the time the wait ends.
+  const on = window;
+  on.addEventListener('click', drop, true);
+  on.addEventListener('dblclick', drop, true);
   const timer = setTimeout(() => release?.(), DOUBLE_CLICK_MS);
   release = () => {
     clearTimeout(timer);
-    window.removeEventListener('click', drop, true);
-    window.removeEventListener('dblclick', drop, true);
+    on.removeEventListener('click', drop, true);
+    on.removeEventListener('dblclick', drop, true);
     release = undefined;
   };
 }

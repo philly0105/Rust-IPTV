@@ -937,7 +937,7 @@ html[data-page-hidden] [class*='animate-shimmer']::after {
 @utility melt-shade {
   --reach: min(100%, var(--page-gutter) + 41rem);
   --stops:
-    rgb(0 0 0 / 0.9) 0, rgb(0 0 0 / 0.84) max(24%, var(--reach) * 0.6), rgb(0 0 0 / 0.7) max(38%, var(--reach) * 0.98), rgb(0 0 0 / 0.26) max(52%, var(--reach) + 9%),
+    rgb(0 0 0 / 0.91) 0, rgb(0 0 0 / 0.85) max(24%, var(--reach) * 0.6), rgb(0 0 0 / 0.7) max(38%, var(--reach) * 0.98), rgb(0 0 0 / 0.26) max(52%, var(--reach) + 9%),
     transparent max(66%, var(--reach) + 22%);
   --across: linear-gradient(90deg, var(--stops));
   --down: linear-gradient(#000 48%, transparent 92%);

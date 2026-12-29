@@ -846,6 +846,8 @@ fn rewrite_stream(
             }
         }
     })
+    // The compression layer polls a body again after its end; an unfold panics on that.
+    .fuse()
 }
 
 #[cfg(test)]

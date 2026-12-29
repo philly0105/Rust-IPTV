@@ -77,6 +77,15 @@ export async function leaveBareWindowFullscreen(): Promise<boolean> {
   return true;
 }
 
+/** The page before this one left a fullscreen video playing (`player.adopt`, features/player/handover.ts). */
+function adoptsFullscreen(): boolean {
+  try {
+    return (JSON.parse(sessionStorage.getItem('player.adopt') ?? 'null') as { fullscreen?: boolean } | null)?.fullscreen === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Mirrors element fullscreen (player `requestFullscreen`) onto the desktop
  * window. Call once at startup; returns an unsubscribe function. It also repairs the window
@@ -108,7 +117,10 @@ export function bindWindowFullscreen(): () => void {
     void setWindowFullscreen(true);
   };
   document.addEventListener('fullscreenchange', sync);
-  sync();
+  // A page that takes over a fullscreen video goes fullscreen itself in a moment (PlayerDock);
+  // the window stays as it is until then.
+  if (adoptsFullscreen()) pageFullscreen = true;
+  else sync();
   void recoverPipWindow().catch(() => undefined);
   const unTray = bindTrayLabels();
   const unFlush = onAppEvent('app.flush', () => void flushBeforeQuit());
@@ -134,11 +146,8 @@ export interface QuitFlushDetail {
  */
 export const QUIT_FLUSH_BUDGET_MS = 2500;
 
-/**
- * Answers Rust's `app.flush`: runs every `QUIT_FLUSH_EVENT` listener's save, waits for them
- * (up to `QUIT_FLUSH_BUDGET_MS`), then acks with `flush_done` so the app exits.
- */
-export async function flushBeforeQuit(): Promise<void> {
+/** Runs every `QUIT_FLUSH_EVENT` listener's save and waits for them (up to `QUIT_FLUSH_BUDGET_MS`). */
+export async function runQuitSavers(): Promise<void> {
   const work: Promise<unknown>[] = [];
   const detail: QuitFlushDetail = { waitUntil: (p) => void work.push(p) };
   try {
@@ -154,6 +163,11 @@ export async function flushBeforeQuit(): Promise<void> {
     }),
   ]);
   clearTimeout(timer);
+}
+
+/** Answers Rust's `app.flush`: runs the saves, then acks with `flush_done` so the app exits. */
+export async function flushBeforeQuit(): Promise<void> {
+  await runQuitSavers();
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('flush_done');

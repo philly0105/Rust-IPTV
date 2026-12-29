@@ -47,7 +47,7 @@ enum class LookLevel(val id: String) {
 /**
  * The look a Streaming screen draws in, resolved for the look level: below Full the parts that
  * shape the page (face, type sizes, radii, card kinds, the featured variant) fall back to the
- * app's, and at Off the colours do too. `pageFg` is the text colour of the page the wordmark sits
+ * plain service page's (DefaultLook), and at Off the colours are the app's. `pageFg` is the text colour of the page the wordmark sits
  * on: the look's at Full and Colours, the app theme's at Off (LookScope passes it).
  */
 class ActiveLook(val spec: LookSpec, val level: LookLevel, pageFg: Color = Color(spec.palette.fg)) {
@@ -63,7 +63,7 @@ class ActiveLook(val spec: LookSpec, val level: LookLevel, pageFg: Color = Color
     val cardShape: Shape = RoundedCornerShape((if (full) spec.shape.cardRadiusDp else DEFAULT_RADIUS).dp)
     val restBorder: Color? = if (full) spec.shape.restBorder?.let(::Color) else null
 
-    /** Null at Colours and Off: the system face. */
+    /** Null at Colours and Off: the app's face. */
     val face: FontFamily? = if (full) spec.type.face?.family() else null
     private val numeralsFace: FaceSpec? = spec.type.numerals ?: spec.type.face
     val numerals: FontFamily? = if (full) numeralsFace?.family() else null
@@ -110,7 +110,7 @@ class ActiveLook(val spec: LookSpec, val level: LookLevel, pageFg: Color = Color
         }
 
     private companion object {
-        /** The app's corner radius (Tsr.layout.radius), for cards and buttons below Full. */
+        /** DefaultLook's corner radius, for cards and buttons below Full. */
         const val DEFAULT_RADIUS = 8f
 
         /** What rank numerals were drawn in before a look could say. */
@@ -228,7 +228,10 @@ fun LookScope(lookId: String?, content: @Composable () -> Unit) {
     }
 }
 
-/** The look's palette as the app's colour tokens. Every look is dark. */
+/**
+ * The look's palette as the app's colour tokens. Every look is dark. What a look does not name (the
+ * solid button, dark pills, the focus ring) falls back to its accent and surfaces.
+ */
 fun LookSpec.toTsrColors(): TsrColors = with(palette) {
     TsrColors(
         bg = Color(bg),
@@ -250,7 +253,6 @@ fun LookSpec.toTsrColors(): TsrColors = with(palette) {
         plate = Color(plate),
         onImage = Color(onImage),
         onImageMuted = Color(onImageMuted),
-        isLight = false,
     )
 }
 
@@ -267,10 +269,12 @@ fun LookSpec.toTsrLook(): TsrLook = TsrLook(
     haloColor = palette.glow?.let(::Color),
     ringBand = Color(palette.band),
     display = type.face?.family(),
+    ringGap = null,
+    pills = false,
 )
 
-/** At Colours: the look's band and glow over today's radii, growth and timing. */
-private fun LookSpec.toColorsLook(): TsrLook = TsrLook(
+/** At Colours: the look's band and glow over the plain service page's radii, growth and timing (DefaultLook). */
+private fun LookSpec.toColorsLook(): TsrLook = DefaultLook.toTsrLook().copy(
     haloColor = palette.glow?.let(::Color),
     ringBand = Color(palette.band),
 )

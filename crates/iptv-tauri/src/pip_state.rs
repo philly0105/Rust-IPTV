@@ -133,6 +133,12 @@ impl PipState {
         self.tracker.lock().observe(snapshot);
     }
 
+    /// The last geometry the window had as a normal framed one.
+    #[cfg(windows)]
+    pub fn normal(&self) -> Option<NormalGeometry> {
+        self.tracker.lock().normal
+    }
+
     /// What to write over the plugin's file on exit: the pre-PiP geometry
     /// when PiP is on, else the tracked normal geometry when the window is
     /// fullscreen or frameless, else nothing.
@@ -212,6 +218,13 @@ pub fn persist_on_exit(app: &tauri::AppHandle) {
         return;
     };
     let geometry = state.restore_on_exit();
+    // The plugin only saves windows that have a page.
+    #[cfg(windows)]
+    let geometry = geometry.or_else(|| {
+        crate::page_sleep::is_asleep()
+            .then(|| state.normal())
+            .flatten()
+    });
     if geometry.is_none() {
         return;
     }
@@ -225,7 +238,7 @@ pub fn persist_on_exit(app: &tauri::AppHandle) {
     let path = dir.join(app.filename());
     match fix_state_file(&path, MAIN_WINDOW, geometry) {
         Ok(_) => tracing::info!(
-            "quit in picture-in-picture or fullscreen; saved the normal window geometry"
+            "quit in picture-in-picture, fullscreen or without a page; saved the normal window geometry"
         ),
         Err(err) => {
             tracing::warn!(%err, "could not fix the window state saved in PiP or fullscreen")

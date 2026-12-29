@@ -61,6 +61,8 @@ fun homeLabel(context: Context, key: String): String = context.getString(
 /** A rail's title by its id (Home and Search rails). */
 fun railTitle(context: Context, id: String): String = context.getString(
     when (id) {
+        Home.UP_NEXT -> R.string.home_rail_up_next
+        Home.ON_NOW -> R.string.home_rail_on_now
         Home.RESUME -> R.string.home_rail_resume
         Home.FAV_LIVE -> R.string.home_rail_fav_channels
         Home.HISTORY -> R.string.home_rail_recent_channels

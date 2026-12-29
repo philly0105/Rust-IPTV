@@ -442,8 +442,7 @@ describe('MyListPage: remove and watched', () => {
       const a = raw as { ref: ItemRef; watched: boolean };
       core.entries = core.entries.map((e) => (e.ref.itemId === a.ref.itemId ? { ...e, watched: a.watched } : e));
     };
-    rpc.handlers['positions.remove'] = () => undefined;
-    rpc.handlers['positions.set'] = () => undefined;
+    rpc.handlers['positions.restore'] = () => undefined;
 
     itemOf('Dark').focus();
     press(itemOf('Dark'), 'w');
@@ -476,8 +475,7 @@ describe('MyListPage: remove and watched', () => {
       const a = raw as { ref: ItemRef; watched: boolean };
       core.entries = core.entries.map((e) => (e.ref.itemId === a.ref.itemId ? { ...e, watched: a.watched } : e));
     };
-    rpc.handlers['positions.remove'] = () => undefined;
-    rpc.handlers['positions.set'] = () => undefined;
+    rpc.handlers['positions.restore'] = () => undefined;
     const grid = ['catalog.movies', { sourceId: 'src1', query: { offset: 0, limit: 60 }, hideWatched: true }] as const;
     const stale = () => queryClient.getQueryState(grid)?.isInvalidated ?? false;
 

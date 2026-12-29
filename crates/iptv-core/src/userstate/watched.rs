@@ -57,17 +57,7 @@ pub async fn sync_series_mark(
     }
     let key = r.clone();
     if mark == EpisodeMark::Unmarked {
-        return state
-            .db_write(move |c| {
-                c.execute(
-                    "DELETE FROM playback_positions
-                     WHERE source_id = ?1 AND content_type = ?2 AND item_id = ?3
-                       AND episode_id = '' AND watched = 1",
-                    params![key.source_id, key.content_type.as_str(), key.item_id],
-                )?;
-                Ok(())
-            })
-            .await;
+        return state.db_write(move |c| clear_series_mark(c, &key)).await;
     }
     let (kind, marked) = state
         .db_call(move |c| {
@@ -99,6 +89,21 @@ pub async fn sync_series_mark(
             Ok(())
         })
         .await
+}
+
+/// Clears series `r`'s own watched row, because one of its episodes was
+/// unmarked. Not a series: nothing changes.
+pub(super) fn clear_series_mark(conn: &Connection, r: &ItemRef) -> CoreResult<()> {
+    if r.content_type != ContentType::Series {
+        return Ok(());
+    }
+    conn.execute(
+        "DELETE FROM playback_positions
+         WHERE source_id = ?1 AND content_type = ?2 AND item_id = ?3
+           AND episode_id = '' AND watched = 1",
+        params![r.source_id, r.content_type.as_str(), r.item_id],
+    )?;
+    Ok(())
 }
 
 /// True when `ids` is not empty and every one has a watched episode row.

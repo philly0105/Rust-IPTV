@@ -12,11 +12,12 @@
 //! Every operation is serialized by the manager's op lock, so attach, load,
 //! and detach never interleave.
 
+use super::args::{buffer_on_disk, is_local_file, loadfile_options, UserProbeOptions};
 #[cfg(windows)]
 use super::args::{embedded_mpv_args, mpv_pipe_name};
-use super::args::{loadfile_options, UserProbeOptions};
 #[cfg(windows)]
 use super::detect::{find_mpv, DetectEnv};
+use super::disk_buffer::{self, DiskBuffer};
 use super::ipc::MpvClient;
 use super::mpv_state::OBSERVED_PROPERTIES;
 use super::stats::{MpvStats, STATS_PROPERTIES};
@@ -276,6 +277,10 @@ struct Session {
     title: Mutex<String>,
     /// The live probe options the user's configuration set, read at attach.
     probe: Mutex<UserProbeOptions>,
+    /// Where this mpv may keep its buffer; `None` keeps it in memory.
+    disk: Mutex<Option<DiskBuffer>>,
+    /// Watches the size of the current item's buffer file.
+    disk_guard: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Session {
@@ -303,6 +308,9 @@ impl Session {
             t.abort();
         }
         if let Some(t) = self.clicks.lock().take() {
+            t.abort();
+        }
+        if let Some(t) = self.disk_guard.lock().take() {
             t.abort();
         }
         let watcher = self.watcher.lock().take();
@@ -575,6 +583,8 @@ async fn attach_locked(
         watcher: Mutex::new(None),
         title: Mutex::new(String::new()),
         probe: Mutex::new(UserProbeOptions::default()),
+        disk: Mutex::new(None),
+        disk_guard: Mutex::new(None),
     });
 
     if let Err(e) = handshake(&client, ATTACH_HANDSHAKE).await {
@@ -590,6 +600,8 @@ async fn attach_locked(
     }
     let probe = read_user_probe_options(&client).await;
     *session.probe.lock() = probe;
+    let disk = DiskBuffer::prepare(&client, &state.data_dir).await;
+    *session.disk.lock() = disk;
 
     let emit_state = Arc::clone(state);
     let emitter = client.spawn_state_emitter(STATE_EMIT_INTERVAL, move |mut s| {
@@ -655,7 +667,15 @@ pub async fn load(state: &Arc<AppState>, source: &PlayerSource) -> CoreResult<()
         st.tracks.clear();
     });
 
-    let opts = loadfile_options(source, *s.probe.lock());
+    let mut opts = loadfile_options(source, *s.probe.lock());
+    if let Some(t) = s.disk_guard.lock().take() {
+        t.abort();
+    }
+    let disk = s.disk.lock().clone();
+    let on_disk = disk.filter(|d| !is_local_file(&source.url) && !source.is_radio && d.has_room());
+    if on_disk.is_some() {
+        buffer_on_disk(&mut opts, source.is_live);
+    }
     // mpv >= 0.38 takes `loadfile url flags index options`.
     let modern = vec![
         json!("loadfile"),
@@ -679,6 +699,10 @@ pub async fn load(state: &Arc<AppState>, source: &PlayerSource) -> CoreResult<()
         Err(e) => Err(e),
     };
     loaded?;
+    if let Some(disk) = on_disk {
+        let guard = disk_buffer::watch(Arc::clone(&s.client), disk, source.is_live);
+        *s.disk_guard.lock() = Some(tokio::spawn(guard));
+    }
     #[cfg(target_os = "macos")]
     {
         // libmpv can retain its global pause flag when a file's `pause=no`

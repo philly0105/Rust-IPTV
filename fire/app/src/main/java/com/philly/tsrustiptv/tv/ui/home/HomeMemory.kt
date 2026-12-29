@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * What Home remembers while the app process lives, and forgets when it dies: its last load with
- * the stamp it was made under, and the hero's details. Switching tabs drops Home's screen, and
+ * the stamp it was made under, and the details of the picks at the top. Switching tabs drops Home's screen, and
  * without this every return drew a spinner and resolved the Store's lists again before showing a
  * rail. Now the screen builds its first frame from the load kept here, and loads again only when
  * the stamp has moved.
@@ -36,11 +36,14 @@ object HomeMemory {
     var last: Kept? = null
 
     /**
-     * The details the hero last showed, with its card's key: used only for the same card, and
-     * never drawn for a title that is locked (the screen asks that each time it composes).
+     * The details the picks at the top have shown, by their card's key: used only for the same
+     * card, and never drawn for a title that is locked (the screen asks that each time it
+     * composes). Only the present picks' are kept. Main thread.
      */
-    @Volatile
-    var heroInfo: Pair<String, HeroInfo>? = null
+    val infos = HashMap<String, HeroInfo>()
+
+    /** The first pick's key: the one the next start opens on. Main thread. */
+    var top: String? = null
 
     /** `reportFullyDrawn` was called: once per process. Main thread. */
     var reported = false
@@ -57,7 +60,7 @@ object HomeMemory {
         saving = app.scope.launch {
             delay(SAVE_AFTER_MS)
             val kept = last ?: return@launch
-            val hero = heroInfo
+            val hero = top?.let { key -> infos[key]?.let { key to it } }
             withContext(Dispatchers.IO) { app.cache.writeHome(home.saved(kept.load, kept.stamp.ids, hero), kept.fileStamp) }
         }
     }

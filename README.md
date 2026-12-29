@@ -171,7 +171,7 @@ The app is a Tauri 2 desktop shell and an axum web server around one Rust core, 
 pnpm install
 pnpm tauri:dev   # the desktop app with hot reload
 pnpm mock        # sample Xtream, Stalker, M3U and XMLTV sources on port 7290
-pnpm check       # typecheck, unit tests, cargo test, clippy and rustfmt
+pnpm check       # typecheck, unit tests, Rust tests, clippy and rustfmt
 ```
 
 On macOS, `pnpm tauri build` creates a disk image of the ad-hoc signed app in `target/release/bundle/dmg/`, and `pnpm tauri build --bundles app --no-sign` an unsigned app in `target/release/bundle/macos/`. Embedded mpv uses the system `libmpv`, so install mpv on the Mac that runs the app.

@@ -19,6 +19,7 @@
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:rust": "node tools/test-rust.mjs",
     "e2e": "playwright test",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
@@ -27,7 +28,7 @@
     "server": "cargo run -p iptv-server -- --port 7180 --data-dir ./.data --static ./dist",
     "mock": "cargo run -p iptv-mock -- --port 7290",
     "clean:rust": "cargo clean --profile dev",
-    "check": "pnpm typecheck && pnpm test && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check"
+    "check": "pnpm typecheck && pnpm test && pnpm test:rust && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all -- --check"
   },
   "dependencies": {
     "@fontsource-variable/albert-sans": "^5.3.1",

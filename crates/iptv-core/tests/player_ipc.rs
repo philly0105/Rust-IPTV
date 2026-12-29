@@ -379,7 +379,8 @@ async fn state_emitter_is_throttled_and_delivers_last_state() {
     let interval = Duration::from_millis(250);
     let handle = client.spawn_state_emitter(interval, move |s| sink.lock().push(s));
 
-    // 50 updates within ~100 ms.
+    // 50 updates within ~100 ms, or most of a second where a 2 ms sleep takes 15 (Windows).
+    let began = std::time::Instant::now();
     for i in 0..50 {
         mpv.send(
             json!({"event": "property-change", "id": 2, "name": "time-pos", "data": i as f64}),
@@ -387,13 +388,14 @@ async fn state_emitter_is_throttled_and_delivers_last_state() {
         .await;
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
+    let most = 4 + (began.elapsed().as_millis() / interval.as_millis()) as usize;
     tokio::time::sleep(Duration::from_millis(700)).await;
 
     let got = emitted.lock().clone();
     assert!(!got.is_empty());
     assert!(
-        got.len() <= 4,
-        "expected throttling to <= 4 emits, got {}",
+        got.len() <= most,
+        "expected throttling to <= {most} emits, got {}",
         got.len()
     );
     assert_eq!(

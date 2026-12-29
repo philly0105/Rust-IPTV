@@ -150,8 +150,8 @@ importers:
         specifier: ^4.3.3
         version: 4.3.3
       tsc-rs:
-        specifier: ^0.9.0
-        version: 0.9.0
+        specifier: ^0.9.1
+        version: 0.9.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -180,6 +180,10 @@ packages:
     resolution: {integrity: sha512-6YLx+kxXu5GJceG4ozFg+33a2EMTdjYwWGloJ3sb9Kta5pp+ZNS53uxGVog5JetIY8s++P5UrtX+cri+u0VAVg==}
     peerDependencies:
       playwright-core: '>= 1.0.0'
+
+  '@babel/code-frame@7.29.20':
+    resolution: {integrity: sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==}
+    engines: {node: '>=6.9.0'}
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -223,6 +227,10 @@ packages:
     resolution: {integrity: sha512-Pb5ijPrZ89GDH8223L4UP8i6QApWxs04RbPQJTeWDV0/keR2E36MeKnyr6LYmUUvqRRI+Iv87SuF1W6ErINzYw==}
     engines: {node: '>=6.9.0'}
 
+  '@babel/helper-validator-identifier@7.29.20':
+    resolution: {integrity: sha512-k1kpe/n+l8pQW3pgxjRZQbnesfk1DSQpVV7pQ98VEe0EtK4LD79cFg576z6epzA/5WsKv5Gm866TD2tkH2+kvA==}
+    engines: {node: '>=6.9.0'}
+
   '@babel/helper-validator-identifier@7.29.7':
     resolution: {integrity: sha512-qehxGkRj55h/ff8EMaJ+cYhyaKlHIxqYDn682wQD7RNp9UujOQsHog2uS0r2vzr4pW+sXf90NeeayjcNaX3fFg==}
     engines: {node: '>=6.9.0'}
@@ -254,6 +262,10 @@ packages:
 
   '@babel/runtime@7.29.10':
     resolution: {integrity: sha512-NpugTzbKgGrNe45Ui32cN8vCFFMxVtP/9rtfwv0nP5FRDAjvYBxJcLVpYA9mr1jxP6cnIT7x9LUzuDTbWYYNRA==}
+    engines: {node: '>=6.9.0'}
+
+  '@babel/runtime@7.29.20':
+    resolution: {integrity: sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ==}
     engines: {node: '>=6.9.0'}
 
   '@babel/template@7.29.7':
@@ -1063,38 +1075,38 @@ packages:
       '@types/react-dom':
         optional: true
 
-  '@tsc-rs/darwin-arm64@0.9.0':
-    resolution: {integrity: sha512-LMv1Tsny6MgqU+fNDeQIx0X1MUqWW31q63J+ATVriLZGR/fzTU0ro3Bsy1dUT3R2zNBuyLEIFQ4C/ltKgWm4BA==}
+  '@tsc-rs/darwin-arm64@0.9.1':
+    resolution: {integrity: sha512-RAM3x/mE7YjXld54e9UkwWIOkgxRyJn/McQvzJ32eQ2QDfI2ER/h5V+l3jWaX1S2XFa5MS60P33+13jxCxRvsQ==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@tsc-rs/darwin-x64@0.9.0':
-    resolution: {integrity: sha512-E0HIVeUgvjyzPl7EApdRWg4b1U5EBg3vrGxWxczE3ya4CzzT8PGoYzncKT7bHAJGhvglyVhMjKjtH7t0SkoNAw==}
+  '@tsc-rs/darwin-x64@0.9.1':
+    resolution: {integrity: sha512-OI13+mRC6uTJ3kKXjnCnY5VJ/52jr/AGTNKSFAc0TSC9m8vm2xOJijryWNgRHbm82mHx4ukA5+U++pKUQLJ3ZA==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@tsc-rs/linux-arm64@0.9.0':
-    resolution: {integrity: sha512-/6gTz8DUBqmPS3z+DjlC2vdRJDkiZyIo//vpPBJ8QFDvdCXctsHhSoPUUkX1Xe7wEBvpNNK7Dpd40MwLU9bctA==}
+  '@tsc-rs/linux-arm64@0.9.1':
+    resolution: {integrity: sha512-0aRqSyLlplFje+QHHcopvCY1qQThNUPkb0UJK5bmcysYUlLHSpNDS9eZ7YMQC7Vq467iUuTaHbP/g7QAeQMuPg==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
 
-  '@tsc-rs/linux-x64@0.9.0':
-    resolution: {integrity: sha512-5pPfM5pFcqNrytQS1FxFB5WNYevVqef8RInUiY9B+/aHUfkkE0W2hD9bZ+CjMhayu+/8ELmBURaT06ScSgfwmA==}
+  '@tsc-rs/linux-x64@0.9.1':
+    resolution: {integrity: sha512-bD6o76RXfZOImw1M+XrkuIhKqFkXLln9cL6N36/1dwK3X/E3NbCbJoH/fBP0olivRcsqbIbynVuYSyxHV4oN7A==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
 
-  '@tsc-rs/win32-arm64@0.9.0':
-    resolution: {integrity: sha512-QpCnZxVgCF5U4tlBnUMqpLSsWo/JI+Pqg+FB/aFG35CLucf5Az/oM4AgDIUjxZ8ru1z02LgJ00ykKrjQrWfhfg==}
+  '@tsc-rs/win32-arm64@0.9.1':
+    resolution: {integrity: sha512-Af4OY26/c1zxABbEjj7dBagp3d57wZ1A+i2n538NyQuPJ6ekpMWBFPW0aVPzjNnBMcqMThMpNT76SbOncGgpcw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@tsc-rs/win32-x64@0.9.0':
-    resolution: {integrity: sha512-6NsfNs7RO00DH7PT514mN/q+NAuNpVIZn2urimIBaS4W+GJ8SLDqmO4vwRd994K4TDgSgXCoTyKNMVQhC44ivw==}
+  '@tsc-rs/win32-x64@0.9.1':
+    resolution: {integrity: sha512-rk2H9qrPAQIZc/RyiKdTCPQJ+FHuNN570XcXqYrPZI8WNwkfWmGmmCxC0lxd87YVIn5FyLKjyugUJpn4eNAbFw==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
@@ -1650,6 +1662,7 @@ packages:
 
   shaka-player@4.16.52:
     resolution: {integrity: sha512-B56UZ0hAK16mLBjlzZ2FWZBREyh8hVDrDJnHYTP8pWKjmn2vgZMa6cb7ljkvZI1qHTz3v+zt2G3EXlzIqWn6zA==}
+    engines: {node: '>=18'}
 
   siginfo@2.0.0:
     resolution: {integrity: sha512-ybx0WO1/8bSBLEWXZvEd7gMW3Sn3JFlW3TvX1nREbDLRNQNaeNN8WK0meBwPdAaOI7TtRRRJn/Es1zhrrCHu7g==}
@@ -1707,8 +1720,8 @@ packages:
     resolution: {integrity: sha512-bLVMLPtstlZ4iMQHpFHTR7GAGj2jxi8Dg0s2h2MafAE4uSWF98FC/3MomU51iQAMf8/qDUbKWf5GxuvvVcXEhw==}
     engines: {node: '>=20'}
 
-  tsc-rs@0.9.0:
-    resolution: {integrity: sha512-dGasxEYUIZyGJTVdx2dK0Lds9qQcuL1PgBOrW/BdVraz+6huc7V+0PGBExGxPTvU54VQaJfwRCAw4DvMYMsThA==}
+  tsc-rs@0.9.1:
+    resolution: {integrity: sha512-q+Lte2NMGBvkqEwMi1V4odamVjZATPOg6sAQsbgGG7SxOKqF+UZ8Zk4G5NGqi2l5NcVHXNIl1b1pKrvWjMCBGg==}
     engines: {node: '>=16.20.0'}
     hasBin: true
 
@@ -1927,6 +1940,12 @@ snapshots:
       axe-core: 4.13.0
       playwright-core: 1.64.0
 
+  '@babel/code-frame@7.29.20':
+    dependencies:
+      '@babel/helper-validator-identifier': 7.29.20
+      js-tokens: 4.0.0
+      picocolors: 1.1.1
+
   '@babel/code-frame@7.29.7':
     dependencies:
       '@babel/helper-validator-identifier': 7.29.7
@@ -1993,6 +2012,8 @@ snapshots:
 
   '@babel/helper-string-parser@7.29.7': {}
 
+  '@babel/helper-validator-identifier@7.29.20': {}
+
   '@babel/helper-validator-identifier@7.29.7': {}
 
   '@babel/helper-validator-option@7.29.7': {}
@@ -2017,6 +2038,8 @@ snapshots:
       '@babel/helper-plugin-utils': 7.29.7
 
   '@babel/runtime@7.29.10': {}
+
+  '@babel/runtime@7.29.20': {}
 
   '@babel/template@7.29.7':
     dependencies:
@@ -2561,8 +2584,8 @@ snapshots:
 
   '@testing-library/dom@10.4.2':
     dependencies:
-      '@babel/code-frame': 7.29.7
-      '@babel/runtime': 7.29.10
+      '@babel/code-frame': 7.29.20
+      '@babel/runtime': 7.29.20
       '@types/aria-query': 5.0.4
       aria-query: 5.3.0
       dom-accessibility-api: 0.5.16
@@ -2580,22 +2603,22 @@ snapshots:
       '@types/react': 19.3.0
       '@types/react-dom': 19.3.0(@types/react@19.3.0)
 
-  '@tsc-rs/darwin-arm64@0.9.0':
+  '@tsc-rs/darwin-arm64@0.9.1':
     optional: true
 
-  '@tsc-rs/darwin-x64@0.9.0':
+  '@tsc-rs/darwin-x64@0.9.1':
     optional: true
 
-  '@tsc-rs/linux-arm64@0.9.0':
+  '@tsc-rs/linux-arm64@0.9.1':
     optional: true
 
-  '@tsc-rs/linux-x64@0.9.0':
+  '@tsc-rs/linux-x64@0.9.1':
     optional: true
 
-  '@tsc-rs/win32-arm64@0.9.0':
+  '@tsc-rs/win32-arm64@0.9.1':
     optional: true
 
-  '@tsc-rs/win32-x64@0.9.0':
+  '@tsc-rs/win32-x64@0.9.1':
     optional: true
 
   '@types/aria-query@5.0.4': {}
@@ -3175,14 +3198,14 @@ snapshots:
     dependencies:
       punycode: 2.3.1
 
-  tsc-rs@0.9.0:
+  tsc-rs@0.9.1:
     optionalDependencies:
-      '@tsc-rs/darwin-arm64': 0.9.0
-      '@tsc-rs/darwin-x64': 0.9.0
-      '@tsc-rs/linux-arm64': 0.9.0
-      '@tsc-rs/linux-x64': 0.9.0
-      '@tsc-rs/win32-arm64': 0.9.0
-      '@tsc-rs/win32-x64': 0.9.0
+      '@tsc-rs/darwin-arm64': 0.9.1
+      '@tsc-rs/darwin-x64': 0.9.1
+      '@tsc-rs/linux-arm64': 0.9.1
+      '@tsc-rs/linux-x64': 0.9.1
+      '@tsc-rs/win32-arm64': 0.9.1
+      '@tsc-rs/win32-x64': 0.9.1
 
   tslib@2.8.1: {}
 
